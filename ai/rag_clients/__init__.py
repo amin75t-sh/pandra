@@ -10,7 +10,14 @@ No API key required. Uses only the std lib (urllib) so there are no deps.
 import os, json, urllib.request, urllib.error
 from typing import List, Dict
 
-def _load_env(path=".env"):
+# anchor .env to the ai/ directory (parent of this package) so it resolves
+# regardless of the current working directory (CLI runs from ai/, API from repo root)
+_AI_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def _load_env(path=None):
+    path = path or os.path.join(_AI_DIR, ".env")
+    if not os.path.exists(path) and os.path.exists(".env"):
+        path = ".env"
     if os.path.exists(path):
         for line in open(path, encoding="utf-8"):
             line = line.strip()

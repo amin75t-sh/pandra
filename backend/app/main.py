@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""FastAPI application entry point for the Persian educational RAG backend.
+
+Run from the PROJECT ROOT (so shared modules + .env + output/ resolve):
+    uvicorn backend.app.main:app --reload
+"""
+import logging
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
+
+from backend.app.database import init_db
+from backend.app.errors import APIError, api_error_handler, api_error_response
+from backend.app.api.routes import roadmaps
+
+logging.basicConfig(level=logging.INFO,
+                    format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    yield
+
+app = FastAPI(title="Persian Educational RAG — Roadmap Module", version="1.0.0",
+              lifespan=lifespan)
+
+# dev CORS: allow the basic test frontend (file:// or any localhost port) to call us
+app.add_middleware(
+    CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+app.add_exception_handler(APIError, api_error_handler)
+
+@app.exception_handler(RequestValidationError)
+async def _req_validation(_, exc: RequestValidationError):
+    return api_error_response(400, "BAD_REQUEST", "Invalid request body.",
+                              {"errors": exc.errors()})
+
+@app.exception_handler(ValidationError)
+async def _resp_validation(_, exc: ValidationError):
+    return api_error_response(422, "SCHEMA_VALIDATION_ERROR", "Output failed validation.",
+                              {"errors": exc.errors()})
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+app.include_router(roadmaps.router)

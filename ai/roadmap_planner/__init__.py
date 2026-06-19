@@ -18,7 +18,9 @@ import re, json, sys
 from ai.rag_clients import chat
 import ai.textbook_pipeline as TB
 
-GLOSSARY = "output/glossary.json"
+import os as _os
+GLOSSARY = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
+                         "output", "glossary.json")
 
 def book_index():
     """Truthful index from the book metadata (chapters only; no page invention)."""

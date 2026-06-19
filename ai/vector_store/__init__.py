@@ -6,9 +6,12 @@ ChromaDB vector store.
 We pass our OWN embeddings in (BGE-M3 via EMBED_URL), so Chroma is used purely as a
 persistent store/index -- no Chroma embedding function involved.
 """
+import os
 from typing import List, Dict, Optional
 
-PERSIST_DIR = "output/chroma_db"
+# anchor the chroma dir to ai/output so it resolves regardless of cwd
+_AI_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PERSIST_DIR = os.path.join(_AI_DIR, "output", "chroma_db")
 COLLECTION = "shimi3"
 
 class ChromaStore:
