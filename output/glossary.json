@@ -1,0 +1,247 @@
+[
+  {
+    "fa": "آبکاری",
+    "en": "Electroplating",
+    "page": 60
+  },
+  {
+    "fa": "آند",
+    "en": "Anode",
+    "page": 45
+  },
+  {
+    "fa": "اسید",
+    "en": "Acid",
+    "page": 13
+  },
+  {
+    "fa": "اسید آرنیوس",
+    "en": "Acid Arrhenius",
+    "page": 15
+  },
+  {
+    "fa": "اسید تک پروتون دار",
+    "en": "Acid Monoprotic",
+    "page": 18
+  },
+  {
+    "fa": "اسید چرب",
+    "en": "Acid Fatty",
+    "page": 5
+  },
+  {
+    "fa": "اصل لوشاتلیه",
+    "en": "Principle Chatelier,s Le",
+    "page": 104
+  },
+  {
+    "fa": "اکسایش",
+    "en": "Oxidation",
+    "page": 40
+  },
+  {
+    "fa": "اکسنده",
+    "en": "Oxidant",
+    "page": 40
+  },
+  {
+    "fa": "الکترود",
+    "en": "Electrode",
+    "page": 44
+  },
+  {
+    "fa": "الکتروشیمی",
+    "en": "Electrochemistry",
+    "page": 38
+  },
+  {
+    "fa": "انرژی فعال سازی",
+    "en": "Energy Activation",
+    "page": 95
+  },
+  {
+    "fa": "باز",
+    "en": "Base",
+    "page": 13
+  },
+  {
+    "fa": "باز آرنیوس",
+    "en": "Base Arrhenius",
+    "page": 15
+  },
+  {
+    "fa": "برقکافت",
+    "en": "Electrolysis",
+    "page": 54
+  },
+  {
+    "fa": "پتانسیل الکترودی استاندارد",
+    "en": "Potential Electrode Standard",
+    "page": 47
+  },
+  {
+    "fa": "پتانسیل کاهشی استاندارد",
+    "en": "Potential Reduction Standard",
+    "page": 47
+  },
+  {
+    "fa": "پیوند یونی",
+    "en": "Bond Ionic",
+    "page": 77
+  },
+  {
+    "fa": "ترکیب یونی دوتایی",
+    "en": "Compound Ionic Binary",
+    "page": 78
+  },
+  {
+    "fa": "ترکیب یونی",
+    "en": "Compound Ionic",
+    "page": 78
+  },
+  {
+    "fa": "ترکیب مولکولی",
+    "en": "Compound Molecular",
+    "page": 69
+  },
+  {
+    "fa": "تعادل شیمیایی",
+    "en": "Equilibrium Chemical",
+    "page": 21
+  },
+  {
+    "fa": "ثابت تعادل",
+    "en": "Constant Equilibrium",
+    "page": 22
+  },
+  {
+    "fa": "ثابت یونش اسید",
+    "en": "a K Constant Ionization Acid",
+    "page": 23
+  },
+  {
+    "fa": "ثابت یونش باز",
+    "en": "b K Constant Ionization Base",
+    "page": 29
+  },
+  {
+    "fa": "جامد کوواالنسی",
+    "en": "Solid Covalent",
+    "page": 69
+  },
+  {
+    "fa": "جفت الکترون پیوندی",
+    "en": "Pair Electron Bonding",
+    "page": 73
+  },
+  {
+    "fa": "جفت الکترون ناپیوندی",
+    "en": "Pair Electron Bonding -Non",
+    "page": 74
+  },
+  {
+    "fa": "حفاظت کاتدی",
+    "en": "Protection Cathodic",
+    "page": 56
+  },
+  {
+    "fa": "خوردگی",
+    "en": "Corrosion",
+    "page": 59
+  },
+  {
+    "fa": "رسانای الکترونی",
+    "en": "Conductor Electronic",
+    "page": 17
+  },
+  {
+    "fa": "رسانای یونی",
+    "en": "Conductor Ionic",
+    "page": 17
+  },
+  {
+    "fa": "سری الکتروشیمیایی",
+    "en": "Series Electrochemical",
+    "page": 47
+  },
+  {
+    "fa": "سلول الکترولیتی",
+    "en": "Cell Electrolytic",
+    "page": 54
+  },
+  {
+    "fa": "سلول سوختی",
+    "en": "Cell Fuel",
+    "page": 50
+  },
+  {
+    "fa": "سلول گالوانی",
+    "en": "Cell Galvanic",
+    "page": 44
+  },
+  {
+    "fa": "شبکهٔ بلور",
+    "en": "Lattice Crystal",
+    "page": 78
+  },
+  {
+    "fa": "صابون",
+    "en": "Soap",
+    "page": 6
+  },
+  {
+    "fa": "عبارت ثابت تعادل",
+    "en": "Expression Constant Equilibrium",
+    "page": 102
+  },
+  {
+    "fa": "عدد اکسایش",
+    "en": "Number Oxidation",
+    "page": 52
+  },
+  {
+    "fa": "کاتالیزگر",
+    "en": "Catalyst",
+    "page": 97
+  },
+  {
+    "fa": "کاتد",
+    "en": "Cathode",
+    "page": 45
+  },
+  {
+    "fa": "کاهش",
+    "en": "Reduction",
+    "page": 40
+  },
+  {
+    "fa": "کاهنده",
+    "en": "Reductant",
+    "page": 40
+  },
+  {
+    "fa": "نیروی الکتروموتوری",
+    "en": "Force Electromotive",
+    "page": 46
+  },
+  {
+    "fa": "نیم سلول",
+    "en": "Half-Cell",
+    "page": 44
+  },
+  {
+    "fa": "نیم واکنش",
+    "en": "Half-Reaction",
+    "page": 40
+  },
+  {
+    "fa": "واکنش اکسایش کاهش",
+    "en": "Reaction Reduction - Oxidation",
+    "page": 40
+  },
+  {
+    "fa": "واکنش الکترودی",
+    "en": "Reaction Electrode",
+    "page": 45
+  }
+]

@@ -9,20 +9,29 @@ Pipeline:  embed query (BGE-M3) -> cosine top-N -> rerank (bge-reranker) -> top-
 Usage:
   python3 rag_query.py "ضداسیدها چه موادی هستند؟"
   python3 rag_query.py --role teacher "نقش شیمی در سلامت چیست؟"
+  python3 rag_query.py --raw "..."     # skip query normalization
 """
 import sys
 from rag_clients import embed_texts, rerank, chat
 from vector_store import get_store
+from query_normalizer import normalize_query
 
-def retrieve(query, store, n_dense=20, k=5, where=None):
-    qv = embed_texts([query])[0]
-    candidates = store.query(qv, k=n_dense, where=where)   # ANN search in the DB
+def retrieve_multi(queries, store, rerank_query, n_dense=15, k=5, where=None):
+    """Embed several (normalized/expanded) queries, union the candidates, then
+    rerank the union once against the user's corrected question."""
+    pool = {}                                   # id -> candidate (dedup)
+    for qv in embed_texts(queries):
+        for c in store.query(qv, k=n_dense, where=where):
+            pool[c["payload"].get("id") or c["payload"]["normalized_text"][:40]] = c
+    candidates = list(pool.values())
     if not candidates:
         return []
-    # rerank the dense candidates with the cross-encoder
     docs = [c["payload"]["normalized_text"] for c in candidates]
-    ranked = rerank(query, docs)
+    ranked = rerank(rerank_query, docs)
     return [candidates[r["index"]] for r in ranked[:k]]
+
+def retrieve(query, store, n_dense=20, k=5, where=None):
+    return retrieve_multi([query], store, query, n_dense, k, where)
 
 def answer(query, hits, role="student"):
     ctx = "\n\n".join(
@@ -44,13 +53,31 @@ def answer(query, hits, role="student"):
 def main():
     args = sys.argv[1:]
     role = "student"
+    raw = False
     if "--role" in args:
         i = args.index("--role"); role = args[i + 1]; del args[i:i + 2]
+    if "--raw" in args:
+        raw = True; args.remove("--raw")
     query = " ".join(args) or "ضداسیدها چه موادی هستند و چگونه عمل می‌کنند؟"
     store = get_store()
-    hits = retrieve(query, store)
-    print(f"\nپرسش: {query}\nنقش: {role}\n" + "=" * 60)
-    print(answer(query, hits, role))
+
+    # normalize/correct/expand the student's query before retrieval
+    prefix = ""
+    if raw:
+        queries, search_q = [query], query
+    else:
+        nq = normalize_query(query)
+        queries = nq["retrieval_queries"][:5]
+        search_q = nq["corrected_query"]
+        prefix = nq.get("answer_prefix", "")
+        if nq["correction_applied"]:
+            print(f"[اصلاح پرسش] {query}  →  {search_q}  "
+                  f"(اطمینان {nq['confidence']}: {nq['detected_issue']})")
+
+    hits = retrieve_multi(queries, store, rerank_query=search_q, k=5)
+    print(f"\nپرسش: {search_q}\nنقش: {role}\n" + "=" * 60)
+    out = answer(search_q, hits, role)
+    print((prefix + "\n\n" if prefix else "") + out)
     print("=" * 60 + "\nمنابع بازیابی‌شده:")
     for i, h in enumerate(hits):
         p = h["payload"]

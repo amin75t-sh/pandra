@@ -37,9 +37,9 @@ class ChromaStore:
                              where=where or None,
                              include=["documents", "metadatas", "distances"])
         out = []
-        for doc, meta, dist in zip(res["documents"][0], res["metadatas"][0],
-                                   res["distances"][0]):
-            payload = dict(meta); payload["normalized_text"] = doc
+        for cid, doc, meta, dist in zip(res["ids"][0], res["documents"][0],
+                                        res["metadatas"][0], res["distances"][0]):
+            payload = dict(meta); payload["id"] = cid; payload["normalized_text"] = doc
             out.append({"payload": payload, "score": 1.0 - dist})  # cosine sim
         return out
 
