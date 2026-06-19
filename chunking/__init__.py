@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Educational chunking + full metadata record building."""
+import hashlib, datetime
+from typing import List, Optional, Tuple
+
+from config import BOOK_META, CHAPTERS, TARGET_MAX, SMALL_TYPES
+from persian_text import normalize_persian_text
+
+_NOW = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+def _chapter_for(pdf_page_1based: int, printed_offset: int) -> Tuple[str, str]:
+    printed = pdf_page_1based - printed_offset
+    for num, title, lo, hi in CHAPTERS:
+        if lo <= printed <= hi:
+            return str(num), title
+    return "front_matter", ""
+
+def build_record(text: str, eq_text: Optional[str], block, page1: int,
+                 typ: str, conf: float, needs_vision: bool, reasons: List[str],
+                 printed_offset: int, seq: int) -> dict:
+    chapter, ctitle = _chapter_for(page1, printed_offset)
+    norm = normalize_persian_text(text)
+    raw_id = f"{BOOK_META['source_file']}|p{page1}|{block.column_id}|{seq}|{norm[:30]}"
+    cid = hashlib.md5(raw_id.encode("utf-8")).hexdigest()[:16]
+    rec = {
+        "id": f"sh3-{cid}",
+        "book": BOOK_META["book"],
+        "grade": BOOK_META["grade"],
+        "subject": BOOK_META["subject"],
+        "chapter": chapter,
+        "chapter_title": ctitle,
+        "lesson": "",
+        "section_title": norm.split("\n", 1)[0][:60],
+        "page_start": page1,
+        "page_end": page1,
+        "type": typ,
+        "text": text,
+        "normalized_text": norm,
+        "char_length": len(norm),
+        "bbox": [round(block.x0, 1), round(block.y0, 1),
+                 round(block.x1, 1), round(block.y1, 1)],
+        "column_id": block.column_id,
+        "reading_order": block.reading_order,
+        "extraction_method": "vision_llm" if needs_vision else "text_pdf",
+        "extraction_confidence": round(conf, 3),
+        "needs_vision": needs_vision,
+        "hard_page_reason": reasons,
+        "source_file": BOOK_META["source_file"],
+        "created_at": _NOW,
+    }
+    if eq_text:
+        rec["equation_text"] = eq_text
+    return rec
+
+def create_educational_chunks(blocks_rendered: List[dict]) -> List[dict]:
+    """
+    Splits ONLY main_text prose that is too long, on line boundaries.
+    Callouts/equations/questions/tables are kept whole (atomic educational units).
+    """
+    out = []
+    for bu in blocks_rendered:
+        typ, text = bu["type"], bu["text"].strip()
+        if not text:
+            continue
+        if typ in SMALL_TYPES or len(text) <= TARGET_MAX:
+            out.append(bu)
+            continue
+        lines = text.split("\n")
+        buf, cur, parts = [], 0, []
+        for ln in lines:
+            buf.append(ln); cur += len(ln)
+            if cur >= TARGET_MAX:
+                parts.append("\n".join(buf)); buf, cur = [], 0
+        if buf: parts.append("\n".join(buf))
+        for i, p in enumerate(parts):
+            nb = dict(bu); nb["text"] = p; nb["_part"] = i
+            out.append(nb)
+    return out

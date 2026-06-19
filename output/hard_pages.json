@@ -5,5 +5,335 @@
       "table_or_broken_formula(2)"
     ],
     "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 23,
+    "reasons": [
+      "table_or_broken_formula(6)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 25,
+    "reasons": [
+      "table_or_broken_formula(7)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 26,
+    "reasons": [
+      "table_or_broken_formula(4)",
+      "broken_notation(10)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 28,
+    "reasons": [
+      "many_figures(6)",
+      "broken_notation(16)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 29,
+    "reasons": [
+      "many_figures(6)",
+      "broken_notation(12)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 30,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 31,
+    "reasons": [
+      "table_or_broken_formula(4)",
+      "broken_notation(228)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 33,
+    "reasons": [
+      "many_equations(6)",
+      "table_or_broken_formula(3)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 34,
+    "reasons": [
+      "table_or_broken_formula(5)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 37,
+    "reasons": [
+      "table_or_broken_formula(3)",
+      "many_figures(7)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 38,
+    "reasons": [
+      "table_or_broken_formula(12)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 40,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 43,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 44,
+    "reasons": [
+      "table_or_broken_formula(12)",
+      "broken_notation(16)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 49,
+    "reasons": [
+      "broken_notation(12)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 51,
+    "reasons": [
+      "broken_notation(12)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 52,
+    "reasons": [
+      "table_or_broken_formula(3)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 55,
+    "reasons": [
+      "many_equations(11)",
+      "table_or_broken_formula(3)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 56,
+    "reasons": [
+      "table_or_broken_formula(2)",
+      "broken_notation(12)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 58,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 59,
+    "reasons": [
+      "table_or_broken_formula(4)",
+      "many_figures(5)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 62,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 64,
+    "reasons": [
+      "table_or_broken_formula(3)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 67,
+    "reasons": [
+      "table_or_broken_formula(7)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 68,
+    "reasons": [
+      "table_or_broken_formula(3)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 69,
+    "reasons": [
+      "table_or_broken_formula(2)",
+      "many_figures(5)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 71,
+    "reasons": [
+      "many_equations(4)",
+      "table_or_broken_formula(2)",
+      "uncertain_equations(3)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 74,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 77,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 78,
+    "reasons": [
+      "table_or_broken_formula(14)",
+      "many_figures(6)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 83,
+    "reasons": [
+      "table_or_broken_formula(5)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 84,
+    "reasons": [
+      "broken_notation(13)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 87,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 88,
+    "reasons": [
+      "table_or_broken_formula(3)",
+      "many_figures(9)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 89,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 94,
+    "reasons": [
+      "broken_notation(14)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 105,
+    "reasons": [
+      "table_or_broken_formula(3)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 108,
+    "reasons": [
+      "table_or_broken_formula(4)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 109,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 112,
+    "reasons": [
+      "table_or_broken_formula(12)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 113,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 116,
+    "reasons": [
+      "table_or_broken_formula(3)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 130,
+    "reasons": [
+      "table_or_broken_formula(9)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 131,
+    "reasons": [
+      "broken_notation(13)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  },
+  {
+    "page": 134,
+    "reasons": [
+      "table_or_broken_formula(19)"
+    ],
+    "render_hint": "send page image to vision LLM"
   }
 ]
