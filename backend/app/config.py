@@ -16,8 +16,10 @@ class Settings(BaseSettings):
     ROADMAP_LLM_TIMEOUT_SECONDS: int = 60
 
     # retrieval
-    ROADMAP_RAG_TOP_K: int = 8
-    ROADMAP_RAG_MAX_TOP_K: int = 20
+    ROADMAP_RAG_TOP_K: int = 8            # default cap when caller doesn't specify
+    ROADMAP_RAG_MAX_TOP_K: int = 20       # absolute cap (cost/context guard)
+    ROADMAP_RAG_MIN_K: int = 3            # always keep at least this many (if any exist)
+    ROADMAP_RAG_SCORE_THRESHOLD: float = 0.30  # keep every chunk at/above this rerank score
     ROADMAP_STORE_RAG_TEXT_SNAPSHOT: bool = False
     ROADMAP_ENABLE_RERANKER: bool = True
     ROADMAP_ENABLE_BM25: bool = False

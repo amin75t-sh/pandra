@@ -65,4 +65,24 @@ def sanitize_lesson_grounding(lesson: Dict[str, Any], rag_context: Dict[str, Any
         {**e, "supported_by_chunk_ids": [i for i in e.get("supported_by_chunk_ids", [])
                                          if i in allowed]}
         for e in lesson.get("evidence_map", [])]
+    _coerce_loose_dict_fields(lesson)
     return lesson
+
+def _coerce_loose_dict_fields(lesson: Dict[str, Any]) -> None:
+    """
+    The model occasionally returns object-typed fields as a bare string. Wrap those
+    into the expected dict shape (or drop) so strict schema validation doesn't 502.
+    """
+    def wrap(value, key):
+        if value is None or isinstance(value, dict):
+            return value
+        if isinstance(value, str) and value.strip():
+            return {key: value.strip()}
+        return None
+    lesson["rag_context_request"] = wrap(lesson.get("rag_context_request"), "reason")
+    lesson["formula_box"] = wrap(lesson.get("formula_box"), "text")
+    lesson["worked_example"] = wrap(lesson.get("worked_example"), "text")
+    lesson["quick_check"] = wrap(lesson.get("quick_check"), "question")
+    na = lesson.get("next_action")
+    if na is not None and not isinstance(na, dict):
+        lesson["next_action"] = {"label": str(na)} if str(na).strip() else None

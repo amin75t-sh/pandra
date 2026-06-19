@@ -29,12 +29,17 @@ _load_env()
 EMBED_URL = os.environ["EMBED_URL"]
 RERANK_URL = os.environ["RERANK_URL"]
 CHAT_URL = os.environ["CHAT_URL"]
+MODEL_NAME = os.environ.get("MODEL_NAME")
+OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
 EMBED_DIM = 1024
 
-def _post(url: str, payload: dict, timeout=120) -> dict:
+def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
+    hdrs = {"Content-Type": "application/json"}
+    if headers:
+        hdrs.update(headers)
     req = urllib.request.Request(
         url, data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"}, method="POST")
+        headers=hdrs, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
@@ -54,6 +59,12 @@ def rerank(query: str, docs: List[str]) -> List[Dict]:
     return sorted(data, key=lambda d: d["score"], reverse=True)
 
 def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2) -> str:
-    resp = _post(CHAT_URL, {"messages": messages, "max_tokens": max_tokens,
-                            "temperature": temperature})
+    payload = {"messages": messages, "max_tokens": max_tokens,
+               "temperature": temperature}
+    if MODEL_NAME:
+        payload["model"] = MODEL_NAME
+    headers = {}
+    if OPENROUTER_API_KEY:
+        headers["Authorization"] = f"Bearer {OPENROUTER_API_KEY}"
+    resp = _post(CHAT_URL, payload, headers=headers)
     return resp["choices"][0]["message"]["content"]

@@ -33,7 +33,10 @@ class RoadmapRagContextService:
 
     def retrieve(self, rag_task: Dict[str, Any], content_types: Optional[List[str]] = None,
                  top_k: Optional[int] = None) -> Dict[str, Any]:
-        top_k = min(top_k or settings.ROADMAP_RAG_TOP_K, settings.ROADMAP_RAG_MAX_TOP_K)
+        # `cap` is the upper bound; the actual count is chosen dynamically by score.
+        cap = min(top_k or settings.ROADMAP_RAG_MAX_TOP_K, settings.ROADMAP_RAG_MAX_TOP_K)
+        threshold = settings.ROADMAP_RAG_SCORE_THRESHOLD
+        min_k = settings.ROADMAP_RAG_MIN_K
         queries = rag_task.get("retrieval_queries") or [rag_task.get("retrieval_query", "")]
         queries = [q for q in queries if q] or [rag_task.get("retrieval_query", "")]
         rerank_q = rag_task.get("retrieval_query") or queries[0]
@@ -54,7 +57,8 @@ class RoadmapRagContextService:
         wanted = set(content_types or [])
 
         def ranked_for(where_filter):
-            pool = self._search(queries, where_filter, n_dense=top_k * 2)
+            # recall generously (cap*3) so the reranker has enough to choose from
+            pool = self._search(queries, where_filter, n_dense=max(cap * 3, 30))
             cands = list(pool.values())
             if not cands:
                 return []
@@ -67,7 +71,7 @@ class RoadmapRagContextService:
             # soft preference: bump chunks whose type the node requested
             scored.sort(key=lambda t: t[1] + (0.05 if t[0]["payload"].get("type") in wanted
                                               else 0.0), reverse=True)
-            return scored[:top_k]
+            return scored                          # full sorted list (no fixed cut)
 
         scored = ranked_for(where)
         # The planner's chapter guess can be wrong for this book. If a filtered search
@@ -80,6 +84,15 @@ class RoadmapRagContextService:
                 if top_u > top_f:
                     scored = unfiltered
                     filters = {**filters, "_chapter_filter_relaxed": True}
+
+        # ---- DYNAMIC-K selection: keep all chunks above the relevance threshold,
+        # bounded by [min_k, cap]. So 15 strong chunks -> 15 kept; 1 strong -> at
+        # least min_k (status will flag weak). No more fixed "always 8".
+        above = [(c, s) for c, s in scored if s >= threshold]
+        if len(above) >= min_k:
+            scored = above[:cap]
+        else:
+            scored = scored[:min_k]            # not enough strong hits; keep a floor
 
         chunks = [{
             "chunk_id": c["payload"]["id"],
