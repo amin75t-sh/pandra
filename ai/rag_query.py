@@ -12,9 +12,9 @@ Usage:
   python3 rag_query.py --raw "..."     # skip query normalization
 """
 import sys
-from rag_clients import embed_texts, rerank, chat
-from vector_store import get_store
-from query_normalizer import normalize_query
+from ai.rag_clients import embed_texts, rerank, chat
+from ai.vector_store import get_store
+from ai.query_normalizer import normalize_query
 
 def retrieve_multi(queries, store, rerank_query, n_dense=15, k=5, where=None):
     """Embed several (normalized/expanded) queries, union the candidates, then

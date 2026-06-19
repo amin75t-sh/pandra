@@ -10,9 +10,9 @@ full-width segments as "main", then isolate margin-hugging callout boxes.
 from dataclasses import dataclass, field
 from typing import List, Tuple
 
-from config import RTL_MAIN_ON_RIGHT
-from persian_text import fix_rtl_line
-from equations import detect_equation_lines, repair_chemical_equation, is_formula_dense
+from ai.config import RTL_MAIN_ON_RIGHT
+from ai.persian_text import fix_rtl_line
+from ai.equations import detect_equation_lines, repair_chemical_equation, is_formula_dense
 
 def extract_words_with_bboxes(page) -> List[dict]:
     """Wrapper isolating pdfplumber. `size` is needed to detect formula subscripts."""

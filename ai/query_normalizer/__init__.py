@@ -15,7 +15,7 @@ Usage:
   python3 query_normalizer.py "اسید های عالی چیا هستن"
 """
 import re, json, sys
-from rag_clients import chat
+from ai.rag_clients import chat
 
 GLOSSARY = "output/glossary.json"
 

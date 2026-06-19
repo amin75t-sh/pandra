@@ -4,8 +4,8 @@
 import hashlib, datetime
 from typing import List, Optional, Tuple
 
-from config import BOOK_META, CHAPTERS, TARGET_MAX, SMALL_TYPES
-from persian_text import normalize_persian_text
+from ai.config import BOOK_META, CHAPTERS, TARGET_MAX, SMALL_TYPES
+from ai.persian_text import normalize_persian_text
 
 _NOW = datetime.datetime.now(datetime.timezone.utc).isoformat()
 

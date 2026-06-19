@@ -10,11 +10,11 @@ Usage:
   python3 lesson_demo.py --node 3 "فصل ۱ ..."             # click node 3
 """
 import sys, json
-from roadmap_planner import plan_roadmap
-from rag_query import retrieve_multi
-from vector_store import get_store
-from lesson_generator import generate_lesson
-from config import BOOK_META
+from ai.roadmap_planner import plan_roadmap
+from ai.rag_query import retrieve_multi
+from ai.vector_store import get_store
+from ai.lesson_generator import generate_lesson
+from ai.config import BOOK_META
 
 def build_rag_context(node, store):
     """Backend's job: run retrieval for the clicked node, package chunks."""

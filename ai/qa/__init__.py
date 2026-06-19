@@ -4,7 +4,7 @@
 import re
 from collections import Counter
 from typing import List
-from config import CALLOUT_HEADINGS
+from ai.config import CALLOUT_HEADINGS
 
 def validate_chunks(records: List[dict]) -> dict:
     warnings = []

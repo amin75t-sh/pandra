@@ -4,7 +4,7 @@
 Each entry: {"fa": Persian term, "en": English term, "page": printed page}."""
 import re, json
 import pdfplumber
-import textbook_pipeline as TB
+import ai.textbook_pipeline as TB
 
 GLOSSARY_PDF_PAGES = (131, 132)   # 0-based pdf indices of the واژه‌نامه
 OUT = "output/glossary.json"

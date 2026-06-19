@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Small sample checks for the extraction pipeline. Run: python3 test_pipeline.py"""
 import pdfplumber
-import textbook_pipeline as TB
+import ai.textbook_pipeline as TB
 
 PDF = TB.BOOK_META["source_file"]
 _pdf = pdfplumber.open(PDF)
@@ -71,7 +71,7 @@ ordered = TB.order_blocks_rtl(blocks)
 check("main has reading_order 0", ordered[0].column_id == "main")
 
 print("8) JSONL records carry full schema")
-import run_pipeline as R
+import ai.run_pipeline as R
 recs, _ = R.process_page(_pdf.pages[10], 11)
 REQ = {"id","book","grade","subject","chapter","section_title","page_start","page_end",
        "type","text","normalized_text","char_length","bbox","column_id","reading_order",

@@ -15,8 +15,8 @@ Usage:
   python3 roadmap_planner.py --role student "استوکیومتری رو یاد بگیرم"
 """
 import re, json, sys
-from rag_clients import chat
-import textbook_pipeline as TB
+from ai.rag_clients import chat
+import ai.textbook_pipeline as TB
 
 GLOSSARY = "output/glossary.json"
 

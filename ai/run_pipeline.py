@@ -3,7 +3,7 @@
 """Driver: process pages -> blocks -> records -> output files + QA report."""
 import sys, json, re, os
 import pdfplumber
-import textbook_pipeline as TB
+import ai.textbook_pipeline as TB
 
 PDF = TB.BOOK_META["source_file"]
 PRINTED_OFFSET = 9   # pdf 1-based page N  ->  printed page (N - OFFSET); estimate

@@ -11,7 +11,7 @@ Public API:
     generate_lesson(payload: dict) -> dict      # returns the lesson JSON
 """
 import re, json
-from rag_clients import chat
+from ai.rag_clients import chat
 
 SYS = """تو یک «تولیدکننده درس مبتنی بر کتاب» در یک سامانه آموزشی فارسی هستی و بدون حالت (stateless) کار می‌کنی.
 فقط یک گره از نقشه راه (roadmap_item) را آموزش بده، با استفاده‌ی انحصاری از متن‌های کتاب که در rag_context.chunks آمده‌اند.

@@ -7,7 +7,7 @@
   python3 load_vectordb.py --force    # re-upsert everything (overwrite)
 """
 import sys, json
-from vector_store import get_store
+from ai.vector_store import get_store
 
 EMB = "output/embeddings_ready.jsonl"
 

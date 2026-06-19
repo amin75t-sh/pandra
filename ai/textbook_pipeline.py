@@ -17,18 +17,18 @@ The implementation now lives in one folder (package) per module:
 This module just re-exports them so existing imports keep working
 (e.g. `import textbook_pipeline as TB; TB.detect_columns(...)`).
 """
-from config import (BOOK_META, CHAPTERS, RTL_MAIN_ON_RIGHT, CALLOUT_HEADINGS,
+from ai.config import (BOOK_META, CHAPTERS, RTL_MAIN_ON_RIGHT, CALLOUT_HEADINGS,
                     TARGET_MIN, TARGET_MAX, HARD_MAX, SMALL_TYPES)
-from persian_text import normalize_persian_text, fix_rtl_line
-from equations import (detect_equation_lines, is_formula_dense,
+from ai.persian_text import normalize_persian_text, fix_rtl_line
+from ai.equations import (detect_equation_lines, is_formula_dense,
                        repair_chemical_equation)
-from layout import (Block, extract_words_with_bboxes, group_words_into_lines,
+from ai.layout import (Block, extract_words_with_bboxes, group_words_into_lines,
                     detect_columns, order_blocks_rtl, render_block)
-from classify import classify_block_type
-from hard_pages import detect_hard_pages
-from chunking import build_record, create_educational_chunks
-from qa import validate_chunks
-from io_utils import write_jsonl
+from ai.classify import classify_block_type
+from ai.hard_pages import detect_hard_pages
+from ai.chunking import build_record, create_educational_chunks
+from ai.qa import validate_chunks
+from ai.io_utils import write_jsonl
 
 __all__ = [
     "BOOK_META", "CHAPTERS", "RTL_MAIN_ON_RIGHT", "CALLOUT_HEADINGS",

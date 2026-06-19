@@ -17,7 +17,7 @@ pipeline runs without network/keys; swap `embed_texts` for a real model:
 """
 import json, os
 from typing import List
-from rag_clients import embed_texts        # real BGE-M3 (1024-dim) via EMBED_URL in .env
+from ai.rag_clients import embed_texts        # real BGE-M3 (1024-dim) via EMBED_URL in .env
 
 IN = "output/chunks_clean.jsonl"
 OUT = "output/embeddings_ready.jsonl"
