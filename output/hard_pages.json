@@ -1,0 +1,9 @@
+[
+  {
+    "page": 17,
+    "reasons": [
+      "table_or_broken_formula(2)"
+    ],
+    "render_hint": "send page image to vision LLM"
+  }
+]

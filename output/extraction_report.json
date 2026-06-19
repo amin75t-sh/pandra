@@ -1,0 +1,36 @@
+{
+  "total_chunks": 19,
+  "chunks_by_type": {
+    "main_text": 14,
+    "did_you_know": 2,
+    "sidebar": 2,
+    "table": 1
+  },
+  "avg_chunk_length": 769.4,
+  "equation_blocks": 0,
+  "table_blocks": 1,
+  "multicolumn_chunks": 4,
+  "needs_vision_chunks": 2,
+  "n_warnings": 1,
+  "warnings": [
+    {
+      "id": "sh3-7be4d186ef093507",
+      "w": "sidebar_in_main"
+    }
+  ],
+  "total_pages_processed": 8,
+  "multicolumn_pages": [
+    11,
+    13,
+    15,
+    17
+  ],
+  "hard_pages": [
+    {
+      "page": 17,
+      "reasons": [
+        "table_or_broken_formula(2)"
+      ]
+    }
+  ]
+}

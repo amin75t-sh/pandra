@@ -1,0 +1,6 @@
+# Persian textbook RAG pipeline — dependencies
+# Embedding / rerank / chat are remote HTTP services (see .env) called via the
+# standard library (urllib), so no client SDK is required.
+
+pdfplumber==0.11.9    # born-digital PDF text + word bounding boxes
+chromadb==1.4.1       # local persistent vector store
