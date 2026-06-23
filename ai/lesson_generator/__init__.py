@@ -12,6 +12,9 @@ Public API:
 """
 import re, json
 from ai.rag_clients import chat
+from ai.logging_utils import get_logger, step
+
+log = get_logger("ai.lesson_generator")
 
 SYS = """تو یک «تولیدکننده درس مبتنی بر کتاب» در یک سامانه آموزشی فارسی هستی و بدون حالت (stateless) کار می‌کنی.
 فقط یک گره از نقشه راه (roadmap_item) را آموزش بده، با استفاده‌ی انحصاری از متن‌های کتاب که در rag_context.chunks آمده‌اند.
@@ -95,20 +98,25 @@ def generate_lesson(payload: dict) -> dict:
 
     # guard: backend signalled nothing usable -> deterministic insufficient
     if rag.get("retrieval_status") == "insufficient" or not chunks:
+        log.info("generate_lesson item=%s -> insufficient (no usable chunks)", item_id)
         return _insufficient(item_id, item)
 
     user = (SCHEMA_HINT + "\n\nورودی:\n" +
             json.dumps(payload, ensure_ascii=False))
     data = None
-    for _ in range(2):                                  # one retry on parse failure
-        try:
-            data = _extract_json(chat([{"role": "system", "content": SYS},
-                                       {"role": "user", "content": user}],
-                                      max_tokens=3500, temperature=0.2))
-            break
-        except Exception:
-            continue
+    with step("generate_lesson", log, item=item_id, chunks=len(chunks)):
+        for attempt in range(2):                        # one retry on parse failure
+            try:
+                data = _extract_json(chat([{"role": "system", "content": SYS},
+                                           {"role": "user", "content": user}],
+                                          max_tokens=3500, temperature=0.2))
+                break
+            except Exception as e:
+                log.warning("generate_lesson attempt %d failed: %s: %s",
+                            attempt + 1, type(e).__name__, e)
+                continue
     if data is None:
+        log.error("generate_lesson item=%s: generation failed after retries", item_id)
         out = _insufficient(item_id, item)
         out["grounding_status"] = "not_enough_rag_context"
         out["rag_context_request"] = {"reason": "generation_failed_retry"}

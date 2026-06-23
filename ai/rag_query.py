@@ -15,25 +15,33 @@ import sys
 from ai.rag_clients import embed_texts, rerank, chat
 from ai.vector_store import get_store
 from ai.query_normalizer import normalize_query
+from ai.logging_utils import get_logger, step
+
+log = get_logger("ai.rag_query")
 
 def retrieve_multi(queries, store, rerank_query, n_dense=15, k=5, where=None):
     """Embed several (normalized/expanded) queries, union the candidates, then
     rerank the union once against the user's corrected question."""
-    pool = {}                                   # id -> candidate (dedup)
-    for qv in embed_texts(queries):
-        for c in store.query(qv, k=n_dense, where=where):
-            pool[c["payload"].get("id") or c["payload"]["normalized_text"][:40]] = c
-    candidates = list(pool.values())
-    if not candidates:
-        return []
-    docs = [c["payload"]["normalized_text"] for c in candidates]
-    ranked = rerank(rerank_query, docs)
-    return [candidates[r["index"]] for r in ranked[:k]]
+    with step("retrieve", log, queries=len(queries), n_dense=n_dense, k=k):
+        pool = {}                               # id -> candidate (dedup)
+        for qv in embed_texts(queries):
+            for c in store.query(qv, k=n_dense, where=where):
+                pool[c["payload"].get("id") or c["payload"]["normalized_text"][:40]] = c
+        candidates = list(pool.values())
+        log.info("retrieve: %d unique candidates after dense union", len(candidates))
+        if not candidates:
+            return []
+        docs = [c["payload"]["normalized_text"] for c in candidates]
+        ranked = rerank(rerank_query, docs)
+        hits = [candidates[r["index"]] for r in ranked[:k]]
+        log.info("retrieve: %d hits after rerank (top-%d)", len(hits), k)
+        return hits
 
 def retrieve(query, store, n_dense=20, k=5, where=None):
     return retrieve_multi([query], store, query, n_dense, k, where)
 
 def answer(query, hits, role="student"):
+    log.info("answer: role=%s grounded on %d hits", role, len(hits))
     ctx = "\n\n".join(
         f"[منبع {i+1} | فصل {h['payload'].get('chapter')} | صفحه {h['payload']['page_start']}]\n"
         f"{h['payload']['normalized_text']}"

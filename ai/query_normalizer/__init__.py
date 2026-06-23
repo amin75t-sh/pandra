@@ -16,6 +16,9 @@ Usage:
 """
 import re, json, sys
 from ai.rag_clients import chat
+from ai.logging_utils import get_logger
+
+log = get_logger("ai.query_normalizer")
 
 GLOSSARY = "output/glossary.json"
 
@@ -67,11 +70,14 @@ def normalize_query(question: str) -> dict:
     user = (f"پرسش دانش‌آموز: «{question}»\n"
             f"نسخه نرمال‌شده (مرجع): «{norm}»\n\n"
             f"اصطلاحات واژه‌نامه:\n{'، '.join(terms)}")
+    log.info("normalize_query: %r", question[:80])
     try:
         data = _extract_json(chat([{"role": "system", "content": SYS},
                                    {"role": "user", "content": user}],
                                   max_tokens=500, temperature=0.0))
     except Exception as e:
+        log.warning("normalize_query failed, using deterministic fallback: %s: %s",
+                    type(e).__name__, e)
         data = {}                                    # graceful fallback below
 
     # enforce schema + merge with deterministic results

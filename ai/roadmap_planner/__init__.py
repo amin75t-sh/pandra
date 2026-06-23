@@ -16,7 +16,10 @@ Usage:
 """
 import re, json, sys
 from ai.rag_clients import chat
+from ai.logging_utils import get_logger, step
 import ai.textbook_pipeline as TB
+
+log = get_logger("ai.roadmap_planner")
 
 import os as _os
 GLOSSARY = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
@@ -97,13 +100,17 @@ def plan_roadmap(user_request: str, role="student",
     msgs = [{"role": "system", "content": SYS}, {"role": "user", "content": user}]
 
     data = None
-    for attempt in range(2):                       # one retry on parse failure
-        try:
-            data = _extract_json(chat(msgs, max_tokens=4000, temperature=0.3))
-            break
-        except Exception:
-            continue
+    with step("plan_roadmap", log, role=role, request=user_request[:80]):
+        for attempt in range(2):                   # one retry on parse failure
+            try:
+                data = _extract_json(chat(msgs, max_tokens=4000, temperature=0.3))
+                break
+            except Exception as e:
+                log.warning("plan_roadmap attempt %d failed: %s: %s",
+                            attempt + 1, type(e).__name__, e)
+                continue
     if data is None:                               # never crash / never emit empty
+        log.error("plan_roadmap: both attempts failed -> could_not_generate_roadmap")
         return {"type": "learning_roadmap", "user_request": user_request,
                 "error": "could_not_generate_roadmap", "nodes": [],
                 "next_action_label": "دوباره تلاش کنید"}

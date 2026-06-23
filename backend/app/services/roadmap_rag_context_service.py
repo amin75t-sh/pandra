@@ -23,10 +23,15 @@ class RoadmapRagContextService:
             self._store = get_store()
         return self._store
 
-    def _search(self, queries: List[str], where: Optional[dict], n_dense: int) -> Dict[str, dict]:
-        """Embed each query, union ANN candidates, dedup by chunk id."""
+    def _search(self, query_vecs: List[List[float]], where: Optional[dict], n_dense: int) -> Dict[str, dict]:
+        """Union ANN candidates from pre-embedded query vectors, dedup by chunk id.
+
+        Vectors are embedded once by the caller and reused across the filtered and
+        unfiltered passes (the queries don't change, only the `where` filter does),
+        so we never pay for the same embedding twice.
+        """
         pool: Dict[str, dict] = {}
-        for qv in embed_texts(queries):
+        for qv in query_vecs:
             for c in self.store.query(qv, k=n_dense, where=where):
                 pool[c["payload"]["id"]] = c
         return pool
@@ -56,9 +61,13 @@ class RoadmapRagContextService:
 
         wanted = set(content_types or [])
 
+        # Embed the queries ONCE; reuse the vectors for both the filtered and the
+        # unfiltered pass below (only the `where` filter differs between passes).
+        query_vecs = embed_texts(queries)
+
         def ranked_for(where_filter):
             # recall generously (cap*3) so the reranker has enough to choose from
-            pool = self._search(queries, where_filter, n_dense=max(cap * 3, 30))
+            pool = self._search(query_vecs, where_filter, n_dense=max(cap * 3, 30))
             cands = list(pool.values())
             if not cands:
                 return []
