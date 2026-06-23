@@ -21,43 +21,67 @@ import ai.textbook_pipeline as TB
 
 log = get_logger("ai.roadmap_planner")
 
-import os as _os
-GLOSSARY = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
-                         "output", "glossary.json")
+CONTENT_TYPES = ["main_text", "concept", "did_you_know", "self_test",
+                 "lets_think", "activity", "exercise", "equation",
+                 "table", "figure_caption"]
 
-def book_index():
-    """Truthful index from the book metadata (chapters only; no page invention)."""
+def book_index(selected_book=None, selected_grade=None, user_request=""):
+    """Multi-book index for the planner: every configured book plus a flat,
+    compact, cross-book chapter index. Page ranges/section titles/keywords are
+    real only (from config or actual chunk metadata); nothing is invented.
+
+    Stays backward-compatible: with a single configured book this collapses to
+    that one book, and the top-level book/grade/subject keys keep their old meaning
+    (now resolved against the selected book)."""
+    primary = TB.get_book_meta(book=selected_book, grade=selected_grade)
     return {
-        "book": TB.BOOK_META["book"],
-        "grade": TB.BOOK_META["grade"],
-        "subject": TB.BOOK_META["subject"],
-        "chapters": [{"chapter": str(n), "title": t} for n, t, *_ in TB.CHAPTERS],
-        "content_types": ["main_text", "concept", "did_you_know", "self_test",
-                          "lets_think", "activity", "exercise", "equation",
-                          "table", "figure_caption"],
+        # primary/selected book (backward-compatible top-level keys)
+        "book": primary.get("book"),
+        "grade": primary.get("grade"),
+        "subject": primary.get("subject"),
+        # multi-book additions
+        "available_subjects": TB.get_available_subjects(),
+        "books": [{k: b.get(k) for k in
+                   ("book_id", "book", "grade", "grade_label", "subject")}
+                  for b in TB.get_books_meta()],
+        "index": TB.get_book_index(focus_book=primary.get("book"),
+                                   focus_grade=primary.get("grade"),
+                                   query=user_request),
+        "content_types": CONTENT_TYPES,
     }
 
 def glossary_terms():
-    try:
-        return [g["fa"] for g in json.load(open(GLOSSARY, encoding="utf-8"))]
-    except FileNotFoundError:
-        return []
+    return TB.get_glossary_terms()
 
 SYS = """تو یک «طراح مسیر یادگیری» برای سامانه آموزشی فارسی هستی.
 وظیفه‌ات ساختن یک نقشه راه یادگیری قابل کلیک برای دانش‌آموز است.
 
+پایگاه دانش چندکتابی:
+- این سامانه می‌تواند چند کتاب شیمی از پایه‌های مختلف (دهم، یازدهم، دوازدهم) را در بر بگیرد، نه فقط یک کتاب.
+- مفاهیم شیمی عمداً در میان پایه‌ها و فصل‌ها پخش شده‌اند؛ یک مفهوم (مثل استوکیومتری یا ساختار لوویس)
+  ممکن است در چند کتاب و چند فصل ظاهر شود. این تکرارها را به‌هم وصل کن، نه اینکه هر فصل را جدا ببینی.
+- وقتی یک مفهوم در چند جا هست، رابطه‌شان را در همان مسیر روشن کن. نوع رابطه می‌تواند باشد:
+  پیش‌نیاز، ادامه، نسخه عمیق‌تر، کاربرد/مثال، یا مرور/تکرار.
+
 مهم:
 - درس را همین حالا کامل آموزش نده و توضیح بلند نده.
 - فقط یک نقشه راه ساختاریافته بساز که رابط کاربری به‌صورت مرحله‌های کلیک‌شدنی نشان دهد.
-- از متادیتای کتاب و فهرست داده‌شده استفاده کن.
-- شماره صفحه یا نام بخش را از خودت نساز مگر در متادیتا باشد.
-- اگر درخواست بر اساس فصل است، همه گره‌ها داخل همان فصل بمانند مگر پیش‌نیاز لازم باشد.
-- اگر درخواست بر اساس مفهوم/موضوع است، پیش‌نیازها را قبل از موضوع اصلی بیاور.
+- فقط از کتاب‌ها، پایه‌ها، فصل‌ها و اصطلاحاتی استفاده کن که در متادیتا/فهرست/واژه‌نامهٔ ورودی آمده‌اند.
+- کتاب، پایه، فصل، شماره صفحه یا نام بخش را از خودت نساز؛ اگر در ورودی نباشد به آن ارجاع نده.
+- اگر درخواست بر اساس فصل است، گره‌های اصلی داخل همان فصل بمانند، اما اگر پیش‌نیاز یا ادامهٔ مفهوم در
+  کتاب/پایهٔ دیگری وجود دارد، یک گره برای آن پیوند بین‌کتابی بگذار.
+- اگر درخواست بر اساس مفهوم/موضوع است، پیش‌نیازها را قبل از موضوع اصلی بیاور و هر جا مفهوم در کتاب دیگری
+  هم ادامه پیدا می‌کند، یک گره پیوند بین‌کتابی اضافه کن.
+- برای هر گره، با فیلدهای filters (به‌ویژه book، grade، chapter) مشخص کن آن گره از کدام کتاب/پایه/فصل
+  باید بازیابی شود؛ گره‌های پیوند بین‌کتابی filters متفاوت (کتاب/پایهٔ دیگر) دارند.
+- پیوند بین‌کتابی را در description و learning_goal با زبان ساده توضیح بده (مثلاً «این همان مفهومِ … در پایهٔ
+  دهم است که اینجا عمیق‌تر می‌شود») و در prerequisites نام گره یا مفهومِ پیش‌نیاز را بیاور.
 - برای آمادگی امتحان: خلاصه، اشتباه‌های رایج، مثال و تمرین را در اولویت بگذار.
-- برای «از صفر / هیچی بلد نیستم»: level=beginner و از پایه شروع کن.
+- برای «از صفر / هیچی بلد نیستم»: level=beginner و از پایه (حتی کتاب پایهٔ پایین‌تر اگر در ورودی هست) شروع کن.
 - تعداد گره‌ها بین ۴ تا ۸ باشد. همه فیلدهای قابل‌نمایش فارسی باشند.
 - هر گره باید مستقلاً از کتاب قابل بازیابی باشد و retrieval_query و retrieval_queries داشته باشد.
-- مسیر منطقی: پیش‌نیاز → مفهوم اصلی → مثال → تمرین → مرور/ایست بازرسی.
+- مسیر یادگیری مفهوم را ترجیح بده:
+  پیش‌نیاز → مفهوم اصلی → مثال حل‌شده → تمرین → پیوند بین‌کتابی (همان مفهوم در کتاب/پایهٔ دیگر) → مرور.
 - لحن: دوستانه، ساده، روشن، انگیزه‌بخش، نه بچگانه.
 
 فقط JSON معتبر مطابق دقیقاً همین اسکیمای خروجی بده. هیچ متن یا markdown خارج از JSON نیاور."""
@@ -85,14 +109,17 @@ def _extract_json(s: str) -> dict:
 
 def plan_roadmap(user_request: str, role="student",
                  selected_book=None, selected_grade=None) -> dict:
-    idx = book_index()
+    idx = book_index(selected_book=selected_book, selected_grade=selected_grade,
+                     user_request=user_request)
     payload = {
         "user_request": user_request,
         "role": role,
         "selected_book": selected_book or idx["book"],
         "selected_grade": selected_grade or idx["grade"],
-        "available_subjects": [idx["subject"]],
-        "book_index": idx,
+        "available_subjects": idx["available_subjects"],
+        "available_books": idx["books"],
+        "book_index": idx["index"],
+        "content_types": idx["content_types"],
         "glossary_terms": glossary_terms(),
     }
     user = (SCHEMA_HINT + "\n\nورودی:\n" +

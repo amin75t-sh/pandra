@@ -12,7 +12,8 @@ from typing import List, Dict, Optional
 # anchor the chroma dir to ai/output so it resolves regardless of cwd
 _AI_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PERSIST_DIR = os.path.join(_AI_DIR, "output", "chroma_db")
-COLLECTION = "shimi3"
+# grade-agnostic collection: holds all chemistry books (was "shimi3", single-book)
+COLLECTION = "chemistry_books"
 
 class ChromaStore:
     def __init__(self, persist_dir=PERSIST_DIR, collection=COLLECTION):

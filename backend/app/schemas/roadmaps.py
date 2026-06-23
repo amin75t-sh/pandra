@@ -70,6 +70,7 @@ class LessonStep(BaseModel):
 
 class LessonSource(BaseModel):
     book: Optional[str] = None
+    grade: Optional[str] = None        # needed to distinguish cross-book sources
     chapter: Optional[str] = None
     section_title: Optional[str] = None
     page_start: Optional[int] = None

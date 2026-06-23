@@ -17,8 +17,10 @@ The implementation now lives in one folder (package) per module:
 This module just re-exports them so existing imports keep working
 (e.g. `import textbook_pipeline as TB; TB.detect_columns(...)`).
 """
-from ai.config import (BOOK_META, CHAPTERS, RTL_MAIN_ON_RIGHT, CALLOUT_HEADINGS,
-                    TARGET_MIN, TARGET_MAX, HARD_MAX, SMALL_TYPES)
+from ai.config import (BOOK_META, BOOKS_META, CHAPTERS, RTL_MAIN_ON_RIGHT,
+                    CALLOUT_HEADINGS, TARGET_MIN, TARGET_MAX, HARD_MAX, SMALL_TYPES,
+                    BOOKS_DIR, get_books_meta, get_book_meta, get_available_subjects,
+                    get_book_index, get_glossary_terms, book_pdf_path)
 from ai.persian_text import normalize_persian_text, fix_rtl_line
 from ai.equations import (detect_equation_lines, is_formula_dense,
                        repair_chemical_equation)
@@ -31,8 +33,10 @@ from ai.qa import validate_chunks
 from ai.io_utils import write_jsonl
 
 __all__ = [
-    "BOOK_META", "CHAPTERS", "RTL_MAIN_ON_RIGHT", "CALLOUT_HEADINGS",
+    "BOOK_META", "BOOKS_META", "CHAPTERS", "RTL_MAIN_ON_RIGHT", "CALLOUT_HEADINGS",
     "TARGET_MIN", "TARGET_MAX", "HARD_MAX", "SMALL_TYPES",
+    "BOOKS_DIR", "get_books_meta", "get_book_meta", "get_available_subjects",
+    "get_book_index", "get_glossary_terms", "book_pdf_path",
     "normalize_persian_text", "fix_rtl_line",
     "detect_equation_lines", "is_formula_dense", "repair_chemical_equation",
     "Block", "extract_words_with_bboxes", "group_words_into_lines",

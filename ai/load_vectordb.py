@@ -6,10 +6,11 @@
   python3 load_vectordb.py --check    # report what is / isn't in the DB (no writes)
   python3 load_vectordb.py --force    # re-upsert everything (overwrite)
 """
-import sys, json
+import sys, json, os
 from ai.vector_store import get_store
 
-EMB = "output/embeddings_ready.jsonl"
+EMB = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                   "output", "embeddings_ready.jsonl")
 
 def main():
     args = sys.argv[1:]

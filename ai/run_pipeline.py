@@ -1,17 +1,32 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Driver: process pages -> blocks -> records -> output files + QA report."""
-import sys, json, re, os
+"""Driver: process pages -> blocks -> records -> output files + QA report.
+
+Multi-book aware. Each configured book in ai/books/ is extracted into its own
+folder, and a combined chunks_clean.jsonl is written for embedding.
+
+Output layout:
+  output/books/<book_id>/chunks_clean.jsonl    per-book chunks
+  output/books/<book_id>/extraction_report.*   per-book QA
+  output/chunks_clean.jsonl                     COMBINED (all books) -> embeddings
+
+Usage:
+  python3 run_pipeline.py all                 # all books, all pages (+ combine)
+  python3 run_pipeline.py --book shimi_10 all # one book, all pages
+  python3 run_pipeline.py sample              # primary book, quick 8-page test
+  python3 run_pipeline.py 11 12 13            # primary book, specific pages
+"""
+import sys, json, os
 import pdfplumber
 import ai.textbook_pipeline as TB
 
-PDF = TB.BOOK_META["source_file"]
-PRINTED_OFFSET = 9   # pdf 1-based page N  ->  printed page (N - OFFSET); estimate
-OUTPUT_DIR = "output"          # all chunk/report files are written here
-def out(name): return os.path.join(OUTPUT_DIR, name)
+OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
+BOOKS_OUT = os.path.join(OUTPUT_DIR, "books")
+COMBINED = os.path.join(OUTPUT_DIR, "chunks_clean.jsonl")
 
-def process_page(page, page1: int):
-    """Return (records, page_diag) for one PDF page."""
+
+def process_page(page, page1, book_meta, chapters, printed_offset):
+    """Return (records, page_diag) for one PDF page of a given book."""
     words = TB.extract_words_with_bboxes(page)
     if not words:
         return [], {"page": page1, "multicolumn": False, "needs_vision": False,
@@ -30,16 +45,13 @@ def process_page(page, page1: int):
         n_formula = sum(1 for m in meta if m["kind"] == "formula")
         is_sidebar = b.column_id != "main"
         typ = TB.classify_block_type(text, is_sidebar, has_eq)
-        # a block dominated by formula-dense (operator-less) lines is a table
         if typ in ("main_text", "sidebar") and n_formula >= 2:
             typ = "table"
         eq_text = "\n".join(l for l, m in zip(text.split("\n"), meta)
                             if m["kind"] == "equation") or None
-        block_units.append({
-            "block": b, "text": text, "type": typ, "conf": conf,
-            "needs_vision": needs_vision, "reasons": reasons,
-            "eq_text": eq_text, "page1": page1,
-        })
+        block_units.append({"block": b, "text": text, "type": typ, "conf": conf,
+                            "needs_vision": needs_vision, "reasons": reasons,
+                            "eq_text": eq_text, "page1": page1})
 
     chunked = TB.create_educational_chunks(block_units)
     records = []
@@ -47,99 +59,114 @@ def process_page(page, page1: int):
         records.append(TB.build_record(
             bu["text"], bu.get("eq_text"), bu["block"], bu["page1"],
             bu["type"], bu["conf"], bu["needs_vision"], bu["reasons"],
-            PRINTED_OFFSET, seq))
+            printed_offset, seq, book_meta=book_meta, chapters=chapters))
     diag = {"page": page1, "multicolumn": is_multi, "needs_vision": needs_vision,
             "reasons": reasons, "blocks": len(blocks)}
     return records, diag
 
-def run(pdf_pages_0based, out_prefix="chunks_clean"):
-    os.makedirs(OUTPUT_DIR, exist_ok=True)   # create the output folder
-    pdf = pdfplumber.open(PDF)
+
+def run_book(book_meta, pages_0based=None):
+    """Extract one book. Returns (records, qa). Writes per-book output files.
+    Reports honestly and returns ([], err) if the PDF is missing/unreadable."""
+    pdf_path = TB.book_pdf_path(book_meta)
+    bid = book_meta["book_id"]
+    out_dir = os.path.join(BOOKS_OUT, bid)
+    os.makedirs(out_dir, exist_ok=True)
+    if not os.path.exists(pdf_path):
+        return [], {"book_id": bid, "error": f"pdf not found: {pdf_path}"}
+    chapters = book_meta.get("chapters") or []
+    offset = book_meta.get("printed_offset")
+    try:
+        pdf = pdfplumber.open(pdf_path)
+    except Exception as e:
+        return [], {"book_id": bid, "error": f"open failed: {type(e).__name__}: {e}"}
+
+    idxs = pages_0based if pages_0based is not None else range(len(pdf.pages))
     all_records, diags = [], []
-    for idx in pdf_pages_0based:
-        recs, diag = process_page(pdf.pages[idx], idx + 1)
+    for idx in idxs:
+        try:
+            recs, diag = process_page(pdf.pages[idx], idx + 1, book_meta, chapters, offset)
+        except Exception as e:                 # never let one bad page kill the book
+            recs, diag = [], {"page": idx + 1, "multicolumn": False,
+                              "needs_vision": True, "reasons": [f"page_error:{e}"],
+                              "blocks": 0}
         all_records.extend(recs)
         diags.append(diag)
     pdf.close()
 
-    TB.write_jsonl(out(f"{out_prefix}.jsonl"), all_records)
+    TB.write_jsonl(os.path.join(out_dir, "chunks_clean.jsonl"), all_records)
     qa = TB.validate_chunks(all_records)
+    qa["book_id"] = bid
+    qa["book"] = book_meta["book"]
+    qa["grade"] = book_meta["grade"]
+    qa["source_pdf"] = os.path.basename(pdf_path)
     qa["total_pages_processed"] = len(diags)
-    qa["multicolumn_pages"] = [d["page"] for d in diags if d["multicolumn"]]
+    qa["multicolumn_pages"] = [d["page"] for d in diags if d.get("multicolumn")]
     qa["hard_pages"] = [{"page": d["page"], "reasons": d["reasons"]}
-                        for d in diags if d["needs_vision"]]
-    with open(out("extraction_report.json"), "w", encoding="utf-8") as f:
+                        for d in diags if d.get("needs_vision")]
+    qa["chapters_known"] = bool(chapters)
+    with open(os.path.join(out_dir, "extraction_report.json"), "w", encoding="utf-8") as f:
         json.dump(qa, f, ensure_ascii=False, indent=2)
+    return all_records, qa
 
-    # hard_pages.json
-    hard = [{"page": d["page"], "reasons": d["reasons"],
-             "render_hint": "send page image to vision LLM"}
-            for d in diags if d["needs_vision"]]
-    with open(out("hard_pages.json"), "w", encoding="utf-8") as f:
-        json.dump(hard, f, ensure_ascii=False, indent=2)
 
-    # markdown report
-    write_md_report(qa, diags)
-    # sample_review.jsonl : up to 20 diverse chunks
-    write_sample_review(all_records)
-    return all_records, qa, diags
+def combine_books():
+    """Concatenate every per-book chunks_clean.jsonl into the combined file."""
+    total = 0
+    with open(COMBINED, "w", encoding="utf-8") as out:
+        for b in TB.get_books_meta():
+            p = os.path.join(BOOKS_OUT, b["book_id"], "chunks_clean.jsonl")
+            if not os.path.exists(p):
+                continue
+            for line in open(p, encoding="utf-8"):
+                if line.strip():
+                    out.write(line if line.endswith("\n") else line + "\n")
+                    total += 1
+    return total
 
-def write_md_report(qa, diags):
-    lines = ["# Extraction Report\n",
-             f"- Pages processed: **{qa['total_pages_processed']}**",
-             f"- Chunks produced: **{qa['total_chunks']}**",
-             f"- Avg chunk length: **{qa['avg_chunk_length']}** chars",
-             f"- Equation blocks: **{qa['equation_blocks']}**",
-             f"- Table blocks: **{qa['table_blocks']}**",
-             f"- Multi-column pages: **{len(qa['multicolumn_pages'])}** "
-             f"{qa['multicolumn_pages']}",
-             f"- Pages needing vision: **{len(qa['hard_pages'])}**",
-             f"- Sidebar/secondary-column chunks: **{qa['multicolumn_chunks']}**",
-             f"- Warnings: **{qa['n_warnings']}**\n",
-             "## Chunks by type\n"]
-    for t, c in sorted(qa["chunks_by_type"].items(), key=lambda x: -x[1]):
-        lines.append(f"- `{t}`: {c}")
-    lines.append("\n## Hard pages (vision queue)\n")
-    for h in qa["hard_pages"]:
-        lines.append(f"- p{h['page']}: {', '.join(h['reasons'])}")
-    lines.append("\n## Sample warnings\n")
-    for w in qa["warnings"][:15]:
-        lines.append(f"- {w}")
-    with open(out("extraction_report.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines))
 
-def write_sample_review(records):
-    want = ["main_text", "sidebar", "did_you_know", "self_test", "lets_think",
-            "activity", "exercise", "equation", "table", "figure_caption"]
-    picked, seen = [], {}
-    for r in records:
-        seen.setdefault(r["type"], [])
-        if len(seen[r["type"]]) < 3:
-            seen[r["type"]].append(r)
-    # round-robin to reach ~20, prioritizing the requested mix
-    for t in want:
-        for r in seen.get(t, []):
-            if len(picked) < 20:
-                picked.append(r)
-    for r in records:
-        if len(picked) >= 20: break
-        if r not in picked: picked.append(r)
-    TB.write_jsonl(out("sample_review.jsonl"), picked[:20])
+def _primary():
+    return TB.get_book_meta()
 
-def _page_count():
-    pdf = pdfplumber.open(PDF); n = len(pdf.pages); pdf.close(); return n
 
 if __name__ == "__main__":
-    mode = sys.argv[1] if len(sys.argv) > 1 else "sample"
-    if mode == "sample":
-        pages = list(range(10, 18))           # quick 8-page test
-    elif mode == "all":
-        pages = list(range(_page_count()))    # whole book (all 136 pages)
-    elif mode == "chapter1":
-        pages = list(range(9, 36))            # chapter 1 content
+    os.makedirs(BOOKS_OUT, exist_ok=True)
+    args = sys.argv[1:]
+    only_book = None
+    if "--book" in args:
+        i = args.index("--book"); only_book = args[i + 1]; del args[i:i + 2]
+    mode = args[0] if args else "sample"
+
+    if mode == "all":
+        books = ([TB.get_book_meta(book_id=only_book)] if only_book
+                 else TB.get_books_meta())
+        summary = []
+        for bm in books:
+            recs, qa = run_book(bm)            # full book
+            if qa.get("error"):
+                print(f"[{bm['book_id']}] FAILED: {qa['error']}")
+                summary.append((bm["book_id"], 0, qa["error"]))
+            else:
+                print(f"[{bm['book_id']}] pages={qa['total_pages_processed']} "
+                      f"chunks={qa['total_chunks']} hard={len(qa['hard_pages'])} "
+                      f"chapters_known={qa['chapters_known']}")
+                summary.append((bm["book_id"], qa["total_chunks"], None))
+        total = combine_books()
+        print(f"\ncombined -> {COMBINED}  ({total} chunks)")
+        for bid, n, err in summary:
+            print(f"  {bid}: {n} chunks" + (f"  ERROR: {err}" if err else ""))
     else:
-        pages = [int(x) - 1 for x in sys.argv[1:]]
-    recs, qa, diags = run(pages)
-    print(f"pages={qa['total_pages_processed']} chunks={qa['total_chunks']} "
-          f"multicol={len(qa['multicolumn_pages'])} hard={len(qa['hard_pages'])} "
-          f"warnings={qa['n_warnings']}")
+        bm = TB.get_book_meta(book_id=only_book) if only_book else _primary()
+        if mode == "sample":
+            pages = list(range(10, 18))
+        elif mode == "chapter1":
+            pages = list(range(9, 36))
+        else:
+            pages = [int(x) - 1 for x in args]
+        recs, qa = run_book(bm, pages)
+        if qa.get("error"):
+            print(f"[{bm['book_id']}] FAILED: {qa['error']}")
+        else:
+            combine_books()
+            print(f"[{bm['book_id']}] pages={qa['total_pages_processed']} "
+                  f"chunks={qa['total_chunks']} hard={len(qa['hard_pages'])}")

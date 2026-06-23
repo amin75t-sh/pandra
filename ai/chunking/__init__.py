@@ -9,25 +9,41 @@ from ai.persian_text import normalize_persian_text
 
 _NOW = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-def _chapter_for(pdf_page_1based: int, printed_offset: int) -> Tuple[str, str]:
+def _chapter_for(pdf_page_1based: int, printed_offset, chapters) -> Tuple[str, str]:
+    """Map a pdf page to (chapter, title). When the book has no verified chapter
+    map (chapters empty or offset unknown) we report "unknown" rather than guess."""
+    if not chapters or printed_offset is None:
+        return "unknown", ""
     printed = pdf_page_1based - printed_offset
-    for num, title, lo, hi in CHAPTERS:
-        if lo <= printed <= hi:
-            return str(num), title
+    for ch in chapters:
+        if ch["page_start"] <= printed <= ch["page_end"]:
+            return str(ch["chapter"]), ch.get("title", "")
     return "front_matter", ""
 
 def build_record(text: str, eq_text: Optional[str], block, page1: int,
                  typ: str, conf: float, needs_vision: bool, reasons: List[str],
-                 printed_offset: int, seq: int) -> dict:
-    chapter, ctitle = _chapter_for(page1, printed_offset)
+                 printed_offset: int, seq: int,
+                 book_meta: Optional[dict] = None,
+                 chapters: Optional[list] = None) -> dict:
+    """Build one chunk record. `book_meta`/`chapters` make this multi-book; when
+    omitted they default to the primary BOOK_META (backward compatible)."""
+    bm = book_meta or BOOK_META
+    # default chapters: the configured shimi-3 CHAPTERS for the primary book, else none
+    if chapters is None:
+        chapters = ([{"chapter": str(n), "title": t, "page_start": lo, "page_end": hi}
+                     for n, t, lo, hi in CHAPTERS]
+                    if bm.get("book_id") == BOOK_META.get("book_id") else [])
+    prefix = bm.get("chunk_id_prefix", "ch")
+    chapter, ctitle = _chapter_for(page1, printed_offset, chapters)
     norm = normalize_persian_text(text)
-    raw_id = f"{BOOK_META['source_file']}|p{page1}|{block.column_id}|{seq}|{norm[:30]}"
+    raw_id = f"{bm['source_file']}|p{page1}|{block.column_id}|{seq}|{norm[:30]}"
     cid = hashlib.md5(raw_id.encode("utf-8")).hexdigest()[:16]
     rec = {
-        "id": f"sh3-{cid}",
-        "book": BOOK_META["book"],
-        "grade": BOOK_META["grade"],
-        "subject": BOOK_META["subject"],
+        "id": f"{prefix}-{cid}",                # unique + traceable across books
+        "book_id": bm.get("book_id", ""),
+        "book": bm["book"],
+        "grade": bm["grade"],
+        "subject": bm["subject"],
         "chapter": chapter,
         "chapter_title": ctitle,
         "lesson": "",
@@ -46,7 +62,7 @@ def build_record(text: str, eq_text: Optional[str], block, page1: int,
         "extraction_confidence": round(conf, 3),
         "needs_vision": needs_vision,
         "hard_page_reason": reasons,
-        "source_file": BOOK_META["source_file"],
+        "source_file": bm["source_file"],
         "created_at": _NOW,
     }
     if eq_text:

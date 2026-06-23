@@ -36,6 +36,21 @@ class RoadmapRagContextService:
                 pool[c["payload"]["id"]] = c
         return pool
 
+    @staticmethod
+    def _build_where(subject=None, book=None, grade=None, chapter=None) -> Optional[dict]:
+        """Compose a Chroma metadata filter from whichever fields are present.
+        Single condition -> plain dict; multiple -> $and (Chroma requirement)."""
+        conds = {}
+        for key, val in (("subject", subject), ("book", book),
+                         ("grade", grade), ("chapter", chapter)):
+            if val not in (None, ""):
+                conds[key] = str(val)
+        if not conds:
+            return None
+        if len(conds) == 1:
+            return conds
+        return {"$and": [{k: v} for k, v in conds.items()]}
+
     def retrieve(self, rag_task: Dict[str, Any], content_types: Optional[List[str]] = None,
                  top_k: Optional[int] = None) -> Dict[str, Any]:
         # `cap` is the upper bound; the actual count is chosen dynamically by score.
@@ -47,11 +62,21 @@ class RoadmapRagContextService:
         rerank_q = rag_task.get("retrieval_query") or queries[0]
         filters = rag_task.get("filters") or {}
 
-        # Build a chapter filter when present (most reliable metadata in this corpus).
-        where = None
+        # ---- mode selection -------------------------------------------------
+        # STRICT  : the node pins a specific book/grade/chapter -> filter to it.
+        # CONCEPT-WIDE: book/grade/chapter are unset -> search the whole subject
+        #               (same concept across all books), never mixing subjects.
+        subject = filters.get("subject")
+        book = filters.get("book")
+        grade = filters.get("grade")
         chapter = filters.get("chapter")
-        if chapter not in (None, ""):
-            where = {"chapter": str(chapter)}
+        narrowing = any(v not in (None, "") for v in (book, grade, chapter))
+        mode = "strict" if narrowing else "concept_wide"
+
+        # primary filter for this pass
+        strict_where = self._build_where(subject, book, grade, chapter)
+        # broadening target keeps the subject (so we never bleed into other subjects)
+        subject_where = self._build_where(subject=subject)
 
         method = "vector(bge-m3)"
         if settings.ROADMAP_ENABLE_RERANKER:
@@ -61,8 +86,8 @@ class RoadmapRagContextService:
 
         wanted = set(content_types or [])
 
-        # Embed the queries ONCE; reuse the vectors for both the filtered and the
-        # unfiltered pass below (only the `where` filter differs between passes).
+        # Embed the queries ONCE; reuse the vectors for every pass below
+        # (only the `where` filter differs between passes).
         query_vecs = embed_texts(queries)
 
         def ranked_for(where_filter):
@@ -82,17 +107,19 @@ class RoadmapRagContextService:
                                               else 0.0), reverse=True)
             return scored                          # full sorted list (no fixed cut)
 
-        scored = ranked_for(where)
-        # The planner's chapter guess can be wrong for this book. If a filtered search
-        # is empty or weak, retry UNFILTERED and keep whichever has the stronger top hit.
-        if where is not None:
+        scored = ranked_for(strict_where)
+        # In strict mode the planner's book/grade/chapter guess can be wrong or the
+        # concept may simply live in another book. If the strict pass is empty/weak,
+        # broaden to the whole SUBJECT (concept-wide) and keep the stronger result.
+        if narrowing:
             top_f = scored[0][1] if scored else 0.0
-            if top_f < 0.5:
-                unfiltered = ranked_for(None)
-                top_u = unfiltered[0][1] if unfiltered else 0.0
+            if top_f < 0.5 and subject_where != strict_where:
+                broadened = ranked_for(subject_where)
+                top_u = broadened[0][1] if broadened else 0.0
                 if top_u > top_f:
-                    scored = unfiltered
-                    filters = {**filters, "_chapter_filter_relaxed": True}
+                    scored = broadened
+                    mode = "concept_wide"
+                    filters = {**filters, "_filter_relaxed": True}
 
         # ---- DYNAMIC-K selection: keep all chunks above the relevance threshold,
         # bounded by [min_k, cap]. So 15 strong chunks -> 15 kept; 1 strong -> at
@@ -122,7 +149,7 @@ class RoadmapRagContextService:
             "retrieval_status": self._status(chunks),
             "retrieval_method": method,
             "queries_used": queries,
-            "filters_used": filters,
+            "filters_used": {**filters, "_mode": mode},
             "chunks": chunks,
         }
 

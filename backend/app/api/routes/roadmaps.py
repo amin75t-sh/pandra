@@ -18,6 +18,8 @@ from backend.app.schemas.roadmaps import (
     RoadmapResponse, RoadmapNodeResponse, RoadmapListItem, LessonResponse,
     RagContextResponse, DetectedScope)
 
+from ai.roadmap_planner import book_index as planner_book_index
+
 log = logging.getLogger("roadmaps")
 router = APIRouter(prefix="/api/roadmaps", tags=["roadmaps"])
 
@@ -53,6 +55,23 @@ def _lesson_resp(saved) -> LessonResponse:
         context_status=saved.context_status, grounding_status=saved.grounding_status,
         rag_context_request=saved.rag_context_request,
         suggested_retrieval_queries=saved.suggested_retrieval_queries or [])
+
+# ---- 0. debug: inspect the multi-book index (admin/debug) -------------------
+@router.get("/debug/book-index")
+def debug_book_index(selected_book: str | None = None, selected_grade: str | None = None,
+                     user_request: str = ""):
+    """What the planner sees: configured books + the flat cross-book chapter index.
+    Read-only; exposes only real config/chunk metadata (no invented structure)."""
+    idx = planner_book_index(selected_book=selected_book,
+                             selected_grade=selected_grade, user_request=user_request)
+    entries = idx["index"]
+    return {
+        "books_count": len(idx["books"]),
+        "entries_count": len(entries),
+        "available_subjects": idx["available_subjects"],
+        "books": idx["books"],
+        "sample_entries": entries[:10],
+    }
 
 # ---- 1. generate roadmap ----------------------------------------------------
 @router.post("/generate", response_model=RoadmapResponse)

@@ -19,8 +19,9 @@ import json, os
 from typing import List
 from ai.rag_clients import embed_texts        # real BGE-M3 (1024-dim) via EMBED_URL in .env
 
-IN = "output/chunks_clean.jsonl"
-OUT = "output/embeddings_ready.jsonl"
+_AI_DIR = os.path.dirname(os.path.abspath(__file__))
+IN = os.path.join(_AI_DIR, "output", "chunks_clean.jsonl")
+OUT = os.path.join(_AI_DIR, "output", "embeddings_ready.jsonl")
 
 def load_existing_ids(path: str) -> set:
     if not os.path.exists(path):
@@ -40,7 +41,7 @@ def main():
                 "id": r["id"],
                 "vector": v,
                 "payload": {k: r[k] for k in (
-                    "book", "grade", "subject", "chapter", "chapter_title",
+                    "book_id", "book", "grade", "subject", "chapter", "chapter_title",
                     "section_title", "page_start", "page_end", "type",
                     "normalized_text", "extraction_method", "extraction_confidence",
                     "needs_vision", "source_file") if k in r},

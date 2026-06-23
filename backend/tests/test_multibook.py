@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Multi-book wiring tests: config registry, planner index, query normalizer terms,
+strict vs concept-wide RAG retrieval, cross-book lesson grounding, insufficient
+context, and the debug book-index endpoint. No network (embed/rerank are faked).
+"""
+import pytest
+from fastapi.testclient import TestClient
+
+import ai.config as C
+from ai.roadmap_planner import book_index as planner_book_index
+import ai.query_normalizer as QN
+import backend.app.services.roadmap_rag_context_service as rag_mod
+from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+from backend.app.schemas.roadmaps import LessonOutput, LessonSource
+from backend.app.validation import validate_sources_against_rag_context
+from backend.app.main import app
+
+client = TestClient(app)
+CONFIGURED_IDS = {"shimi_10", "shimi_11", "shimi_12"}
+
+
+# ===========================================================================
+# A. Single-book backward compatibility
+# ===========================================================================
+def test_single_book_compat_wraps_book_meta(monkeypatch):
+    monkeypatch.setattr(C, "BOOKS_META", [])          # simulate single-book setup
+    books = C.get_books_meta()
+    assert len(books) == 1
+    assert books[0]["book"] == C.BOOK_META["book"]
+    # planner index still exposes the old top-level keys
+    idx = planner_book_index()
+    assert idx["book"] == C.BOOK_META["book"]
+    assert idx["grade"] == C.BOOK_META["grade"]
+    assert idx["subject"] == C.BOOK_META["subject"]
+    assert len(idx["books"]) == 1
+
+
+# ===========================================================================
+# B. Multi-book config
+# ===========================================================================
+def test_get_books_meta_returns_all_books():
+    ids = {b["book_id"] for b in C.get_books_meta()}
+    assert ids == CONFIGURED_IDS
+
+def test_get_book_meta_lookup_variants():
+    assert C.get_book_meta(book_id="shimi_11")["grade"] == "11"
+    assert C.get_book_meta(book="شیمی ۳")["book_id"] == "shimi_12"
+    assert C.get_book_meta(grade="10")["book_id"] == "shimi_10"
+    # default falls back to the primary configured book
+    assert C.get_book_meta()["book_id"] == C.BOOK_META["book_id"]
+
+def test_get_book_index_includes_all_books():
+    idx = C.get_book_index()
+    seen = {e["book_id"] for e in idx}
+    assert CONFIGURED_IDS.issubset(seen)
+
+
+# ===========================================================================
+# C. Planner input — no fabricated books/grades/chapters
+# ===========================================================================
+def test_planner_index_has_no_fake_books_or_grades():
+    idx = planner_book_index(selected_book="شیمی ۳", selected_grade="12",
+                             user_request="استوکیومتری")
+    valid_grades = {b["grade"] for b in C.get_books_meta()}
+    valid_books = {b["book"] for b in C.get_books_meta()}
+    for e in idx["index"]:
+        assert e["book_id"] in CONFIGURED_IDS
+        assert e["book"] in valid_books
+        assert str(e["grade"]) in valid_grades
+    # focus book is ranked first
+    assert idx["index"][0]["book"] == "شیمی ۳"
+
+def test_planner_index_pages_only_real_or_null():
+    """Not-yet-extracted books must not carry invented page ranges."""
+    idx = C.get_book_index()
+    for e in idx:
+        if not e["indexed"]:
+            assert e["page_start"] is None and e["page_end"] is None
+            assert e["keywords"] == []
+
+
+# ===========================================================================
+# D. Query normalizer — receives glossary terms from config, no invention
+# ===========================================================================
+def test_query_normalizer_feeds_glossary_terms(monkeypatch):
+    captured = {}
+    def fake_chat(messages, max_tokens=500, temperature=0.0):
+        captured["user"] = messages[-1]["content"]
+        return '{"retrieval_queries": ["اسید"], "confidence": 0.9}'
+    monkeypatch.setattr(QN, "chat", fake_chat)
+    terms = C.get_glossary_terms()
+    assert terms, "expected a non-empty glossary"
+    out = QN.normalize_query("اسید چیست")
+    # the real glossary terms were handed to the model
+    assert terms[0] in captured["user"]
+    # deterministic merge always includes the basics, deduped, nothing invented
+    assert out["retrieval_queries"][0]  # non-empty
+    assert "اسید چیست" in out["retrieval_queries"]
+    assert len(out["retrieval_queries"]) == len(set(out["retrieval_queries"]))
+
+
+# ===========================================================================
+# E. RAG retrieval — strict vs concept-wide
+# ===========================================================================
+def _flatten_where(where):
+    if not where:
+        return {}
+    if "$and" in where:
+        out = {}
+        for c in where["$and"]:
+            out.update(c)
+        return out
+    return dict(where)
+
+class FakeStore:
+    def __init__(self, chunks):
+        self.chunks = chunks
+        self.wheres = []
+    def query(self, vector, k=20, where=None):
+        self.wheres.append(_flatten_where(where))
+        conds = _flatten_where(where)
+        out = []
+        for ch in self.chunks:
+            if all(str(ch.get(f)) == str(v) for f, v in conds.items()):
+                out.append({"payload": {**ch, "normalized_text": ch["text"],
+                                        "id": ch["id"]}, "score": 0.8})
+        return out[:k]
+
+def _make_chunk(cid, book, grade, chapter, text, subject="شیمی"):
+    return {"id": cid, "book": book, "grade": grade, "subject": subject,
+            "chapter": chapter, "lesson": "", "section_title": text[:10],
+            "page_start": 1, "page_end": 1, "type": "concept", "text": text}
+
+@pytest.fixture
+def fake_embed_rerank(monkeypatch):
+    monkeypatch.setattr(rag_mod, "embed_texts", lambda texts, batch=32: [[0.0]] * len(texts))
+    # default: high score so no broadening; score irrelevant of content
+    def rk(query, docs):
+        return [{"index": i, "score": 0.9 - i * 0.01} for i in range(len(docs))]
+    monkeypatch.setattr(rag_mod, "rerank", rk)
+    return monkeypatch
+
+def test_strict_mode_filters_to_one_book(fake_embed_rerank):
+    chunks = [_make_chunk("a1", "شیمی ۳", "12", "1", "محتوای کتاب دوازدهم"),
+              _make_chunk("b1", "شیمی ۱", "10", "1", "محتوای کتاب دهم")]
+    store = FakeStore(chunks)
+    svc = RoadmapRagContextService(store=store)
+    rc = svc.retrieve({"retrieval_query": "اسید", "retrieval_queries": ["اسید"],
+                       "filters": {"subject": "شیمی", "book": "شیمی ۳",
+                                   "grade": "12", "chapter": "1"}})
+    assert rc["filters_used"]["_mode"] == "strict"
+    books = {c["book"] for c in rc["chunks"]}
+    assert books == {"شیمی ۳"}                       # only the pinned book
+    # the strict where carried book+grade+chapter+subject
+    first_where = store.wheres[0]
+    assert first_where.get("book") == "شیمی ۳"
+    assert first_where.get("grade") == "12"
+    assert first_where.get("chapter") == "1"
+
+def test_concept_wide_mode_searches_across_books(fake_embed_rerank):
+    chunks = [_make_chunk("a1", "شیمی ۳", "12", "1", "استوکیومتری دوازدهم"),
+              _make_chunk("b1", "شیمی ۱", "10", "1", "مول و جرم مولی دهم")]
+    store = FakeStore(chunks)
+    svc = RoadmapRagContextService(store=store)
+    rc = svc.retrieve({"retrieval_query": "استوکیومتری",
+                       "retrieval_queries": ["استوکیومتری"],
+                       "filters": {"subject": "شیمی", "book": None,
+                                   "grade": None, "chapter": None}})
+    assert rc["filters_used"]["_mode"] == "concept_wide"
+    books = {c["book"] for c in rc["chunks"]}
+    assert books == {"شیمی ۳", "شیمی ۱"}             # cross-book
+    # never mixes subjects: the where keeps subject
+    assert store.wheres[0] == {"subject": "شیمی"}
+    # every chunk carries book + grade metadata
+    for c in rc["chunks"]:
+        assert c["book"] and c["grade"]
+
+def test_strict_weak_broadens_to_subject(monkeypatch):
+    monkeypatch.setattr(rag_mod, "embed_texts", lambda texts, batch=32: [[0.0]] * len(texts))
+    # book ۳ weak (<0.5), book ۱ strong -> broadening should flip to concept_wide
+    def rk(query, docs):
+        return sorted(
+            [{"index": i, "score": (0.9 if "PREREQ" in d else 0.4)}
+             for i, d in enumerate(docs)],
+            key=lambda r: r["score"], reverse=True)
+    monkeypatch.setattr(rag_mod, "rerank", rk)
+    chunks = [_make_chunk("a1", "شیمی ۳", "12", "1", "اسید کتاب فعلی"),
+              _make_chunk("b1", "شیمی ۱", "10", "1", "اسید PREREQ پایه")]
+    store = FakeStore(chunks)
+    svc = RoadmapRagContextService(store=store)
+    rc = svc.retrieve({"retrieval_query": "اسید", "retrieval_queries": ["اسید"],
+                       "filters": {"subject": "شیمی", "book": "شیمی ۳",
+                                   "grade": "12", "chapter": "1"}})
+    assert rc["filters_used"]["_mode"] == "concept_wide"
+    assert rc["filters_used"].get("_filter_relaxed") is True
+    assert {c["book"] for c in rc["chunks"]} == {"شیمی ۳", "شیمی ۱"}
+
+
+# ===========================================================================
+# F. Lesson grounding — cross-book sources cite only retrieved chunks
+# ===========================================================================
+def test_cross_book_sources_must_be_retrieved():
+    rag_context = {"chunks": [
+        {"chunk_id": "a1", "book": "شیمی ۳", "grade": "12",
+         "page_start": 13, "page_end": 13},
+        {"chunk_id": "b1", "book": "شیمی ۱", "grade": "10",
+         "page_start": 5, "page_end": 5}]}
+    lesson = {"sources": [
+        {"book": "شیمی ۳", "grade": "12", "chunk_id": "a1"},
+        {"book": "شیمی ۱", "grade": "10", "chunk_id": "b1"}],
+        "lesson_steps": []}
+    validate_sources_against_rag_context(lesson, rag_context)   # both retrieved -> ok
+    lesson["sources"].append({"book": "شیمی ۲", "grade": "11", "chunk_id": "ghost"})
+    with pytest.raises(ValueError):
+        validate_sources_against_rag_context(lesson, rag_context)
+
+def test_lesson_source_schema_accepts_grade():
+    s = LessonSource(book="شیمی ۱", grade="10", chunk_id="b1")
+    assert s.grade == "10"
+
+
+# ===========================================================================
+# G. Insufficient context when multi-book metadata exists but no chunks indexed
+# ===========================================================================
+def test_missing_chunks_yields_insufficient(fake_embed_rerank):
+    store = FakeStore([])                              # metadata exists, no chunks
+    svc = RoadmapRagContextService(store=store)
+    rc = svc.retrieve({"retrieval_query": "استوکیومتری",
+                       "retrieval_queries": ["استوکیومتری"],
+                       "filters": {"subject": "شیمی", "book": "شیمی ۱", "grade": "10"}})
+    assert rc["retrieval_status"] == "insufficient"
+    assert rc["chunks"] == []
+
+
+# ===========================================================================
+# Chunk metadata / unique IDs across books (extraction layer)
+# ===========================================================================
+def test_build_record_stamps_book_metadata_and_unique_ids():
+    import ai.textbook_pipeline as TB
+    blk = TB.Block(column_id="main", reading_order=0, x0=1.0, y0=2.0, x1=3.0, y1=4.0)
+    ids = {}
+    for bid in ("shimi_10", "shimi_11", "shimi_12"):
+        bm = C.get_book_meta(book_id=bid)
+        rec = TB.build_record("نمونه متن شیمی", None, blk, page1=20, typ="main_text",
+                              conf=0.9, needs_vision=False, reasons=[],
+                              printed_offset=bm.get("printed_offset") or 0, seq=0,
+                              book_meta=bm, chapters=bm.get("chapters"))
+        assert rec["book_id"] == bid
+        assert rec["book"] == bm["book"]
+        assert rec["grade"] == bm["grade"]
+        assert rec["id"].startswith(bm["chunk_id_prefix"] + "-")
+        ids[bid] = rec["id"]
+    # same text+page+block, but ids differ per book (source_file in the hash)
+    assert len(set(ids.values())) == 3
+
+def test_build_record_unknown_chapter_when_no_map():
+    """Books without a verified chapter map must report 'unknown', not invent one."""
+    import ai.textbook_pipeline as TB
+    blk = TB.Block(column_id="main", reading_order=0, x0=1.0, y0=2.0, x1=3.0, y1=4.0)
+    bm = C.get_book_meta(book_id="shimi_10")          # chapters == []
+    rec = TB.build_record("متن", None, blk, page1=50, typ="main_text", conf=0.9,
+                          needs_vision=False, reasons=[], printed_offset=0, seq=1,
+                          book_meta=bm, chapters=bm.get("chapters"))
+    assert rec["chapter"] == "unknown"
+    assert rec["page_start"] == 50                    # real page preserved/retrievable
+
+
+# ===========================================================================
+# Debug endpoint
+# ===========================================================================
+def test_debug_book_index_endpoint():
+    r = client.get("/api/roadmaps/debug/book-index")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["books_count"] == 3
+    assert body["entries_count"] >= 3
+    ids = {b["book_id"] for b in body["books"]}
+    assert ids == CONFIGURED_IDS
+    assert isinstance(body["sample_entries"], list)

@@ -4,7 +4,7 @@
 import pdfplumber
 import ai.textbook_pipeline as TB
 
-PDF = TB.BOOK_META["source_file"]
+PDF = TB.book_pdf_path(TB.get_book_meta(book_id="shimi_12"))  # ai/books/shimi(3)-1404.pdf
 _pdf = pdfplumber.open(PDF)
 def words(idx): return TB.extract_words_with_bboxes(_pdf.pages[idx])
 

@@ -43,17 +43,19 @@ def retrieve(query, store, n_dense=20, k=5, where=None):
 def answer(query, hits, role="student"):
     log.info("answer: role=%s grounded on %d hits", role, len(hits))
     ctx = "\n\n".join(
-        f"[منبع {i+1} | فصل {h['payload'].get('chapter')} | صفحه {h['payload']['page_start']}]\n"
+        f"[منبع {i+1} | کتاب {h['payload'].get('book')} (پایه {h['payload'].get('grade')}) "
+        f"| فصل {h['payload'].get('chapter')} | صفحه {h['payload']['page_start']}]\n"
         f"{h['payload']['normalized_text']}"
         for i, h in enumerate(hits))
     if role == "teacher":
-        style = ("پاسخ دقیق و کامل بده و در پایان فهرست منابع با شماره صفحه را بیاور.")
+        style = ("پاسخ دقیق و کامل بده و در پایان فهرست منابع با نام کتاب، پایه و شماره صفحه را بیاور.")
     else:
-        style = ("به زبان ساده و قابل فهم برای دانش‌آموز توضیح بده و شماره صفحهٔ "
-                 "کتاب را در پاسخ ذکر کن.")
-    sys_msg = ("تو دستیار آموزشی کتاب شیمی دوازدهم هستی. فقط بر اساس «منابع» زیر "
-               "پاسخ بده و از دانش بیرونی استفاده نکن. اگر پاسخ در منابع نبود، بگو "
-               "که در کتاب یافت نشد. " + style)
+        style = ("به زبان ساده و قابل فهم برای دانش‌آموز توضیح بده و نام کتاب، پایه و شماره "
+                 "صفحهٔ کتاب را در پاسخ ذکر کن.")
+    sys_msg = ("تو دستیار آموزشی کتاب‌های شیمی دبیرستان (پایه‌های دهم، یازدهم و دوازدهم) هستی. "
+               "فقط بر اساس «منابع» زیر پاسخ بده و از دانش بیرونی استفاده نکن. اگر منابع از چند "
+               "کتاب/پایه بودند و به هم مرتبط‌اند، رابطه را فقط بر پایهٔ همان منابع توضیح بده. "
+               "اگر پاسخ در منابع نبود، بگو که در کتاب‌ها یافت نشد. " + style)
     msgs = [{"role": "system", "content": sys_msg},
             {"role": "user", "content": f"منابع:\n{ctx}\n\nپرسش: {query}"}]
     return chat(msgs)
@@ -89,8 +91,8 @@ def main():
     print("=" * 60 + "\nمنابع بازیابی‌شده:")
     for i, h in enumerate(hits):
         p = h["payload"]
-        print(f"  {i+1}. صفحه {p['page_start']} | فصل {p.get('chapter')} | "
-              f"نوع {p['type']} | {p['section_title'][:40]}")
+        print(f"  {i+1}. {p.get('book')} (پایه {p.get('grade')}) | صفحه {p['page_start']} | "
+              f"فصل {p.get('chapter')} | نوع {p['type']} | {p['section_title'][:40]}")
 
 if __name__ == "__main__":
     main()
