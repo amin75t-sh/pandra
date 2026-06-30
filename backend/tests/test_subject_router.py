@@ -5,8 +5,8 @@ inference paths mock the LLM. Everything is re-grounded against real config book
 import json
 import pytest
 
-import ai.subject_router as SR
-from ai.subject_router import route
+import ai.rag.subject_router as SR
+from ai.rag.subject_router import route
 import ai.config as C
 
 CHEM_BOOKS = {"shimi_10", "shimi_11", "shimi_12"}

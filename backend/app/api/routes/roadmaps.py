@@ -18,7 +18,7 @@ from backend.app.schemas.roadmaps import (
     RoadmapResponse, RoadmapNodeResponse, RoadmapListItem, LessonResponse,
     RagContextResponse, DetectedScope)
 
-from ai.roadmap_planner import book_index as planner_book_index
+from ai.rag.roadmap_planner import book_index as planner_book_index
 
 log = logging.getLogger("roadmaps")
 router = APIRouter(prefix="/api/roadmaps", tags=["roadmaps"])

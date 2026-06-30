@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Geometry-based math reconstruction tests (no PDF/network needed)."""
-from ai.math_layout import reconstruct_math, is_meaningful_math
+from ai.ingest.math_layout import reconstruct_math, is_meaningful_math
 
 
 def _c(t, x0, top, size=11.0, w=5.0, h=11.0):

@@ -6,7 +6,7 @@ LLM provider abstraction. Wraps the OpenAI-compatible chat endpoint configured i
 backend has one place to swap providers/models.
 """
 from typing import List, Dict
-from ai.rag_clients import chat as _chat
+from ai.rag.clients import chat as _chat
 from backend.app.config import settings
 
 class LLMClient:

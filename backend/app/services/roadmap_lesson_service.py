@@ -6,7 +6,7 @@ Roadmap Item Lesson service. Orchestrates the click->lesson flow:
   -> validate + sanitize grounding -> save lesson + rag snapshot -> return.
 """
 from typing import Optional
-from ai.lesson_generator import generate_lesson
+from ai.rag.lesson_generator import generate_lesson
 from backend.app.config import settings
 from backend.app.models.roadmaps import Roadmap, RoadmapNode
 from backend.app.repositories.roadmap_repository import RoadmapRepository

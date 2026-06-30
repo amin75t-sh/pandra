@@ -5,7 +5,7 @@ Roadmap Planner service. Builds the planner input, calls the stateless planner
 module (which uses the versioned prompt + the book index/glossary), validates the
 output against the Pydantic schema, and returns a plain dict.
 """
-from ai.roadmap_planner import plan_roadmap
+from ai.rag.roadmap_planner import plan_roadmap
 from backend.app.schemas.roadmaps import RoadmapPlannerOutput, GenerateRoadmapRequest
 from backend.app.validation import validate_roadmap_node_queries
 from backend.app.prompts.roadmap_prompts import ROADMAP_PLANNER_PROMPT_V1  # noqa: F401 (versioning)

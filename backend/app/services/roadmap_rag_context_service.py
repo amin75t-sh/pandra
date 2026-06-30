@@ -9,8 +9,8 @@ Uses the project's existing retrieval stack: BGE-M3 embeddings (vector store) +
 bge-reranker. BM25 is optional and disabled by default (no index in this project).
 """
 from typing import Dict, Any, List, Optional
-from ai.rag_clients import embed_texts, rerank
-from ai.vector_store import get_store, COLLECTION
+from ai.rag.clients import embed_texts, rerank
+from ai.index.vector_store import get_store, COLLECTION
 from ai.config import get_collection_for_subject
 from backend.app.config import settings
 

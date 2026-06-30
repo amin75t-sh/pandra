@@ -9,8 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 import ai.config as C
-from ai.roadmap_planner import book_index as planner_book_index
-import ai.query_normalizer as QN
+from ai.rag.roadmap_planner import book_index as planner_book_index
+import ai.rag.query_normalizer as QN
 import backend.app.services.roadmap_rag_context_service as rag_mod
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
 from backend.app.schemas.roadmaps import LessonOutput, LessonSource
@@ -243,7 +243,7 @@ def test_missing_chunks_yields_insufficient(fake_embed_rerank):
 # Chunk metadata / unique IDs across books (extraction layer)
 # ===========================================================================
 def test_build_record_stamps_book_metadata_and_unique_ids():
-    import ai.textbook_pipeline as TB
+    import ai.ingest.pipeline as TB
     blk = TB.Block(column_id="main", reading_order=0, x0=1.0, y0=2.0, x1=3.0, y1=4.0)
     ids = {}
     for bid in ("shimi_10", "shimi_11", "shimi_12"):
@@ -262,7 +262,7 @@ def test_build_record_stamps_book_metadata_and_unique_ids():
 
 def test_build_record_unknown_chapter_when_no_map():
     """Books without a verified chapter map must report 'unknown', not invent one."""
-    import ai.textbook_pipeline as TB
+    import ai.ingest.pipeline as TB
     blk = TB.Block(column_id="main", reading_order=0, x0=1.0, y0=2.0, x1=3.0, y1=4.0)
     bm = C.get_book_meta(book_id="shimi_10")          # chapters == []
     rec = TB.build_record("متن", None, blk, page1=50, typ="main_text", conf=0.9,

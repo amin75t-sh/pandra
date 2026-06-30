@@ -4,7 +4,7 @@
 Backend package init.
 
 The shared RAG/LLM modules live in the sibling `ai/` package (imported as
-`ai.roadmap_planner`, `ai.lesson_generator`, `ai.vector_store`, `ai.rag_clients`).
+`ai.rag.roadmap_planner`, `ai.rag.lesson_generator`, `ai.index.vector_store`, `ai.rag.clients`).
 Ensure the repo root is on sys.path so both `ai.*` and `backend.*` resolve no
 matter where uvicorn/pytest is launched from.
 """
