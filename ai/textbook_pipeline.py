@@ -29,6 +29,8 @@ from ai.layout import (Block, extract_words_with_bboxes, group_words_into_lines,
 from ai.classify import classify_block_type
 from ai.hard_pages import detect_hard_pages
 from ai.chunking import build_record, create_educational_chunks
+from ai.math_layout import (reconstruct_math, reconstruct_region,
+                            is_meaningful_math, is_clean_math)
 from ai.qa import validate_chunks
 from ai.io_utils import write_jsonl
 
@@ -43,5 +45,6 @@ __all__ = [
     "detect_columns", "order_blocks_rtl", "render_block",
     "classify_block_type", "detect_hard_pages",
     "build_record", "create_educational_chunks",
+    "reconstruct_math", "reconstruct_region", "is_meaningful_math", "is_clean_math",
     "validate_chunks", "write_jsonl",
 ]

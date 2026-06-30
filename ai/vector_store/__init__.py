@@ -59,5 +59,7 @@ class ChromaStore:
             found.update(res["ids"])
         return found
 
-def get_store():
-    return ChromaStore()
+def get_store(collection: str = COLLECTION):
+    """Open a store for a specific subject collection (e.g. chemistry_books,
+    math_books). Defaults to the chemistry collection for backward compatibility."""
+    return ChromaStore(collection=collection)

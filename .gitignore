@@ -1,2 +1,6 @@
 **/*.pyc
 *.pyc
+ai/output/
+**/*.sqlite3
+ai/chunking/
+**/*.pyc

@@ -18,7 +18,9 @@ from backend.app.validation import validate_sources_against_rag_context
 from backend.app.main import app
 
 client = TestClient(app)
-CONFIGURED_IDS = {"shimi_10", "shimi_11", "shimi_12"}
+CHEM_IDS = {"shimi_10", "shimi_11", "shimi_12"}
+MATH_IDS = {"riazi_10", "riazi_11", "riazi_12"}
+CONFIGURED_IDS = CHEM_IDS | MATH_IDS
 
 
 # ===========================================================================
@@ -73,10 +75,13 @@ def test_planner_index_has_no_fake_books_or_grades():
     assert idx["index"][0]["book"] == "شیمی ۳"
 
 def test_planner_index_pages_only_real_or_null():
-    """Not-yet-extracted books must not carry invented page ranges."""
+    """A book with neither indexed chunks nor a configured (TOC-derived) chapter
+    map must not carry invented page ranges. Books that DO have a real TOC may
+    expose those pages even if their PDF isn't indexed (e.g. image-only scans)."""
+    books_with_chapters = {b["book"] for b in C.get_books_meta() if b.get("chapters")}
     idx = C.get_book_index()
     for e in idx:
-        if not e["indexed"]:
+        if not e["indexed"] and e["book"] not in books_with_chapters:
             assert e["page_start"] is None and e["page_end"] is None
             assert e["keywords"] == []
 
@@ -274,7 +279,7 @@ def test_debug_book_index_endpoint():
     r = client.get("/api/roadmaps/debug/book-index")
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["books_count"] == 3
+    assert body["books_count"] == len(CONFIGURED_IDS)
     assert body["entries_count"] >= 3
     ids = {b["book_id"] for b in body["books"]}
     assert ids == CONFIGURED_IDS

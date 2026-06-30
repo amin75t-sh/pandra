@@ -1,0 +1,767 @@
+{
+  "total_chunks": 269,
+  "chunks_by_type": {
+    "main_text": 121,
+    "example": 22,
+    "sidebar": 69,
+    "activity": 11,
+    "equation": 35,
+    "table": 11
+  },
+  "avg_chunk_length": 696.3,
+  "equation_blocks": 35,
+  "table_blocks": 11,
+  "multicolumn_chunks": 84,
+  "needs_vision_chunks": 115,
+  "n_warnings": 98,
+  "warnings": [
+    {
+      "id": "ri3-891304d352fa024b",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-96ffa707f336d6ec",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-d70c79641f17717d",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-2271eb5d9fbe3ebb",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-47dd0569422e5a7d",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-be6c1b0b8ff37ba8",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-e289651cf19bdc7d",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-2b108988f5163827",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-df53e57a213702e4",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-0325838b5797488a",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-1ce69f80723228ad",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-c9b47f75b2108241",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-cd4ce98cdebc85fc",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-be7e0754e2f605b3",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-e6ef37d0ee074749",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-b74e188ed589fddc",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-69ea397b5d59c01c",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-159200e810cf04a7",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-254d811ae7f435a4",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-2cfdb406eb0a3cd4",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-9a261c4457dd4f92",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-2cd8ebcc2f8a9178",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-05517ce8ec5d9db9",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-67ffd8f5457185dd",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-54d5f7c5d4966bd9",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-f03fae39e6d41aac",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-f5842ec75edbe4a3",
+      "w": "too_long",
+      "len": 2031
+    },
+    {
+      "id": "ri3-64a0c7819024ebca",
+      "w": "too_long",
+      "len": 2002
+    },
+    {
+      "id": "ri3-153fa22d1c0c3fb2",
+      "w": "mixed_headings",
+      "heads": [
+        "activity",
+        "example"
+      ]
+    },
+    {
+      "id": "ri3-30195631e6106f14",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-e5225c540b0b1e60",
+      "w": "too_long",
+      "len": 2075
+    },
+    {
+      "id": "ri3-e5225c540b0b1e60",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-0e2461083d1c34f8",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-67d227bc9170e6b4",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-5ca37fe83783b460",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-5ca37fe83783b460",
+      "w": "mixed_headings",
+      "heads": [
+        "activity",
+        "example"
+      ]
+    },
+    {
+      "id": "ri3-8bd9760dce2f798b",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-8bd9760dce2f798b",
+      "w": "mixed_headings",
+      "heads": [
+        "activity",
+        "example"
+      ]
+    },
+    {
+      "id": "ri3-b9e49c5a267b503a",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-14c81bd68fc03c17",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-53095d666eaa66ea",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-7a61f4925a0c2b2f",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-58e07d9632f4a159",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-419adeea04b73b98",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-c4780eaecda96d5a",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-3388675c3fb5620b",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-e8c0623cbbb906e3",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-ebefd372acea53db",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-caf93bc0855ca29c",
+      "w": "isolated_parens"
+    },
+    {
+      "id": "ri3-acb1ee5d72c1e64e",
+      "w": "isolated_parens"
+    }
+  ],
+  "book_id": "riazi_12",
+  "book": "ریاضی ۳",
+  "grade": "12",
+  "source_pdf": "riazi(3)-1404.pdf",
+  "total_pages_processed": 160,
+  "multicolumn_pages": [
+    9,
+    10,
+    11,
+    13,
+    14,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    35,
+    36,
+    37,
+    39,
+    43,
+    46,
+    53,
+    55,
+    57,
+    58,
+    59,
+    60,
+    61,
+    63,
+    65,
+    67,
+    69,
+    70,
+    71,
+    72,
+    73,
+    77,
+    78,
+    81,
+    82,
+    83,
+    84,
+    85,
+    87,
+    96,
+    99,
+    102,
+    103,
+    105,
+    107,
+    108,
+    109,
+    111,
+    113,
+    115,
+    118,
+    119,
+    122,
+    123,
+    125,
+    127,
+    128,
+    129,
+    137,
+    141,
+    143,
+    144,
+    145,
+    147,
+    151,
+    152,
+    155,
+    159,
+    160
+  ],
+  "hard_pages": [
+    {
+      "page": 13,
+      "reasons": [
+        "uncertain_equations(2)"
+      ]
+    },
+    {
+      "page": 15,
+      "reasons": [
+        "broken_notation(16)"
+      ]
+    },
+    {
+      "page": 19,
+      "reasons": [
+        "broken_notation(14)"
+      ]
+    },
+    {
+      "page": 20,
+      "reasons": [
+        "broken_notation(62)",
+        "uncertain_equations(2)"
+      ]
+    },
+    {
+      "page": 21,
+      "reasons": [
+        "many_equations(8)",
+        "table_or_broken_formula(13)",
+        "broken_notation(42)"
+      ]
+    },
+    {
+      "page": 22,
+      "reasons": [
+        "many_equations(6)",
+        "broken_notation(41)",
+        "uncertain_equations(2)"
+      ]
+    },
+    {
+      "page": 23,
+      "reasons": [
+        "broken_notation(25)"
+      ]
+    },
+    {
+      "page": 26,
+      "reasons": [
+        "many_equations(5)",
+        "broken_notation(20)"
+      ]
+    },
+    {
+      "page": 28,
+      "reasons": [
+        "broken_notation(24)"
+      ]
+    },
+    {
+      "page": 30,
+      "reasons": [
+        "many_equations(7)",
+        "broken_notation(28)",
+        "uncertain_equations(6)"
+      ]
+    },
+    {
+      "page": 31,
+      "reasons": [
+        "many_equations(7)",
+        "table_or_broken_formula(4)",
+        "broken_notation(10)",
+        "uncertain_equations(3)"
+      ]
+    },
+    {
+      "page": 32,
+      "reasons": [
+        "broken_notation(24)"
+      ]
+    },
+    {
+      "page": 33,
+      "reasons": [
+        "broken_notation(28)",
+        "uncertain_equations(3)"
+      ]
+    },
+    {
+      "page": 37,
+      "reasons": [
+        "many_equations(5)",
+        "broken_notation(15)",
+        "uncertain_equations(3)"
+      ]
+    },
+    {
+      "page": 40,
+      "reasons": [
+        "many_equations(4)",
+        "broken_notation(12)"
+      ]
+    },
+    {
+      "page": 45,
+      "reasons": [
+        "table_or_broken_formula(2)"
+      ]
+    },
+    {
+      "page": 58,
+      "reasons": [
+        "broken_notation(24)",
+        "uncertain_equations(2)"
+      ]
+    },
+    {
+      "page": 59,
+      "reasons": [
+        "table_or_broken_formula(6)",
+        "broken_notation(20)"
+      ]
+    },
+    {
+      "page": 60,
+      "reasons": [
+        "many_equations(4)",
+        "table_or_broken_formula(5)"
+      ]
+    },
+    {
+      "page": 62,
+      "reasons": [
+        "table_or_broken_formula(4)"
+      ]
+    },
+    {
+      "page": 63,
+      "reasons": [
+        "many_equations(4)",
+        "table_or_broken_formula(6)"
+      ]
+    },
+    {
+      "page": 64,
+      "reasons": [
+        "table_or_broken_formula(11)"
+      ]
+    },
+    {
+      "page": 65,
+      "reasons": [
+        "many_equations(24)",
+        "table_or_broken_formula(4)"
+      ]
+    },
+    {
+      "page": 67,
+      "reasons": [
+        "table_or_broken_formula(5)"
+      ]
+    },
+    {
+      "page": 68,
+      "reasons": [
+        "many_equations(12)",
+        "table_or_broken_formula(3)",
+        "uncertain_equations(3)"
+      ]
+    },
+    {
+      "page": 69,
+      "reasons": [
+        "table_or_broken_formula(7)"
+      ]
+    },
+    {
+      "page": 70,
+      "reasons": [
+        "many_equations(19)",
+        "table_or_broken_formula(2)",
+        "uncertain_equations(2)"
+      ]
+    },
+    {
+      "page": 71,
+      "reasons": [
+        "many_equations(13)",
+        "uncertain_equations(5)"
+      ]
+    },
+    {
+      "page": 72,
+      "reasons": [
+        "many_equations(24)",
+        "uncertain_equations(4)"
+      ]
+    },
+    {
+      "page": 76,
+      "reasons": [
+        "broken_notation(25)"
+      ]
+    },
+    {
+      "page": 78,
+      "reasons": [
+        "table_or_broken_formula(2)",
+        "broken_notation(40)"
+      ]
+    },
+    {
+      "page": 79,
+      "reasons": [
+        "many_equations(4)",
+        "table_or_broken_formula(4)"
+      ]
+    },
+    {
+      "page": 80,
+      "reasons": [
+        "many_equations(8)",
+        "broken_notation(22)"
+      ]
+    },
+    {
+      "page": 81,
+      "reasons": [
+        "many_equations(5)",
+        "table_or_broken_formula(4)",
+        "broken_notation(21)"
+      ]
+    },
+    {
+      "page": 85,
+      "reasons": [
+        "many_equations(5)",
+        "table_or_broken_formula(2)"
+      ]
+    },
+    {
+      "page": 86,
+      "reasons": [
+        "many_equations(6)",
+        "table_or_broken_formula(2)",
+        "broken_notation(11)"
+      ]
+    },
+    {
+      "page": 87,
+      "reasons": [
+        "many_equations(4)",
+        "broken_notation(17)"
+      ]
+    },
+    {
+      "page": 91,
+      "reasons": [
+        "many_equations(13)",
+        "broken_notation(15)"
+      ]
+    },
+    {
+      "page": 92,
+      "reasons": [
+        "many_equations(4)",
+        "broken_notation(15)"
+      ]
+    },
+    {
+      "page": 93,
+      "reasons": [
+        "many_equations(12)",
+        "broken_notation(24)"
+      ]
+    },
+    {
+      "page": 94,
+      "reasons": [
+        "many_equations(13)",
+        "table_or_broken_formula(2)",
+        "broken_notation(10)"
+      ]
+    },
+    {
+      "page": 95,
+      "reasons": [
+        "many_equations(8)",
+        "broken_notation(19)",
+        "uncertain_equations(2)"
+      ]
+    },
+    {
+      "page": 96,
+      "reasons": [
+        "many_equations(6)",
+        "broken_notation(25)",
+        "uncertain_equations(6)"
+      ]
+    },
+    {
+      "page": 100,
+      "reasons": [
+        "broken_notation(32)"
+      ]
+    },
+    {
+      "page": 108,
+      "reasons": [
+        "table_or_broken_formula(3)",
+        "broken_notation(19)"
+      ]
+    },
+    {
+      "page": 111,
+      "reasons": [
+        "broken_notation(22)"
+      ]
+    },
+    {
+      "page": 113,
+      "reasons": [
+        "broken_notation(12)"
+      ]
+    },
+    {
+      "page": 115,
+      "reasons": [
+        "broken_notation(18)"
+      ]
+    },
+    {
+      "page": 117,
+      "reasons": [
+        "broken_notation(34)"
+      ]
+    },
+    {
+      "page": 118,
+      "reasons": [
+        "broken_notation(14)"
+      ]
+    },
+    {
+      "page": 119,
+      "reasons": [
+        "uncertain_equations(2)"
+      ]
+    },
+    {
+      "page": 122,
+      "reasons": [
+        "many_equations(8)",
+        "table_or_broken_formula(2)"
+      ]
+    },
+    {
+      "page": 123,
+      "reasons": [
+        "many_equations(11)",
+        "table_or_broken_formula(4)",
+        "uncertain_equations(2)"
+      ]
+    },
+    {
+      "page": 124,
+      "reasons": [
+        "many_equations(5)",
+        "broken_notation(18)"
+      ]
+    },
+    {
+      "page": 126,
+      "reasons": [
+        "broken_notation(15)"
+      ]
+    },
+    {
+      "page": 134,
+      "reasons": [
+        "table_or_broken_formula(3)"
+      ]
+    },
+    {
+      "page": 144,
+      "reasons": [
+        "broken_notation(14)"
+      ]
+    },
+    {
+      "page": 145,
+      "reasons": [
+        "many_equations(7)",
+        "uncertain_equations(2)"
+      ]
+    },
+    {
+      "page": 150,
+      "reasons": [
+        "broken_notation(27)",
+        "uncertain_equations(2)"
+      ]
+    },
+    {
+      "page": 152,
+      "reasons": [
+        "uncertain_equations(3)"
+      ]
+    },
+    {
+      "page": 153,
+      "reasons": [
+        "table_or_broken_formula(2)",
+        "broken_notation(19)"
+      ]
+    },
+    {
+      "page": 154,
+      "reasons": [
+        "table_or_broken_formula(2)",
+        "broken_notation(14)"
+      ]
+    },
+    {
+      "page": 155,
+      "reasons": [
+        "uncertain_equations(2)"
+      ]
+    },
+    {
+      "page": 157,
+      "reasons": [
+        "broken_notation(15)"
+      ]
+    },
+    {
+      "page": 159,
+      "reasons": [
+        "table_or_broken_formula(21)"
+      ]
+    }
+  ],
+  "chapters_known": true
+}

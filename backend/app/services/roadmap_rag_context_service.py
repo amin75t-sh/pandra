@@ -10,29 +10,37 @@ bge-reranker. BM25 is optional and disabled by default (no index in this project
 """
 from typing import Dict, Any, List, Optional
 from ai.rag_clients import embed_texts, rerank
-from ai.vector_store import get_store
+from ai.vector_store import get_store, COLLECTION
+from ai.config import get_collection_for_subject
 from backend.app.config import settings
 
 class RoadmapRagContextService:
     def __init__(self, store=None):
-        self._store = store
+        self._store = store               # injected store (tests) always wins
+        self._store_cache: Dict[str, Any] = {}
 
-    @property
-    def store(self):
-        if self._store is None:
-            self._store = get_store()
-        return self._store
+    def _store_for(self, subject: Optional[str]):
+        """Resolve the vector store for a subject's collection. Subjects live in
+        separate collections (chemistry_books, math_books, ...) so unrelated
+        subjects are never mixed. An injected store overrides this (tests)."""
+        if self._store is not None:
+            return self._store
+        coll = get_collection_for_subject(subject) or COLLECTION
+        if coll not in self._store_cache:
+            self._store_cache[coll] = get_store(coll)
+        return self._store_cache[coll]
 
-    def _search(self, query_vecs: List[List[float]], where: Optional[dict], n_dense: int) -> Dict[str, dict]:
+    def _search(self, store, query_vecs: List[List[float]], where: Optional[dict],
+                n_dense: int) -> Dict[str, dict]:
         """Union ANN candidates from pre-embedded query vectors, dedup by chunk id.
 
-        Vectors are embedded once by the caller and reused across the filtered and
-        unfiltered passes (the queries don't change, only the `where` filter does),
-        so we never pay for the same embedding twice.
+        Vectors are embedded once by the caller and reused across passes (the
+        queries don't change, only the `where` filter does), so we never pay for
+        the same embedding twice.
         """
         pool: Dict[str, dict] = {}
         for qv in query_vecs:
-            for c in self.store.query(qv, k=n_dense, where=where):
+            for c in store.query(qv, k=n_dense, where=where):
                 pool[c["payload"]["id"]] = c
         return pool
 
@@ -73,6 +81,9 @@ class RoadmapRagContextService:
         narrowing = any(v not in (None, "") for v in (book, grade, chapter))
         mode = "strict" if narrowing else "concept_wide"
 
+        # pick the subject's collection (chemistry_books, math_books, ...)
+        store = self._store_for(subject)
+
         # primary filter for this pass
         strict_where = self._build_where(subject, book, grade, chapter)
         # broadening target keeps the subject (so we never bleed into other subjects)
@@ -92,7 +103,7 @@ class RoadmapRagContextService:
 
         def ranked_for(where_filter):
             # recall generously (cap*3) so the reranker has enough to choose from
-            pool = self._search(query_vecs, where_filter, n_dense=max(cap * 3, 30))
+            pool = self._search(store, query_vecs, where_filter, n_dense=max(cap * 3, 30))
             cands = list(pool.values())
             if not cands:
                 return []

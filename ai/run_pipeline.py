@@ -54,12 +54,25 @@ def process_page(page, page1, book_meta, chapters, printed_offset):
                             "eq_text": eq_text, "page1": page1})
 
     chunked = TB.create_educational_chunks(block_units)
+    is_math = book_meta.get("subject") == "ریاضی"
     records = []
     for seq, bu in enumerate(chunked):
+        # math books: rebuild 2D formulas (lim/fractions/exponents) from glyph
+        # geometry so they're stored readably (chemistry keeps its own handling)
+        math_text = None
+        # math books: on EQUATION blocks, segment into individual formulas,
+        # reconstruct each from glyph geometry, and keep the clean ones
+        if is_math and bu["type"] == "equation" and bu.get("_part", 0) == 0:
+            b = bu["block"]
+            formulas = [f for f in TB.reconstruct_region(page, (b.x0, b.y0, b.x1, b.y1))
+                        if TB.is_clean_math(f)]
+            if formulas:
+                math_text = "  ؛  ".join(dict.fromkeys(formulas))   # dedup, keep order
         records.append(TB.build_record(
             bu["text"], bu.get("eq_text"), bu["block"], bu["page1"],
             bu["type"], bu["conf"], bu["needs_vision"], bu["reasons"],
-            printed_offset, seq, book_meta=book_meta, chapters=chapters))
+            printed_offset, seq, book_meta=book_meta, chapters=chapters,
+            math_text=math_text))
     diag = {"page": page1, "multicolumn": is_multi, "needs_vision": needs_vision,
             "reasons": reasons, "blocks": len(blocks)}
     return records, diag

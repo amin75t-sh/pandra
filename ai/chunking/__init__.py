@@ -24,9 +24,12 @@ def build_record(text: str, eq_text: Optional[str], block, page1: int,
                  typ: str, conf: float, needs_vision: bool, reasons: List[str],
                  printed_offset: int, seq: int,
                  book_meta: Optional[dict] = None,
-                 chapters: Optional[list] = None) -> dict:
+                 chapters: Optional[list] = None,
+                 math_text: Optional[str] = None) -> dict:
     """Build one chunk record. `book_meta`/`chapters` make this multi-book; when
-    omitted they default to the primary BOOK_META (backward compatible)."""
+    omitted they default to the primary BOOK_META (backward compatible).
+    `math_text` is a geometry-reconstructed formula (math books) appended to the
+    embedded text so 2D formulas become searchable/readable."""
     bm = book_meta or BOOK_META
     # default chapters: the configured shimi-3 CHAPTERS for the primary book, else none
     if chapters is None:
@@ -67,6 +70,12 @@ def build_record(text: str, eq_text: Optional[str], block, page1: int,
     }
     if eq_text:
         rec["equation_text"] = eq_text
+    if math_text:
+        # store the reconstructed formula AND fold it into the embedded text
+        # (appended at the end so the chunk id, derived from norm[:30], is stable)
+        rec["math_text"] = math_text
+        rec["normalized_text"] = norm + "\n[ریاضی] " + math_text
+        rec["char_length"] = len(rec["normalized_text"])
     return rec
 
 def create_educational_chunks(blocks_rendered: List[dict]) -> List[dict]:

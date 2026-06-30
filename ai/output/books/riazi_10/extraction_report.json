@@ -1,0 +1,19 @@
+{
+  "total_chunks": 0,
+  "chunks_by_type": {},
+  "avg_chunk_length": 0.0,
+  "equation_blocks": 0,
+  "table_blocks": 0,
+  "multicolumn_chunks": 0,
+  "needs_vision_chunks": 0,
+  "n_warnings": 0,
+  "warnings": [],
+  "book_id": "riazi_10",
+  "book": "ریاضی ۱",
+  "grade": "10",
+  "source_pdf": "riazi(1)-1404.pdf",
+  "total_pages_processed": 176,
+  "multicolumn_pages": [],
+  "hard_pages": [],
+  "chapters_known": true
+}
