@@ -113,9 +113,15 @@ class RoadmapRagContextService:
             else:
                 scored = sorted(((c, float(c.get("score", 0.0))) for c in cands),
                                 key=lambda t: t[1], reverse=True)
-            # soft preference: bump chunks whose type the node requested
-            scored.sort(key=lambda t: t[1] + (0.05 if t[0]["payload"].get("type") in wanted
-                                              else 0.0), reverse=True)
+            # soft preference: bump chunks whose type the node requested, then a
+            # smaller authority tiebreaker so official textbooks win near-ties
+            # (never overrides relevance; all official books share authority_rank 100).
+            def _pref(t):
+                p = t[0]["payload"]
+                type_bump = 0.05 if p.get("type") in wanted else 0.0
+                auth_bump = 0.02 * (float(p.get("authority_rank", 0) or 0) / 100.0)
+                return t[1] + type_bump + auth_bump
+            scored.sort(key=_pref, reverse=True)
             return scored                          # full sorted list (no fixed cut)
 
         scored = ranked_for(strict_where)
@@ -152,6 +158,13 @@ class RoadmapRagContextService:
             "page_start": c["payload"].get("page_start"),
             "page_end": c["payload"].get("page_end"),
             "type": c["payload"].get("type"),
+            # reconstructed LaTeX formula (math books) so the LLM can read/cite it
+            "math_text": c["payload"].get("math_text"),
+            # source authority (traceability + how much to trust this chunk)
+            "source_kind": c["payload"].get("source_kind"),
+            "authority_rank": c["payload"].get("authority_rank"),
+            "canonical_book_id": c["payload"].get("canonical_book_id"),
+            "is_official": c["payload"].get("is_official"),
             "score": round(s, 4),
             "text": c["payload"].get("normalized_text", ""),
         } for c, s in scored]

@@ -9,6 +9,11 @@ BOOK_META = {
     "grade_label": "دوازدهم",
     "subject": "شیمی",
     "source_file": "davazdahom-reshte-olomtajrobi-shimi(3)-1404.pdf",
+    # source-authority: this is an original official textbook (see books.py)
+    "source_kind": "official_textbook",
+    "authority_rank": 100,
+    "is_official": True,
+    "canonical_book_id": "shimi_12",
 }
 
 # Chapter boundaries by *printed* page; mapped printed->pdf index at runtime.
@@ -25,23 +30,34 @@ CHAPTERS = [
 RTL_MAIN_ON_RIGHT = True
 
 # Educational callout headings -> block type. Order matters (specific first).
+# Math-specific headings (تعریف/قضیه/قاعده/نکته/کار در کلاس) are included so math
+# definitions, theorems/rules and class activities get their own atomic chunk type.
 CALLOUT_HEADINGS = [
     ("آیا می دانید", "did_you_know"),
     ("آیا میدانید", "did_you_know"),
     ("خود را بیازمایید", "self_test"),
     ("با هم بیندیشیم", "lets_think"),
     ("فکر کنید", "lets_think"),
+    ("کار در کلاس", "activity"),
+    ("کاردرکلاس", "activity"),
     ("فعالیت", "activity"),
     ("کاوش کنید", "activity"),
     ("در میان تجربه", "activity"),
+    ("تعریف", "definition"),
+    ("قضیه", "rule"),
+    ("قاعده", "rule"),
+    ("نکته", "callout"),
+    ("یادآوری", "callout"),
     ("تمرین", "exercise"),
-    ("مثال", "example"),
+    ("مثال", "example"),        # -> "worked_example" for math books (see classify)
     ("پاسخ", "example"),
 ]
 
 # chunk size guidance (characters)
 TARGET_MIN, TARGET_MAX, HARD_MAX = 500, 1200, 1800
 
-# types kept whole (never split, atomic educational units)
+# types kept whole (never split, atomic educational units). Math adds formula,
+# definition, rule, worked_example, diagram and callout.
 SMALL_TYPES = {"equation", "table", "figure_caption", "did_you_know", "self_test",
-               "lets_think", "activity", "exercise", "sidebar", "example"}
+               "lets_think", "activity", "exercise", "sidebar", "example",
+               "formula", "definition", "rule", "worked_example", "diagram", "callout"}

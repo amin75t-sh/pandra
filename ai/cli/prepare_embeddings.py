@@ -43,8 +43,11 @@ def main():
                 "payload": {k: r[k] for k in (
                     "book_id", "book", "grade", "subject", "chapter", "chapter_title",
                     "section_title", "page_start", "page_end", "type",
-                    "normalized_text", "math_text", "extraction_method",
-                    "extraction_confidence", "needs_vision", "source_file") if k in r},
+                    "normalized_text", "math_text", "equation_text", "extraction_method",
+                    "extraction_confidence", "needs_vision", "source_file",
+                    # source-authority (traceability + retrieval trust)
+                    "source_kind", "authority_rank", "canonical_book_id",
+                    "is_official") if k in r},
             }, ensure_ascii=False) + "\n")
     print(f"wrote {len(new)} vectors -> {OUT}")
 

@@ -21,6 +21,10 @@ import pdfplumber
 import ai.ingest.pipeline as TB
 from ai.config import OUTPUT_DIR
 
+# block types on which geometry-based formula reconstruction is worthwhile (blocks
+# that actually carry formulas; prose/tables only yield noise)
+_FORMULA_TYPES = {"formula", "equation", "worked_example", "example", "rule", "definition"}
+
 BOOKS_OUT = os.path.join(OUTPUT_DIR, "books")
 COMBINED = os.path.join(OUTPUT_DIR, "chunks_clean.jsonl")
 
@@ -37,6 +41,7 @@ def process_page(page, page1, book_meta, chapters, printed_offset):
     rendered = [TB.render_block(b) for b in blocks]
     needs_vision, reasons, page_conf = TB.detect_hard_pages(page, blocks, rendered)
 
+    is_math = book_meta.get("subject") == "ریاضی"
     block_units = []
     for b, (text, meta, conf) in zip(blocks, rendered):
         if not text.strip():
@@ -44,8 +49,13 @@ def process_page(page, page1, book_meta, chapters, printed_offset):
         has_eq = any(m["kind"] == "equation" for m in meta)
         n_formula = sum(1 for m in meta if m["kind"] == "formula")
         is_sidebar = b.column_id != "main"
-        typ = TB.classify_block_type(text, is_sidebar, has_eq)
-        if typ in ("main_text", "sidebar") and n_formula >= 2:
+        typ = TB.classify_block_type(text, is_sidebar, has_eq, is_math=is_math)
+        if is_math:
+            # a formula-heavy block that isn't a recognised callout is a standalone
+            # formula (atomic); we don't treat math formula stacks as "table".
+            if typ in ("main_text", "sidebar") and (has_eq or n_formula >= 1):
+                typ = "formula"
+        elif typ in ("main_text", "sidebar") and n_formula >= 2:
             typ = "table"
         eq_text = "\n".join(l for l, m in zip(text.split("\n"), meta)
                             if m["kind"] == "equation") or None
@@ -54,20 +64,25 @@ def process_page(page, page1, book_meta, chapters, printed_offset):
                             "eq_text": eq_text, "page1": page1})
 
     chunked = TB.create_educational_chunks(block_units)
-    is_math = book_meta.get("subject") == "ریاضی"
     records = []
     for seq, bu in enumerate(chunked):
-        # math books: rebuild 2D formulas (lim/fractions/exponents) from glyph
-        # geometry so they're stored readably (chemistry keeps its own handling)
+        # math books: rebuild 2D formulas (lim/fractions/exponents/roots) from glyph
+        # geometry into readable LaTeX. We reconstruct on formula-bearing blocks (not
+        # prose/tables, which only produce noise); chemistry keeps its arrow handling.
         math_text = None
-        # math books: on EQUATION blocks, segment into individual formulas,
-        # reconstruct each from glyph geometry, and keep the clean ones
-        if is_math and bu["type"] == "equation" and bu.get("_part", 0) == 0:
+        if is_math and bu.get("_part", 0) == 0 and bu["type"] in _FORMULA_TYPES:
             b = bu["block"]
-            formulas = [f for f in TB.reconstruct_region(page, (b.x0, b.y0, b.x1, b.y1))
-                        if TB.is_clean_math(f)]
+            raw = TB.reconstruct_region(page, (b.x0, b.y0, b.x1, b.y1))
+            formulas = [f for f in raw if TB.is_clean_math(f)]
             if formulas:
                 math_text = "  ؛  ".join(dict.fromkeys(formulas))   # dedup, keep order
+            elif raw:
+                # real math is present but couldn't be reconstructed cleanly -> flag
+                # for vision instead of silently losing the formula
+                r = bu["reasons"]
+                bu = {**bu, "needs_vision": True,
+                      "reasons": r if "formula_needs_vision" in r
+                                 else list(r) + ["formula_needs_vision"]}
         records.append(TB.build_record(
             bu["text"], bu.get("eq_text"), bu["block"], bu["page1"],
             bu["type"], bu["conf"], bu["needs_vision"], bu["reasons"],
@@ -114,6 +129,16 @@ def run_book(book_meta, pages_0based=None):
     qa["grade"] = book_meta["grade"]
     qa["source_pdf"] = os.path.basename(pdf_path)
     qa["total_pages_processed"] = len(diags)
+    # Honest failure: don't silently write an empty book. If NOTHING was extracted
+    # across all pages, the PDF has no readable text layer (scanned, or its content
+    # is wrapped in Form XObjects / a malformed structure pdfplumber can't parse).
+    if not all_records and diags:
+        qa["warning"] = (
+            f"0 chunks from {len(diags)} pages: no extractable text layer. The PDF is "
+            "likely scanned or form-XObject-wrapped/malformed (pdfplumber sees no "
+            "glyphs); it needs OCR or flattening/repair (e.g. pymupdf, or "
+            "qpdf/ghostscript/mutool) before ingestion.")
+        print(f"[{bid}] WARNING: {qa['warning']}")
     qa["multicolumn_pages"] = [d["page"] for d in diags if d.get("multicolumn")]
     qa["hard_pages"] = [{"page": d["page"], "reasons": d["reasons"]}
                         for d in diags if d.get("needs_vision")]

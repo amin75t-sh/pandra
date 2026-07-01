@@ -128,6 +128,21 @@ BOOKS_META = [
 _BOOK_KEYS = ("book_id", "book", "grade", "grade_label", "subject", "source_file")
 
 
+def _stamp_authority(b):
+    """Fill source-authority metadata so every chunk can be traced to its source.
+
+    All books currently in BOOKS_META are original official textbooks, so they get
+    the official defaults. A future supplementary / teacher-help (komakdars) book
+    would OVERRIDE these in its own BOOKS_META entry, e.g.
+    ``"source_kind": "supplementary", "is_official": False, "authority_rank": 40``.
+    """
+    b.setdefault("source_kind", "official_textbook")
+    b.setdefault("authority_rank", 100)
+    b.setdefault("is_official", True)
+    b.setdefault("canonical_book_id", b.get("book_id", ""))
+    return b
+
+
 def book_pdf_path(book_meta):
     """Absolute path to a book's PDF inside ai/books/. Tries pdf_filename, then the
     basename of source_file. Returns the best candidate even if missing (callers
@@ -154,8 +169,8 @@ def get_books_meta():
     import ai.config as _cfg
     books = getattr(_cfg, "BOOKS_META", None)
     if not books:
-        return [dict(BOOK_META)]
-    return [dict(b) for b in books]
+        return [_stamp_authority(dict(BOOK_META))]
+    return [_stamp_authority(dict(b)) for b in books]
 
 
 def get_book_meta(book_id=None, book=None, grade=None):

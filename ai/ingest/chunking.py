@@ -66,6 +66,13 @@ def build_record(text: str, eq_text: Optional[str], block, page1: int,
         "needs_vision": needs_vision,
         "hard_page_reason": reasons,
         "source_file": bm["source_file"],
+        # source-authority (traceability): stamped from book_meta so every chunk
+        # carries where it came from and how much to trust it. Defaults for official
+        # textbooks are filled by config.books._stamp_authority.
+        "source_kind": bm.get("source_kind", "official_textbook"),
+        "authority_rank": bm.get("authority_rank", 100),
+        "canonical_book_id": bm.get("canonical_book_id", bm.get("book_id", "")),
+        "is_official": bm.get("is_official", True),
         "created_at": _NOW,
     }
     if eq_text:

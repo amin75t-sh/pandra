@@ -22,7 +22,31 @@ Public API:
         chars : [{"text","x0","x1","top","bottom","size"}, ...]
         bars  : [(x0, x1, y), ...]   horizontal fraction bars on the page region
 """
+import re as _re
 import statistics
+
+# Unicode math operators -> LaTeX commands, so stored formulas are standard LaTeX
+# that an LLM reads natively (\frac, \sqrt, \lim, \to, \pi ...). A trailing space is
+# added after word-like commands (\to, \times ...) so they don't glue onto the next
+# token (\to5 is invalid); _to_latex collapses the resulting double spaces.
+_LATEX_MAP = {
+    "→": r"\to ", "←": r"\gets ", "↔": r"\leftrightarrow ",
+    "×": r"\times ", "÷": r"\div ", "·": r"\cdot ", "∗": r"\ast ",
+    "≤": r"\leq ", "≥": r"\geq ", "≠": r"\neq ", "≈": r"\approx ",
+    "±": r"\pm ", "∓": r"\mp ", "∞": r"\infty ",
+    "√": r"\sqrt ", "∑": r"\sum ", "∏": r"\prod ", "∫": r"\int ",
+    "π": r"\pi ", "θ": r"\theta ", "α": r"\alpha ", "β": r"\beta ",
+    "γ": r"\gamma ", "λ": r"\lambda ", "μ": r"\mu ", "Δ": r"\Delta ",
+    "°": r"^{\circ}", "−": "-", "∈": r"\in ", "∉": r"\notin ",
+    "∩": r"\cap ", "∪": r"\cup ", "⊆": r"\subseteq ", "∅": r"\emptyset ",
+}
+
+
+def _to_latex(s):
+    """Convert unicode math operators in a reconstructed string to LaTeX commands."""
+    for u, l in _LATEX_MAP.items():
+        s = s.replace(u, l)
+    return _re.sub(r"[ ]{2,}", " ", s).strip()
 
 
 def _is_tok(it):
@@ -145,7 +169,7 @@ def _fold_lims(chars):
                  and ci["x0"] - w <= _cx(c) <= ck["x1"] + w]
         consumed.update([i, js[0], ks[0]] + [chars.index(c) for c in under])
         sub = _render_inline(under)
-        tok = "lim" + ("_{" + sub + "}" if sub else "")
+        tok = "\\lim" + ("_{" + sub + "}" if sub else "")
         tokens.append({"tok": tok, "x0": ci["x0"], "x1": ck["x1"],
                        "top": ci["top"], "bottom": ck["bottom"], "size": limsize})
 
@@ -169,7 +193,7 @@ def _resolve_fractions(items, bars):
             continue
         for it in num + den:
             items.remove(it)
-        tok = "(" + _render_inline(num) + ")/(" + _render_inline(den) + ")"
+        tok = "\\frac{" + _render_inline(num) + "}{" + _render_inline(den) + "}"
         items.append({"tok": tok, "x0": bx0, "x1": bx1,
                       "top": by - 6, "bottom": by + 6, "size": 11.0})
     return items
@@ -183,7 +207,7 @@ def reconstruct_math(chars, bars=None):
     bars = list(bars or [])
     items = _fold_lims(chars)
     items = _resolve_fractions(items, bars)
-    return _render_inline(items)
+    return _to_latex(_render_inline(items))
 
 
 # ---------- pipeline integration -------------------------------------------
@@ -199,34 +223,64 @@ def _is_math_glyph(t):
 
 def is_meaningful_math(s):
     """Keep only reconstructions that actually look like a formula (avoid stray
-    page numbers / single letters)."""
+    page numbers / single letters). Recognises both LaTeX commands and the unicode
+    operators that may still appear before conversion."""
     if not s or len(s) < 3:
         return False
-    has_struct = any(m in s for m in ("/", "^{", "_{", "→", "=", "√", "∫", "∑"))
+    has_struct = any(m in s for m in (
+        "\\frac", "\\sqrt", "\\lim", "\\sum", "\\int", "\\to", "^{", "_{", "=",
+        "/", "→", "√", "∫", "∑"))
     n_digit = sum(c.isdigit() for c in s)
     return has_struct or n_digit >= 2
 
-import re as _re
 
 def is_clean_math(s):
-    """Stricter gate: a SINGLE reconstructed formula, not a whole multi-formula
-    block mashed together. Geometry reconstruction is reliable per-formula; when a
-    block stacks many expressions the output piles up scripts/operators -- we reject
-    those rather than store garbage (the prose chunk is kept regardless)."""
+    """Gate for a single reconstructed formula, relaxed for math (LaTeX is more
+    verbose and real derivations span multiple terms). Geometry reconstruction is
+    reliable per-formula; we still reject clearly-mashed multi-formula output and
+    non-math noise (URLs/footers), but keep genuine multi-term LaTeX. Anything that
+    fails here is NOT dropped silently by the caller -- the block is flagged
+    needs_vision instead (see run_pipeline)."""
     if not is_meaningful_math(s):
         return False
     low = s.lower()
     if any(b in low for b in ("www", ".ir", ".com", "http", "://", "textbook")):
         return False                                  # TOC/footer URLs, not math
-    if (s.count("_{") + s.count("^{")) > 3:          # script pileup = mashed
+    if _re.search(r"\.{3,}", s):                      # dotted leaders / ellipsis rows
         return False
-    if s.count("/(") > 2:                             # several mashed fractions/coords
+    if s.count("(") != s.count(")"):                  # unbalanced parens = misread layout
         return False
-    if _re.search(r"\d{5,}", s):                      # long digit run = mashed
+    if s.startswith("_{") or s.startswith("^{"):      # a formula never leads with a script
         return False
-    if _re.search(r"[+\-−=/]{3,}", s):               # operator pileup = mashed
+    if "==" in s or "::" in s:                         # doubled operators = mashed rows
         return False
-    if len(s) > 80:                                   # a single formula is short
+    if _re.search(r"[+\-−]{2}", s):                   # adjacent +/- = mashed columns
+        return False
+    if _re.search(r"\\frac\{[.\s]*\}", s):            # empty / dotted fraction argument
+        return False
+    if _re.search(r"\([^)]*=[^)]*\)", s):             # '=' inside parentheses = misread grid
+        return False
+    if _re.search(r"([A-Za-z])\1", s):                # repeated identical letters (xx, ggg) = garbage
+        return False
+    if _re.search(r"\d \d", s):                        # a number split by a space = misread column
+        return False
+    if s[:1] in ":,)":                                 # leading stray punctuation
+        return False
+    if _re.search(r"[_^]\{-?\d{3,}\}", s):            # 3+ digit script = page/year label, not math
+        return False
+    if _re.search(r"[_^]\{[^{}]*[()=][^{}]*\}", s):   # ( ) or = inside a script = misgrouped
+        return False
+    if _re.search(r"\}\\frac", s):                    # two fractions with no operator = table mash
+        return False
+    if (s.count("_{") + s.count("^{")) > 4:          # script pileup = mashed
+        return False
+    if s.count("\\frac") > 3:                         # too many mashed fractions
+        return False
+    if _re.search(r"\d{6,}", s):                      # long digit run = mashed
+        return False
+    if _re.search(r"[+\-−=]{4,}", s):                # operator pileup = mashed
+        return False
+    if len(s) > 160:                                  # LaTeX is verbose but a formula is still short
         return False
     if not (_re.search(r"[A-Za-z]", s) or "=" in s):  # must read like an equation
         return False
