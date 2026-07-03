@@ -23,17 +23,24 @@ def retrieve_multi(queries, store, rerank_query, n_dense=15, k=5, where=None):
     """Embed several (normalized/expanded) queries, union the candidates, then
     rerank the union once against the user's corrected question."""
     with step("retrieve", log, queries=len(queries), n_dense=n_dense, k=k):
-        pool = {}                               # id -> candidate (dedup)
-        for qv in embed_texts(queries):
-            for c in store.query(qv, k=n_dense, where=where):
-                pool[c["payload"].get("id") or c["payload"]["normalized_text"][:40]] = c
-        candidates = list(pool.values())
+        # section 1: embed the (normalized/expanded) queries
+        with step("retrieve.embed", log, queries=len(queries)):
+            query_vectors = embed_texts(queries)
+        # section 2: dense top-N search per query, unioned + deduped
+        with step("retrieve.dense_search", log, n_dense=n_dense):
+            pool = {}                               # id -> candidate (dedup)
+            for qv in query_vectors:
+                for c in store.query(qv, k=n_dense, where=where):
+                    pool[c["payload"].get("id") or c["payload"]["normalized_text"][:40]] = c
+            candidates = list(pool.values())
         log.info("retrieve: %d unique candidates after dense union", len(candidates))
         if not candidates:
             return []
         docs = [c["payload"]["normalized_text"] for c in candidates]
-        ranked = rerank(rerank_query, docs)
-        hits = [candidates[r["index"]] for r in ranked[:k]]
+        # section 3: rerank the union once against the user's question -> top-K
+        with step("retrieve.rerank", log, docs=len(docs), k=k):
+            ranked = rerank(rerank_query, docs)
+            hits = [candidates[r["index"]] for r in ranked[:k]]
         log.info("retrieve: %d hits after rerank (top-%d)", len(hits), k)
         return hits
 
@@ -58,7 +65,8 @@ def answer(query, hits, role="student"):
                "اگر پاسخ در منابع نبود، بگو که در کتاب‌ها یافت نشد. " + style)
     msgs = [{"role": "system", "content": sys_msg},
             {"role": "user", "content": f"منابع:\n{ctx}\n\nپرسش: {query}"}]
-    return chat(msgs)
+    with step("answer.llm", log, role=role, hits=len(hits)):
+        return chat(msgs)
 
 def main():
     args = sys.argv[1:]

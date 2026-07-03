@@ -15,6 +15,14 @@ from ai.config.paths import ENV_FILE
 log = get_logger("ai.rag.clients")
 _req_seq = itertools.count(1)
 
+
+class RateLimitError(RuntimeError):
+    """Raised when the LLM/embedding provider returns HTTP 429 (rate limited).
+    Callers surface this distinctly instead of treating it as 'no context'."""
+    def __init__(self, message="LLM provider rate-limited (HTTP 429)", url=None):
+        super().__init__(message)
+        self.url = url
+
 def _load_env(path=None):
     # ENV_FILE points at ai/.env regardless of cwd or where this module lives
     path = path or ENV_FILE
@@ -58,6 +66,8 @@ def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
         except Exception:
             pass
         log.error("HTTP req #%d FAILED %d (%.0f ms) %s :: %s", rid, e.code, dt, url, detail)
+        if e.code == 429:                       # rate limited -> distinct, surfaceable error
+            raise RateLimitError(url=url) from e
         raise
     except Exception as e:
         dt = (time.perf_counter() - t0) * 1000

@@ -11,7 +11,7 @@ Public API:
     generate_lesson(payload: dict) -> dict      # returns the lesson JSON
 """
 import re, json
-from ai.rag.clients import chat
+from ai.rag.clients import chat, RateLimitError
 from ai.common.logging import get_logger, step
 
 log = get_logger("ai.rag.lesson_generator")
@@ -118,8 +118,13 @@ def generate_lesson(payload: dict) -> dict:
             try:
                 data = _extract_json(chat([{"role": "system", "content": SYS},
                                            {"role": "user", "content": user}],
-                                          max_tokens=3500, temperature=0.2))
+                                          max_tokens=35000, temperature=0.2))
                 break
+            except RateLimitError:
+                # rate limit won't clear on an immediate retry -> surface it as an
+                # error (the backend maps it to a clear 429 message in the UI)
+                log.warning("generate_lesson item=%s: LLM rate-limited (429)", item_id)
+                raise
             except Exception as e:
                 log.warning("generate_lesson attempt %d failed: %s: %s",
                             attempt + 1, type(e).__name__, e)

@@ -47,17 +47,25 @@ class RoadmapRagContextService:
     @staticmethod
     def _build_where(subject=None, book=None, grade=None, chapter=None) -> Optional[dict]:
         """Compose a Chroma metadata filter from whichever fields are present.
-        Single condition -> plain dict; multiple -> $and (Chroma requirement)."""
-        conds = {}
-        for key, val in (("subject", subject), ("book", book),
-                         ("grade", grade), ("chapter", chapter)):
+        Single clause -> plain dict; multiple -> $and (Chroma requirement).
+
+        `chapter` is matched against BOTH the stored chapter NUMBER (`chapter`,
+        e.g. "2") and its TITLE (`chapter_title`, e.g. "مثلثات"), because the
+        planner/LLM refers to chapters by title while the index stores the number.
+        Without this, a filter like chapter="مثلثات" would match zero chunks.
+        """
+        clauses = []
+        for key, val in (("subject", subject), ("book", book), ("grade", grade)):
             if val not in (None, ""):
-                conds[key] = str(val)
-        if not conds:
+                clauses.append({key: str(val)})
+        if chapter not in (None, ""):
+            c = str(chapter)
+            clauses.append({"$or": [{"chapter": c}, {"chapter_title": c}]})
+        if not clauses:
             return None
-        if len(conds) == 1:
-            return conds
-        return {"$and": [{k: v} for k, v in conds.items()]}
+        if len(clauses) == 1:
+            return clauses[0]
+        return {"$and": clauses}
 
     def retrieve(self, rag_task: Dict[str, Any], content_types: Optional[List[str]] = None,
                  top_k: Optional[int] = None) -> Dict[str, Any]:
@@ -125,10 +133,23 @@ class RoadmapRagContextService:
             return scored                          # full sorted list (no fixed cut)
 
         scored = ranked_for(strict_where)
+
+        # An explicit chapter pin (book/grade + chapter) whose chunks actually exist
+        # is AUTHORITATIVE: the student clicked a node that says "teach me THIS
+        # chapter". Those chunks are the source of truth even if a vague node query
+        # ("مفهوم هندسه") reranks them below threshold. So for a real pin we neither
+        # broaden away from it nor let the relevance gate call it "insufficient".
+        explicit_pin = (chapter not in (None, "")
+                        and (book not in (None, "") or grade not in (None, "")))
+        pinned = explicit_pin and len(scored) >= min_k
+        if pinned:
+            mode = "strict_pinned"
+
         # In strict mode the planner's book/grade/chapter guess can be wrong or the
         # concept may simply live in another book. If the strict pass is empty/weak,
         # broaden to the whole SUBJECT (concept-wide) and keep the stronger result.
-        if narrowing:
+        # (Skipped for an explicit pin -- we trust the pinned chapter's own chunks.)
+        if narrowing and not pinned:
             top_f = scored[0][1] if scored else 0.0
             if top_f < 0.5 and subject_where != strict_where:
                 broadened = ranked_for(subject_where)
@@ -144,6 +165,10 @@ class RoadmapRagContextService:
         above = [(c, s) for c, s in scored if s >= threshold]
         if len(above) >= min_k:
             scored = above[:cap]
+        elif pinned:
+            # authoritative in-chapter chunks: keep a teaching-sized set even when a
+            # vague node query scores them below threshold, so the lesson isn't starved.
+            scored = scored[:min(len(scored), max(min_k, settings.ROADMAP_RAG_TOP_K))]
         else:
             scored = scored[:min_k]            # not enough strong hits; keep a floor
 
@@ -169,8 +194,15 @@ class RoadmapRagContextService:
             "text": c["payload"].get("normalized_text", ""),
         } for c, s in scored]
 
+        status = self._status(chunks)
+        if pinned and status == "insufficient" and len(chunks) >= min_k:
+            # real chunks from an explicitly pinned chapter -> teach from them
+            # (grounded). A low rerank score against a vague query must not read as
+            # "no book content exists for this chapter".
+            status = "partial"
+
         return {
-            "retrieval_status": self._status(chunks),
+            "retrieval_status": status,
             "retrieval_method": method,
             "queries_used": queries,
             "filters_used": {**filters, "_mode": mode},

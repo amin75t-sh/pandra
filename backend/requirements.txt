@@ -1,0 +1,20 @@
+# Backend (FastAPI RAG "roadmap" service) dependencies.
+# Versions pinned to the known-good environment (CPython 3.11).
+#
+# Shared ingestion/vector-store deps (pdfplumber, chromadb) are declared in
+# ai/requirements.txt and pulled in here so one install covers backend + ai:
+-r ../ai/requirements.txt
+
+# --- web framework / server ---
+fastapi==0.121.1
+uvicorn==0.38.0
+python-multipart==0.0.20        # form parsing support for FastAPI
+
+# --- data / validation / persistence ---
+pydantic==2.12.4
+pydantic-settings==2.11.0
+sqlalchemy==2.0.44              # roadmap persistence (SQLite via app.database)
+
+# --- tests ---
+httpx==0.27.2                   # required by fastapi TestClient
+pytest==9.1.1

@@ -8,7 +8,9 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
-from backend.app.errors import APIError, not_found, llm_error, retriever_error, bad_request
+from backend.app.errors import (APIError, not_found, llm_error, retriever_error,
+                                 bad_request, rate_limited)
+from ai.rag.clients import RateLimitError
 from backend.app.repositories.roadmap_repository import RoadmapRepository
 from backend.app.services.roadmap_planner_service import roadmap_planner_service
 from backend.app.services.roadmap_lesson_service import RoadmapLessonService
@@ -22,6 +24,11 @@ from ai.rag.roadmap_planner import book_index as planner_book_index
 
 log = logging.getLogger("roadmaps")
 router = APIRouter(prefix="/api/roadmaps", tags=["roadmaps"])
+
+# shown in the UI when the LLM provider rate-limits us (HTTP 429) — a service
+# problem, distinct from "not enough book context"
+_RATE_LIMIT_MSG = ("سرویس هوش مصنوعی موقتاً شلوغ است (خطای ۴۲۹). چند لحظه صبر کنید و "
+                   "دوباره تلاش کنید.")
 
 # ---- serializers ------------------------------------------------------------
 def _node_resp(node) -> RoadmapNodeResponse:
@@ -79,6 +86,8 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db))
     repo = RoadmapRepository(db)
     try:
         planner = roadmap_planner_service.generate(req)
+    except RateLimitError:
+        raise rate_limited(_RATE_LIMIT_MSG)
     except (ValidationError, ValueError) as e:
         raise llm_error(f"invalid roadmap from planner: {e}")
     except URLError as e:
@@ -130,6 +139,8 @@ def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonReque
     svc = RoadmapLessonService(repo)
     try:
         result = svc.generate_for_node(rm, node, req.extra_user_instruction)
+    except RateLimitError:
+        raise rate_limited(_RATE_LIMIT_MSG)
     except URLError as e:
         raise retriever_error(f"retriever/LLM provider unreachable: {e}")
     except (ValidationError, ValueError) as e:

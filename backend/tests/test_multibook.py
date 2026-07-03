@@ -112,12 +112,18 @@ def test_query_normalizer_feeds_glossary_terms(monkeypatch):
 def _flatten_where(where):
     if not where:
         return {}
-    if "$and" in where:
-        out = {}
-        for c in where["$and"]:
+    out = {}
+    for c in where.get("$and", [where]):
+        if "$or" in c:
+            # chapter is matched by number OR title; the fake chunks use the
+            # number, so collapse the OR-clause to a single `chapter` condition.
+            vals = {}
+            for sub in c["$or"]:
+                vals.update(sub)
+            out["chapter"] = vals.get("chapter", next(iter(vals.values()), None))
+        else:
             out.update(c)
-        return out
-    return dict(where)
+    return out
 
 class FakeStore:
     def __init__(self, chunks):
@@ -201,6 +207,38 @@ def test_strict_weak_broadens_to_subject(monkeypatch):
     assert rc["filters_used"]["_mode"] == "concept_wide"
     assert rc["filters_used"].get("_filter_relaxed") is True
     assert {c["book"] for c in rc["chunks"]} == {"شیمی ۳", "شیمی ۱"}
+
+
+def test_pinned_chapter_trusted_despite_low_scores(monkeypatch):
+    """An explicit book+chapter pin whose chunks exist must NOT be reported as
+    insufficient just because a vague node query reranks them below threshold.
+
+    Regression for the 'پیش‌نیاز: هندسه' bug: ریاضی ۳ chapter هندسه has real
+    chunks, but the vague query 'مفهوم هندسه' scored them ~0.15 (< 0.30), so the
+    node came back insufficient and refused to teach a chapter that is in the book.
+    """
+    monkeypatch.setattr(rag_mod, "embed_texts", lambda texts, batch=32: [[0.0]] * len(texts))
+    # every doc reranks low (below the 0.30 threshold): vague query vs specific content
+    monkeypatch.setattr(rag_mod, "rerank",
+                        lambda query, docs: [{"index": i, "score": 0.15 - i * 0.01}
+                                             for i in range(len(docs))])
+    # 3+ real chunks in the pinned book+chapter, plus an off-chapter chunk to prove
+    # we do NOT broaden away from the explicit pin
+    chunks = [_make_chunk("g1", "ریاضی ۳", "12", "6", "هندسه تحلیلی", subject="ریاضی"),
+              _make_chunk("g2", "ریاضی ۳", "12", "6", "بردار در هندسه", subject="ریاضی"),
+              _make_chunk("g3", "ریاضی ۳", "12", "6", "معادله خط", subject="ریاضی"),
+              _make_chunk("o1", "ریاضی ۲", "11", "2", "هندسه پایه‌تر", subject="ریاضی")]
+    store = FakeStore(chunks)
+    svc = RoadmapRagContextService(store=store)
+    rc = svc.retrieve({"retrieval_query": "مفهوم هندسه در ریاضی ۳",
+                       "retrieval_queries": ["هندسه در ریاضی ۳", "مفهوم هندسه پایه"],
+                       "filters": {"subject": "ریاضی", "book": "ریاضی ۳",
+                                   "grade": "12", "chapter": "6"}})
+    assert rc["retrieval_status"] != "insufficient"          # trusted, teachable
+    assert rc["filters_used"]["_mode"] == "strict_pinned"    # honored the pin
+    assert rc["filters_used"].get("_filter_relaxed") is not True   # never broadened
+    assert {c["book"] for c in rc["chunks"]} == {"ریاضی ۳"}  # stayed on pinned book
+    assert len(rc["chunks"]) >= 3                            # kept a teaching set
 
 
 # ===========================================================================

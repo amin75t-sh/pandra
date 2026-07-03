@@ -15,7 +15,7 @@ Usage:
   python3 roadmap_planner.py --role student "استوکیومتری رو یاد بگیرم"
 """
 import re, json, sys
-from ai.rag.clients import chat
+from ai.rag.clients import chat, RateLimitError
 from ai.common.logging import get_logger, step
 import ai.ingest.pipeline as TB
 
@@ -109,33 +109,43 @@ def _extract_json(s: str) -> dict:
 
 def plan_roadmap(user_request: str, role="student",
                  selected_book=None, selected_grade=None) -> dict:
-    idx = book_index(selected_book=selected_book, selected_grade=selected_grade,
-                     user_request=user_request)
-    payload = {
-        "user_request": user_request,
-        "role": role,
-        "selected_book": selected_book or idx["book"],
-        "selected_grade": selected_grade or idx["grade"],
-        "available_subjects": idx["available_subjects"],
-        "available_books": idx["books"],
-        "book_index": idx["index"],
-        "content_types": idx["content_types"],
-        "glossary_terms": glossary_terms(),
-    }
-    user = (SCHEMA_HINT + "\n\nورودی:\n" +
-            json.dumps(payload, ensure_ascii=False))
-    msgs = [{"role": "system", "content": SYS}, {"role": "user", "content": user}]
-
     data = None
     with step("plan_roadmap", log, role=role, request=user_request[:80]):
-        for attempt in range(2):                   # one retry on parse failure
-            try:
-                data = _extract_json(chat(msgs, max_tokens=4000, temperature=0.3))
-                break
-            except Exception as e:
-                log.warning("plan_roadmap attempt %d failed: %s: %s",
-                            attempt + 1, type(e).__name__, e)
-                continue
+        # section 1: assemble the (multi-book) index from config + chunk metadata
+        with step("plan.book_index", log):
+            idx = book_index(selected_book=selected_book, selected_grade=selected_grade,
+                             user_request=user_request)
+        # section 2: glossary terms across all configured books
+        with step("plan.glossary_terms", log):
+            gloss = glossary_terms()
+        payload = {
+            "user_request": user_request,
+            "role": role,
+            "selected_book": selected_book or idx["book"],
+            "selected_grade": selected_grade or idx["grade"],
+            "available_subjects": idx["available_subjects"],
+            "available_books": idx["books"],
+            "book_index": idx["index"],
+            "content_types": idx["content_types"],
+            "glossary_terms": gloss,
+        }
+        user = (SCHEMA_HINT + "\n\nورودی:\n" +
+                json.dumps(payload, ensure_ascii=False))
+        msgs = [{"role": "system", "content": SYS}, {"role": "user", "content": user}]
+
+        # section 3: the LLM roadmap generation (one retry on parse failure)
+        with step("plan.llm_generate", log, max_tokens=40000):
+            for attempt in range(2):
+                try:
+                    data = _extract_json(chat(msgs, max_tokens=40000, temperature=0.3))
+                    break
+                except RateLimitError:
+                    log.warning("plan_roadmap: LLM rate-limited (429)")
+                    raise                          # surface as a clear 429 in the UI
+                except Exception as e:
+                    log.warning("plan_roadmap attempt %d failed: %s: %s",
+                                attempt + 1, type(e).__name__, e)
+                    continue
     if data is None:                               # never crash / never emit empty
         log.error("plan_roadmap: both attempts failed -> could_not_generate_roadmap")
         return {"type": "learning_roadmap", "user_request": user_request,

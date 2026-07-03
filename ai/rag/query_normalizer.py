@@ -16,7 +16,7 @@ Usage:
 """
 import re, json, sys
 from ai.rag.clients import chat
-from ai.common.logging import get_logger
+from ai.common.logging import get_logger, step
 from ai.config import get_glossary_terms
 
 log = get_logger("ai.rag.query_normalizer")
@@ -65,20 +65,24 @@ def _extract_json(s: str) -> dict:
     return json.loads(m.group(0) if m else s)
 
 def normalize_query(question: str) -> dict:
-    norm = normalize_persian_query(question)
-    terms = get_glossary_terms()        # across all configured books (no invention)
-    user = (f"پرسش دانش‌آموز: «{question}»\n"
-            f"نسخه نرمال‌شده (مرجع): «{norm}»\n\n"
-            f"اصطلاحات واژه‌نامه:\n{'، '.join(terms)}")
-    log.info("normalize_query: %r", question[:80])
-    try:
-        data = _extract_json(chat([{"role": "system", "content": SYS},
-                                   {"role": "user", "content": user}],
-                                  max_tokens=500, temperature=0.0))
-    except Exception as e:
-        log.warning("normalize_query failed, using deterministic fallback: %s: %s",
-                    type(e).__name__, e)
-        data = {}                                    # graceful fallback below
+    with step("normalize_query", log, question=question[:80]):
+        # section 1: deterministic Persian normalization + glossary lookup
+        with step("normalize.deterministic", log):
+            norm = normalize_persian_query(question)
+            terms = get_glossary_terms()    # across all configured books (no invention)
+        user = (f"پرسش دانش‌آموز: «{question}»\n"
+                f"نسخه نرمال‌شده (مرجع): «{norm}»\n\n"
+                f"اصطلاحات واژه‌نامه:\n{'، '.join(terms)}")
+        # section 2: LLM typo-correction + query expansion (graceful fallback)
+        with step("normalize.llm", log):
+            try:
+                data = _extract_json(chat([{"role": "system", "content": SYS},
+                                           {"role": "user", "content": user}],
+                                          max_tokens=500, temperature=0.0))
+            except Exception as e:
+                log.warning("normalize_query failed, using deterministic fallback: %s: %s",
+                            type(e).__name__, e)
+                data = {}                            # graceful fallback below
 
     # enforce schema + merge with deterministic results
     data.setdefault("original_query", question)
