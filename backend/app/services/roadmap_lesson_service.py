@@ -52,6 +52,8 @@ class RoadmapLessonService:
             "selected_grade": roadmap.selected_grade,
             "roadmap_item": item,
             "rag_context": rag_context,
+            # complete-coverage budget (backend-configurable; ai/ stays pure)
+            "max_tokens": settings.ROADMAP_LESSON_MAX_TOKENS,
         }
         if extra_instruction:
             payload["extra_user_instruction"] = extra_instruction

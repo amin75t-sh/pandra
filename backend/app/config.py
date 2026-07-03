@@ -14,11 +14,13 @@ class Settings(BaseSettings):
     ROADMAP_LLM_MODEL: str = "default"
     ROADMAP_LLM_TEMPERATURE: float = 0.2
     ROADMAP_LLM_TIMEOUT_SECONDS: int = 60
+    ROADMAP_LESSON_MAX_TOKENS: int = 35000  # per-node lesson budget (complete coverage)
 
     # retrieval
     ROADMAP_RAG_TOP_K: int = 8            # default cap when caller doesn't specify
     ROADMAP_RAG_MAX_TOP_K: int = 20       # absolute cap (cost/context guard)
     ROADMAP_RAG_MIN_K: int = 3            # always keep at least this many (if any exist)
+    ROADMAP_RAG_TEACH_K: int = 12         # chapter-pinned teaching set: feed a fuller chapter slice
     ROADMAP_RAG_SCORE_THRESHOLD: float = 0.30  # keep every chunk at/above this rerank score
     ROADMAP_STORE_RAG_TEXT_SNAPSHOT: bool = False
     ROADMAP_ENABLE_RERANKER: bool = True

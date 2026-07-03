@@ -264,6 +264,32 @@ def test_lesson_source_schema_accepts_grade():
     assert s.grade == "10"
 
 
+def test_lesson_uses_max_tokens_from_payload(monkeypatch):
+    """Complete-coverage budget must flow through: payload['max_tokens'] -> chat().
+    The backend injects settings.ROADMAP_LESSON_MAX_TOKENS into the payload."""
+    import ai.rag.lesson_generator as LG
+    from backend.app.config import settings
+    assert isinstance(settings.ROADMAP_LESSON_MAX_TOKENS, int)
+    assert settings.ROADMAP_LESSON_MAX_TOKENS > 3500      # bumped for full coverage
+
+    captured = {}
+    def fake_chat(messages, max_tokens=700, temperature=0.2):
+        captured["max_tokens"] = max_tokens
+        return ('{"type":"textbook_lesson_from_roadmap_item","roadmap_item_id":"n1",'
+                '"lesson_steps":[],"context_status":"partial",'
+                '"grounding_status":"partially_grounded"}')
+    monkeypatch.setattr(LG, "chat", fake_chat)
+
+    payload = {
+        "roadmap_item": {"id": "n1", "header": "نسبت‌های مثلثاتی"},
+        "rag_context": {"retrieval_status": "partial",
+                        "chunks": [{"chunk_id": "c1", "text": "متن"}]},
+        "max_tokens": 12345,
+    }
+    LG.generate_lesson(payload)
+    assert captured["max_tokens"] == 12345                # payload value is honored
+
+
 # ===========================================================================
 # G. Insufficient context when multi-book metadata exists but no chunks indexed
 # ===========================================================================

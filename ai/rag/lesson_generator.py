@@ -46,6 +46,11 @@ SYS = """تو یک «تولیدکننده درس مبتنی بر کتاب» در
 
 قواعد تدریس:
 - فارسی، ساده و دانش‌آموزپسند، گام‌به‌گام.
+- موضوعِ این گره را «کامل» آموزش بده، نه خلاصه: هر زیرمفهوم، تعریف، نماد، فرمول و قاعده‌ای را که در chunkها هست به‌طور کامل توضیح بده و هیچ بخشی را جا نینداز. تا وقتی chunkها پشتیبانی می‌کنند، عمیق و مفصل پیش برو.
+- فرض نکن دانش‌آموز موضوع یا عنوان گره را از قبل می‌داند؛ از پایه و صفر شروع کن و مفهوم را قدم‌به‌قدم بساز.
+- lesson_steps را به‌اندازهٔ کافی زیاد کن تا کل موضوع پوشش داده شود (هر زیرمفهوم یک گام یا چند گام)، نه فقط چند گامِ کوتاه.
+- هرجا chunkها مثال یا تمرین دارند، دست‌کم یک مثالِ حل‌شدهٔ کامل (worked_example) بیاور و اشتباه‌های رایج را بگو.
+- این کامل‌بودن هرگز مجوز ساختن مطلب از دانش عمومی نیست؛ همه‌چیز باید به chunkها مستند بماند.
 - اگر فرمول در chunkها هست، همه نمادها را توضیح بده.
 - اگر شیمی است، معادله‌ها و نماد علمی را دقیق و دست‌نخورده نگه دار.
 - اگر action=solve_with_guidance: راهنمایی کن نه فقط جواب نهایی.
@@ -112,13 +117,17 @@ def generate_lesson(payload: dict) -> dict:
 
     user = (SCHEMA_HINT + "\n\nورودی:\n" +
             json.dumps(payload, ensure_ascii=False))
+    # complete-coverage budget: the backend injects payload["max_tokens"]
+    # (settings.ROADMAP_LESSON_MAX_TOKENS); default stays generous so a lesson can
+    # fully teach the node's topic rather than emit a short summary.
+    max_tokens = int(payload.get("max_tokens") or 35000)
     data = None
-    with step("generate_lesson", log, item=item_id, chunks=len(chunks)):
+    with step("generate_lesson", log, item=item_id, chunks=len(chunks), max_tokens=max_tokens):
         for attempt in range(2):                        # one retry on parse failure
             try:
                 data = _extract_json(chat([{"role": "system", "content": SYS},
                                            {"role": "user", "content": user}],
-                                          max_tokens=35000, temperature=0.2))
+                                          max_tokens=max_tokens, temperature=0.2))
                 break
             except RateLimitError:
                 # rate limit won't clear on an immediate retry -> surface it as an

@@ -163,12 +163,15 @@ class RoadmapRagContextService:
         # bounded by [min_k, cap]. So 15 strong chunks -> 15 kept; 1 strong -> at
         # least min_k (status will flag weak). No more fixed "always 8".
         above = [(c, s) for c, s in scored if s >= threshold]
-        if len(above) >= min_k:
+        if pinned:
+            # authoritative chapter: feed a full TEACHING set (top reranked chapter
+            # chunks), at least TEACH_K, so the lesson can cover the whole node topic
+            # (e.g. sine+cosine+tangent) instead of only the single best-scoring
+            # sub-part. Strong hits are still kept if there are more than TEACH_K.
+            keep = min(len(scored), cap, max(len(above), settings.ROADMAP_RAG_TEACH_K))
+            scored = scored[:keep]
+        elif len(above) >= min_k:
             scored = above[:cap]
-        elif pinned:
-            # authoritative in-chapter chunks: keep a teaching-sized set even when a
-            # vague node query scores them below threshold, so the lesson isn't starved.
-            scored = scored[:min(len(scored), max(min_k, settings.ROADMAP_RAG_TOP_K))]
         else:
             scored = scored[:min_k]            # not enough strong hits; keep a floor
 
