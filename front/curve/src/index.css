@@ -1,0 +1,12 @@
+/* Minimal base — MUI CssBaseline handles the reset; the app is RTL + Vazirmatn. */
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100vh;
+}
+
+body {
+  font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif;
+  background: #eceff3;
+}

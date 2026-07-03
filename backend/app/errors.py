@@ -22,6 +22,8 @@ async def api_error_handler(_: Request, exc: APIError):
 # common factories
 def not_found(code: str, message: str): return APIError(404, code, message)
 def bad_request(message: str, details=None): return APIError(400, "BAD_REQUEST", message, details)
+def unauthorized(message: str, code: str = "UNAUTHORIZED"): return APIError(401, code, message)
 def llm_error(message: str): return APIError(502, "LLM_PROVIDER_ERROR", message)
 def retriever_error(message: str): return APIError(503, "RETRIEVER_UNAVAILABLE", message)
 def rate_limited(message: str): return APIError(429, "LLM_RATE_LIMITED", message)
+def too_many_requests(message: str, code: str = "TOO_MANY_REQUESTS"): return APIError(429, code, message)

@@ -9,6 +9,15 @@ class Settings(BaseSettings):
     # storage
     DATABASE_URL: str = "sqlite:///./output/roadmaps.db"
 
+    # phone/OTP auth
+    OTP_LENGTH: int = 5                      # digits in the verification code
+    OTP_TTL_SECONDS: int = 300              # code lifetime (5 min)
+    OTP_DEV_MODE: bool = True               # expose dev_code in the API response (no real SMS)
+    OTP_SENDER: str = "dev_log"             # delivery backend: "dev_log" (pluggable)
+    OTP_MAX_PER_HOUR: int = 5               # per-phone request rate limit
+    OTP_MAX_ATTEMPTS: int = 5               # wrong-code guesses before a code is burned
+    AUTH_TOKEN_TTL_SECONDS: int = 60 * 60 * 24 * 30   # bearer token lifetime (30 days)
+
     # roadmap LLM
     ROADMAP_LLM_PROVIDER: str = "openai_compatible"
     ROADMAP_LLM_MODEL: str = "default"

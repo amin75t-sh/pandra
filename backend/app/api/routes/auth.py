@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""FastAPI router for phone/OTP auth: /api/auth.
+
+Two calls do both login and signup — request-otp then verify-otp; the backend
+decides new-vs-existing by the phone. `get_current_user` is the reusable guard
+for future protected routes.
+"""
+import logging
+from typing import Optional
+from fastapi import APIRouter, Depends, Header
+from sqlalchemy.orm import Session
+
+from backend.app.database import get_db
+from backend.app.errors import unauthorized
+from backend.app.repositories.auth_repository import AuthRepository
+from backend.app.services.auth_service import AuthService, _user_public
+from backend.app.schemas.auth import (
+    RequestOtpRequest, RequestOtpResponse, VerifyOtpRequest, VerifyOtpResponse,
+    UserPublic)
+
+log = logging.getLogger("auth")
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+def _service(db: Session) -> AuthService:
+    return AuthService(AuthRepository(db))
+
+
+def get_current_user(authorization: Optional[str] = Header(default=None),
+                     db: Session = Depends(get_db)):
+    """Parse `Authorization: Bearer <token>` and resolve the user, or 401."""
+    token = None
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    user = _service(db).resolve_token(token)
+    if user is None:
+        raise unauthorized("برای این درخواست باید وارد شوید.", code="INVALID_TOKEN")
+    return user
+
+
+# ---- 1. request otp ---------------------------------------------------------
+@router.post("/request-otp", response_model=RequestOtpResponse)
+def request_otp(req: RequestOtpRequest, db: Session = Depends(get_db)):
+    return _service(db).request_otp(req.phone)
+
+
+# ---- 2. verify otp ----------------------------------------------------------
+@router.post("/verify-otp", response_model=VerifyOtpResponse)
+def verify_otp(req: VerifyOtpRequest, db: Session = Depends(get_db)):
+    return _service(db).verify_otp(req.phone, req.code)
+
+
+# ---- 3. current user --------------------------------------------------------
+@router.get("/me", response_model=UserPublic)
+def me(user=Depends(get_current_user)):
+    return _user_public(user)
