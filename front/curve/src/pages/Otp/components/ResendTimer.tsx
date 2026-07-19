@@ -22,7 +22,7 @@ export function ResendTimer({ seconds = 28, onResend }: { seconds?: number; onRe
       </Typography>
       {left > 0 ? (
         <Typography variant="caption" sx={{ color: 'primary.main', fontWeight: 600 }}>
-          ارسال دوباره ({toFa(`${mm}:${ss}`)})
+          ارسال دوباره (<Box component="span" dir="ltr">{toFa(`${mm}:${ss}`)}</Box>)
         </Typography>
       ) : (
         <Link

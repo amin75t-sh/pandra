@@ -17,14 +17,20 @@ export function WelcomePage() {
       nav('/', { replace: true })
       return
     }
-    // token survived a refresh but user object didn't — reload it
+    // token survived a refresh but user object didn't — reload it, then land
+    // on the authenticated home screen.
     if (!user) {
       fetchMe()
-        .then(setUser)
+        .then((u) => {
+          setUser(u)
+          nav('/app/home', { replace: true })
+        })
         .catch(() => {
           logout()
           nav('/', { replace: true })
         })
+    } else {
+      nav('/app/home', { replace: true })
     }
   }, [token, user, setUser, logout, nav])
 

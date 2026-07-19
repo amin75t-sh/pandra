@@ -97,7 +97,8 @@ def rerank(query: str, docs: List[str]) -> List[Dict]:
     data = resp.get("data", [])
     return sorted(data, key=lambda d: d["score"], reverse=True)
 
-def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2) -> str:
+def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
+         timeout: int = 120) -> str:
     payload = {"messages": messages, "max_tokens": max_tokens,
                "temperature": temperature}
     if MODEL_NAME:
@@ -105,9 +106,9 @@ def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2) 
     headers = {}
     if OPENROUTER_API_KEY:
         headers["Authorization"] = f"Bearer {OPENROUTER_API_KEY}"
-    log.info("chat: model=%s msgs=%d max_tokens=%d temp=%s",
-             MODEL_NAME or "default", len(messages), max_tokens, temperature)
-    resp = _post(CHAT_URL, payload, headers=headers)
+    log.info("chat: model=%s msgs=%d max_tokens=%d temp=%s timeout=%s",
+             MODEL_NAME or "default", len(messages), max_tokens, temperature, timeout)
+    resp = _post(CHAT_URL, payload, headers=headers, timeout=timeout)
     content = resp["choices"][0]["message"]["content"]
     usage = resp.get("usage") or {}
     if usage:
@@ -115,3 +116,59 @@ def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2) 
                  usage.get("prompt_tokens"), usage.get("completion_tokens"),
                  usage.get("total_tokens"), len(content))
     return content
+
+
+def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
+                timeout: int = 120):
+    """Yield content-string deltas from the chat model as they arrive.
+
+    Uses the OpenAI-compatible SSE protocol (``stream: true``):
+    ``data: {"choices":[{"delta":{"content":"..."}}]}`` chunks, terminated by
+    ``data: [DONE]``. Raises RateLimitError on HTTP 429 just like ``chat()``.
+
+    The caller is responsible for the transport (e.g. yielding into a FastAPI
+    StreamingResponse) — this function stays transport-agnostic so it can be
+    unit-tested with a fake urllib that yields canned SSE lines.
+    """
+    payload = {"messages": messages, "max_tokens": max_tokens,
+               "temperature": temperature, "stream": True}
+    if MODEL_NAME:
+        payload["model"] = MODEL_NAME
+    hdrs = {"Content-Type": "application/json"}
+    if OPENROUTER_API_KEY:
+        hdrs["Authorization"] = f"Bearer {OPENROUTER_API_KEY}"
+    body = json.dumps(payload).encode("utf-8")
+    rid = next(_req_seq)
+    log.info("HTTP req #%d POST(stream) %s (%d bytes)", rid, CHAT_URL, len(body))
+    req = urllib.request.Request(CHAT_URL, data=body, headers=hdrs, method="POST")
+    t0 = time.perf_counter()
+    n_deltas = 0
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            for raw_line in r:
+                line = raw_line.decode("utf-8", errors="replace").rstrip("\n\r")
+                if not line.startswith("data:"):
+                    continue
+                data = line[len("data:"):].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = (choices[0].get("delta") or {}).get("content")
+                if delta:
+                    n_deltas += 1
+                    yield delta
+    except urllib.error.HTTPError as e:
+        dt = (time.perf_counter() - t0) * 1000
+        if e.code == 429:
+            log.error("HTTP req #%d 429 (%.0f ms) %s", rid, dt, CHAT_URL)
+            raise RateLimitError(url=CHAT_URL) from e
+        log.error("HTTP req #%d FAILED %d (%.0f ms) %s", rid, e.code, dt, CHAT_URL)
+        raise
+    dt = (time.perf_counter() - t0) * 1000
+    log.info("HTTP req #%d -> stream done (%.0f ms, %d deltas)", rid, dt, n_deltas)

@@ -23,11 +23,11 @@ export function PhoneField({ value, onChange, helperText, error, onEnter }: Prop
       error={error}
       helperText={helperText}
       slotProps={{
-        htmlInput: { inputMode: 'tel', style: { direction: 'ltr', textAlign: 'right' } },
+        htmlInput: { inputMode: 'tel', dir: 'ltr' },
         input: {
           endAdornment: (
             <InputAdornment position="end">
-              <Typography sx={{ fontWeight: 600, color: 'text.secondary', direction: 'ltr' }}>
+              <Typography dir="ltr" sx={{ fontWeight: 600, color: 'text.secondary' }}>
                 ۹۸+
               </Typography>
             </InputAdornment>

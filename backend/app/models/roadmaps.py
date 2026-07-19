@@ -56,6 +56,10 @@ class RoadmapNode(Base):
     content_types_to_retrieve: Mapped[list] = mapped_column(JSON, default=list)
     rag_task: Mapped[dict] = mapped_column(JSON, default=dict)
     completion_check: Mapped[str] = mapped_column(Text, default="")
+    # Two-phase planner: "ready" = detail present (single-phase nodes default to
+    # this), "pending" = structure-only node whose detail must be hydrated on
+    # click via /items/{node_id}/detail.
+    detail_status: Mapped[str] = mapped_column(String(16), default="ready")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 

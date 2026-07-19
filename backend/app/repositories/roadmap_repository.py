@@ -53,6 +53,67 @@ class RoadmapRepository:
         self.db.refresh(rm)
         return rm
 
+    def create_roadmap_from_structure(self, *, req, structure: dict) -> Roadmap:
+        """Persist a Phase-1 structure-only roadmap. Nodes are stored with
+        detail_status='pending' and carry only header + filters; the detail
+        fields (rag_task/queries/learning_goal/description) are filled later by
+        hydrate_node_detail()."""
+        scope = structure.get("detected_scope") or {}
+        rm = Roadmap(
+            user_id=getattr(req, "user_id", None),
+            session_id=getattr(req, "session_id", None),
+            user_request=req.user_request,
+            role=req.role,
+            selected_book=req.selected_book,
+            selected_grade=req.selected_grade,
+            detected_subject=structure.get("detected_subject"),
+            detected_book=structure.get("detected_book"),
+            detected_grade=structure.get("detected_grade"),
+            detected_chapter=scope.get("chapter"),
+            detected_lesson=scope.get("lesson"),
+            detected_topic=scope.get("topic"),
+            roadmap_title=structure.get("roadmap_title", ""),
+            roadmap_summary=structure.get("roadmap_summary", ""),
+            level=structure.get("level", "beginner"),
+            next_action_label=structure.get("next_action_label"),
+            raw_llm_output=structure,
+        )
+        self.db.add(rm)
+        self.db.flush()
+        for n in structure.get("nodes", []):
+            filters = n.get("filters") or {}
+            self.db.add(RoadmapNode(
+                roadmap_id=rm.id,
+                node_key=str(n.get("id") or f"node_{n.get('order')}"),
+                order=int(n.get("order", 0)),
+                header=n.get("header", ""),
+                estimated_difficulty=n.get("estimated_difficulty", "medium"),
+                # store filters inside rag_task so hydrate_node_detail + the
+                # RAG layer can read them from one place before hydration.
+                rag_task={"filters": filters},
+                detail_status="pending",
+            ))
+        self.db.commit()
+        self.db.refresh(rm)
+        return rm
+
+    def hydrate_node_detail(self, node: RoadmapNode, detail: dict) -> RoadmapNode:
+        """Fill in a pending node's detail fields and flip detail_status to
+        ready. `detail` is the output of ai.rag.roadmap_planner.plan_node_detail."""
+        prior_filters = (node.rag_task or {}).get("filters") or {}
+        node.description = detail.get("description", "")
+        node.learning_goal = detail.get("learning_goal", "")
+        node.rag_task = detail.get("rag_task") or {"filters": prior_filters}
+        # preserve the locked filters even if the detail dict dropped them
+        node.rag_task.setdefault("filters", prior_filters)
+        node.completion_check = detail.get("completion_check", "")
+        node.content_types_to_retrieve = detail.get("content_types_to_retrieve", [])
+        node.prerequisites = detail.get("prerequisites", [])
+        node.detail_status = "ready"
+        self.db.commit()
+        self.db.refresh(node)
+        return node
+
     def get_roadmap(self, roadmap_id: str) -> Optional[Roadmap]:
         return self.db.get(Roadmap, roadmap_id)
 

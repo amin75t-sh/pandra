@@ -1,0 +1,289 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Box, Typography } from '@mui/material'
+import { useNavigate } from 'react-router-dom'
+import { tokens } from '../../theme/tokens'
+import { IconButton } from '../../shared/components/IconButton'
+import { RobotAvatar } from '../../shared/components/RobotAvatar'
+import { AppIcon } from '../../shared/icons/AppIcon'
+import { useToast } from '../../shared/components/Toast'
+import { SubjectTabs } from './components/SubjectTabs'
+import {
+  fetchSubjects,
+  createSession,
+  fetchSessionMessages,
+  postSessionMessage,
+} from '../../shared/api/tutorApi'
+import { ApiError } from '../../shared/api/client'
+import type { SubjectInfo, ChatMessage } from '../../shared/api/tutorApi'
+
+/**
+ * AI Teacher chat — subject-scoped. The student picks a subject (شیمی/فیزیک/
+ * ریاضی/...) and each subject is its own conversation. The selected subject
+ * travels to the backend on every message so the (currently stubbed) reply is
+ * scoped to the right textbook — ready to be swapped for real per-subject RAG.
+ */
+export function TutorPage() {
+  const nav = useNavigate()
+  const toast = useToast()
+  const [subjects, setSubjects] = useState<SubjectInfo[]>([])
+  const [selectedSubject, setSelectedSubject] = useState<string | null>(null)
+  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [draft, setDraft] = useState('')
+  const [loadingSession, setLoadingSession] = useState(false)
+  const [sending, setSending] = useState(false)
+  const areaRef = useRef<HTMLDivElement | null>(null)
+
+  // load subject list on mount
+  useEffect(() => {
+    let cancelled = false
+    fetchSubjects()
+      .then((r) => {
+        if (!cancelled) setSubjects(r.subjects)
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) {
+          const msg = e instanceof ApiError ? e.message : 'بارگذاری درس‌ها ناموفق بود.'
+          toast.show(msg)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [toast])
+
+  // auto-scroll to the newest message
+  useEffect(() => {
+    areaRef.current?.scrollTo({ top: areaRef.current.scrollHeight, behavior: 'smooth' })
+  }, [messages])
+
+  // switch subject -> open/create its session and load messages
+  const selectSubject = useCallback(
+    async (subject: string) => {
+      if (loadingSession) return
+      setSelectedSubject(subject)
+      setLoadingSession(true)
+      try {
+        const session = await createSession(subject)
+        setSessionId(session.id)
+        const { messages: msgs } = await fetchSessionMessages(session.id)
+        setMessages(msgs)
+      } catch (e: unknown) {
+        const msg = e instanceof ApiError ? e.message : 'باز کردن گفتگو ناموفق بود.'
+        toast.show(msg)
+        setSessionId(null)
+        setMessages([])
+      } finally {
+        setLoadingSession(false)
+      }
+    },
+    [loadingSession, toast],
+  )
+
+  async function send(text: string) {
+    const clean = text.trim()
+    if (!clean || !sessionId || sending) return
+    // optimistic user bubble, clear composer
+    const userMsg: ChatMessage = { author: 'user', text: clean }
+    setMessages((prev) => [...prev, userMsg])
+    setDraft('')
+    setSending(true)
+    try {
+      const { ai } = await postSessionMessage(sessionId, clean)
+      setMessages((prev) => [...prev, { author: 'ai', text: ai.text }])
+    } catch (e: unknown) {
+      // roll back the optimistic bubble + surface the error
+      setMessages((prev) => prev.filter((m) => m !== userMsg))
+      const msg = e instanceof ApiError ? e.message : 'ارسال پیام ناموفق بود.'
+      toast.show(msg)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const quickActions = [
+    { icon: 'book' as const, label: 'توضیح ساده', prompt: 'خیلی ساده توضیح بده' },
+    { icon: 'flask' as const, label: 'مثال حل‌شده', prompt: 'یک مثال حل‌شده نشانم بده' },
+    { icon: 'target' as const, label: 'آزمون کوتاه', href: '/app/quiz' as const },
+  ]
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 44px - 76px)' }}>
+      {/* Teacher identity header */}
+      <Box
+        className="ta-teacher-header"
+        sx={{ display: 'grid', gridTemplateColumns: '48px 1fr 48px', gap: '10px', alignItems: 'center', mb: '14px' }}
+      >
+        <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+          <RobotAvatar size={42} radius={14} />
+          <Box>
+            <Typography component="h1" dir="ltr" sx={{ m: 0, fontSize: 18, fontWeight: 800 }}>
+              AI Teacher
+            </Typography>
+            <Box component="span" sx={{ color: '#16a34a', fontSize: 10, display: 'flex', alignItems: 'center', gap: '5px', '&::before': { content: '""', width: 7, height: 7, borderRadius: '50%', backgroundColor: '#16a34a' } }}>
+              آنلاین
+            </Box>
+          </Box>
+        </Box>
+        <Box />
+      </Box>
+
+      {/* Subject picker — drives which textbook the chat is scoped to */}
+      <SubjectTabs subjects={subjects} value={selectedSubject} onChange={selectSubject} />
+
+      {/* Conversation */}
+      <Box
+        ref={areaRef}
+        className="ta-chat-area"
+        aria-live="polite"
+        sx={{ display: 'flex', flexDirection: 'column', gap: '12px', pb: '132px', overflowY: 'auto' }}
+      >
+        {!selectedSubject ? (
+          <Box
+            className="ta-chat-empty"
+            sx={{
+              m: 'auto',
+              textAlign: 'center',
+              color: tokens.muted,
+              fontSize: 13,
+              maxWidth: 280,
+              lineHeight: 1.8,
+            }}
+          >
+            <Box sx={{ mb: '10px' }}>
+              <AppIcon name="book" sx={{ color: '#0b5f59', '& svg': { width: 34, height: 34 } }} />
+            </Box>
+            برای شروع، یک درس را از بالا انتخاب کن.
+          </Box>
+        ) : (
+          <>
+            {messages.map((m, i) => (
+              <Box
+                key={i}
+                className={`ta-message ta-message--${m.author}`}
+                sx={{
+                  maxWidth: '86%',
+                  p: '13px 14px',
+                  borderRadius: '19px',
+                  fontSize: 13,
+                  animation: 'ta-rise .35s ease both',
+                  alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
+                  backgroundColor: m.author === 'ai' ? '#ffffff' : '#0f766e',
+                  color: m.author === 'ai' ? tokens.fg : '#ffffff',
+                  border: m.author === 'ai' ? `1px solid ${tokens.border}` : 'none',
+                  borderTopRightRadius: m.author === 'ai' ? '7px' : undefined,
+                  borderBottomLeftRadius: m.author === 'user' ? '7px' : undefined,
+                }}
+              >
+                <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
+                  {m.text}
+                </Typography>
+              </Box>
+            ))}
+
+            {/* Quick actions — only once a subject is chosen */}
+            <Box className="ta-quick-actions" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '7px' }}>
+              {quickActions.map((qa) => (
+                <Box
+                  key={qa.label}
+                  component="button"
+                  type="button"
+                  onClick={() => (qa.href ? nav(qa.href) : send(qa.prompt))}
+                  className="ta-quick-action"
+                  sx={{
+                    minHeight: 82,
+                    p: '10px 7px',
+                    border: '1px solid rgba(15,118,110,0.18)',
+                    borderRadius: '16px',
+                    backgroundColor: '#ffffff',
+                    color: tokens.fg,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    gap: '7px',
+                    fontSize: 10,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    boxShadow: 'none',
+                  }}
+                >
+                  <AppIcon name={qa.icon} sx={{ color: '#0b5f59', '& svg': { width: 22, height: 22 } }} />
+                  <span>{qa.label}</span>
+                </Box>
+              ))}
+            </Box>
+          </>
+        )}
+      </Box>
+
+      {/* Composer — only enabled once a subject/session is active */}
+      <Box
+        component="form"
+        className="ta-chat-composer"
+        onSubmit={(e) => {
+          e.preventDefault()
+          send(draft)
+        }}
+        sx={{
+          position: 'fixed',
+          insetInlineStart: '50%',
+          transform: 'translateX(-50%)',
+          bottom: '90px',
+          width: 'min(100% - 24px, 406px)',
+          display: 'grid',
+          gridTemplateColumns: '1fr 48px',
+          gap: '8px',
+          zIndex: 25,
+          opacity: sessionId ? 1 : 0.5,
+          pointerEvents: sessionId ? 'auto' : 'none',
+        }}
+      >
+        <Box
+          component="input"
+          aria-label="پیام"
+          placeholder={sessionId ? 'پیام خود را بنویسید...' : 'ابتدا یک درس انتخاب کنید'}
+          autoComplete="off"
+          value={draft}
+          disabled={!sessionId || sending}
+          onChange={(e) => setDraft((e.target as HTMLInputElement).value)}
+          sx={{
+            minWidth: 0,
+            height: 50,
+            border: `1px solid ${tokens.border}`,
+            borderRadius: '17px',
+            px: '15px',
+            color: tokens.fg,
+            backgroundColor: 'rgba(255,255,255,0.94)',
+            boxShadow: 'none',
+            fontFamily: 'inherit',
+            fontSize: 14,
+            outline: 'none',
+          }}
+        />
+        <Box
+          component="button"
+          type="submit"
+          aria-label="ارسال"
+          disabled={!sessionId || sending}
+          sx={{
+            width: 50,
+            height: 50,
+            border: 0,
+            borderRadius: '17px',
+            display: 'grid',
+            placeItems: 'center',
+            color: '#ffffff',
+            backgroundColor: '#0f766e',
+            cursor: sessionId && !sending ? 'pointer' : 'not-allowed',
+            boxShadow: 'none',
+            opacity: sending ? 0.7 : 1,
+          }}
+        >
+          <AppIcon name="send" sx={{ transform: 'scaleX(-1)', '& svg': { width: 21, height: 21 } }} />
+        </Box>
+      </Box>
+    </Box>
+  )
+}

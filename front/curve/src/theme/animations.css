@@ -1,0 +1,62 @@
+/* Calm Teal motion — ported from `desin/app-ta/styles.css`.
+   Border/tone separate surfaces; motion is restrained and purposeful. */
+
+@keyframes ta-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes ta-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes ta-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+/* Progress ring: animate the filled arc from empty → target offset. */
+@keyframes ta-ring {
+  from {
+    stroke-dashoffset: var(--ta-circ);
+  }
+}
+
+/* App-shell staggered entrance — screens feel alive on load. */
+.ta-stagger > * {
+  animation: ta-enter 0.5s ease both;
+}
+.ta-stagger > *:nth-child(2) {
+  animation-delay: 0.05s;
+}
+.ta-stagger > *:nth-child(3) {
+  animation-delay: 0.1s;
+}
+.ta-stagger > *:nth-child(4) {
+  animation-delay: 0.15s;
+}
+.ta-stagger > *:nth-child(5) {
+  animation-delay: 0.2s;
+}
+.ta-stagger > *:nth-child(6) {
+  animation-delay: 0.25s;
+}
+.ta-stagger > *:nth-child(n + 7) {
+  animation-delay: 0.3s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,6 @@
+# Self-contained Flask backend for the StudyAI frontend.
+# Stdlib covers OTP hashing, token generation, file-based corpus reading, and
+# JSON — no client SDKs, no live LLM/embed/rerank services required (AI is stubbed).
+Flask==3.0.3
+flask-cors==4.0.1
+SQLAlchemy==2.0.44

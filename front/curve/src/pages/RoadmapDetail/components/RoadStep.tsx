@@ -1,0 +1,157 @@
+import { Box, Typography } from '@mui/material'
+import { tokens } from '../../../theme/tokens'
+import { AppIcon } from '../../../shared/icons/AppIcon'
+import type { IconName } from '../../../shared/icons/AppIcon'
+import { ProgressTrack } from '../../../shared/components/ProgressTrack'
+import { Chip } from '../../../shared/components/Chip'
+import { xp } from '../../../utils/format'
+import { toFa } from '../../../utils/faDigits'
+import type { RoadStep as RoadStepData } from '../../../shared/data/mockData'
+
+export interface RoadStepProps {
+  step: RoadStepData
+  index: number
+}
+
+const STATE_LABEL: Record<RoadStepData['state'], string> = {
+  done: 'کامل شد',
+  active: 'در حال انجام',
+  locked: 'قفل',
+}
+
+/** A single roadmap journey step — marker, card, progress, chips. */
+export function RoadStep({ step, index }: RoadStepProps) {
+  const marker: IconName | number =
+    step.state === 'done' ? 'check' : step.state === 'locked' ? 'lock' : step.n
+  const locked = step.state === 'locked'
+
+  return (
+    <Box
+      className="ta-road-step"
+      sx={{
+        position: 'relative',
+        mb: '14px',
+        animation: 'ta-enter .5s ease both',
+        animationDelay: `${index * 0.07}s`,
+      }}
+    >
+      {/* Marker */}
+      <Box
+        className="ta-step-marker"
+        sx={{
+          position: 'absolute',
+          zIndex: 2,
+          insetInlineStart: '-34px',
+          top: '16px',
+          width: 28,
+          height: 28,
+          borderRadius: '50%',
+          display: 'grid',
+          placeItems: 'center',
+          fontSize: 12,
+          fontWeight: 800,
+          color: step.state === 'done' ? '#fff' : step.state === 'active' ? '#fff' : tokens.muted,
+          backgroundColor: step.state === 'done' ? '#16a34a' : step.state === 'active' ? '#0f766e' : '#ffffff',
+          border: '2px solid',
+          borderColor: step.state === 'done' ? '#16a34a' : step.state === 'active' ? '#0f766e' : tokens.border,
+        }}
+      >
+        {typeof marker === 'number' ? (
+          toFa(marker)
+        ) : (
+          <AppIcon name={marker} sx={{ '& svg': { width: 14, height: 14 } }} />
+        )}
+      </Box>
+
+      {/* Card */}
+      <Box
+        sx={{
+          position: 'relative',
+          p: '14px 15px',
+          display: 'grid',
+          gap: '10px',
+          borderRadius: '18px',
+          border: '1px solid',
+          borderColor: step.state === 'active' ? 'rgba(15,118,110,0.45)' : tokens.border,
+          backgroundColor: locked ? 'rgba(255,255,255,0.70)' : '#ffffff',
+          boxShadow: 'none',
+        }}
+      >
+        {step.today && (
+          <Box
+            className="ta-today-flag"
+            sx={{
+              position: 'absolute',
+              top: '-9px',
+              insetInlineEnd: '14px',
+              fontSize: 10,
+              fontWeight: 800,
+              color: '#ffffff',
+              backgroundColor: '#0f766e',
+              px: '10px',
+              py: '3px',
+              borderRadius: '99px',
+            }}
+          >
+            امروز
+          </Box>
+        )}
+
+        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', alignItems: 'start' }}>
+          <Box>
+            <Typography component="small" sx={{ color: tokens.muted, fontSize: 10 }}>
+              مرحله {toFa(step.n)}
+            </Typography>
+            <Typography component="h3" sx={{ m: '2px 0 1px', fontSize: 15, opacity: locked ? 0.6 : 1 }}>
+              {step.title}
+            </Typography>
+            <Typography component="p" sx={{ m: 0, color: tokens.muted, fontSize: 11 }}>
+              {step.meta}
+            </Typography>
+          </Box>
+          <Box
+            className={`ta-road-state ta-road-state--${step.state}`}
+            sx={{
+              alignSelf: 'start',
+              fontSize: 10,
+              fontWeight: 600,
+              borderRadius: '99px',
+              px: '10px',
+              py: '4px',
+              whiteSpace: 'nowrap',
+              color:
+                step.state === 'done'
+                  ? '#16a34a'
+                  : step.state === 'active'
+                    ? '#0b5f59'
+                    : tokens.muted,
+              backgroundColor:
+                step.state === 'done'
+                  ? 'rgba(22,163,74,0.12)'
+                  : step.state === 'active'
+                    ? tokens.aquaSoft
+                    : tokens.aquaPale,
+            }}
+          >
+            {STATE_LABEL[step.state]}
+          </Box>
+        </Box>
+
+        {step.progress ? (
+          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', alignItems: 'center' }}>
+            <ProgressTrack value={step.progress} />
+            <Typography sx={{ fontSize: 10, fontWeight: 700, color: '#0b5f59' }}>{toFa(step.progress)}٪</Typography>
+          </Box>
+        ) : null}
+
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+          {step.time && (
+            <Chip icon="focus">{step.time}</Chip>
+          )}
+          {step.xp ? <Chip variant="xp" icon="bolt">{xp(step.xp)}</Chip> : null}
+          {step.reward && <Chip variant="reward" icon="medal">نشان طلایی</Chip>}
+        </Box>
+      </Box>
+    </Box>
+  )
+}

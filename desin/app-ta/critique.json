@@ -1,0 +1,26 @@
+{
+  "kind": "critique-panel",
+  "score": 4.7,
+  "axes": {
+    "clarity": {
+      "score": 4.8,
+      "notes": "Each screen has one dominant learning action and the home recommendation immediately explains what, why, and how long to study."
+    },
+    "hierarchy": {
+      "score": 4.7,
+      "notes": "Deep-teal primary actions and progress states create a consistent focal point on every screen, while white surfaces and pale aqua panels keep secondary modules quiet."
+    },
+    "typography": {
+      "score": 4.5,
+      "notes": "Vazirmatn-led RTL typography uses compact mobile scaling, Persian numerals, and restrained English only for the AI Teacher and XP product terms."
+    },
+    "motion": {
+      "score": 4.7,
+      "notes": "The shared bottom navigation now holds one fixed baseline across every screen; the previously raised AI tab and faded navigation state were removed while purposeful in-content feedback remains."
+    },
+    "brand": {
+      "score": 4.9,
+      "notes": "The selected Calm Teal system is consistent across all product screens and galleries: mist canvas, white surfaces, deep-teal actions, bright aqua highlights, and restrained semantic status colors."
+    }
+  }
+}

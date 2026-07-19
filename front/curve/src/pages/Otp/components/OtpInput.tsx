@@ -43,7 +43,7 @@ export function OtpInput({ length = 5, value, onChange, onComplete }: Props) {
   }
 
   return (
-    <Box sx={{ display: 'flex', gap: 1.25, direction: 'ltr', justifyContent: 'center' }}>
+    <Box dir="ltr" sx={{ display: 'flex', gap: 1.25, justifyContent: 'center' }}>
       {chars.map((c, i) => (
         <Cell
           key={i}

@@ -1,20 +1,55 @@
 import { createTheme } from '@mui/material/styles'
+import { tokens } from './tokens'
 
-/** MUI theme mirroring the "easy carve" design: RTL, blue primary, Vazirmatn. */
+/**
+ * "Calm Teal" theme — mirrors `desin/app-ta/styles.css`. Deep-teal primary,
+ * mist canvas, white surfaces; elevation removed at the component level
+ * (flat borders separate surfaces instead of shadows). RTL + Vazirmatn.
+ */
 export const theme = createTheme({
   direction: 'rtl',
   palette: {
-    primary: { main: '#1976d2', light: '#42a5f5', dark: '#1565c0' },
-    secondary: { main: '#9c27b0', light: '#ba68c8' },
-    warning: { main: '#ed6c02' },
-    error: { main: '#d32f2f' },
-    info: { main: '#0288d1' },
-    background: { default: '#eceff3', paper: '#ffffff' },
+    mode: 'light',
+    primary: {
+      main: '#0f766e',
+      light: '#2dd4bf',
+      dark: '#0b5f59',
+      contrastText: '#ffffff',
+    },
+    secondary: { main: '#0b5f59', contrastText: '#ffffff' },
+    success: { main: '#16a34a', contrastText: '#ffffff' },
+    warning: { main: '#d97706', contrastText: '#ffffff' },
+    error: { main: '#dc2626', contrastText: '#ffffff' },
+    info: { main: '#0f766e', contrastText: '#ffffff' },
+    text: {
+      primary: tokens.fg,
+      secondary: tokens.muted,
+    },
+    background: {
+      default: tokens.bg,
+      paper: '#ffffff',
+    },
+    divider: tokens.border,
   },
   typography: {
-    fontFamily: '"Vazirmatn Variable", "Vazirmatn", system-ui, -apple-system, sans-serif',
-    button: { textTransform: 'none', fontWeight: 600 },
-    h1: { fontWeight: 500, fontSize: 26 },
+    fontFamily:
+      '"Vazirmatn Variable", "Vazirmatn", "IRANSansX", "Dana", Tahoma, system-ui, sans-serif',
+    fontSize: 14,
+    button: { textTransform: 'none', fontWeight: 700 },
+    h1: { fontWeight: 800, letterSpacing: '-0.03em' },
+    h2: { fontWeight: 800, letterSpacing: '-0.02em' },
   },
-  shape: { borderRadius: 12 },
+  shape: { borderRadius: tokens.radiusSm },
+  components: {
+    MuiButtonBase: {
+      defaultProps: { disableRipple: true },
+    },
+    MuiPaper: {
+      defaultProps: { elevation: 0 },
+    },
+    MuiCard: {
+      defaultProps: { elevation: 0 },
+      styleOverrides: { root: { border: `1px solid ${tokens.border}` } },
+    },
+  },
 })

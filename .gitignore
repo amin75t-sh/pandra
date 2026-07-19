@@ -4,3 +4,8 @@ ai/output/
 **/*.sqlite3
 ai/chunking/
 **/*.pyc
+
+# server (Flask) runtime artifacts
+server/server.db
+server/*.db
+server/.env

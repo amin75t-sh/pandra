@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """FastAPI router for the Roadmap Module: /api/roadmaps."""
+import json
 import logging
 from urllib.error import URLError
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -18,9 +20,12 @@ from backend.app.services.roadmap_rag_context_service import RoadmapRagContextSe
 from backend.app.schemas.roadmaps import (
     GenerateRoadmapRequest, GenerateLessonRequest, RagContextPreviewRequest,
     RoadmapResponse, RoadmapNodeResponse, RoadmapListItem, LessonResponse,
-    RagContextResponse, DetectedScope)
+    RagContextResponse, DetectedScope, RoadmapStructureResponse,
+    RoadmapStructureNodeOut)
 
-from ai.rag.roadmap_planner import book_index as planner_book_index
+from ai.rag.roadmap_planner import (
+    book_index as planner_book_index, plan_roadmap_stream,
+    plan_roadmap_structure, plan_node_detail)
 
 log = logging.getLogger("roadmaps")
 router = APIRouter(prefix="/api/roadmaps", tags=["roadmaps"])
@@ -32,13 +37,43 @@ _RATE_LIMIT_MSG = ("سرویس هوش مصنوعی موقتاً شلوغ است 
 
 # ---- serializers ------------------------------------------------------------
 def _node_resp(node) -> RoadmapNodeResponse:
+    status = getattr(node, "detail_status", "ready") or "ready"
+    # pending nodes have no rag_task yet (only a filters stub); expose None so
+    # the response validates. Ready nodes expose the full rag_task.
+    rag_task = None if status == "pending" else node.rag_task
     return RoadmapNodeResponse(
         id=node.id, node_key=node.node_key, order=node.order, header=node.header,
-        description=node.description, learning_goal=node.learning_goal,
+        description=node.description or "", learning_goal=node.learning_goal or "",
         prerequisites=node.prerequisites or [],
         estimated_difficulty=node.estimated_difficulty,
         content_types_to_retrieve=node.content_types_to_retrieve or [],
-        rag_task=node.rag_task, completion_check=node.completion_check)
+        rag_task=rag_task, completion_check=node.completion_check or "",
+        detail_status=status)
+
+
+def _structure_node_resp(node) -> RoadmapStructureNodeOut:
+    """Lean node serializer for pending structure-phase nodes: only header +
+    filters + detail_status. Reads filters from rag_task.filters (where
+    create_roadmap_from_structure stores them) since the detail fields aren't
+    present yet."""
+    filters = (node.rag_task or {}).get("filters") or {}
+    return RoadmapStructureNodeOut(
+        id=node.id, node_key=node.node_key, order=node.order, header=node.header,
+        estimated_difficulty=node.estimated_difficulty,
+        filters=filters,
+        detail_status=getattr(node, "detail_status", "pending") or "pending")
+
+
+def _structure_resp(rm) -> RoadmapStructureResponse:
+    return RoadmapStructureResponse(
+        roadmap_id=rm.id, user_request=rm.user_request,
+        detected_subject=rm.detected_subject, detected_book=rm.detected_book,
+        detected_grade=rm.detected_grade,
+        detected_scope=DetectedScope(chapter=rm.detected_chapter,
+                                     lesson=rm.detected_lesson, topic=rm.detected_topic),
+        roadmap_title=rm.roadmap_title, roadmap_summary=rm.roadmap_summary,
+        level=rm.level, next_action_label=rm.next_action_label,
+        nodes=[_structure_node_resp(n) for n in rm.nodes])
 
 def _roadmap_resp(rm) -> RoadmapResponse:
     return RoadmapResponse(
@@ -62,6 +97,44 @@ def _lesson_resp(saved) -> LessonResponse:
         context_status=saved.context_status, grounding_status=saved.grounding_status,
         rag_context_request=saved.rag_context_request,
         suggested_retrieval_queries=saved.suggested_retrieval_queries or [])
+
+
+# =============================================================================
+# FRONTEND CONTRACT — three ways to generate a roadmap, pick by latency budget
+# =============================================================================
+# 1) POST /api/roadmaps/generate
+#    Blocking. Returns the full RoadmapResponse once generation completes
+#    (~40-60s). Use only when you can't handle streaming/SSE. Nodes arrive
+#    complete (detail_status='ready').
+#
+# 2) POST /api/roadmaps/generate/stream   (SSE — perceived-latency win)
+#    Same generation, streamed as Server-Sent Events:
+#       event: header  data: {roadmap_title, level, detected_*}
+#       event: node    data: {order, node:{...full node...}}     (per node)
+#       event: done    data: {roadmap_id, total, roadmap:{...}}  (persisted)
+#       event: error   data: {message}
+#    Total time == option 1, but the title appears in ~2s and nodes render
+#    one-by-one. Recommended for the default "create roadmap" flow.
+#
+# 3) POST /api/roadmaps/generate/structure + per-click detail (two-phase)
+#    Fastest first paint (~8s). The trust-critical moment — "see the whole
+#    plan" — happens fast because structure emits only headers + which
+#    book/grade/chapter each node covers (no rag_task/queries yet).
+#       3a. POST /generate/structure -> RoadmapStructureResponse
+#           nodes[*].detail_status == 'pending', rag_task absent.
+#       3b. POST /{roadmap_id}/items/{node_id}/detail  (on click, per node)
+#           hydrates ONE node's rag_task/retrieval_queries/learning_goal/
+#           description, flips detail_status -> 'ready'. Idempotent.
+#    Render pending nodes as tappable "load detail" cards; call 3b when the
+#    student opens a node. GET /roadmaps/{id} returns either shape (pending
+#    nodes serialize with rag_task=null so the UI can tell them apart).
+#
+# Tuning knobs (env, in ai/rag/roadmap_planner.py):
+#   ROADMAP_MAX_TOKENS=4500     ROADMAP_TIMEOUT_S=120      (phase-1 full/stream)
+#   ROADMAP_STRUCTURE_MAX_TOKENS=1500  ROADMAP_STRUCTURE_TIMEOUT_S=60  (3a)
+#   ROADMAP_DETAIL_MAX_TOKENS=600      ROADMAP_DETAIL_TIMEOUT_S=45     (3b)
+# =============================================================================
+
 
 # ---- 0. debug: inspect the multi-book index (admin/debug) -------------------
 @router.get("/debug/book-index")
@@ -95,6 +168,126 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db))
     rm = repo.create_roadmap(req=req, planner=planner)
     log.info("roadmap_created id=%s nodes=%d", rm.id, len(rm.nodes))
     return _roadmap_resp(rm)
+
+
+# ---- 1b. generate roadmap (streaming) ---------------------------------------
+# Same outcome as /generate but streams nodes as Server-Sent Events so the UI
+# can render them as they arrive instead of blocking on the whole JSON. This is
+# a perceived-latency win for the trust-critical "see the full roadmap fast"
+# moment; total generation time is unchanged.
+#
+# SSE wire format (one blank line separates events):
+#   event: header\ndata: {roadmap_title, level, ...}\n\n
+#   event: node\ndata: {order, node:{...}}\n\n
+#   event: done\ndata: {roadmap_id, total, roadmap:{...full...}}\n\n
+#   event: error\ndata: {message}\n\n
+#
+# Persistence happens once at the end (on 'done') so the full roadmap with all
+# nodes is saved atomically, matching what /generate stores.
+def _sse(event: str, payload: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _stream_roadmap(req: GenerateRoadmapRequest, db: Session):
+    """Generator: yield SSE lines for a streamed roadmap generation."""
+    final_payload = None
+    try:
+        for ev in plan_roadmap_stream(
+                req.user_request, role=req.role,
+                selected_book=req.selected_book, selected_grade=req.selected_grade):
+            etype = ev.get("event")
+            if etype == "header":
+                yield _sse("header", {k: v for k, v in ev.items() if k != "event"})
+            elif etype == "node":
+                yield _sse("node", {"order": ev["order"], "node": ev["node"]})
+            elif etype == "done":
+                final_payload = ev.get("final") or {}
+                # persist the completed roadmap once, atomically
+                try:
+                    rm = RoadmapRepository(db).create_roadmap(req=req, planner=final_payload)
+                    log.info("roadmap_streamed id=%s nodes=%d", rm.id, len(rm.nodes))
+                    yield _sse("done", {"roadmap_id": rm.id, "total": ev.get("total", 0),
+                                        "roadmap": final_payload})
+                except Exception as e:
+                    log.error("roadmap_stream persist failed: %s: %s", type(e).__name__, e)
+                    yield _sse("error", {"message": f"persist_failed: {e}",
+                                          "roadmap": final_payload})
+            elif etype == "error":
+                yield _sse("error", {"message": ev.get("message", "unknown")})
+    except RateLimitError:
+        yield _sse("error", {"message": "rate_limited"})
+    except URLError as e:
+        yield _sse("error", {"message": f"provider_unreachable: {e}"})
+    except Exception as e:
+        log.exception("roadmap stream unexpected error")
+        yield _sse("error", {"message": f"{type(e).__name__}: {e}"})
+
+
+@router.post("/generate/stream")
+def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(get_db)):
+    return StreamingResponse(_stream_roadmap(req, db),
+                             media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache",
+                                      "X-Accel-Buffering": "no"})  # disable nginx buffering
+
+
+# ---- 1c. two-phase: structure-first (fast), detail hydrated on click --------
+# Phase 1 of the two-phase planner. Emits only the roadmap skeleton (ordered
+# headers + which book/grade/chapter each node retrieves from) in ~1 token-k,
+# persists nodes with detail_status='pending', and returns immediately. The
+# trust-critical "see the whole plan" moment happens ~5x faster than /generate.
+# Per-node detail is hydrated on click via /items/{node_id}/detail (1d below).
+@router.post("/generate/structure", response_model=RoadmapStructureResponse)
+def generate_roadmap_structure(req: GenerateRoadmapRequest,
+                               db: Session = Depends(get_db)):
+    try:
+        structure = plan_roadmap_structure(
+            req.user_request, role=req.role,
+            selected_book=req.selected_book, selected_grade=req.selected_grade)
+    except RateLimitError:
+        raise rate_limited(_RATE_LIMIT_MSG)
+    except (ValidationError, ValueError) as e:
+        raise llm_error(f"invalid structure from planner: {e}")
+    except URLError as e:
+        raise llm_error(f"planner provider unreachable: {e}")
+    if structure.get("error"):
+        raise llm_error(f"invalid structure from planner: {structure['error']}")
+    rm = RoadmapRepository(db).create_roadmap_from_structure(req=req, structure=structure)
+    log.info("roadmap_structure_created id=%s nodes=%d (pending detail)", rm.id, len(rm.nodes))
+    return _structure_resp(rm)
+
+
+# ---- 1d. two-phase: hydrate one node's detail on click ----------------------
+# Phase 2 of the two-phase planner. For a pending node, generates its rag_task /
+# retrieval queries / learning_goal / description — grounded in the node's
+# already-known filters — and flips detail_status to 'ready'. Idempotent: if the
+# node is already ready, returns it as-is (no LLM call).
+@router.post("/{roadmap_id}/items/{node_id}/detail", response_model=RoadmapNodeResponse)
+def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get_db)):
+    repo = RoadmapRepository(db)
+    rm = repo.get_roadmap(roadmap_id)
+    if not rm:
+        raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
+    node = repo.get_node(roadmap_id, node_id)
+    if not node:
+        raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
+    if getattr(node, "detail_status", "ready") == "ready":
+        log.info("node_detail_cache_hit roadmap=%s node=%s", roadmap_id, node_id)
+        return _node_resp(node)
+    try:
+        detail = plan_node_detail(
+            {"header": node.header,
+             "filters": (node.rag_task or {}).get("filters", {})},
+            user_request=rm.user_request)
+    except RateLimitError:
+        raise rate_limited(_RATE_LIMIT_MSG)
+    except (ValidationError, ValueError) as e:
+        raise llm_error(f"invalid detail from planner: {e}")
+    except URLError as e:
+        raise llm_error(f"detail provider unreachable: {e}")
+    saved = repo.hydrate_node_detail(node, detail)
+    log.info("node_detail_hydrated roadmap=%s node=%s", roadmap_id, node_id)
+    return _node_resp(saved)
 
 # ---- 2. get roadmap ---------------------------------------------------------
 @router.get("/{roadmap_id}", response_model=RoadmapResponse)

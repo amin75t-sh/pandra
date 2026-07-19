@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Roadmap Module API tests. LLM and RAG layers are mocked (no network)."""
+import json
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -13,6 +14,8 @@ import backend.app.models.roadmaps  # noqa: F401  register models
 from backend.app.services import roadmap_planner_service as planner_mod
 from backend.app.services import roadmap_lesson_service as lesson_mod
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+# route module imports plan_roadmap_stream directly -> patch it there
+from backend.app.api.routes import roadmaps as roadmap_routes
 
 # ---- in-memory DB shared across connections --------------------------------
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
@@ -234,3 +237,198 @@ def test_get_lesson_404_when_missing():
     nid = rm["nodes"][1]["id"]
     r = client.get(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson")
     assert r.status_code == 404 and r.json()["error"]["code"] == "LESSON_NOT_FOUND"
+
+
+# ---- streaming roadmap ------------------------------------------------------
+def fake_roadmap_stream(user_request, role="student", selected_book=None,
+                        selected_grade=None):
+    """Mimic plan_roadmap_stream: yield header -> nodes -> done events."""
+    full = fake_roadmap(user_request, role, selected_book, selected_grade)
+    yield {"event": "header", "roadmap_title": full["roadmap_title"],
+           "level": full["level"], "detected_subject": full["detected_subject"]}
+    for i, n in enumerate(full["nodes"], 1):
+        yield {"event": "node", "order": i, "node": n}
+    yield {"event": "done", "total": len(full["nodes"]), "final": full}
+
+
+def test_stream_emits_header_nodes_done_and_persists(monkeypatch):
+    monkeypatch.setattr(roadmap_routes, "plan_roadmap_stream", fake_roadmap_stream)
+    with client.stream("POST", "/api/roadmaps/generate/stream",
+                       json={"user_request": "فصل اسید و باز", "role": "student",
+                             "selected_book": "شیمی ۳", "selected_grade": "12",
+                             "session_id": "s1"}) as r:
+        assert r.status_code == 200
+        events = _parse_sse_stream(r)
+    # sequence: one header, four nodes, one done
+    assert [e[0] for e in events] == ["header", "node", "node", "node", "node", "done"]
+    header = events[0][1]
+    assert header["roadmap_title"] == "مسیر یادگیری اسید و باز"
+    nodes = [payload for et, payload in events if et == "node"]
+    assert [n["order"] for n in nodes] == [1, 2, 3, 4]
+    assert nodes[0]["node"]["header"] == "اسید چیست"            # Persian preserved
+    done = events[-1][1]
+    assert done["total"] == 4
+    rid = done["roadmap_id"]
+    assert rid
+    # persisted: GET /roadmaps/{id} returns the full roadmap
+    got = client.get(f"/api/roadmaps/{rid}").json()
+    assert len(got["nodes"]) == 4
+    assert got["nodes"][0]["header"] == "اسید چیست"
+
+
+def test_stream_surfaces_error_event(monkeypatch):
+    def broken(*a, **k):
+        if False:  # make it a generator so it's treated as one
+            yield {}
+        raise RuntimeError("boom")
+    monkeypatch.setattr(roadmap_routes, "plan_roadmap_stream", broken)
+    with client.stream("POST", "/api/roadmaps/generate/stream",
+                       json={"user_request": "x", "role": "student"}) as r:
+        assert r.status_code == 200          # SSE always 200; error is an event
+        events = _parse_sse_stream(r)
+    assert events[-1][0] == "error"
+    assert "boom" in events[-1][1]["message"]
+
+
+def _parse_sse_stream(response):
+    """Collect (event, payload) pairs from a streaming SSE response.
+
+    Robust to iter_lines() collapsing blank separators: flush the current event
+    when a new 'event:' line starts, rather than relying on blank lines."""
+    events = []
+    event = None
+    data_lines = []
+
+    def flush():
+        nonlocal event, data_lines
+        if event is not None:
+            payload = json.loads("".join(data_lines)) if data_lines else {}
+            events.append((event, payload))
+            event, data_lines = None, []
+
+    for line in response.iter_lines():
+        if isinstance(line, bytes):
+            line = line.decode("utf-8")
+        if line.startswith("event: "):
+            flush()                                   # previous event is done
+            event = line[len("event: "):].strip()
+        elif line.startswith("data: "):
+            data_lines.append(line[len("data: "):])
+        # blank lines are ignored — a new 'event:' is the real separator
+    flush()                                           # trailing event
+    return events
+
+
+# ---- two-phase: structure + per-node detail ---------------------------------
+def fake_structure(user_request, role="student", selected_book=None,
+                   selected_grade=None):
+    """Mimic plan_roadmap_structure: lean nodes, no rag_task, pending detail."""
+    def n(i, header, chapter):
+        return {"order": i, "id": f"n{i}", "header": header,
+                "estimated_difficulty": "easy" if i == 1 else "medium",
+                "filters": {"subject": "شیمی", "book": selected_book,
+                            "grade": selected_grade, "chapter": chapter},
+                "detail_status": "pending"}
+    return {"type": "roadmap_structure", "user_request": user_request,
+            "detected_subject": "شیمی", "detected_book": selected_book,
+            "detected_grade": selected_grade,
+            "detected_scope": {"chapter": "1", "lesson": None, "topic": "اسید"},
+            "roadmap_title": "ساختار اسید و باز", "roadmap_summary": "",
+            "level": "beginner",
+            "nodes": [n(1, "اسید چیست", "1"), n(2, "باز چیست", "1"),
+                      n(3, "خنثی‌سازی", "1")],
+            "next_action_label": "شروع"}
+
+
+def fake_node_detail(node, user_request=""):
+    """Mimic plan_node_detail: hydrate one node's rag_task + queries."""
+    header = node.get("header", "")
+    return {"header": header,
+            "description": f"آموزشِ {header}.",
+            "learning_goal": f"فهمِ {header}.",
+            "rag_task": {"action": "explain_step_by_step",
+                         "retrieval_query": header,
+                         "retrieval_queries": [header, f"تعریف {header}"],
+                         "filters": node.get("filters", {}),
+                         "instruction_for_click": "ساده توضیح بده"},
+            "completion_check": f"بتوانم {header} را توضیح دهم.",
+            "content_types_to_retrieve": ["main_text", "concept", "example"],
+            "prerequisites": [],
+            "detail_status": "ready"}
+
+
+def test_structure_returns_lean_pending_nodes_and_persists(monkeypatch):
+    monkeypatch.setattr(roadmap_routes, "plan_roadmap_structure", fake_structure)
+    r = client.post("/api/roadmaps/generate/structure", json={
+        "user_request": "فصل اسید و باز", "role": "student",
+        "selected_book": "شیمی ۳", "selected_grade": "12", "session_id": "s1"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["type"] == "roadmap_structure"
+    assert len(body["nodes"]) == 3
+    for n in body["nodes"]:
+        # lean: no description/rag_task/retrieval_queries, pending detail
+        assert n["detail_status"] == "pending"
+        assert "description" not in n or n.get("description") in (None, "")
+        assert "rag_task" not in n
+        assert n["filters"]["book"] == "شیمی ۳"
+    # persisted: GET returns the same pending nodes
+    rid = body["roadmap_id"]
+    got = client.get(f"/api/roadmaps/{rid}").json()
+    assert len(got["nodes"]) == 3
+    # NOTE: GET uses the full RoadmapResponse model; pending nodes expose
+    # detail_status too (model default is 'ready' but these were saved 'pending')
+
+
+def test_detail_hydrates_pending_node_and_marks_ready(monkeypatch):
+    monkeypatch.setattr(roadmap_routes, "plan_roadmap_structure", fake_structure)
+    monkeypatch.setattr(roadmap_routes, "plan_node_detail", fake_node_detail)
+    struct = client.post("/api/roadmaps/generate/structure", json={
+        "user_request": "فصل اسید و باز", "role": "student",
+        "selected_book": "شیمی ۳", "selected_grade": "12"}).json()
+    rid = struct["roadmap_id"]
+    nid = struct["nodes"][0]["id"]                    # pending node
+    r = client.post(f"/api/roadmaps/{rid}/items/{nid}/detail")
+    assert r.status_code == 200, r.text
+    node = r.json()
+    assert node["detail_status"] == "ready"
+    assert node["header"] == "اسید چیست"              # Persian preserved
+    assert node["rag_task"]["retrieval_queries"]      # now present
+    assert node["rag_task"]["filters"]["book"] == "شیمی ۳"  # locked, not invented
+
+
+def test_detail_is_idempotent_when_already_ready(monkeypatch):
+    """A second /detail call on a ready node must NOT call the LLM again."""
+    monkeypatch.setattr(roadmap_routes, "plan_roadmap_structure", fake_structure)
+    calls = {"detail": 0}
+    def counting_detail(node, user_request=""):
+        calls["detail"] += 1
+        return fake_node_detail(node, user_request)
+    monkeypatch.setattr(roadmap_routes, "plan_node_detail", counting_detail)
+    struct = client.post("/api/roadmaps/generate/structure", json={
+        "user_request": "x", "role": "student",
+        "selected_book": "شیمی ۳", "selected_grade": "12"}).json()
+    rid, nid = struct["roadmap_id"], struct["nodes"][0]["id"]
+    client.post(f"/api/roadmaps/{rid}/items/{nid}/detail")
+    assert calls["detail"] == 1
+    client.post(f"/api/roadmaps/{rid}/items/{nid}/detail")   # already ready
+    assert calls["detail"] == 1                              # cache hit, no LLM
+
+
+def test_detail_404_missing_node(monkeypatch):
+    monkeypatch.setattr(roadmap_routes, "plan_roadmap_structure", fake_structure)
+    struct = client.post("/api/roadmaps/generate/structure", json={
+        "user_request": "x", "role": "student",
+        "selected_book": "شیمی ۳", "selected_grade": "12"}).json()
+    rid = struct["roadmap_id"]
+    r = client.post(f"/api/roadmaps/{rid}/items/no-such-node/detail")
+    assert r.status_code == 404 and r.json()["error"]["code"] == "ROADMAP_NODE_NOT_FOUND"
+
+
+def test_structure_502_on_planner_error(monkeypatch):
+    def broken(*a, **k):
+        raise ValueError("planner_failed: could_not_generate_structure")
+    monkeypatch.setattr(roadmap_routes, "plan_roadmap_structure", broken)
+    r = client.post("/api/roadmaps/generate/structure",
+                    json={"user_request": "x", "role": "student"})
+    assert r.status_code == 502 and r.json()["error"]["code"] == "LLM_PROVIDER_ERROR"

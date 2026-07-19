@@ -122,10 +122,52 @@ class RagContextPreviewRequest(BaseModel):
     top_k: int = 8
 
 # ---- API response bodies ----------------------------------------------------
-class RoadmapNodeResponse(RoadmapNodeOut):
-    """Adds the DB-assigned node id + stable node_key."""
-    id: str                 # DB id (overrides LLM stable id below via node_key)
+class RoadmapNodeResponse(BaseModel):
+    """API response shape for a roadmap node. Independent of the strict LLM
+    output model (RoadmapNodeOut) so that pending two-phase nodes — which have
+    no rag_task/queries yet — still serialize on GET /roadmaps/{id}."""
+    id: str
     node_key: str
+    order: int
+    header: str
+    description: str = ""
+    learning_goal: str = ""
+    prerequisites: List[str] = []
+    estimated_difficulty: Difficulty = "medium"
+    content_types_to_retrieve: List[ContentType] = []
+    rag_task: Optional[RagTask] = None     # None for detail_status='pending' nodes
+    completion_check: str = ""
+    detail_status: str = "ready"           # two-phase: "ready" or "pending"
+
+# Structure-phase node (Phase 3 two-phase planner): lean, detail_status=pending.
+# The detail fields (description/learning_goal/rag_task/completion_check) are
+# optional here because they're filled in lazily by /items/{node_id}/detail.
+class RoadmapStructureNodeOut(BaseModel):
+    id: str
+    node_key: str
+    order: int
+    header: str
+    estimated_difficulty: Difficulty = "medium"
+    filters: RagFilters = RagFilters()
+    detail_status: str = "pending"
+
+
+class RoadmapStructureResponse(BaseModel):
+    """Response for the two-phase structure endpoint. Nodes are lean
+    (header + filters + detail_status='pending'); detail fields are absent and
+    hydrated later via /items/{node_id}/detail."""
+    roadmap_id: str
+    type: str = "roadmap_structure"
+    user_request: str
+    detected_subject: Optional[str] = None
+    detected_book: Optional[str] = None
+    detected_grade: Optional[str] = None
+    detected_scope: DetectedScope = DetectedScope()
+    roadmap_title: str
+    roadmap_summary: str = ""
+    level: str
+    nodes: List[RoadmapStructureNodeOut]
+    next_action_label: Optional[str] = None
 
 class RoadmapResponse(BaseModel):
     roadmap_id: str
