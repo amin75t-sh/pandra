@@ -1,4 +1,4 @@
-import { apiFetch } from './client'
+import { apiFetch, BASE } from './client'
 import { getToken } from '../../utils/storage'
 
 /** A subject offered for chat scope, with an availability flag (true when the
@@ -17,10 +17,18 @@ export interface ChatSession {
   created_at: string | null
 }
 
+/** A learn-a-topic suggestion the backend attaches to an AI answer when the
+ * question is broad enough to warrant a full roadmap. */
+export interface RoadmapSuggestion {
+  title: string
+  subject: string
+}
+
 export interface ChatMessage {
   author: 'ai' | 'user'
   text: string
   session_id?: string | null
+  suggested_roadmap?: RoadmapSuggestion | null
 }
 
 /** Subjects the selector renders. */
@@ -61,3 +69,69 @@ export const postSessionMessage = (sessionId: string, text: string) =>
       headers: { Authorization: `Bearer ${getToken() ?? ''}` },
     },
   )
+
+/** Parse one SSE block ("event: X\ndata: {json}"). Pure — unit-checkable. */
+export function parseSseBlock(block: string): { event: string; data: unknown } | null {
+  let event = 'message'
+  let data = ''
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event:')) event = line.slice(6).trim()
+    else if (line.startsWith('data:')) data += line.slice(5).trim()
+  }
+  if (!data) return null
+  try {
+    return { event, data: JSON.parse(data) }
+  } catch {
+    return null
+  }
+}
+
+export interface StreamHandlers {
+  onStatus?: (phase: string) => void
+  onToken: (delta: string) => void
+  onDone: (payload: { user: ChatMessage; ai: ChatMessage }) => void
+  onError: (message: string) => void
+}
+
+/** POST a message and consume the SSE token stream (fetch + ReadableStream;
+ * EventSource can't POST or set the auth header). */
+export async function streamSessionMessage(
+  sessionId: string,
+  text: string,
+  h: StreamHandlers,
+): Promise<void> {
+  let res: Response
+  try {
+    res = await fetch(`${BASE}/api/app/tutor/sessions/${sessionId}/messages/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken() ?? ''}` },
+      body: JSON.stringify({ text }),
+    })
+  } catch {
+    h.onError('ارتباط با سرور برقرار نشد.')
+    return
+  }
+  if (!res.ok || !res.body) {
+    h.onError('ارسال پیام ناموفق بود.')
+    return
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buf += decoder.decode(value, { stream: true })
+    let idx: number
+    while ((idx = buf.indexOf('\n\n')) !== -1) {
+      const block = buf.slice(0, idx)
+      buf = buf.slice(idx + 2)
+      const ev = parseSseBlock(block)
+      if (!ev) continue
+      if (ev.event === 'status') h.onStatus?.((ev.data as { phase: string }).phase)
+      else if (ev.event === 'token') h.onToken((ev.data as { delta: string }).delta)
+      else if (ev.event === 'done') h.onDone(ev.data as { user: ChatMessage; ai: ChatMessage })
+      else if (ev.event === 'error') h.onError((ev.data as { message: string }).message)
+    }
+  }
+}
