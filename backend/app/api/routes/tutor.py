@@ -7,14 +7,16 @@ session and its messages are only reachable by the user who owns them. The route
 layer never calls the AI provider directly — it delegates to TutorService, which
 delegates grounded answering to the TutorRagService boundary.
 """
+import json
 import logging
 from urllib.error import URLError
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
-from backend.app.errors import llm_error, retriever_error, rate_limited
+from backend.app.errors import llm_error, retriever_error, rate_limited, APIError
 from backend.app.api.routes.auth import get_current_user
 from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.services.tutor_service import TutorService
@@ -77,3 +79,34 @@ def post_message(session_id: str, req: PostMessageRequest,
     except (ValueError, TypeError) as e:
         raise llm_error(f"tutor answer generation failed: {e}")
     return PostMessageResponse(user=user_msg, ai=ai_msg)
+
+
+# ---- 6. send a message (streamed, SSE) --------------------------------------
+def _sse(event: str, payload: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _stream_message(gen):
+    """Wrap the service's semantic events as SSE; map provider failures to a
+    terminal `error` event (nothing was persisted)."""
+    try:
+        for ev in gen:
+            yield _sse(ev.pop("event"), ev)
+    except RateLimitError:
+        yield _sse("error", {"code": "RATE_LIMITED", "message": _RATE_LIMIT_MSG})
+    except URLError as e:
+        yield _sse("error", {"code": "RETRIEVER_UNAVAILABLE",
+                             "message": f"سرویس بازیابی در دسترس نیست: {e}"})
+    except APIError as e:
+        yield _sse("error", {"code": e.code, "message": e.message})
+    except Exception as e:  # noqa: BLE001
+        log.exception("tutor stream unexpected error")
+        yield _sse("error", {"code": "INTERNAL", "message": f"{type(e).__name__}: {e}"})
+
+
+@router.post("/sessions/{session_id}/messages/stream")
+def post_message_stream(session_id: str, req: PostMessageRequest,
+                        user=Depends(get_current_user), db: Session = Depends(get_db)):
+    gen = _service(db).post_message_stream(user, session_id, req.text)
+    return StreamingResponse(_stream_message(gen), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

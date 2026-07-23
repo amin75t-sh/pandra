@@ -104,6 +104,33 @@ class TutorService:
                 title=result["roadmap_title"], subject=s.subject)
         return self._msg_out(user_row), ai_msg
 
+    def post_message_stream(self, user: User, session_id: str, text: str):
+        """Generator of semantic events (status/token/done). Streams the answer,
+        then persists BOTH messages atomically once the stream completes —
+        nothing is persisted if the provider fails mid-stream (the delta loop
+        raises before the add_message calls run)."""
+        s = self._owned_session(user, session_id)
+        clean = text.strip()
+        yield {"event": "status", "phase": "searching"}
+        meta, deltas = self.rag.generate_reply_stream(s.subject, clean)
+        acc = []
+        for d in deltas:                 # may raise RateLimitError / URLError -> route maps
+            acc.append(d)
+            yield {"event": "token", "delta": d}
+        full = "".join(acc)
+        user_row = self.repo.add_message(
+            session_id=session_id, author="user", text=clean)
+        ai_row = self.repo.add_message(
+            session_id=session_id, author="ai", text=full,
+            grounding_status=meta.get("grounding_status"))
+        ai_msg = self._msg_out(ai_row)
+        if meta.get("roadmap_worthy") and meta.get("roadmap_title"):
+            ai_msg.suggested_roadmap = RoadmapSuggestion(
+                title=meta["roadmap_title"], subject=s.subject)
+        yield {"event": "done",
+               "user": self._msg_out(user_row).model_dump(),
+               "ai": ai_msg.model_dump()}
+
     # ---- serializers --------------------------------------------------------
     @staticmethod
     def _msg_out(m: TutorMessage) -> ChatMessage:

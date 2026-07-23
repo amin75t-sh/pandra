@@ -268,3 +268,65 @@ def test_post_message_no_suggestion_when_not_worthy():
     r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
                     json={"text": "فرمول آب؟"}, headers=h)
     assert r.json()["ai"]["suggested_roadmap"] is None
+
+
+# ---- streaming SSE endpoint -------------------------------------------------
+import json as _json
+
+
+def _fake_stream(self, subject, text, role="student"):
+    meta = {"grounding_status": "grounded", "sources": [],
+            "roadmap_worthy": True, "roadmap_title": "موازنه"}
+    return meta, iter(["سلام ", "دنیا"])
+
+
+def _parse_sse(body: str):
+    events = []
+    for block in body.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        ev = {}
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                ev["event"] = line[6:].strip()
+            elif line.startswith("data:"):
+                ev["data"] = _json.loads(line[5:].strip())
+        events.append(ev)
+    return events
+
+
+def test_message_stream_emits_tokens_and_done(monkeypatch):
+    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _fake_stream)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
+                       json={"text": "موازنه رو درس بده"}, headers=h) as r:
+        assert r.status_code == 200
+        body = "".join(r.iter_text())
+    evs = _parse_sse(body)
+    kinds = [e["event"] for e in evs]
+    assert kinds[0] == "status"
+    assert "token" in kinds
+    done = [e for e in evs if e["event"] == "done"][0]
+    assert done["data"]["ai"]["text"] == "سلام دنیا"
+    assert done["data"]["ai"]["suggested_roadmap"] == {"title": "موازنه", "subject": "شیمی"}
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert any(m["text"] == "سلام دنیا" for m in msgs)
+
+
+def test_message_stream_provider_error_persists_nothing(monkeypatch):
+    def _boom(self, subject, text, role="student"):
+        def _g():
+            raise URLError("down")
+            yield  # pragma: no cover
+        return ({"grounding_status": "grounded", "sources": [],
+                 "roadmap_worthy": False, "roadmap_title": ""}, _g())
+    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _boom)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
+                       json={"text": "x"}, headers=h) as r:
+        body = "".join(r.iter_text())
+    assert "event: error" in body
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert all(m["author"] == "ai" for m in msgs)  # only ephemeral opener; nothing persisted
