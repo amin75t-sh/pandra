@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
@@ -7,14 +7,19 @@ import { RobotAvatar } from '../../shared/components/RobotAvatar'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
 import { SubjectTabs } from './components/SubjectTabs'
+import { TypingDots } from './components/TypingDots'
+import { RoadmapSuggestionCard } from './components/RoadmapSuggestionCard'
 import {
   fetchSubjects,
   createSession,
   fetchSessionMessages,
-  postSessionMessage,
+  streamSessionMessage,
 } from '../../shared/api/tutorApi'
 import { ApiError } from '../../shared/api/client'
 import type { SubjectInfo, ChatMessage } from '../../shared/api/tutorApi'
+
+/** Chat message plus a transient UI-only 'streaming' flag (not part of the API). */
+type UiMsg = ChatMessage & { streaming?: boolean }
 
 /**
  * AI Teacher chat — subject-scoped. The student picks a subject (شیمی/فیزیک/
@@ -28,7 +33,7 @@ export function TutorPage() {
   const [subjects, setSubjects] = useState<SubjectInfo[]>([])
   const [selectedSubject, setSelectedSubject] = useState<string | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
-  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [messages, setMessages] = useState<UiMsg[]>([])
   const [draft, setDraft] = useState('')
   const [loadingSession, setLoadingSession] = useState(false)
   const [sending, setSending] = useState(false)
@@ -83,19 +88,25 @@ export function TutorPage() {
   async function send(text: string) {
     const clean = text.trim()
     if (!clean || !sessionId || sending) return
-    // optimistic user bubble, clear composer
-    const userMsg: ChatMessage = { author: 'user', text: clean }
-    setMessages((prev) => [...prev, userMsg])
+    // optimistic user bubble + a streaming AI placeholder (tracked by streamId)
+    const streamId = `s-${Date.now()}`
+    const userMsg: UiMsg = { author: 'user', text: clean }
+    const aiMsg: UiMsg = { author: 'ai', text: '', streaming: true, session_id: streamId }
+    setMessages((prev) => [...prev, userMsg, aiMsg])
     setDraft('')
     setSending(true)
+    const patch = (fn: (m: UiMsg) => UiMsg) =>
+      setMessages((prev) => prev.map((m) => (m.session_id === streamId ? fn(m) : m)))
     try {
-      const { ai } = await postSessionMessage(sessionId, clean)
-      setMessages((prev) => [...prev, { author: 'ai', text: ai.text }])
-    } catch (e: unknown) {
-      // roll back the optimistic bubble + surface the error
-      setMessages((prev) => prev.filter((m) => m !== userMsg))
-      const msg = e instanceof ApiError ? e.message : 'ارسال پیام ناموفق بود.'
-      toast.show(msg)
+      await streamSessionMessage(sessionId, clean, {
+        onToken: (delta) => patch((m) => ({ ...m, text: m.text + delta })),
+        onDone: ({ ai }) =>
+          patch(() => ({ author: 'ai', text: ai.text, suggested_roadmap: ai.suggested_roadmap })),
+        onError: (msg) => {
+          setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
+          toast.show(msg)
+        },
+      })
     } finally {
       setSending(false)
     }
@@ -159,27 +170,34 @@ export function TutorPage() {
         ) : (
           <>
             {messages.map((m, i) => (
-              <Box
-                key={i}
-                className={`ta-message ta-message--${m.author}`}
-                sx={{
-                  maxWidth: '86%',
-                  p: '13px 14px',
-                  borderRadius: '19px',
-                  fontSize: 13,
-                  animation: 'ta-rise .35s ease both',
-                  alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
-                  backgroundColor: m.author === 'ai' ? '#ffffff' : '#0f766e',
-                  color: m.author === 'ai' ? tokens.fg : '#ffffff',
-                  border: m.author === 'ai' ? `1px solid ${tokens.border}` : 'none',
-                  borderTopRightRadius: m.author === 'ai' ? '7px' : undefined,
-                  borderBottomLeftRadius: m.author === 'user' ? '7px' : undefined,
-                }}
-              >
-                <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
-                  {m.text}
-                </Typography>
-              </Box>
+              <Fragment key={i}>
+                <Box
+                  className={`ta-message ta-message--${m.author}`}
+                  sx={{
+                    maxWidth: '86%',
+                    p: '13px 14px',
+                    borderRadius: '19px',
+                    fontSize: 13,
+                    animation: 'ta-rise .35s ease both',
+                    alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
+                    backgroundColor: m.author === 'ai' ? '#ffffff' : '#0f766e',
+                    color: m.author === 'ai' ? tokens.fg : '#ffffff',
+                    border: m.author === 'ai' ? `1px solid ${tokens.border}` : 'none',
+                    borderTopRightRadius: m.author === 'ai' ? '7px' : undefined,
+                    borderBottomLeftRadius: m.author === 'user' ? '7px' : undefined,
+                  }}
+                >
+                  <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
+                    {m.author === 'ai' && m.streaming && !m.text ? <TypingDots /> : m.text}
+                  </Typography>
+                </Box>
+                {m.author === 'ai' && m.suggested_roadmap ? (
+                  <RoadmapSuggestionCard
+                    title={m.suggested_roadmap.title}
+                    subject={m.suggested_roadmap.subject}
+                  />
+                ) : null}
+              </Fragment>
             ))}
 
             {/* Quick actions — only once a subject is chosen */}
