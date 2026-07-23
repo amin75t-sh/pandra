@@ -34,9 +34,9 @@ export function DayGoalRing() {
           {dayGoal.subtitle}
         </Typography>
         <Box sx={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-          <Chip icon="bolt">{xp(dayGoal.xp)}</Chip>
-          <Chip icon="flame">{toFa(dayGoal.streak)} روز</Chip>
-          <Chip icon="medal">سطح {toFa(dayGoal.level)}</Chip>
+          <Chip icon="bolt" variant="xp">{xp(dayGoal.xp)}</Chip>
+          <Chip icon="flame" variant="live">{toFa(dayGoal.streak)} روز</Chip>
+          <Chip icon="medal" variant="reward">سطح {toFa(dayGoal.level)}</Chip>
         </Box>
       </Box>
     </Card>

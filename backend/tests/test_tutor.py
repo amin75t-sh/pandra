@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Subject-scoped AI Tutor API tests. The AI/RAG boundary (TutorRagService) is
+mocked so there is no embedding/rerank/chat/network dependency."""
+from urllib.error import URLError
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+from fastapi.testclient import TestClient
+
+from backend.app.main import app
+from backend.app.database import Base, get_db
+import backend.app.models.auth   # noqa: F401  register users/otp/tokens
+import backend.app.models.tutor  # noqa: F401  register tutor sessions/messages
+from backend.app.services import tutor_service as tutor_service_mod
+from backend.app.services.tutor_rag_service import TutorRagService
+from ai.rag.clients import RateLimitError
+
+# ---- in-memory DB shared across connections --------------------------------
+_engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                        poolclass=StaticPool)
+_TestSession = sessionmaker(bind=_engine, autoflush=False, autocommit=False)
+Base.metadata.create_all(_engine)
+
+
+def _override_db():
+    db = _TestSession()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+app.dependency_overrides[get_db] = _override_db
+client = TestClient(app)
+
+
+# ---- fake AI/RAG boundary ---------------------------------------------------
+CALLS = {"reply": 0}
+
+
+def fake_reply_grounded(self, subject, text, role="student"):
+    CALLS["reply"] += 1
+    return {"text": f"[{subject}] پاسخ مبتنی بر کتاب برای: {text}",
+            "grounding_status": "grounded",
+            "sources": [{"book": "شیمی ۳", "grade": "12", "chapter": "1",
+                         "page_start": 13, "chunk_id": "c1"}]}
+
+
+def fake_reply_insufficient(self, subject, text, role="student"):
+    CALLS["reply"] += 1
+    return {"text": f"در کتاب‌های «{subject}» پاسخی پیدا نکردم.",
+            "grounding_status": "insufficient", "sources": []}
+
+
+@pytest.fixture(autouse=True)
+def _setup(monkeypatch):
+    # re-bind get_db to this module's engine (see test_auth/test_roadmaps note)
+    app.dependency_overrides[get_db] = _override_db
+    Base.metadata.drop_all(_engine)
+    Base.metadata.create_all(_engine)
+    CALLS.update(reply=0)
+    # default: grounded AI reply. Individual tests override for other paths.
+    monkeypatch.setattr(TutorRagService, "generate_reply", fake_reply_grounded)
+    yield
+
+
+# ---- auth helpers -----------------------------------------------------------
+def _login(phone="09123456789") -> str:
+    """Run the real OTP flow and return a bearer token for a fresh user."""
+    code = client.post("/api/auth/request-otp", json={"phone": phone}).json()["dev_code"]
+    return client.post("/api/auth/verify-otp",
+                       json={"phone": phone, "code": code}).json()["token"]
+
+
+def _auth(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+# ---- subjects ---------------------------------------------------------------
+def test_subjects_requires_auth():
+    assert client.get("/api/app/tutor/subjects").status_code == 401
+
+
+def test_subjects_reports_availability():
+    r = client.get("/api/app/tutor/subjects", headers=_auth(_login()))
+    assert r.status_code == 200, r.text
+    subs = {s["subject"]: s for s in r.json()["subjects"]}
+    # شیمی + ریاضی have configured books -> available; فیزیک has none -> not
+    assert subs["شیمی"]["available"] is True
+    assert subs["شیمی"]["subject_en"] == "chemistry"
+    assert subs["ریاضی"]["available"] is True
+    assert subs["فیزیک"]["available"] is False
+
+
+# ---- auth guard on every endpoint -------------------------------------------
+def test_all_tutor_endpoints_require_auth():
+    assert client.get("/api/app/tutor/sessions").status_code == 401
+    assert client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}).status_code == 401
+    assert client.get("/api/app/tutor/sessions/x/messages").status_code == 401
+    assert client.post("/api/app/tutor/sessions/x/messages",
+                       json={"text": "سلام"}).status_code == 401
+
+
+# ---- session creation + idempotency -----------------------------------------
+def test_create_session_and_idempotency():
+    h = _auth(_login())
+    r1 = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h)
+    assert r1.status_code == 200, r1.text
+    s1 = r1.json()
+    assert s1["subject"] == "شیمی" and s1["id"]
+    # second create for same user+subject -> same session (idempotent)
+    r2 = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h)
+    assert r2.json()["id"] == s1["id"]
+    # english id normalizes to the same Persian-labelled session
+    r3 = client.post("/api/app/tutor/sessions", json={"subject": "chemistry"}, headers=h)
+    assert r3.json()["id"] == s1["id"]
+
+
+def test_unavailable_subject_rejected():
+    h = _auth(_login())
+    r = client.post("/api/app/tutor/sessions", json={"subject": "فیزیک"}, headers=h)
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "SUBJECT_UNAVAILABLE"
+
+
+def test_invalid_subject_rejected():
+    h = _auth(_login())
+    r = client.post("/api/app/tutor/sessions", json={"subject": "نامعلوم"}, headers=h)
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "BAD_REQUEST"
+
+
+# ---- ownership isolation ----------------------------------------------------
+def test_session_ownership_isolation():
+    ha = _auth(_login("09120000001"))
+    hb = _auth(_login("09120000002"))
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=ha).json()["id"]
+    # user B cannot read user A's session messages
+    r = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=hb)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "SESSION_NOT_FOUND"
+    # nor post into it
+    r2 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                     json={"text": "سلام"}, headers=hb)
+    assert r2.status_code == 404
+
+
+def test_sessions_list_scoped_to_user():
+    ha = _auth(_login("09120000001"))
+    hb = _auth(_login("09120000002"))
+    client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=ha)
+    # user B sees none of user A's sessions
+    assert client.get("/api/app/tutor/sessions", headers=hb).json()["sessions"] == []
+    assert len(client.get("/api/app/tutor/sessions", headers=ha).json()["sessions"]) == 1
+
+
+# ---- messages: opener seed + persistence ------------------------------------
+def test_empty_session_seeds_opener():
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert len(msgs) == 1 and msgs[0]["author"] == "ai"      # ephemeral opener
+
+
+def test_message_persistence_and_ai_success():
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "استوکیومتری چیست؟"}, headers=h)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["user"]["text"] == "استوکیومتری چیست؟"
+    assert body["user"]["author"] == "user"
+    assert body["ai"]["author"] == "ai" and "پاسخ مبتنی بر کتاب" in body["ai"]["text"]
+    assert CALLS["reply"] == 1
+    # both persisted and returned in order on reload (opener no longer seeded)
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert [m["author"] for m in msgs] == ["user", "ai"]
+
+
+def test_insufficient_context_returns_grounded_fallback(monkeypatch):
+    monkeypatch.setattr(TutorRagService, "generate_reply", fake_reply_insufficient)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "سوال نامرتبط"}, headers=h)
+    assert r.status_code == 200                       # useful reply, not an error
+    assert "پیدا نکردم" in r.json()["ai"]["text"]
+
+
+# ---- provider failure modes -------------------------------------------------
+def test_provider_rate_limit_maps_to_429(monkeypatch):
+    def boom(self, subject, text, role="student"):
+        raise RateLimitError()
+    monkeypatch.setattr(TutorRagService, "generate_reply", boom)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "سلام"}, headers=h)
+    assert r.status_code == 429 and r.json()["error"]["code"] == "LLM_RATE_LIMITED"
+    # nothing persisted on failure -> optimistic rollback stays correct
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert all(m["author"] == "ai" for m in msgs)     # only the opener remains
+
+
+def test_provider_network_failure_maps_to_503(monkeypatch):
+    def boom(self, subject, text, role="student"):
+        raise URLError("connection refused")
+    monkeypatch.setattr(TutorRagService, "generate_reply", boom)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "سلام"}, headers=h)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "RETRIEVER_UNAVAILABLE"
+
+
+def test_missing_session_is_404():
+    h = _auth(_login())
+    r = client.post("/api/app/tutor/sessions/does-not-exist/messages",
+                    json={"text": "سلام"}, headers=h)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "SESSION_NOT_FOUND"
+
+
+# ---- the RAG boundary stays subject-scoped ----------------------------------
+def test_reply_uses_session_subject(monkeypatch):
+    captured = {}
+
+    def capture(self, subject, text, role="student"):
+        captured["subject"] = subject
+        return fake_reply_grounded(self, subject, text, role)
+
+    monkeypatch.setattr(TutorRagService, "generate_reply", capture)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "chemistry"}, headers=h).json()["id"]
+    client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                json={"text": "سوال"}, headers=h)
+    # english id was normalized to the Persian label before hitting the boundary
+    assert captured["subject"] == "شیمی"
+
+
+# reference the module so import-time linters don't flag the unused import that
+# documents where generate_reply is patched from
+assert tutor_service_mod.TutorService is not None

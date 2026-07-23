@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from backend.app.database import init_db
 from backend.app.errors import APIError, api_error_handler, api_error_response
-from backend.app.api.routes import roadmaps, auth
+from backend.app.api.routes import roadmaps, auth, tutor
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -49,3 +49,4 @@ def health():
 
 app.include_router(roadmaps.router)
 app.include_router(auth.router)
+app.include_router(tutor.router)

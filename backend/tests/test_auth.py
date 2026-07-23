@@ -37,6 +37,10 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def _clean_db():
     """Fresh tables per test so rate-limit / user state doesn't leak."""
+    # Re-bind the get_db override to THIS module's engine: other API test
+    # modules also override it at import time, and the last import wins, so we
+    # re-assert ours per-test to keep the suite isolated when run together.
+    app.dependency_overrides[get_db] = _override_db
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
     yield

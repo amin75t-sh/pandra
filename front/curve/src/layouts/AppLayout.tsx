@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { Box } from '@mui/material'
 import { Outlet } from 'react-router-dom'
 import { tokens } from '../theme/tokens'
-import { StatusBar } from '../shared/components/StatusBar'
 import { BottomNav } from '../shared/components/BottomNav'
 import type { NavKey } from '../shared/components/BottomNav'
 
@@ -21,8 +20,8 @@ export interface AppLayoutProps {
 
 /**
  * Authenticated app shell — the centered 430px device column the design
- * assumes. Status bar on top, scrollable content via <Outlet/>, and the
- * fixed bottom nav. Per-screen padding bottom clears the 76px nav.
+ * assumes. Scrollable content via <Outlet/> and the fixed bottom nav.
+ * Per-screen padding bottom clears the 76px nav.
  */
 export function AppLayout({ nav, subtle, noNav, pb }: AppLayoutProps) {
   return (
@@ -46,14 +45,13 @@ export function AppLayout({ nav, subtle, noNav, pb }: AppLayoutProps) {
           flexDirection: 'column',
         }}
       >
-        <StatusBar />
         <Box
           component="main"
           className="ta-app-shell"
           sx={{
             flex: 1,
             px: '18px',
-            pt: '14px',
+            pt: '20px',
             pb: pb ?? (noNav ? '24px' : '104px'),
           }}
         >

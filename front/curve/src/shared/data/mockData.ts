@@ -296,34 +296,53 @@ export const profile = {
   ] satisfies SettingRow[],
 }
 
-// ── Notifications (lock-screen) ─────────────────────────────────────────────
+// ── Notifications / alerts (in-app) ─────────────────────────────────────────
+/** A single in-app alert. `kind` drives its icon + accent colour so the list
+ * reads as categorised (review / streak / quiz / roadmap) rather than mono. */
+export type AlertKind = 'review' | 'streak' | 'quiz' | 'roadmap'
+
 export interface Notification {
   id: number
+  kind: AlertKind
+  title: string
   text: string
   time: string
+  unread?: boolean
 }
 
-export const lockScreen = {
-  time: '9:41',
-  date: 'دوشنبه، ۱۵ اردیبهشت',
-  notifications: [
-    {
-      id: 1,
-      text: 'الان بهترین زمان برای مرور تابع ترکیبیه. دیروز توی این مبحث ۳ اشتباه داشتی.',
-      time: 'اکنون',
-    },
-    {
-      id: 2,
-      text: 'فقط ۱۵ دقیقه مطالعه امروز باقی مونده تا روند پیوسته حفظ بشه.',
-      time: '۱۰ دقیقه پیش',
-    },
-    {
-      id: 3,
-      text: 'آزمون هوشمند جدید برای شما آماده است. برو و نقاط ضعفت رو بهتر بشناس.',
-      time: '۱ ساعت پیش',
-    },
-  ] satisfies Notification[],
-}
+export const alerts: Notification[] = [
+  {
+    id: 1,
+    kind: 'review',
+    title: 'زمان مرور',
+    text: 'الان بهترین زمان برای مرور تابع ترکیبیه. دیروز توی این مبحث ۳ اشتباه داشتی.',
+    time: 'اکنون',
+    unread: true,
+  },
+  {
+    id: 2,
+    kind: 'streak',
+    title: 'روند پیوسته',
+    text: 'فقط ۱۵ دقیقه مطالعه امروز باقی مونده تا روند پیوسته‌ات حفظ بشه.',
+    time: '۱۰ دقیقه پیش',
+    unread: true,
+  },
+  {
+    id: 3,
+    kind: 'quiz',
+    title: 'آزمون هوشمند',
+    text: 'آزمون هوشمند جدید برای شما آماده است. برو و نقاط ضعفت رو بهتر بشناس.',
+    time: '۱ ساعت پیش',
+    unread: true,
+  },
+  {
+    id: 4,
+    kind: 'roadmap',
+    title: 'نقشهٔ راه',
+    text: 'مرحلهٔ بعدی نقشهٔ «دینامیک» آماده است؛ امروز یک قدم جلوتر برو.',
+    time: 'دیروز',
+  },
+]
 
 // ── Focus session ───────────────────────────────────────────────────────────
 export const focusSession = {

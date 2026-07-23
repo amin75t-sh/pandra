@@ -27,16 +27,31 @@ def _service(db: Session) -> AuthService:
     return AuthService(AuthRepository(db))
 
 
+def _token_from_header(authorization: Optional[str]) -> Optional[str]:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization[7:].strip()
+    return None
+
+
 def get_current_user(authorization: Optional[str] = Header(default=None),
                      db: Session = Depends(get_db)):
     """Parse `Authorization: Bearer <token>` and resolve the user, or 401."""
-    token = None
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
-    user = _service(db).resolve_token(token)
+    user = _service(db).resolve_token(_token_from_header(authorization))
     if user is None:
         raise unauthorized("برای این درخواست باید وارد شوید.", code="INVALID_TOKEN")
     return user
+
+
+def get_optional_user(authorization: Optional[str] = Header(default=None),
+                      db: Session = Depends(get_db)):
+    """Like get_current_user but NEVER raises: returns the user for a valid
+    bearer token, or None. Lets an endpoint be user-scoped when authenticated
+    while preserving unauthenticated (dev/legacy) behavior for callers without a
+    token."""
+    token = _token_from_header(authorization)
+    if not token:
+        return None
+    return _service(db).resolve_token(token)
 
 
 # ---- 1. request otp ---------------------------------------------------------

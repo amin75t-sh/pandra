@@ -8,6 +8,7 @@ import { WelcomePage } from '../pages/Welcome/WelcomePage'
 import { HomePage } from '../pages/Home/HomePage'
 import { RoadmapPage } from '../pages/Roadmap/RoadmapPage'
 import { RoadmapDetailPage } from '../pages/RoadmapDetail/RoadmapDetailPage'
+import { LessonPage } from '../pages/Lesson/LessonPage'
 import { TutorPage } from '../pages/Tutor/TutorPage'
 import { FocusPage } from '../pages/Focus/FocusPage'
 import { ProfilePage } from '../pages/Profile/ProfilePage'
@@ -40,6 +41,7 @@ export const router = createBrowserRouter([
     children: [
       { path: '/app/roadmap', element: <RoadmapPage /> },
       { path: '/app/roadmap/:id', element: <RoadmapDetailPage /> },
+      { path: '/app/roadmap/:id/lesson/:nodeId', element: <LessonPage /> },
     ],
   },
   {

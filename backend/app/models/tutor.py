@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""SQLAlchemy models for the subject-scoped AI Tutor (sessions + messages).
+
+A TutorSession is one per-subject conversation owned by a user. The
+(user_id, subject) pair is unique so "open the شیمی chat" is idempotent — the
+same session is reused rather than piling up duplicates.
+"""
+import uuid
+from datetime import datetime, timezone
+from typing import Optional
+from sqlalchemy import String, Text, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from backend.app.database import Base
+
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class TutorSession(Base):
+    __tablename__ = "tutor_sessions"
+    __table_args__ = (
+        # one conversation per (user, subject) -> get-or-create is idempotent
+        UniqueConstraint("user_id", "subject", name="uq_tutor_session_user_subject"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    subject: Mapped[str] = mapped_column(String(80))       # Persian label, e.g. "شیمی"
+    subject_en: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    title: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+    messages: Mapped[list["TutorMessage"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan",
+        order_by="TutorMessage.created_at")
+
+
+class TutorMessage(Base):
+    __tablename__ = "tutor_messages"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("tutor_sessions.id", ondelete="CASCADE"), index=True)
+    author: Mapped[str] = mapped_column(String(8))          # "user" | "ai"
+    text: Mapped[str] = mapped_column(Text)
+    # provenance for AI replies: "grounded" | "insufficient" (user msgs: None)
+    grounding_status: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+    session: Mapped["TutorSession"] = relationship(back_populates="messages")

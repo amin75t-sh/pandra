@@ -87,7 +87,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
               fontSize: 10,
               fontWeight: 800,
               color: '#ffffff',
-              backgroundColor: '#0f766e',
+              backgroundColor: tokens.coral,
               px: '10px',
               py: '3px',
               borderRadius: '99px',

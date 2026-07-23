@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Tutor RAG boundary: turn a student's question (scoped to one subject) into a
+textbook-grounded Persian answer.
+
+This is the ONLY seam that touches the AI provider for the tutor flow. It reuses
+the project's existing retrieval stack end-to-end:
+  query normalizer  -> retrieval queries
+  subject collection -> ChromaStore (never mixes subjects)
+  retrieve_multi     -> BGE-M3 embeddings + bge-reranker
+  answer             -> Qwen chat, grounded strictly in the retrieved chunks
+
+If retrieval finds nothing usable we return a useful Persian "not found in the
+book" reply with grounding_status='insufficient' instead of letting the model
+fabricate textbook facts. Provider 429 (RateLimitError) and URLError propagate to
+the route, which maps them to the structured error envelope.
+"""
+from typing import Dict, Any, List, Optional
+
+from ai.rag.query_normalizer import normalize_query
+from ai.rag.retrieve import retrieve_multi, answer
+from ai.index.vector_store import get_store, COLLECTION
+from ai.config import get_collection_for_subject
+
+
+def _insufficient_message(subject: str) -> str:
+    return (f"در کتاب‌های «{subject}» مطلبی که مستقیماً به این پرسش پاسخ دهد پیدا نکردم. "
+            "لطفاً پرسش را کمی دقیق‌تر یا با واژه‌های کتاب درسی بیان کن تا بتوانم از روی "
+            "متن کتاب برایت توضیح دهم.")
+
+
+class TutorRagService:
+    """Subject-scoped, textbook-grounded answering for the tutor chat."""
+
+    def __init__(self, store=None, top_k: int = 5, n_dense: int = 20):
+        self._store = store          # injected store (tests) always wins
+        self.top_k = top_k
+        self.n_dense = n_dense
+
+    def _store_for(self, subject: Optional[str]):
+        """Resolve the vector store for a subject's collection. Each subject
+        lives in its own collection (chemistry_books, math_books, ...) so a chat
+        scoped to شیمی never retrieves from ریاضی. Injected store wins (tests)."""
+        if self._store is not None:
+            return self._store
+        coll = get_collection_for_subject(subject) or COLLECTION
+        return get_store(coll)
+
+    def generate_reply(self, subject: str, text: str,
+                       role: str = "student") -> Dict[str, Any]:
+        """Return {text, grounding_status, sources}. Grounded in `subject`'s
+        corpus only. Raises RateLimitError / URLError on provider failure."""
+        # 1) normalize + expand the student's question into search queries
+        nq = normalize_query(text)
+        queries = (nq.get("retrieval_queries") or [text])[:5]
+        rerank_q = nq.get("corrected_query") or text
+
+        # 2) retrieve within THIS subject's collection (never cross-subject)
+        store = self._store_for(subject)
+        where = {"subject": subject}
+        hits = retrieve_multi(queries, store, rerank_query=rerank_q,
+                              n_dense=self.n_dense, k=self.top_k, where=where)
+
+        # 3) no usable context -> honest Persian fallback, never fabricate
+        if not hits:
+            return {"text": _insufficient_message(subject),
+                    "grounding_status": "insufficient", "sources": []}
+
+        # 4) grounded answer (chat model, restricted to the retrieved chunks)
+        reply = answer(rerank_q, hits, role=role)
+        prefix = nq.get("answer_prefix") or ""
+        if prefix:
+            reply = f"{prefix}\n\n{reply}"
+
+        sources = self._sources(hits)
+        return {"text": reply, "grounding_status": "grounded", "sources": sources}
+
+    @staticmethod
+    def _sources(hits: List[dict]) -> List[dict]:
+        out = []
+        for h in hits:
+            p = h.get("payload", {})
+            out.append({
+                "book": p.get("book"), "grade": p.get("grade"),
+                "chapter": p.get("chapter"), "page_start": p.get("page_start"),
+                "chunk_id": p.get("id"),
+            })
+        return out
+
+
+tutor_rag_service = TutorRagService()

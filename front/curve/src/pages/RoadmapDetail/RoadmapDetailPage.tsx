@@ -1,60 +1,97 @@
+import { useCallback, useEffect, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate, useParams } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { BackHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
-import { ProgressRing } from '../../shared/components/ProgressRing'
+import { Chip } from '../../shared/components/Chip'
 import { RobotAvatar } from '../../shared/components/RobotAvatar'
 import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
 import { SectionTitle } from '../../shared/components/SectionTitle'
 import { AppIcon } from '../../shared/icons/AppIcon'
-import { roadmapDetail } from '../../shared/data/mockData'
+import { toFa } from '../../utils/faDigits'
+import { getRoadmap } from '../../shared/api/roadmapApi'
+import type { Roadmap } from '../../shared/api/roadmapApi'
+import { mapNodeToStep, LEVEL_LABEL } from '../../shared/api/roadmapMappers'
+import { ApiError } from '../../shared/api/client'
 import { RoadStep } from './components/RoadStep'
 
-/** Roadmap detail — goal hero, AI insight, the journey timeline, actions. */
+/** Roadmap detail — real backend roadmap: hero, AI insight, node timeline. */
 export function RoadmapDetailPage() {
   const nav = useNavigate()
   const { id } = useParams()
-  void id // design-only; the mock detail is the active roadmap
+  const [rm, setRm] = useState<Roadmap | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    if (!id) return
+    setError(null)
+    setRm(null)
+    try {
+      setRm(await getRoadmap(id))
+    } catch (e: unknown) {
+      setError(e instanceof ApiError ? e.message : 'بارگذاری نقشه ناموفق بود.')
+    }
+  }, [id])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const openNode = (nodeId: string) => nav(`/app/roadmap/${id}/lesson/${nodeId}`)
+
+  if (error) {
+    return (
+      <Box className="ta-stagger">
+        <BackHeader title="نقشهٔ راه" onBack={() => nav(-1)} />
+        <Box sx={{ textAlign: 'center', mt: '40px' }}>
+          <Typography sx={{ color: tokens.muted, fontSize: 13, mb: '12px' }}>{error}</Typography>
+          <PrimaryButton onClick={() => void load()}>تلاش دوباره</PrimaryButton>
+        </Box>
+      </Box>
+    )
+  }
+
+  if (!rm) {
+    return (
+      <Box className="ta-stagger">
+        <BackHeader title="نقشهٔ راه" onBack={() => nav(-1)} />
+        <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '40px' }}>
+          در حال بارگذاری…
+        </Typography>
+      </Box>
+    )
+  }
+
+  const subtitle = [rm.detected_book, rm.detected_grade].filter(Boolean).join(' · ')
+  const firstNodeId = rm.nodes[0]?.id
 
   return (
     <Box className="ta-stagger">
-      <BackHeader title={roadmapDetail.title} subtitle={roadmapDetail.subtitle} onBack={() => nav(-1)} />
+      <BackHeader title={rm.roadmap_title || rm.user_request} subtitle={subtitle || undefined} onBack={() => nav(-1)} />
 
       {/* Goal hero */}
-      <Card className="ta-goal-hero" p="18px" sx={{ display: 'grid', gridTemplateColumns: '92px 1fr', gap: '16px', alignItems: 'center', mb: '14px' }}>
-        <ProgressRing value={roadmapDetail.progress} size={92} stroke={9}>
-          <Box>
-            <Typography component="strong" sx={{ fontSize: 20, fontWeight: 800 }}>
-              {roadmapDetail.progress}٪
-            </Typography>
-            <Typography component="span" sx={{ display: 'block', fontSize: 9, color: tokens.muted }}>
-              پیشرفت
-            </Typography>
-          </Box>
-        </ProgressRing>
-        <Box>
-          <Box className="ta-goal-kicker" sx={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#0b5f59', fontSize: 11, fontWeight: 700 }}>
-            <AppIcon name="chat" sx={{ '& svg': { width: 14, height: 14 } }} />
-            {roadmapDetail.kicker}
-          </Box>
-          <Typography component="h2" sx={{ m: '5px 0 10px', fontSize: 17, letterSpacing: '-0.02em' }}>
-            {roadmapDetail.goalTitle}
+      <Card className="ta-goal-hero" p="16px" sx={{ display: 'grid', gridTemplateColumns: '52px 1fr', gap: '13px', alignItems: 'start', mb: '14px' }}>
+        <RobotAvatar size={52} radius={16} />
+        <Box sx={{ minWidth: 0 }}>
+          {rm.detected_subject && (
+            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#0b5f59', fontSize: 11, fontWeight: 700, mb: '4px' }}>
+              <AppIcon name="book" sx={{ '& svg': { width: 13, height: 13 } }} />
+              {rm.detected_subject}
+            </Box>
+          )}
+          <Typography component="h2" sx={{ m: '0 0 6px', fontSize: 16, letterSpacing: '-0.02em' }}>
+            {rm.roadmap_title || rm.user_request}
           </Typography>
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '7px' }}>
-            {roadmapDetail.metrics.map((m) => (
-              <Box
-                key={m.label}
-                sx={{ textAlign: 'center', p: '7px 4px', borderRadius: '13px', backgroundColor: tokens.aquaPale }}
-              >
-                <Typography component="strong" sx={{ display: 'block', fontSize: 13, fontWeight: 800, whiteSpace: 'nowrap' }}>
-                  {m.value}
-                </Typography>
-                <Typography component="small" sx={{ color: tokens.muted, fontSize: 9 }}>
-                  {m.label}
-                </Typography>
-              </Box>
-            ))}
+          {rm.roadmap_summary && (
+            <Typography sx={{ m: '0 0 10px', color: tokens.muted, fontSize: 12, lineHeight: 1.7 }}>
+              {rm.roadmap_summary}
+            </Typography>
+          )}
+          <Box sx={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <Chip icon="map" variant="origin">{toFa(rm.nodes.length)} مرحله</Chip>
+            <Chip icon="chart" variant="xp">{LEVEL_LABEL[rm.level] ?? rm.level}</Chip>
+            <Chip icon="chat" variant="live">از گفتگو</Chip>
           </Box>
         </Box>
       </Card>
@@ -64,19 +101,19 @@ export function RoadmapDetailPage() {
         <RobotAvatar size={46} radius={15} />
         <Box>
           <Typography component="h2" sx={{ m: 0, fontSize: 13 }}>
-            مسیرت با عملکردت به‌روز می‌شود
+            هر مرحله را که باز کنی، درسش از روی کتاب ساخته می‌شود
           </Typography>
           <Typography sx={{ m: '2px 0 0', color: tokens.muted, fontSize: 11 }}>
-            AI هر روز برنامه را با نتیجهٔ تمرین‌ها تنظیم می‌کند.
+            روی هر مرحله بزن تا محتوای آموزشی آن گرفته شود.
           </Typography>
         </Box>
       </Card>
 
       <Box className="ta-roadmap-title">
-        <SectionTitle title="مراحل" meta={`${roadmapDetail.steps.length} مرحله`} />
+        <SectionTitle title="مراحل" meta={`${toFa(rm.nodes.length)} مرحله`} />
       </Box>
 
-      {/* Journey timeline */}
+      {/* Journey timeline — each step opens its lesson */}
       <Box
         className="ta-roadmap"
         sx={{
@@ -89,23 +126,39 @@ export function RoadmapDetailPage() {
             bottom: '30px',
             insetInlineStart: '13px',
             width: '2px',
-            background:
-              'linear-gradient(#16a34a 0 22%, rgba(15,118,110,0.30))',
+            background: 'linear-gradient(#0f766e 0 22%, rgba(15,118,110,0.30))',
             borderRadius: '2px',
           },
         }}
       >
-        {roadmapDetail.steps.map((step, i) => (
-          <RoadStep key={step.n} step={step} index={i} />
+        {rm.nodes.map((node, i) => (
+          <Box
+            key={node.id}
+            role="button"
+            tabIndex={0}
+            onClick={() => openNode(node.id)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                openNode(node.id)
+              }
+            }}
+            sx={{ cursor: 'pointer', outline: 'none', '&:focus-visible': { borderRadius: '18px', boxShadow: `0 0 0 2px ${tokens.teal}` } }}
+          >
+            <RoadStep step={mapNodeToStep(node, i)} index={i} />
+          </Box>
         ))}
       </Box>
 
       <Box className="ta-road-actions" sx={{ display: 'grid', gap: '10px', mt: '16px' }}>
-        <PrimaryButton startIcon={<AppIcon name="focus" sx={{ '& svg': { width: 19, height: 19 } }} />} onClick={() => nav('/app/quiz')}>
-          ادامهٔ مرحلهٔ فعلی
+        <PrimaryButton
+          startIcon={<AppIcon name="focus" sx={{ '& svg': { width: 19, height: 19 } }} />}
+          onClick={() => firstNodeId && openNode(firstNodeId)}
+        >
+          شروع مرحلهٔ اول
         </PrimaryButton>
         <SecondaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: 19, height: 19 } }} />} onClick={() => nav('/app/tutor')}>
-          تغییر مسیر با AI
+          پرسش از AI Teacher
         </SecondaryButton>
       </Box>
     </Box>

@@ -1,0 +1,61 @@
+/**
+ * Pure mappers from the backend Roadmap/Lesson contract to the existing UI
+ * component shapes (RoadmapCard's `Roadmap`, RoadmapDetail's `RoadStep`). Kept
+ * side-effect free so they can be checked deterministically (see
+ * `scripts/api-mapping-check.mjs`) without a browser.
+ */
+import type { Roadmap as RoadmapCardData, RoadStep as RoadStepData } from '../data/mockData'
+import type { RoadmapListItem, RoadmapNode, Lesson } from './roadmapApi'
+
+export const LEVEL_LABEL: Record<string, string> = {
+  beginner: 'مقدماتی',
+  intermediate: 'متوسط',
+  exam_review: 'مرور امتحان',
+}
+
+/** A backend list item -> the library card shape. The backend has no progress
+ * model yet, so progress is 0 and the state is always 'active' (all roadmaps are
+ * AI-generated from a request, hence `fromChat`). */
+export function mapListItemToCard(item: RoadmapListItem): RoadmapCardData {
+  const parts = [item.selected_book, LEVEL_LABEL[item.level] ?? item.level].filter(
+    (p): p is string => Boolean(p),
+  )
+  return {
+    id: item.roadmap_id,
+    title: item.roadmap_title?.trim() || item.user_request,
+    source: parts.join(' · ') || 'نقشهٔ راه یادگیری',
+    progress: 0,
+    state: 'active',
+    fromChat: true,
+  }
+}
+
+/** A backend node -> a journey step. Pending (un-hydrated) nodes get a "tap to
+ * open" hint as their meta; opening the step hydrates + generates the lesson. */
+export function mapNodeToStep(node: RoadmapNode, index: number): RoadStepData {
+  const meta =
+    node.description?.trim() ||
+    node.learning_goal?.trim() ||
+    (node.detail_status === 'pending'
+      ? 'برای دیدن درس این مرحله، بازش کن'
+      : 'درس این مرحله آماده است')
+  return {
+    n: node.order,
+    title: node.header,
+    meta,
+    state: 'active',
+    today: index === 0 || undefined,
+  }
+}
+
+/** Persian grounding notice for a lesson, or null when fully grounded. Drives
+ * the "retrieval weak / not enough context" banner on the lesson page. */
+export function lessonGroundingNotice(lesson: Pick<Lesson, 'context_status' | 'grounding_status'>): string | null {
+  if (lesson.grounding_status === 'not_enough_rag_context' || lesson.context_status === 'insufficient') {
+    return 'برای این مرحله محتوای کافی در کتاب پیدا نشد. لطفاً بعداً دوباره تلاش کن یا مرحلهٔ دیگری را باز کن.'
+  }
+  if (lesson.grounding_status === 'partially_grounded' || lesson.context_status === 'partial') {
+    return 'این درس تا حدی بر پایهٔ کتاب ساخته شده است؛ برای اطمینان به منابع مراجعه کن.'
+  }
+  return null
+}

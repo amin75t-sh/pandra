@@ -16,10 +16,10 @@ export const theme = createTheme({
       dark: '#0b5f59',
       contrastText: '#ffffff',
     },
-    secondary: { main: '#0b5f59', contrastText: '#ffffff' },
+    secondary: { main: tokens.amber, dark: '#d97706', contrastText: '#ffffff' },
     success: { main: '#16a34a', contrastText: '#ffffff' },
-    warning: { main: '#d97706', contrastText: '#ffffff' },
-    error: { main: '#dc2626', contrastText: '#ffffff' },
+    warning: { main: tokens.amber, contrastText: '#ffffff' },
+    error: { main: tokens.coral, dark: '#dc2626', contrastText: '#ffffff' },
     info: { main: '#0f766e', contrastText: '#ffffff' },
     text: {
       primary: tokens.fg,

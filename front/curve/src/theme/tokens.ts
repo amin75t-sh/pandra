@@ -4,12 +4,27 @@
  * needs an exact surface tone or radius the palette doesn't express.
  */
 export const tokens = {
+  // ── 70/20/10 palette ──────────────────────────────────────────────────────
+  // 70% Teal (brand/primary) · 20% Amber (secondary) · 10% Coral (accent).
+  // Teal stays the dominant surface/identity colour; amber warms up rewards,
+  // energy and progress; coral is the sparing attention/alert accent.
+  teal: '#0f766e',
+  tealDark: '#0b5f59',
+  amber: '#f59e0b', // 20% — XP, streaks, highlights
+  amberSoft: 'rgba(245, 158, 11, 0.14)',
+  amberPale: 'rgba(245, 158, 11, 0.08)',
+  amberBorder: 'rgba(245, 158, 11, 0.32)',
+  coral: '#fb7185', // 10% — alerts, "today", live attention
+  coralSoft: 'rgba(251, 113, 133, 0.14)',
+  coralPale: 'rgba(251, 113, 133, 0.08)',
+  coralBorder: 'rgba(251, 113, 133, 0.34)',
+
   // Surfaces beyond MUI's background.*
   aquaSoft: '#ddf7f2',
   aquaPale: '#ecfaf7',
   navySoft: '#315a57',
   dangerSoft: '#fef2f2',
-  bg: '#f4fbfa',
+  bg: '#f8fafa',
   fg: '#102a2a',
   muted: '#52706c',
   border: 'rgba(15, 118, 110, 0.16)',

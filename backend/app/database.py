@@ -24,6 +24,7 @@ def init_db() -> None:
     """Create tables. (Project has no Alembic; create_all is the dev pattern.)"""
     import backend.app.models.roadmaps  # noqa: F401  ensure models are registered
     import backend.app.models.auth      # noqa: F401  users / otp codes / auth tokens
+    import backend.app.models.tutor     # noqa: F401  tutor sessions / messages
     Base.metadata.create_all(bind=engine)
 
 def get_db() -> Session:

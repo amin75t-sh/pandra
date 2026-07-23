@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test:rtl": "node scripts/rtl-audit.mjs",
+    "test:api": "node scripts/api-mapping-check.ts",
     "preview": "vite preview"
   },
   "dependencies": {

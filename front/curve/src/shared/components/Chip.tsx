@@ -19,25 +19,29 @@ const PALETTE: Record<ChipVariant, { bg: string; color: string; border: string }
     color: tokens.muted,
     border: tokens.border,
   },
+  // teal — the dominant 70% brand tone (origin / "from chat")
   origin: {
     bg: tokens.aquaPale,
-    color: '#0b5f59',
+    color: tokens.tealDark,
     border: 'rgba(15, 118, 110, 0.25)',
   },
+  // coral — the 10% attention accent ("today ready", live)
   live: {
-    bg: 'rgba(22, 163, 74, 0.12)',
-    color: '#16a34a',
-    border: 'rgba(22, 163, 74, 0.30)',
+    bg: tokens.coralSoft,
+    color: '#e11d48',
+    border: tokens.coralBorder,
   },
+  // amber — the 20% energy tone (XP / streaks)
   xp: {
-    bg: tokens.aquaSoft,
-    color: '#0b5f59',
-    border: tokens.border,
+    bg: tokens.amberSoft,
+    color: '#b45309',
+    border: tokens.amberBorder,
   },
+  // amber — rewards / badges
   reward: {
-    bg: 'rgba(217, 119, 6, 0.14)',
-    color: '#d97706',
-    border: 'rgba(217, 119, 6, 0.30)',
+    bg: tokens.amberSoft,
+    color: '#b45309',
+    border: tokens.amberBorder,
   },
 }
 

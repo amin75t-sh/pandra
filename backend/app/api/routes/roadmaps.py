@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
+from backend.app.api.routes.auth import get_optional_user
 from backend.app.errors import (APIError, not_found, llm_error, retriever_error,
                                  bad_request, rate_limited)
 from ai.rag.clients import RateLimitError
@@ -155,7 +156,10 @@ def debug_book_index(selected_book: str | None = None, selected_grade: str | Non
 
 # ---- 1. generate roadmap ----------------------------------------------------
 @router.post("/generate", response_model=RoadmapResponse)
-def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db)):
+def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
+                     user=Depends(get_optional_user)):
+    if user is not None:
+        req.user_id = user.id          # associate with the authenticated user
     repo = RoadmapRepository(db)
     try:
         planner = roadmap_planner_service.generate(req)
@@ -224,7 +228,10 @@ def _stream_roadmap(req: GenerateRoadmapRequest, db: Session):
 
 
 @router.post("/generate/stream")
-def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(get_db)):
+def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
+                            user=Depends(get_optional_user)):
+    if user is not None:
+        req.user_id = user.id
     return StreamingResponse(_stream_roadmap(req, db),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",
@@ -239,7 +246,10 @@ def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(g
 # Per-node detail is hydrated on click via /items/{node_id}/detail (1d below).
 @router.post("/generate/structure", response_model=RoadmapStructureResponse)
 def generate_roadmap_structure(req: GenerateRoadmapRequest,
-                               db: Session = Depends(get_db)):
+                               db: Session = Depends(get_db),
+                               user=Depends(get_optional_user)):
+    if user is not None:
+        req.user_id = user.id
     try:
         structure = plan_roadmap_structure(
             req.user_request, role=req.role,
@@ -291,9 +301,14 @@ def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get
 
 # ---- 2. get roadmap ---------------------------------------------------------
 @router.get("/{roadmap_id}", response_model=RoadmapResponse)
-def get_roadmap(roadmap_id: str, db: Session = Depends(get_db)):
+def get_roadmap(roadmap_id: str, db: Session = Depends(get_db),
+                user=Depends(get_optional_user)):
     rm = RoadmapRepository(db).get_roadmap(roadmap_id)
     if not rm:
+        raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
+    # ownership: an authenticated user may only open their own roadmaps. Roadmaps
+    # with no owner (unauthenticated/legacy dev data) stay readable by anyone.
+    if user is not None and rm.user_id and rm.user_id != user.id:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
     return _roadmap_resp(rm)
 
@@ -302,7 +317,12 @@ def get_roadmap(roadmap_id: str, db: Session = Depends(get_db)):
 def list_roadmaps(session_id: str | None = None, user_id: str | None = None,
                   selected_book: str | None = None, selected_grade: str | None = None,
                   limit: int = Query(20, le=100), offset: int = 0,
-                  db: Session = Depends(get_db)):
+                  db: Session = Depends(get_db), user=Depends(get_optional_user)):
+    # authenticated app flow -> scope to the current user's own roadmaps,
+    # ignoring any client-supplied user_id. Unauthenticated dev callers keep the
+    # explicit query-param filtering they had before.
+    if user is not None:
+        user_id = user.id
     rows = RoadmapRepository(db).list_roadmaps(
         session_id=session_id, user_id=user_id, selected_book=selected_book,
         selected_grade=selected_grade, limit=limit, offset=offset)

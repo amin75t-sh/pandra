@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Pydantic schemas for the subject-scoped AI Tutor API.
+
+These MIRROR the frontend contract already declared in
+`front/curve/src/shared/api/tutorApi.ts` — the frontend is the source of truth
+for these shapes, so the field names/wrappers here match it exactly.
+"""
+from typing import Optional, List, Literal
+from pydantic import BaseModel, Field
+
+
+# ---- subjects ---------------------------------------------------------------
+class SubjectInfo(BaseModel):
+    subject: str          # Persian label, e.g. "شیمی"
+    subject_en: str       # english id, e.g. "chemistry"
+    available: bool       # true when the corpus has >=1 book of that subject
+
+
+class SubjectsResponse(BaseModel):
+    subjects: List[SubjectInfo]
+
+
+# ---- sessions ---------------------------------------------------------------
+class ChatSession(BaseModel):
+    id: str
+    subject: str
+    title: Optional[str] = None
+    created_at: Optional[str] = None
+
+
+class SessionsResponse(BaseModel):
+    sessions: List[ChatSession]
+
+
+class CreateSessionRequest(BaseModel):
+    # accepts either the Persian label or the english id; backend normalizes
+    subject: str = Field(min_length=1)
+
+
+# ---- messages ---------------------------------------------------------------
+class ChatMessage(BaseModel):
+    author: Literal["ai", "user"]
+    text: str
+    session_id: Optional[str] = None
+
+
+class MessagesResponse(BaseModel):
+    messages: List[ChatMessage]
+
+
+class PostMessageRequest(BaseModel):
+    text: str = Field(min_length=1)
+
+
+class PostMessageResponse(BaseModel):
+    user: ChatMessage
+    ai: ChatMessage

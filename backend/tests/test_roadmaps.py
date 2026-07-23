@@ -112,6 +112,9 @@ def fake_generate_lesson(payload):
 
 @pytest.fixture(autouse=True)
 def _mocks(monkeypatch):
+    # Re-bind get_db to this module's engine (other API test modules override it
+    # too; last import wins) so the full suite stays isolated when run together.
+    app.dependency_overrides[get_db] = _override_db
     CALLS.update(planner=0, lesson=0, retrieve=0)
     monkeypatch.setattr(planner_mod, "plan_roadmap", fake_roadmap)
     monkeypatch.setattr(lesson_mod, "generate_lesson", fake_generate_lesson)
