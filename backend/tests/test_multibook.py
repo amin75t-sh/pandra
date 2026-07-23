@@ -20,7 +20,8 @@ from backend.app.main import app
 client = TestClient(app)
 CHEM_IDS = {"shimi_10", "shimi_11", "shimi_12"}
 MATH_IDS = {"riazi_10", "riazi_11", "riazi_12"}
-CONFIGURED_IDS = CHEM_IDS | MATH_IDS
+FARSI_IDS = {"adabiat_11", "adabiat_12"}
+CONFIGURED_IDS = CHEM_IDS | MATH_IDS | FARSI_IDS
 
 
 # ===========================================================================
