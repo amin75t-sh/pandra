@@ -14,7 +14,7 @@ from backend.app.errors import APIError, bad_request, not_found
 from backend.app.models.auth import User
 from backend.app.models.tutor import TutorSession, TutorMessage
 from backend.app.repositories.tutor_repository import TutorRepository
-from backend.app.schemas.tutor import SubjectInfo, ChatSession, ChatMessage
+from backend.app.schemas.tutor import SubjectInfo, ChatSession, ChatMessage, RoadmapSuggestion
 from backend.app.services.tutor_rag_service import TutorRagService
 
 import ai.config as CFG
@@ -98,7 +98,11 @@ class TutorService:
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=result["text"],
             grounding_status=result.get("grounding_status"))
-        return self._msg_out(user_row), self._msg_out(ai_row)
+        ai_msg = self._msg_out(ai_row)
+        if result.get("roadmap_worthy") and result.get("roadmap_title"):
+            ai_msg.suggested_roadmap = RoadmapSuggestion(
+                title=result["roadmap_title"], subject=s.subject)
+        return self._msg_out(user_row), ai_msg
 
     # ---- serializers --------------------------------------------------------
     @staticmethod

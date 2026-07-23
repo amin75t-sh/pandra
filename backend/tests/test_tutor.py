@@ -243,3 +243,28 @@ def test_reply_uses_session_subject(monkeypatch):
 # reference the module so import-time linters don't flag the unused import that
 # documents where generate_reply is patched from
 assert tutor_service_mod.TutorService is not None
+
+
+# ---- roadmap suggestion on AI message ---------------------------------------
+def fake_reply_worthy(self, subject, text, role="student"):
+    CALLS["reply"] += 1
+    return {"text": f"[{subject}] پاسخ", "grounding_status": "grounded", "sources": [],
+            "roadmap_worthy": True, "roadmap_title": "موازنهٔ معادله‌ها"}
+
+
+def test_post_message_includes_roadmap_suggestion(monkeypatch):
+    monkeypatch.setattr(TutorRagService, "generate_reply", fake_reply_worthy)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "موازنه رو بهم درس بده"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["ai"]["suggested_roadmap"] == {"title": "موازنهٔ معادله‌ها", "subject": "شیمی"}
+
+
+def test_post_message_no_suggestion_when_not_worthy():
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "فرمول آب؟"}, headers=h)
+    assert r.json()["ai"]["suggested_roadmap"] is None

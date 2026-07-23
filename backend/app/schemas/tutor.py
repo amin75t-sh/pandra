@@ -39,10 +39,16 @@ class CreateSessionRequest(BaseModel):
 
 
 # ---- messages ---------------------------------------------------------------
+class RoadmapSuggestion(BaseModel):
+    title: str
+    subject: str
+
+
 class ChatMessage(BaseModel):
     author: Literal["ai", "user"]
     text: str
     session_id: Optional[str] = None
+    suggested_roadmap: Optional[RoadmapSuggestion] = None
 
 
 class MessagesResponse(BaseModel):
