@@ -19,7 +19,7 @@ the route, which maps them to the structured error envelope.
 from typing import Dict, Any, List, Optional
 
 from ai.rag.query_normalizer import normalize_query
-from ai.rag.retrieve import retrieve_multi, answer
+from ai.rag.retrieve import retrieve_multi, answer, answer_stream
 from ai.index.vector_store import get_store, COLLECTION
 from ai.config import get_collection_for_subject
 
@@ -65,7 +65,8 @@ class TutorRagService:
         # 3) no usable context -> honest Persian fallback, never fabricate
         if not hits:
             return {"text": _insufficient_message(subject),
-                    "grounding_status": "insufficient", "sources": []}
+                    "grounding_status": "insufficient", "sources": [],
+                    "roadmap_worthy": False, "roadmap_title": ""}
 
         # 4) grounded answer (chat model, restricted to the retrieved chunks)
         reply = answer(rerank_q, hits, role=role, subject=subject)
@@ -74,7 +75,35 @@ class TutorRagService:
             reply = f"{prefix}\n\n{reply}"
 
         sources = self._sources(hits)
-        return {"text": reply, "grounding_status": "grounded", "sources": sources}
+        return {"text": reply, "grounding_status": "grounded", "sources": sources,
+                "roadmap_worthy": bool(nq.get("roadmap_worthy")),
+                "roadmap_title": (nq.get("roadmap_title") or "").strip()}
+
+    def generate_reply_stream(self, subject: str, text: str, role: str = "student"):
+        """Return (meta, deltas). `meta` is known after normalize+retrieve;
+        `deltas` is a generator of answer text chunks. Raises RateLimitError /
+        URLError from the provider (during retrieval or streaming)."""
+        nq = normalize_query(text, subject=subject)
+        queries = (nq.get("retrieval_queries") or [text])[:5]
+        rerank_q = nq.get("corrected_query") or text
+        store = self._store_for(subject)
+        hits = retrieve_multi(queries, store, rerank_query=rerank_q,
+                              n_dense=self.n_dense, k=self.top_k, where={"subject": subject})
+        if not hits:
+            meta = {"grounding_status": "insufficient", "sources": [],
+                    "roadmap_worthy": False, "roadmap_title": ""}
+            return meta, iter([_insufficient_message(subject)])
+        meta = {"grounding_status": "grounded", "sources": self._sources(hits),
+                "roadmap_worthy": bool(nq.get("roadmap_worthy")),
+                "roadmap_title": (nq.get("roadmap_title") or "").strip()}
+        prefix = nq.get("answer_prefix") or ""
+
+        def _gen():
+            if prefix:
+                yield prefix + "\n\n"
+            yield from answer_stream(rerank_q, hits, role=role, subject=subject)
+
+        return meta, _gen()
 
     @staticmethod
     def _sources(hits: List[dict]) -> List[dict]:

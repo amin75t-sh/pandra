@@ -78,3 +78,36 @@ def test_retrieval_is_subject_scoped():
     svc = TutorRagService(store=store)
     out = svc.generate_reply("شیمی", "اسید چیست؟")
     assert [s["chunk_id"] for s in out["sources"]] == ["c1"]   # ریاضی excluded
+
+
+# ---- streaming + roadmap suggestion -----------------------------------------
+def test_generate_reply_returns_roadmap_fields():
+    store = FakeStore([_chunk("c1", "شیمی", "اسید ترش است.")])
+    svc = TutorRagService(store=store)
+    out = svc.generate_reply("شیمی", "اسید چیست؟")
+    # deterministic-fallback normalize (qn chat throws) -> not worthy, empty title
+    assert out["roadmap_worthy"] is False
+    assert out["roadmap_title"] == ""
+
+
+def test_generate_reply_stream_grounded(monkeypatch):
+    monkeypatch.setattr(qn_mod, "chat",
+        lambda *a, **k: '{"corrected_query":"موازنه","roadmap_worthy":true,"roadmap_title":"موازنه"}')
+    monkeypatch.setattr(retrieve_mod, "chat_stream",
+        lambda messages, *a, **k: iter(["پاسخ ", "کتابی"]))
+    store = FakeStore([_chunk("c1", "شیمی", "موازنه یعنی برابری اتم‌ها.")])
+    svc = TutorRagService(store=store)
+    meta, deltas = svc.generate_reply_stream("شیمی", "موازنه رو بهم درس بده")
+    assert meta["grounding_status"] == "grounded"
+    assert meta["roadmap_worthy"] is True and meta["roadmap_title"] == "موازنه"
+    assert meta["sources"] and meta["sources"][0]["chunk_id"] == "c1"
+    assert "".join(deltas) == "پاسخ کتابی"
+
+
+def test_generate_reply_stream_insufficient():
+    store = FakeStore([])
+    svc = TutorRagService(store=store)
+    meta, deltas = svc.generate_reply_stream("شیمی", "چیز نامربوط")
+    assert meta["grounding_status"] == "insufficient"
+    assert meta["roadmap_worthy"] is False
+    assert "شیمی" in "".join(deltas)

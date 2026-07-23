@@ -12,7 +12,7 @@ Usage:
   python3 rag_query.py --raw "..."     # skip query normalization
 """
 import os, sys
-from ai.rag.clients import embed_texts, rerank, chat
+from ai.rag.clients import embed_texts, rerank, chat, chat_stream
 from ai.index.vector_store import get_store
 from ai.rag.query_normalizer import normalize_query
 from ai.common.logging import get_logger, step
@@ -47,8 +47,8 @@ def retrieve_multi(queries, store, rerank_query, n_dense=15, k=5, where=None):
 def retrieve(query, store, n_dense=20, k=5, where=None):
     return retrieve_multi([query], store, query, n_dense, k, where)
 
-def answer(query, hits, role="student", subject=None):
-    log.info("answer: role=%s subject=%s grounded on %d hits", role, subject, len(hits))
+def _answer_msgs(query, hits, role, subject):
+    """Build the grounded system+user messages shared by answer() and answer_stream()."""
     ctx = "\n\n".join(
         f"[منبع {i+1} | کتاب {h['payload'].get('book')} (پایه {h['payload'].get('grade')}) "
         f"| فصل {h['payload'].get('chapter')} | صفحه {h['payload']['page_start']}]\n"
@@ -66,14 +66,27 @@ def answer(query, hits, role="student", subject=None):
                "فقط بر اساس «منابع» زیر پاسخ بده و از دانش بیرونی استفاده نکن. اگر منابع از چند "
                "کتاب/پایه بودند و به هم مرتبط‌اند، رابطه را فقط بر پایهٔ همان منابع توضیح بده. "
                "اگر پاسخ در منابع نبود، بگو که در کتاب‌ها یافت نشد. " + style)
-    msgs = [{"role": "system", "content": sys_msg},
+    return [{"role": "system", "content": sys_msg},
             {"role": "user", "content": f"منابع:\n{ctx}\n\nپرسش: {query}"}]
+
+
+def _answer_max_tokens():
     # Grounded tutor answers (step-by-step method + worked example) run long,
     # especially in Persian (more tokens/char); the 700 default truncated them
     # mid-sentence. Override via CHAT_ANSWER_MAX_TOKENS.
-    max_tokens = int(os.environ.get("CHAT_ANSWER_MAX_TOKENS", "2000"))
+    return int(os.environ.get("CHAT_ANSWER_MAX_TOKENS", "2000"))
+
+
+def answer(query, hits, role="student", subject=None):
+    log.info("answer: role=%s subject=%s grounded on %d hits", role, subject, len(hits))
     with step("answer.llm", log, role=role, hits=len(hits)):
-        return chat(msgs, max_tokens=max_tokens)
+        return chat(_answer_msgs(query, hits, role, subject), max_tokens=_answer_max_tokens())
+
+
+def answer_stream(query, hits, role="student", subject=None):
+    """Yield answer text deltas (streamed), grounded in `hits`."""
+    log.info("answer_stream: role=%s subject=%s hits=%d", role, subject, len(hits))
+    yield from chat_stream(_answer_msgs(query, hits, role, subject), max_tokens=_answer_max_tokens())
 
 def main():
     args = sys.argv[1:]
