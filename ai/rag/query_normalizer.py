@@ -72,9 +72,16 @@ def _build_sys(subject: str | None) -> str:
 answer_prefix فقط یک یادداشت کوتاه (حداکثر یک جمله) است که اصلاح را به کاربر اطلاع
 می‌دهد، مثل {prefix_ex}. هرگز به پرسش پاسخ نده. اگر هیچ اصلاحی لازم نبود، answer_prefix را خالی بگذار.
 
+قاعدهٔ roadmap: اگر پرسش یک «درخواستِ یادگیریِ یک موضوعِ گسترده» باشد (مثل «... را
+کامل توضیح بده»، «از صفر یاد بگیرم»، «بهم درس بده»)، roadmap_worthy=true و
+roadmap_title یک عنوانِ کوتاه و تمیز برای آن موضوع باشد (مثل «موازنهٔ معادله‌های
+شیمیایی»). برای پرسش‌های کوتاه و نقطه‌ای (یک تعریف/یک عدد) roadmap_worthy=false و
+roadmap_title را خالی بگذار.
+
 فقط JSON معتبر خروجی بده، دقیقاً با این کلیدها:
 original_query, normalized_query, corrected_query, correction_applied (bool),
-confidence (0..1), detected_issue, retrieval_queries (list), answer_prefix."""
+confidence (0..1), detected_issue, retrieval_queries (list), answer_prefix,
+roadmap_worthy (bool), roadmap_title."""
 
 def _extract_json(s: str) -> dict:
     s = s.strip()
@@ -111,6 +118,8 @@ def normalize_query(question: str, subject: str | None = None) -> dict:
     data.setdefault("confidence", 0.5)
     data.setdefault("detected_issue", "")
     data.setdefault("answer_prefix", "")
+    data["roadmap_worthy"] = bool(data.get("roadmap_worthy"))
+    data["roadmap_title"] = str(data.get("roadmap_title") or "").strip()
     rq = data.get("retrieval_queries") or []
     for q in (data["corrected_query"], norm, question):  # always include the basics
         if q and q not in rq:
