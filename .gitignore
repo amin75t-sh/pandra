@@ -9,3 +9,4 @@ ai/chunking/
 server/server.db
 server/*.db
 server/.env
+**/*.md
