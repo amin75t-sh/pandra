@@ -41,7 +41,18 @@ RERANK_URL = os.environ["RERANK_URL"]
 CHAT_URL = os.environ["CHAT_URL"]
 MODEL_NAME = os.environ.get("MODEL_NAME")
 OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
+# Some gateways front reasoning models that spend the whole token budget on
+# hidden chain-of-thought, leaving `content` empty. Set CHAT_REASONING_EFFORT
+# (e.g. "none") to disable reasoning so the answer comes back directly. Omitted
+# from the payload when unset, so non-reasoning providers are unaffected.
+CHAT_REASONING_EFFORT = os.environ.get("CHAT_REASONING_EFFORT")
 EMBED_DIM = 1024
+
+# Transient upstream failures (self-hosted embed/rerank/chat services 500/502/503
+# under load) are retried with backoff. 429 stays distinct (RateLimitError) and
+# 4xx client errors are NOT retried — they won't fix themselves.
+_RETRY_STATUS = {500, 502, 503, 504}
+_MAX_ATTEMPTS = 4
 
 def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
     hdrs = {"Content-Type": "application/json"}
@@ -52,33 +63,46 @@ def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
     log.info("HTTP req #%d POST %s (%d bytes)", rid, url, len(body))
     if LOG_BODY:
         log.debug("HTTP req #%d body: %s", rid, json.dumps(payload, ensure_ascii=False)[:1000])
-    req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
     t0 = time.perf_counter()
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            raw = r.read().decode("utf-8")
-            status = r.status
-    except urllib.error.HTTPError as e:
-        dt = (time.perf_counter() - t0) * 1000
-        detail = ""
+    for attempt in range(1, _MAX_ATTEMPTS + 1):
+        req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
         try:
-            detail = e.read().decode("utf-8")[:500]
-        except Exception:
-            pass
-        log.error("HTTP req #%d FAILED %d (%.0f ms) %s :: %s", rid, e.code, dt, url, detail)
-        if e.code == 429:                       # rate limited -> distinct, surfaceable error
-            raise RateLimitError(url=url) from e
-        raise
-    except Exception as e:
-        dt = (time.perf_counter() - t0) * 1000
-        log.error("HTTP req #%d ERROR (%.0f ms) %s :: %s: %s",
-                  rid, dt, url, type(e).__name__, e)
-        raise
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                raw = r.read().decode("utf-8")
+                status = r.status
+            break
+        except urllib.error.HTTPError as e:
+            dt = (time.perf_counter() - t0) * 1000
+            detail = ""
+            try:
+                detail = e.read().decode("utf-8")[:500]
+            except Exception:
+                pass
+            log.error("HTTP req #%d FAILED %d (%.0f ms) attempt %d/%d %s :: %s",
+                      rid, e.code, dt, attempt, _MAX_ATTEMPTS, url, detail)
+            if e.code == 429:                   # rate limited -> distinct, surfaceable error
+                raise RateLimitError(url=url) from e
+            if e.code in _RETRY_STATUS and attempt < _MAX_ATTEMPTS:
+                time.sleep(0.5 * 2 ** (attempt - 1))   # 0.5s, 1s, 2s backoff
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError) as e:
+            dt = (time.perf_counter() - t0) * 1000
+            log.error("HTTP req #%d ERROR (%.0f ms) attempt %d/%d %s :: %s: %s",
+                      rid, dt, attempt, _MAX_ATTEMPTS, url, type(e).__name__, e)
+            if attempt < _MAX_ATTEMPTS:         # transient network blip -> retry
+                time.sleep(0.5 * 2 ** (attempt - 1))
+                continue
+            raise
     dt = (time.perf_counter() - t0) * 1000
     log.info("HTTP req #%d -> %d (%.0f ms, %d bytes)", rid, status, dt, len(raw))
     if LOG_BODY:
         log.debug("HTTP req #%d resp: %s", rid, raw[:1000])
-    return json.loads(raw)
+    # Some OpenAI-compatible gateways append an SSE terminator ("data: [DONE]")
+    # even to non-streaming responses, so json.loads(raw) would raise "Extra
+    # data". raw_decode parses just the leading JSON object and ignores the rest.
+    obj, _ = json.JSONDecoder().raw_decode(raw.lstrip())
+    return obj
 
 def embed_texts(texts: List[str], batch: int = 32) -> List[List[float]]:
     """BGE-M3 dense embeddings. Batched to keep requests small."""
@@ -103,13 +127,15 @@ def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
                "temperature": temperature}
     if MODEL_NAME:
         payload["model"] = MODEL_NAME
+    if CHAT_REASONING_EFFORT:
+        payload["reasoning_effort"] = CHAT_REASONING_EFFORT
     headers = {}
     if OPENROUTER_API_KEY:
         headers["Authorization"] = f"Bearer {OPENROUTER_API_KEY}"
     log.info("chat: model=%s msgs=%d max_tokens=%d temp=%s timeout=%s",
              MODEL_NAME or "default", len(messages), max_tokens, temperature, timeout)
     resp = _post(CHAT_URL, payload, headers=headers, timeout=timeout)
-    content = resp["choices"][0]["message"]["content"]
+    content = resp["choices"][0]["message"].get("content") or ""
     usage = resp.get("usage") or {}
     if usage:
         log.info("chat: done tokens prompt=%s completion=%s total=%s reply_chars=%d",
@@ -134,6 +160,8 @@ def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float 
                "temperature": temperature, "stream": True}
     if MODEL_NAME:
         payload["model"] = MODEL_NAME
+    if CHAT_REASONING_EFFORT:
+        payload["reasoning_effort"] = CHAT_REASONING_EFFORT
     hdrs = {"Content-Type": "application/json"}
     if OPENROUTER_API_KEY:
         hdrs["Authorization"] = f"Bearer {OPENROUTER_API_KEY}"

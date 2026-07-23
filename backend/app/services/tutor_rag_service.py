@@ -52,7 +52,7 @@ class TutorRagService:
         """Return {text, grounding_status, sources}. Grounded in `subject`'s
         corpus only. Raises RateLimitError / URLError on provider failure."""
         # 1) normalize + expand the student's question into search queries
-        nq = normalize_query(text)
+        nq = normalize_query(text, subject=subject)
         queries = (nq.get("retrieval_queries") or [text])[:5]
         rerank_q = nq.get("corrected_query") or text
 
@@ -68,7 +68,7 @@ class TutorRagService:
                     "grounding_status": "insufficient", "sources": []}
 
         # 4) grounded answer (chat model, restricted to the retrieved chunks)
-        reply = answer(rerank_q, hits, role=role)
+        reply = answer(rerank_q, hits, role=role, subject=subject)
         prefix = nq.get("answer_prefix") or ""
         if prefix:
             reply = f"{prefix}\n\n{reply}"

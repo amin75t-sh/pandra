@@ -10,11 +10,12 @@ subject token and answer "unsupported" intelligently for subjects with no books 
 from .books import get_available_subjects
 
 SUBJECTS = [
-    {"subject": "شیمی",       "subject_en": "chemistry", "collection": "chemistry_books"},
-    {"subject": "فیزیک",      "subject_en": "physics",   "collection": "physics_books"},
-    {"subject": "ریاضی",      "subject_en": "math",      "collection": "math_books"},
-    {"subject": "عربی",       "subject_en": "arabic",    "collection": "arabic_books"},
-    {"subject": "زیست‌شناسی", "subject_en": "biology",   "collection": "biology_books"},
+    {"subject": "شیمی",       "subject_en": "chemistry",  "collection": "chemistry_books"},
+    {"subject": "فیزیک",      "subject_en": "physics",    "collection": "physics_books"},
+    {"subject": "ریاضی",      "subject_en": "math",       "collection": "math_books"},
+    {"subject": "عربی",       "subject_en": "arabic",     "collection": "arabic_books"},
+    {"subject": "زیست‌شناسی", "subject_en": "biology",    "collection": "biology_books"},
+    {"subject": "فارسی",      "subject_en": "farsi",      "collection": "farsi_books"},
 ]
 
 

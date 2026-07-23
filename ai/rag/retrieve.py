@@ -11,7 +11,7 @@ Usage:
   python3 rag_query.py --role teacher "نقش شیمی در سلامت چیست؟"
   python3 rag_query.py --raw "..."     # skip query normalization
 """
-import sys
+import os, sys
 from ai.rag.clients import embed_texts, rerank, chat
 from ai.index.vector_store import get_store
 from ai.rag.query_normalizer import normalize_query
@@ -47,8 +47,8 @@ def retrieve_multi(queries, store, rerank_query, n_dense=15, k=5, where=None):
 def retrieve(query, store, n_dense=20, k=5, where=None):
     return retrieve_multi([query], store, query, n_dense, k, where)
 
-def answer(query, hits, role="student"):
-    log.info("answer: role=%s grounded on %d hits", role, len(hits))
+def answer(query, hits, role="student", subject=None):
+    log.info("answer: role=%s subject=%s grounded on %d hits", role, subject, len(hits))
     ctx = "\n\n".join(
         f"[منبع {i+1} | کتاب {h['payload'].get('book')} (پایه {h['payload'].get('grade')}) "
         f"| فصل {h['payload'].get('chapter')} | صفحه {h['payload']['page_start']}]\n"
@@ -59,14 +59,21 @@ def answer(query, hits, role="student"):
     else:
         style = ("به زبان ساده و قابل فهم برای دانش‌آموز توضیح بده و نام کتاب، پایه و شماره "
                  "صفحهٔ کتاب را در پاسخ ذکر کن.")
-    sys_msg = ("تو دستیار آموزشی کتاب‌های شیمی دبیرستان (پایه‌های دهم، یازدهم و دوازدهم) هستی. "
+    # subject-aware persona (was hardcoded to شیمی, which made math answers hedge
+    # "اگر منظورتان کاربرد در شیمی است"). Falls back to a generic tutor when unknown.
+    domain = f"کتاب‌های «{subject}»" if subject else "کتاب‌های درسی"
+    sys_msg = (f"تو دستیار آموزشی {domain} دبیرستان (پایه‌های دهم، یازدهم و دوازدهم) هستی. "
                "فقط بر اساس «منابع» زیر پاسخ بده و از دانش بیرونی استفاده نکن. اگر منابع از چند "
                "کتاب/پایه بودند و به هم مرتبط‌اند، رابطه را فقط بر پایهٔ همان منابع توضیح بده. "
                "اگر پاسخ در منابع نبود، بگو که در کتاب‌ها یافت نشد. " + style)
     msgs = [{"role": "system", "content": sys_msg},
             {"role": "user", "content": f"منابع:\n{ctx}\n\nپرسش: {query}"}]
+    # Grounded tutor answers (step-by-step method + worked example) run long,
+    # especially in Persian (more tokens/char); the 700 default truncated them
+    # mid-sentence. Override via CHAT_ANSWER_MAX_TOKENS.
+    max_tokens = int(os.environ.get("CHAT_ANSWER_MAX_TOKENS", "2000"))
     with step("answer.llm", log, role=role, hits=len(hits)):
-        return chat(msgs)
+        return chat(msgs, max_tokens=max_tokens)
 
 def main():
     args = sys.argv[1:]

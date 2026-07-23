@@ -123,6 +123,82 @@ BOOKS_META = [
             {"chapter": "7", "title": "احتمال", "page_start": 143, "page_end": 999},
         ],
     },
+    # ---- فارسی (Persian literature) -- PDFs in ai/books/adabiat/.
+    # SUPPLEMENTARY (کمک‌درسی) گاج «فرمول بیست» guide, NOT the official ministry
+    # textbook -> tagged is_official=False / authority_rank=40 (see _stamp_authority).
+    # Scanned image PDFs (no text layer) -> require OCR before extraction; chapters
+    # below are transcribed from the printed فهرست. chunk_id_prefix + printed_offset
+    # keep chapter-stamping correct once OCR'd. درس numbers 4/13 (فارسی۲) and 4/15
+    # (فارسی۳) are روان‌خوانی, not separately listed in the فهرست.
+    {
+        "book_id": "adabiat_11",
+        "book": "فارسی ۲",
+        "grade": "11",
+        "grade_label": "یازدهم",
+        "subject": "فارسی",
+        "source_file": "adabiat_11.pdf",
+        "pdf_filename": "adabiat/adabiat_11.pdf",
+        "chunk_id_prefix": "ad11",
+        "printed_offset": 2,            # verified: printed p6 == pdf page 8
+        "source_kind": "supplementary",
+        "is_official": False,
+        "authority_rank": 40,
+        "publisher": "گاج (فرمول بیست)",
+        "chapters": [
+            {"chapter": "1",  "title": "لطف خدا / نیکی / همّت", "page_start": 6, "page_end": 18},
+            {"chapter": "2",  "title": "قاضی بُست / زاغ و کبک", "page_start": 19, "page_end": 34},
+            {"chapter": "3",  "title": "در امواج سند / چو سرو باش", "page_start": 35, "page_end": 48},
+            {"chapter": "5",  "title": "آغازگری تنها / تا غزل بعد", "page_start": 49, "page_end": 65},
+            {"chapter": "6",  "title": "پروردهٔ عشق / مردان واقعی", "page_start": 66, "page_end": 77},
+            {"chapter": "7",  "title": "باران محبّت / آفتاب حُسن", "page_start": 78, "page_end": 92},
+            {"chapter": "8",  "title": "در کوی عاشقان / چنان باش", "page_start": 93, "page_end": 105},
+            {"chapter": "9",  "title": "ذوق لطیف / میثاق دوستی", "page_start": 106, "page_end": 118},
+            {"chapter": "10", "title": "بانگ جَرَس / به یاد ۲۲ بهمن", "page_start": 119, "page_end": 129},
+            {"chapter": "11", "title": "یاران عاشق / صبح بی تو", "page_start": 130, "page_end": 140},
+            {"chapter": "12", "title": "کاوهٔ دادخواه / کاردانی", "page_start": 141, "page_end": 150},
+            {"chapter": "14", "title": "حملهٔ حیدری / وطن", "page_start": 151, "page_end": 176},
+            {"chapter": "15", "title": "کبوتر طوق‌دار / مهمان ناخوانده", "page_start": 177, "page_end": 189},
+            {"chapter": "16", "title": "قصّهٔ عینکم / دیدار", "page_start": 190, "page_end": 207},
+            {"chapter": "17", "title": "خاموشی دریا / تجسّم عشق", "page_start": 208, "page_end": 214},
+            {"chapter": "18", "title": "خوان عدل / آذرباد / الهی", "page_start": 215, "page_end": 255},
+        ],
+    },
+    {
+        "book_id": "adabiat_12",
+        "book": "فارسی ۳",
+        "grade": "12",
+        "grade_label": "دوازدهم",
+        "subject": "فارسی",
+        "source_file": "adabiat_12.pdf",
+        "pdf_filename": "adabiat/adabiat_12.pdf",
+        "chunk_id_prefix": "ad12",
+        "printed_offset": -1,           # verified: printed p8/p10 == pdf page 7/9
+        "source_kind": "supplementary",
+        "is_official": False,
+        "authority_rank": 40,
+        "publisher": "گاج (فرمول بیست)",
+        # فارسی۳ groups دروس into 8 فصل; فصل noted in each title.
+        "chapters": [
+            {"chapter": "0",  "title": "ستایش: ملکا، ذکر تو گویم", "page_start": 8, "page_end": 9},
+            {"chapter": "1",  "title": "شکرِ نعمت (فصل ۱: ادبیات تعلیمی)", "page_start": 10, "page_end": 22},
+            {"chapter": "2",  "title": "مست و هُشیار (فصل ۱: ادبیات تعلیمی)", "page_start": 23, "page_end": 35},
+            {"chapter": "3",  "title": "آزادی (فصل ۲: ادبیات پایداری)", "page_start": 36, "page_end": 45},
+            {"chapter": "5",  "title": "دماوندیه (فصل ۲: ادبیات پایداری)", "page_start": 46, "page_end": 60},
+            {"chapter": "6",  "title": "نی‌نامه (فصل ۳: ادبیات غنایی)", "page_start": 61, "page_end": 74},
+            {"chapter": "7",  "title": "در حقیقت عشق (فصل ۳: ادبیات غنایی)", "page_start": 75, "page_end": 88},
+            {"chapter": "8",  "title": "از پاریز تا پاریس (فصل ۴: گونه‌شناسی)", "page_start": 89, "page_end": 100},
+            {"chapter": "9",  "title": "کویر (فصل ۴: گونه‌شناسی)", "page_start": 101, "page_end": 116},
+            {"chapter": "10", "title": "فصلِ شکوفایی (فصل ۵: ادبیات انقلاب اسلامی)", "page_start": 117, "page_end": 124},
+            {"chapter": "11", "title": "آن شب عزیز (فصل ۵: ادبیات انقلاب اسلامی)", "page_start": 125, "page_end": 138},
+            {"chapter": "12", "title": "گذر سیاوش از آتش (فصل ۶: ادبیات حماسی)", "page_start": 139, "page_end": 156},
+            {"chapter": "13", "title": "خوانِ هشتم (فصل ۶: ادبیات حماسی)", "page_start": 157, "page_end": 172},
+            {"chapter": "14", "title": "سی مرغ و سیمرغ (فصل ۷: ادبیات داستانی)", "page_start": 173, "page_end": 188},
+            {"chapter": "16", "title": "کباب غاز (فصل ۷: ادبیات داستانی)", "page_start": 189, "page_end": 208},
+            {"chapter": "17", "title": "خندهٔ تو (فصل ۸: ادبیات جهان)", "page_start": 209, "page_end": 217},
+            {"chapter": "18", "title": "عشق جاودانی (فصل ۸: ادبیات جهان)", "page_start": 218, "page_end": 223},
+            {"chapter": "19", "title": "نیایش: لطف تو", "page_start": 224, "page_end": 230},
+        ],
+    },
 ]
 
 _BOOK_KEYS = ("book_id", "book", "grade", "grade_label", "subject", "source_file")
