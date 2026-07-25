@@ -19,9 +19,15 @@ export interface ChatSession {
 
 /** A learn-a-topic suggestion the backend attaches to an AI answer when the
  * question is broad enough to warrant a full roadmap. */
+export type RoadmapSuggestionStatus =
+  | 'pending' | 'accepted' | 'declined' | 'created' | 'failed'
+
 export interface RoadmapSuggestion {
   title: string
   subject: string
+  closing_line?: string
+  status?: RoadmapSuggestionStatus
+  roadmap_id?: string | null
 }
 
 export interface ChatMessage {
@@ -68,6 +74,20 @@ export const postSessionMessage = (sessionId: string, text: string) =>
       body: JSON.stringify({ text }),
       headers: { Authorization: `Bearer ${getToken() ?? ''}` },
     },
+  )
+
+/** POST accept-roadmap — kick off the background roadmap build. */
+export const acceptRoadmapSuggestion = (sessionId: string, messageId: string) =>
+  apiFetch<{ status: string }>(
+    `/api/app/tutor/sessions/${sessionId}/messages/${messageId}/accept-roadmap`,
+    { method: 'POST', headers: { Authorization: `Bearer ${getToken() ?? ''}` } },
+  )
+
+/** POST decline-roadmap — terminal dismiss. */
+export const declineRoadmapSuggestion = (sessionId: string, messageId: string) =>
+  apiFetch<{ status: string }>(
+    `/api/app/tutor/sessions/${sessionId}/messages/${messageId}/decline-roadmap`,
+    { method: 'POST', headers: { Authorization: `Bearer ${getToken() ?? ''}` } },
   )
 
 /** Parse one SSE block ("event: X\ndata: {json}"). Pure — unit-checkable. */
