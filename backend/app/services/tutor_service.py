@@ -14,7 +14,7 @@ from backend.app.errors import APIError, bad_request, not_found
 from backend.app.models.auth import User
 from backend.app.models.tutor import TutorSession, TutorMessage
 from backend.app.repositories.tutor_repository import TutorRepository
-from backend.app.schemas.tutor import SubjectInfo, ChatSession, ChatMessage, RoadmapSuggestion
+from backend.app.schemas.tutor import SubjectInfo, ChatSession, ChatMessage
 from backend.app.services.tutor_rag_service import TutorRagService
 
 import ai.config as CFG
