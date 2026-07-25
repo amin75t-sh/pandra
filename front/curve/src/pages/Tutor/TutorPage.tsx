@@ -259,7 +259,7 @@ export function TutorPage() {
                     roadmapId={m.suggested_roadmap.roadmap_id}
                     onUpdate={(patch) =>
                       setMessages((prev) => prev.map((mm) =>
-                        mm === m
+                        mm.id === m.id
                           ? {
                               ...mm,
                               suggested_roadmap: mm.suggested_roadmap
