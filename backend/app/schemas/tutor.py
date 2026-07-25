@@ -51,6 +51,7 @@ class RoadmapSuggestion(BaseModel):
 class ChatMessage(BaseModel):
     author: Literal["ai", "user"]
     text: str
+    id: Optional[str] = None
     session_id: Optional[str] = None
     suggested_roadmap: Optional[RoadmapSuggestion] = None
 

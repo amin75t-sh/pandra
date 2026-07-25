@@ -95,4 +95,5 @@ class TutorRepository:
                 roadmap_id=m.linked_roadmap_id,
             )
         return ChatMessage(author=m.author, text=m.text,
-                           session_id=m.session_id, suggested_roadmap=suggested)
+                           id=m.id, session_id=m.session_id,
+                           suggested_roadmap=suggested)
