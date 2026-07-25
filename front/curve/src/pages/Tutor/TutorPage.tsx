@@ -62,6 +62,41 @@ export function TutorPage() {
     areaRef.current?.scrollTo({ top: areaRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
 
+  // poll for accepted suggestions until they resolve to created/failed
+  useEffect(() => {
+    const hasAccepted = messages.some(
+      (m) => m.author === 'ai' && m.suggested_roadmap?.status === 'accepted',
+    )
+    if (!hasAccepted || !sessionId) return
+    let cancelled = false
+    const t = window.setInterval(async () => {
+      try {
+        const { messages: fresh } = await fetchSessionMessages(sessionId)
+        if (cancelled) return
+        setMessages((prev) => {
+          let anyCreated = false
+          const next = prev.map((m) => {
+            if (m.author !== 'ai' || !m.id || !m.suggested_roadmap) return m
+            const f = fresh.find((x) => x.id === m.id)
+            if (!f?.suggested_roadmap) return m
+            const prevStatus = m.suggested_roadmap.status
+            const newStatus = f.suggested_roadmap.status ?? prevStatus
+            if (newStatus === 'created' && prevStatus === 'accepted') anyCreated = true
+            return { ...m, suggested_roadmap: { ...m.suggested_roadmap, ...f.suggested_roadmap } }
+          })
+          if (anyCreated) toast.show(`نقشهٔ راه آماده شد`)
+          return next
+        })
+      } catch {
+        /* swallow — next tick retries */
+      }
+    }, 5000)
+    return () => {
+      cancelled = true
+      window.clearInterval(t)
+    }
+  }, [messages, sessionId, toast])
+
   // switch subject -> open/create its session and load messages
   const selectSubject = useCallback(
     async (subject: string) => {
@@ -101,7 +136,18 @@ export function TutorPage() {
       await streamSessionMessage(sessionId, clean, {
         onToken: (delta) => patch((m) => ({ ...m, text: m.text + delta })),
         onDone: ({ ai }) =>
-          patch(() => ({ author: 'ai', text: ai.text, suggested_roadmap: ai.suggested_roadmap })),
+          patch((m) => ({
+            author: 'ai',
+            text: ai.text,
+            id: ai.id,
+            session_id: ai.session_id ?? m.session_id,
+            suggested_roadmap: ai.suggested_roadmap
+              ? {
+                  ...ai.suggested_roadmap,
+                  status: ai.suggested_roadmap.status ?? 'pending',
+                }
+              : null,
+          })),
         onError: (msg) => {
           setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
           toast.show(msg)
@@ -188,13 +234,41 @@ export function TutorPage() {
                   }}
                 >
                   <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
-                    {m.author === 'ai' && m.streaming && !m.text ? <TypingDots /> : m.text}
+                    {m.author === 'ai' && m.streaming && !m.text ? (
+                      <TypingDots />
+                    ) : (
+                      <>
+                        {m.text}
+                        {m.author === 'ai' && m.suggested_roadmap?.closing_line ? (
+                          <>
+                            {'\n\n'}
+                            {m.suggested_roadmap.closing_line}
+                          </>
+                        ) : null}
+                      </>
+                    )}
                   </Typography>
                 </Box>
-                {m.author === 'ai' && m.suggested_roadmap ? (
+                {m.author === 'ai' && m.suggested_roadmap && m.id ? (
                   <RoadmapSuggestionCard
+                    sessionId={sessionId ?? ''}
+                    messageId={m.id}
                     title={m.suggested_roadmap.title}
                     subject={m.suggested_roadmap.subject}
+                    status={m.suggested_roadmap.status ?? 'pending'}
+                    roadmapId={m.suggested_roadmap.roadmap_id}
+                    onUpdate={(patch) =>
+                      setMessages((prev) => prev.map((mm) =>
+                        mm === m
+                          ? {
+                              ...mm,
+                              suggested_roadmap: mm.suggested_roadmap
+                                ? { ...mm.suggested_roadmap, ...patch }
+                                : mm.suggested_roadmap,
+                            }
+                          : mm,
+                      ))
+                    }
                   />
                 ) : null}
               </Fragment>

@@ -33,6 +33,7 @@ export interface RoadmapSuggestion {
 export interface ChatMessage {
   author: 'ai' | 'user'
   text: string
+  id?: string | null
   session_id?: string | null
   suggested_roadmap?: RoadmapSuggestion | null
 }
