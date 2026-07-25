@@ -25,6 +25,7 @@ def init_db() -> None:
     import backend.app.models.roadmaps  # noqa: F401  ensure models are registered
     import backend.app.models.auth      # noqa: F401  users / otp codes / auth tokens
     import backend.app.models.tutor     # noqa: F401  tutor sessions / messages
+    import backend.app.models.notification  # noqa: F401  notifications
     Base.metadata.create_all(bind=engine)
 
 def get_db() -> Session:
