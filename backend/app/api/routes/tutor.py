@@ -11,7 +11,7 @@ import json
 import logging
 from urllib.error import URLError
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from backend.app.database import get_db
 from backend.app.errors import llm_error, retriever_error, rate_limited, APIError
 from backend.app.api.routes.auth import get_current_user
 from backend.app.repositories.tutor_repository import TutorRepository
+from backend.app.services.roadmap_suggestion_service import RoadmapSuggestionService
 from backend.app.services.tutor_service import TutorService
 from backend.app.schemas.tutor import (
     SubjectsResponse, SessionsResponse, ChatSession, CreateSessionRequest,
@@ -79,6 +80,30 @@ def post_message(session_id: str, req: PostMessageRequest,
     except (ValueError, TypeError) as e:
         raise llm_error(f"tutor answer generation failed: {e}")
     return PostMessageResponse(user=user_msg, ai=ai_msg)
+
+
+# ---- 7. roadmap suggestion accept / decline -------------------------------
+@router.post("/sessions/{session_id}/messages/{message_id}/accept-roadmap")
+def accept_roadmap(session_id: str, message_id: str,
+                   background_tasks: BackgroundTasks,
+                   user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """Accept a roadmap suggestion: flip status to accepted and kick off the
+    background two-phase build. Returns 200 immediately."""
+    svc = _service(db)
+    title, subject, mid = svc.accept_roadmap_suggestion(user, session_id, message_id)
+    build_svc = RoadmapSuggestionService(TutorRepository(db))
+    background_tasks.add_task(
+        build_svc._build_roadmap, mid, user.id, title, subject)
+    return {"status": "accepted"}
+
+
+@router.post("/sessions/{session_id}/messages/{message_id}/decline-roadmap")
+def decline_roadmap(session_id: str, message_id: str,
+                    user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """Decline a roadmap suggestion (terminal)."""
+    svc = _service(db)
+    svc.decline_roadmap_suggestion(user, session_id, message_id)
+    return {"status": "declined"}
 
 
 # ---- 6. send a message (streamed, SSE) --------------------------------------
