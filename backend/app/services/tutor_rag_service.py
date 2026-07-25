@@ -77,7 +77,8 @@ class TutorRagService:
         sources = self._sources(hits)
         return {"text": reply, "grounding_status": "grounded", "sources": sources,
                 "roadmap_worthy": bool(nq.get("roadmap_worthy")),
-                "roadmap_title": (nq.get("roadmap_title") or "").strip()}
+                "roadmap_title": (nq.get("roadmap_title") or "").strip(),
+                "roadmap_closing_line": (nq.get("roadmap_closing_line") or "").strip()}
 
     def generate_reply_stream(self, subject: str, text: str, role: str = "student"):
         """Return (meta, deltas). `meta` is known after normalize+retrieve;
@@ -95,7 +96,8 @@ class TutorRagService:
             return meta, iter([_insufficient_message(subject)])
         meta = {"grounding_status": "grounded", "sources": self._sources(hits),
                 "roadmap_worthy": bool(nq.get("roadmap_worthy")),
-                "roadmap_title": (nq.get("roadmap_title") or "").strip()}
+                "roadmap_title": (nq.get("roadmap_title") or "").strip(),
+                "roadmap_closing_line": (nq.get("roadmap_closing_line") or "").strip()}
         prefix = nq.get("answer_prefix") or ""
 
         def _gen():

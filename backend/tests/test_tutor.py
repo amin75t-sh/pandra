@@ -259,7 +259,9 @@ def test_post_message_includes_roadmap_suggestion(monkeypatch):
     r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
                     json={"text": "موازنه رو بهم درس بده"}, headers=h)
     assert r.status_code == 200, r.text
-    assert r.json()["ai"]["suggested_roadmap"] == {"title": "موازنهٔ معادله‌ها", "subject": "شیمی"}
+    assert r.json()["ai"]["suggested_roadmap"] == {
+        "title": "موازنهٔ معادله‌ها", "subject": "شیمی",
+        "closing_line": "", "status": "pending", "roadmap_id": None}
 
 
 def test_post_message_no_suggestion_when_not_worthy():
@@ -309,7 +311,9 @@ def test_message_stream_emits_tokens_and_done(monkeypatch):
     assert "token" in kinds
     done = [e for e in evs if e["event"] == "done"][0]
     assert done["data"]["ai"]["text"] == "سلام دنیا"
-    assert done["data"]["ai"]["suggested_roadmap"] == {"title": "موازنه", "subject": "شیمی"}
+    assert done["data"]["ai"]["suggested_roadmap"] == {
+        "title": "موازنه", "subject": "شیمی",
+        "closing_line": "", "status": "pending", "roadmap_id": None}
     msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
     assert any(m["text"] == "سلام دنیا" for m in msgs)
 

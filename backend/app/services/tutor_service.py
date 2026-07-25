@@ -93,16 +93,21 @@ class TutorService:
         s = self._owned_session(user, session_id)
         # may raise RateLimitError / URLError -> mapped by the route; persists nothing
         result = self.rag.generate_reply(s.subject, text.strip())
+        suggestion = None
+        if result.get("roadmap_worthy") and result.get("roadmap_title"):
+            suggestion = {
+                "title": result["roadmap_title"],
+                "subject": s.subject,
+                "closing_line": result.get("roadmap_closing_line", ""),
+            }
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=text.strip())
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=result["text"],
-            grounding_status=result.get("grounding_status"))
-        ai_msg = self._msg_out(ai_row)
-        if result.get("roadmap_worthy") and result.get("roadmap_title"):
-            ai_msg.suggested_roadmap = RoadmapSuggestion(
-                title=result["roadmap_title"], subject=s.subject)
-        return self._msg_out(user_row), ai_msg
+            grounding_status=result.get("grounding_status"),
+            roadmap_suggestion=suggestion,
+            roadmap_suggestion_status=("pending" if suggestion else None))
+        return self._msg_out(user_row), self._msg_out(ai_row)
 
     def post_message_stream(self, user: User, session_id: str, text: str):
         """Generator of semantic events (status/token/done). Streams the answer,
@@ -118,23 +123,54 @@ class TutorService:
             acc.append(d)
             yield {"event": "token", "delta": d}
         full = "".join(acc)
+        suggestion = None
+        if meta.get("roadmap_worthy") and meta.get("roadmap_title"):
+            suggestion = {
+                "title": meta["roadmap_title"],
+                "subject": s.subject,
+                "closing_line": meta.get("roadmap_closing_line", ""),
+            }
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=full,
-            grounding_status=meta.get("grounding_status"))
-        ai_msg = self._msg_out(ai_row)
-        if meta.get("roadmap_worthy") and meta.get("roadmap_title"):
-            ai_msg.suggested_roadmap = RoadmapSuggestion(
-                title=meta["roadmap_title"], subject=s.subject)
+            grounding_status=meta.get("grounding_status"),
+            roadmap_suggestion=suggestion,
+            roadmap_suggestion_status=("pending" if suggestion else None))
         yield {"event": "done",
                "user": self._msg_out(user_row).model_dump(),
-               "ai": ai_msg.model_dump()}
+               "ai": self._msg_out(ai_row).model_dump()}
+
+    # ---- roadmap suggestion lifecycle --------------------------------------
+    def accept_roadmap_suggestion(
+        self, user: User, session_id: str, message_id: str,
+    ) -> tuple[str, str, str]:
+        """Validate session ownership, then delegate to RoadmapSuggestionService.
+        Returns (title, subject, message_id) for the route to pass to the
+        background task."""
+        self._owned_session(user, session_id)      # ownership check (404 if not)
+        from backend.app.services.roadmap_suggestion_service import (
+            RoadmapSuggestionService)
+        svc = RoadmapSuggestionService(self.repo)
+        svc.accept(message_id, user.id)
+        m = self.repo.get_message(message_id)
+        sugg = m.roadmap_suggestion or {}
+        return sugg.get("title", ""), sugg.get("subject", ""), message_id
+
+    def decline_roadmap_suggestion(
+        self, user: User, session_id: str, message_id: str,
+    ) -> None:
+        """Validate ownership, then delegate."""
+        self._owned_session(user, session_id)
+        from backend.app.services.roadmap_suggestion_service import (
+            RoadmapSuggestionService)
+        svc = RoadmapSuggestionService(self.repo)
+        svc.decline(message_id, user.id)
 
     # ---- serializers --------------------------------------------------------
     @staticmethod
     def _msg_out(m: TutorMessage) -> ChatMessage:
-        return ChatMessage(author=m.author, text=m.text, session_id=m.session_id)
+        return TutorRepository.to_chat_message(m)
 
     @staticmethod
     def session_out(s: TutorSession) -> ChatSession:
