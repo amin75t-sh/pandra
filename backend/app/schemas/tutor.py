@@ -42,6 +42,10 @@ class CreateSessionRequest(BaseModel):
 class RoadmapSuggestion(BaseModel):
     title: str
     subject: str
+    closing_line: str = ""
+    # state machine: "pending" | "accepted" | "declined" | "created" | "failed"
+    status: str = "pending"
+    roadmap_id: Optional[str] = None
 
 
 class ChatMessage(BaseModel):
