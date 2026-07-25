@@ -7,6 +7,7 @@ We pass our OWN embeddings in (BGE-M3 via EMBED_URL), so Chroma is used purely a
 persistent store/index -- no Chroma embedding function involved.
 """
 import os
+import threading
 from typing import List, Dict, Optional
 
 from ai.config.paths import OUTPUT_DIR
@@ -60,7 +61,28 @@ class ChromaStore:
             found.update(res["ids"])
         return found
 
+# Process-wide store cache. ChromaDB's SharedSystemClient keeps a *class-level*
+# system keyed by persist path, refcounted across every PersistentClient for that
+# path. Building a fresh client per request (and letting it be GC'd) drives that
+# refcount to zero and evicts the shared system — while a concurrent threadpool
+# request is still using it. That poisons the whole process: KeyError in
+# _identifier_to_system, then "RustBindingsAPI has no attribute 'bindings'" /
+# "Could not connect to tenant default_tenant". Holding one permanent store per
+# collection keeps the refcount pinned so the system is never torn down + rebuilt.
+_STORE_CACHE: Dict[str, "ChromaStore"] = {}
+_STORE_LOCK = threading.Lock()
+
+
 def get_store(collection: str = COLLECTION):
-    """Open a store for a specific subject collection (e.g. chemistry_books,
-    math_books). Defaults to the chemistry collection for backward compatibility."""
-    return ChromaStore(collection=collection)
+    """Open (once per process) the store for a subject collection, e.g.
+    chemistry_books / math_books. Cached + thread-safe: repeated calls return the
+    same long-lived ChromaStore, which is required for stability under the
+    threadpool that serves API requests. Defaults to the chemistry collection."""
+    store = _STORE_CACHE.get(collection)
+    if store is None:
+        with _STORE_LOCK:
+            store = _STORE_CACHE.get(collection)   # double-checked under lock
+            if store is None:
+                store = ChromaStore(collection=collection)
+                _STORE_CACHE[collection] = store
+    return store
