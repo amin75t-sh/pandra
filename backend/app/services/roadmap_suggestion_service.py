@@ -18,7 +18,7 @@ from urllib.error import URLError
 
 from pydantic import ValidationError
 
-from backend.app.errors import APIError, bad_request, not_found, conflict
+from backend.app.errors import APIError, not_found, conflict
 from backend.app.models.notification import Notification
 from backend.app.models.tutor import TutorMessage
 from backend.app.repositories.tutor_repository import TutorRepository
