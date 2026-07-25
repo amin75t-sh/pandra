@@ -9,7 +9,7 @@ same session is reused rather than piling up duplicates.
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import String, Text, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy import JSON, String, Text, DateTime, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.database import Base
 
@@ -51,6 +51,11 @@ class TutorMessage(Base):
     text: Mapped[str] = mapped_column(Text)
     # provenance for AI replies: "grounded" | "insufficient" (user msgs: None)
     grounding_status: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    # roadmap suggestion state — null on user messages and on AI messages that
+    # weren't roadmap-worthy. See RoadmapSuggestionService for the state machine.
+    roadmap_suggestion: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    roadmap_suggestion_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    linked_roadmap_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
     session: Mapped["TutorSession"] = relationship(back_populates="messages")
