@@ -1,86 +1,151 @@
 import { useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
-import { generateRoadmapStructure } from '../../../shared/api/roadmapApi'
+import {
+  acceptRoadmapSuggestion,
+  declineRoadmapSuggestion,
+  type RoadmapSuggestionStatus,
+} from '../../../shared/api/tutorApi'
 import { useToast } from '../../../shared/components/Toast'
 import { ApiError } from '../../../shared/api/client'
 
-/** Inline CTA under an AI answer: turn the topic into a full roadmap. Shown only
- * when the backend flagged the question as roadmap-worthy. */
-export function RoadmapSuggestionCard({ title }: { title: string; subject: string }) {
+interface Props {
+  sessionId: string
+  messageId: string
+  title: string
+  subject: string
+  status: RoadmapSuggestionStatus
+  roadmapId?: string | null
+  /** Called after a state change so the parent can patch its messages array. */
+  onUpdate: (patch: { status: RoadmapSuggestionStatus; roadmap_id?: string | null }) => void
+}
+
+/** Inline card under an AI answer: lets the user accept or decline turning the
+ * topic into a full roadmap. Status-aware: pending/accepted/created/declined/failed. */
+export function RoadmapSuggestionCard({
+  sessionId, messageId, title, subject: _subject, status, roadmapId, onUpdate,
+}: Props) {
   const nav = useNavigate()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
-  const [dismissed, setDismissed] = useState(false)
-  if (dismissed) return null
 
-  async function create() {
+  if (status === 'declined') return null
+
+  async function onAccept() {
     setBusy(true)
     try {
-      const s = await generateRoadmapStructure({ user_request: title })
-      nav(`/app/roadmap/${s.roadmap_id}`)
+      await acceptRoadmapSuggestion(sessionId, messageId)
+      onUpdate({ status: 'accepted' })
     } catch (e: unknown) {
-      toast.show(e instanceof ApiError ? e.message : 'ساخت نقشهٔ راه ناموفق بود.')
+      toast.show(e instanceof ApiError ? e.message : 'پذیرش پیشنهاد ناموفق بود.')
       setBusy(false)
     }
   }
 
+  async function onDecline() {
+    setBusy(true)
+    try {
+      await declineRoadmapSuggestion(sessionId, messageId)
+      onUpdate({ status: 'declined' })
+    } catch (e: unknown) {
+      toast.show(e instanceof ApiError ? e.message : 'رد پیشنهاد ناموفق بود.')
+      setBusy(false)
+    }
+  }
+
+  // ---- created ------------------------------------------------------------
+  if (status === 'created' && roadmapId) {
+    return (
+      <CardShell tone="ok">
+        <Typography sx={textStyle}>
+          {`نقشهٔ راهِ «${title}» آماده شد!`}
+        </Typography>
+        <Box sx={{ display: 'flex', gap: '8px' }}>
+          <TealButton onClick={() => nav(`/app/roadmap/${roadmapId}`)}>مشاهده</TealButton>
+        </Box>
+      </CardShell>
+    )
+  }
+
+  // ---- accepted (building) ------------------------------------------------
+  if (status === 'accepted') {
+    return (
+      <CardShell tone="building">
+        <Typography sx={textStyle}>در حال ساخت نقشهٔ راه…</Typography>
+      </CardShell>
+    )
+  }
+
+  // ---- failed (retryable) -------------------------------------------------
+  if (status === 'failed') {
+    return (
+      <CardShell tone="warn">
+        <Typography sx={textStyle}>ساخت نقشهٔ راه ناموفق بود.</Typography>
+        <Box sx={{ display: 'flex', gap: '8px' }}>
+          <TealButton onClick={onAccept} disabled={busy}>تلاش دوباره</TealButton>
+        </Box>
+      </CardShell>
+    )
+  }
+
+  // ---- pending (default) --------------------------------------------------
   return (
-    <Box
-      sx={{
-        alignSelf: 'flex-end',
-        maxWidth: '86%',
-        mt: '-4px',
-        p: '11px 13px',
-        borderRadius: '15px',
-        border: '1px dashed rgba(15,118,110,0.5)',
-        backgroundColor: 'rgba(15,118,110,0.06)',
-      }}
-    >
-      <Typography sx={{ m: 0, fontSize: 12.5, mb: '9px' }}>
-        {`می‌خوای یک نقشهٔ راه کامل برای «${title}» بسازم؟`}
+    <CardShell tone="ask">
+      <Typography sx={{ ...textStyle, mb: '9px' }}>
+        {`می‌خوای یک نقشهٔ راه کامل برای «${title}» بسازه؟`}
       </Typography>
       <Box sx={{ display: 'flex', gap: '8px' }}>
-        <Box
-          component="button"
-          type="button"
-          onClick={create}
-          disabled={busy}
-          sx={{
-            flex: 1,
-            height: 36,
-            border: 0,
-            borderRadius: '11px',
-            color: '#fff',
-            backgroundColor: '#0f766e',
-            fontWeight: 700,
-            fontSize: 12,
-            cursor: busy ? 'wait' : 'pointer',
-            opacity: busy ? 0.7 : 1,
-          }}
-        >
-          {busy ? 'در حال ساخت…' : 'بله، بساز'}
-        </Box>
-        <Box
-          component="button"
-          type="button"
-          onClick={() => setDismissed(true)}
-          disabled={busy}
-          sx={{
-            flex: 1,
-            height: 36,
-            borderRadius: '11px',
-            border: '1px solid rgba(15,118,110,0.3)',
-            backgroundColor: '#fff',
-            color: '#0f766e',
-            fontWeight: 700,
-            fontSize: 12,
-            cursor: 'pointer',
-          }}
-        >
-          خیر
-        </Box>
+        <TealButton onClick={onAccept} disabled={busy}>
+          {busy ? 'یک لحظه…' : 'بله، بساز'}
+        </TealButton>
+        <OutlineButton onClick={onDecline} disabled={busy}>خیر</OutlineButton>
       </Box>
+    </CardShell>
+  )
+}
+
+// ---- small presentational helpers (keep file focused) ---------------------
+const textStyle = { m: 0, fontSize: 12.5 } as const
+
+const toneStyles = {
+  ask:      { border: '1px dashed rgba(15,118,110,0.5)', backgroundColor: 'rgba(15,118,110,0.06)' },
+  building: { border: '1px solid rgba(15,118,110,0.3)',  backgroundColor: 'rgba(15,118,110,0.04)' },
+  ok:       { border: '1px solid rgba(34,139,87,0.45)',   backgroundColor: 'rgba(34,139,87,0.06)' },
+  warn:     { border: '1px solid rgba(180,83,9,0.45)',    backgroundColor: 'rgba(180,83,9,0.06)' },
+} as const
+
+function CardShell({ tone, children }: { tone: keyof typeof toneStyles; children: React.ReactNode }) {
+  return (
+    <Box sx={{
+      alignSelf: 'flex-end', maxWidth: '86%', mt: '-4px',
+      p: '11px 13px', borderRadius: '15px', ...toneStyles[tone],
+    }}>
+      {children}
     </Box>
+  )
+}
+
+function TealButton({ children, onClick, disabled }: {
+  children: React.ReactNode; onClick: () => void; disabled?: boolean
+}) {
+  return (
+    <Box component="button" type="button" onClick={onClick} disabled={disabled} sx={{
+      flex: 1, height: 36, border: 0, borderRadius: '11px', color: '#fff',
+      backgroundColor: '#0f766e', fontWeight: 700, fontSize: 12,
+      cursor: disabled ? 'wait' : 'pointer', opacity: disabled ? 0.7 : 1,
+    }}>{children}</Box>
+  )
+}
+
+function OutlineButton({ children, onClick, disabled }: {
+  children: React.ReactNode; onClick: () => void; disabled?: boolean
+}) {
+  return (
+    <Box component="button" type="button" onClick={onClick} disabled={disabled} sx={{
+      flex: 1, height: 36, borderRadius: '11px',
+      border: '1px solid rgba(15,118,110,0.3)', backgroundColor: '#fff',
+      color: '#0f766e', fontWeight: 700, fontSize: 12,
+      cursor: disabled ? 'wait' : 'pointer',
+    }}>{children}</Box>
   )
 }
