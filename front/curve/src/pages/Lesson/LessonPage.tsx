@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate, useParams } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { BackHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
 import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
-import { SectionTitle } from '../../shared/components/SectionTitle'
 import { AppIcon } from '../../shared/icons/AppIcon'
+import type { IconName } from '../../shared/icons/AppIcon'
 import { toFa } from '../../utils/faDigits'
 import {
   getRoadmap,
@@ -19,10 +20,10 @@ import { ApiError } from '../../shared/api/client'
 
 /**
  * Lesson page — hydrates a pending node if needed, then generates (or fetches a
- * cached) textbook-grounded lesson and renders every section the backend
- * returns: intro, steps, formula, worked example, mistakes, quick check,
- * sources, evidence, next action. Covers loading / empty / retry / rate-limit /
- * retrieval-unavailable / malformed states.
+ * cached) textbook-grounded lesson and renders each section with a purpose-built
+ * component: intro, steps, formula, worked example (problem → solution →
+ * answer), common mistakes (✗/✓), an interactive quick-check quiz, and sources.
+ * Internal ids and the evidence map are dev-facing and never shown to students.
  */
 type Phase = 'loading' | 'ready' | 'error'
 
@@ -145,12 +146,26 @@ export function LessonPage() {
   const notice = lessonGroundingNotice(lesson)
   const insufficient = lesson.grounding_status === 'not_enough_rag_context'
   const nextNodeId = lesson.next_action?.next_roadmap_item_id
+  const we = lesson.worked_example
+  const qc = lesson.quick_check
+  const fb = lesson.formula_box
+  const mistakes = lesson.common_mistakes.map(mistakeParts).filter((m) => m.mistake || m.correction)
 
   return (
-    <Box className="ta-stagger">
+    <Box className="ta-stagger" sx={{ pb: '8px' }}>
       <BackHeader title={lesson.title || 'درس'} onBack={() => nav(-1)} />
 
-      {/* grounding notice */}
+      {/* meta chips: level + grounded badge */}
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px', mb: '14px', m: '0 2px 14px' }}>
+        {lesson.student_level && <Chip tone="neutral">{lesson.student_level}</Chip>}
+        {!insufficient && (
+          <Chip tone="teal" icon="check">
+            برگرفته از کتاب درسی
+          </Chip>
+        )}
+      </Box>
+
+      {/* grounding notice (partial / insufficient coverage) */}
       {notice && (
         <Card
           p="12px"
@@ -169,10 +184,10 @@ export function LessonPage() {
         </Card>
       )}
 
-      {/* introduction */}
+      {/* introduction — lead paragraph with a teal accent rail */}
       {lesson.short_intro && (
-        <Card p="14px" sx={{ mb: '14px' }}>
-          <Typography sx={{ fontSize: 13, lineHeight: 2, color: tokens.fg }}>{lesson.short_intro}</Typography>
+        <Card p="14px" sx={{ mb: '18px', borderInlineStart: `3px solid ${tokens.teal}` }}>
+          <Typography sx={{ fontSize: 13.5, lineHeight: 2.1, color: tokens.fg }}>{lesson.short_intro}</Typography>
         </Card>
       )}
 
@@ -195,77 +210,108 @@ export function LessonPage() {
         </Card>
       )}
 
-      {/* lesson steps */}
+      {/* lesson steps — connected numbered stepper */}
       {lesson.lesson_steps.length > 0 && (
-        <>
-          <SectionTitle title="گام‌های درس" meta={`${toFa(lesson.lesson_steps.length)} گام`} />
-          <Box sx={{ display: 'grid', gap: '10px', mb: '18px' }}>
+        <Section icon="book" title="گام‌های درس" meta={`${toFa(lesson.lesson_steps.length)} گام`}>
+          <Box sx={{ display: 'grid', gap: '10px' }}>
             {lesson.lesson_steps.map((step) => (
               <Card key={step.step_number} p="14px">
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', mb: '6px' }}>
-                  <Box sx={{ width: 24, height: 24, borderRadius: '8px', display: 'grid', placeItems: 'center', backgroundColor: tokens.teal, color: '#fff', fontSize: 12, fontWeight: 800 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: '9px', mb: '7px' }}>
+                  <Box sx={{ flexShrink: 0, width: 26, height: 26, borderRadius: '9px', display: 'grid', placeItems: 'center', backgroundColor: tokens.teal, color: '#fff', fontSize: 12.5, fontWeight: 800 }}>
                     {toFa(step.step_number)}
                   </Box>
-                  <Typography component="h3" sx={{ m: 0, fontSize: 14, fontWeight: 800 }}>
+                  <Typography component="h3" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.fg }}>
                     {step.header}
                   </Typography>
                 </Box>
-                <Typography sx={{ fontSize: 13, lineHeight: 2, color: tokens.fg, whiteSpace: 'pre-wrap' }}>
+                <Typography sx={{ fontSize: 13, lineHeight: 2.05, color: tokens.fg, whiteSpace: 'pre-wrap' }}>
                   {step.explanation}
                 </Typography>
               </Card>
             ))}
           </Box>
-        </>
+        </Section>
       )}
 
       {/* formula box */}
-      {lesson.formula_box && (
-        <Card p="14px" sx={{ mb: '14px', backgroundColor: tokens.amberPale, borderColor: tokens.amberBorder }}>
-          <Typography sx={{ fontSize: 12, fontWeight: 800, color: '#b45309', mb: '6px' }}>فرمول</Typography>
-          <ObjectBlock data={lesson.formula_box} mono />
-        </Card>
-      )}
-
-      {/* worked example */}
-      {lesson.worked_example && (
-        <>
-          <SectionTitle title="مثال حل‌شده" />
-          <Card p="14px" sx={{ mb: '18px' }}>
-            <ObjectBlock data={lesson.worked_example} />
+      {fb && (
+        <Section icon="bolt" title="فرمول کلیدی">
+          <Card p="14px" sx={{ backgroundColor: tokens.amberPale, borderColor: tokens.amberBorder }}>
+            <KeyValueList data={fb} accent="#b45309" monoValues />
           </Card>
-        </>
+        </Section>
       )}
 
-      {/* common mistakes */}
-      {lesson.common_mistakes.length > 0 && (
-        <>
-          <SectionTitle title="اشتباه‌های رایج" />
-          <Box sx={{ display: 'grid', gap: '8px', mb: '18px' }}>
-            {lesson.common_mistakes.map((m, i) => (
-              <Card key={i} p="12px" sx={{ borderColor: tokens.coralBorder, backgroundColor: tokens.coralPale }}>
-                <Typography sx={{ fontSize: 12.5, lineHeight: 1.9, color: tokens.fg }}>{stringifyMistake(m)}</Typography>
+      {/* worked example — problem → solution steps → final answer */}
+      {we && (
+        <Section icon="flask" title="مثال حل‌شده">
+          <Card p="0" sx={{ overflow: 'hidden' }}>
+            {pick(we, 'question', 'problem') && (
+              <Box sx={{ p: '13px 14px', borderBottom: `1px solid ${tokens.border}`, backgroundColor: tokens.aquaPale }}>
+                <Label>صورت مسئله</Label>
+                <Equationish text={pick(we, 'question', 'problem')} />
+              </Box>
+            )}
+            {pickArray(we, 'solution_steps', 'steps').length > 0 && (
+              <Box sx={{ p: '13px 14px' }}>
+                <Label>راه‌حل</Label>
+                <Box sx={{ display: 'grid', gap: '9px', mt: '4px' }}>
+                  {pickArray(we, 'solution_steps', 'steps').map((s, i) => (
+                    <Box key={i} sx={{ display: 'grid', gridTemplateColumns: '3px 1fr', gap: '10px' }}>
+                      <Box sx={{ borderRadius: '99px', backgroundColor: tokens.aquaSoft }} />
+                      <Equationish text={s} size={12.5} />
+                    </Box>
+                  ))}
+                </Box>
+              </Box>
+            )}
+            {pick(we, 'final_answer', 'answer') && (
+              <Box sx={{ p: '12px 14px', backgroundColor: tokens.teal }}>
+                <Typography sx={{ fontSize: 10.5, color: 'rgba(255,255,255,0.8)', mb: '3px', fontWeight: 700 }}>پاسخ نهایی</Typography>
+                <Typography dir="ltr" sx={{ fontSize: 15, fontWeight: 800, color: '#fff', fontFamily: 'ui-monospace, monospace', textAlign: 'end' }}>
+                  {pick(we, 'final_answer', 'answer')}
+                </Typography>
+              </Box>
+            )}
+          </Card>
+        </Section>
+      )}
+
+      {/* common mistakes — ✗ mistake / ✓ correction */}
+      {mistakes.length > 0 && (
+        <Section icon="target" title="اشتباه‌های رایج">
+          <Box sx={{ display: 'grid', gap: '9px' }}>
+            {mistakes.map((m, i) => (
+              <Card key={i} p="12px">
+                {m.mistake && (
+                  <Box sx={{ display: 'grid', gridTemplateColumns: '18px 1fr', gap: '8px', alignItems: 'start' }}>
+                    <Box sx={{ mt: '1px', color: tokens.coral, fontWeight: 900, fontSize: 15, lineHeight: 1 }}>✗</Box>
+                    <Typography sx={{ fontSize: 12.5, lineHeight: 1.95, color: tokens.fg }}>{m.mistake}</Typography>
+                  </Box>
+                )}
+                {m.correction && (
+                  <Box sx={{ display: 'grid', gridTemplateColumns: '18px 1fr', gap: '8px', alignItems: 'start', mt: m.mistake ? '8px' : 0, pt: m.mistake ? '8px' : 0, borderTop: m.mistake ? `1px solid ${tokens.border}` : 'none' }}>
+                    <Box sx={{ mt: '1px', color: tokens.teal, fontWeight: 900, fontSize: 15, lineHeight: 1 }}>✓</Box>
+                    <Typography sx={{ fontSize: 12.5, lineHeight: 1.95, color: tokens.navySoft }}>{m.correction}</Typography>
+                  </Box>
+                )}
               </Card>
             ))}
           </Box>
-        </>
+        </Section>
       )}
 
-      {/* quick check */}
-      {lesson.quick_check && (
-        <>
-          <SectionTitle title="سنجش سریع" />
-          <Card p="14px" sx={{ mb: '18px' }}>
-            <ObjectBlock data={lesson.quick_check} />
-          </Card>
-        </>
+      {/* quick check — interactive quiz */}
+      {qc && pickArray(qc, 'options').length > 0 && (
+        <Section icon="check" title="سنجش سریع">
+          <QuickCheck data={qc} />
+        </Section>
       )}
 
-      {/* sources */}
+      {/* sources — clean, no internal ids */}
       {lesson.sources.length > 0 && (
-        <>
-          <SectionTitle title="منابع" meta={`${toFa(lesson.sources.length)} منبع`} />
-          <Box sx={{ display: 'grid', gap: '7px', mb: '18px' }}>
+        <Section icon="book" title="منابع" meta={`${toFa(lesson.sources.length)} منبع`}>
+          <Box sx={{ display: 'grid', gap: '7px' }}>
             {lesson.sources.map((s, i) => (
               <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: '8px', p: '9px 11px', borderRadius: '12px', border: `1px solid ${tokens.border}`, backgroundColor: '#fff' }}>
                 <AppIcon name="book" sx={{ color: tokens.tealDark, '& svg': { width: 15, height: 15 } }} />
@@ -273,23 +319,11 @@ export function LessonPage() {
               </Box>
             ))}
           </Box>
-        </>
-      )}
-
-      {/* evidence map */}
-      {lesson.evidence_map.length > 0 && (
-        <Card p="12px" sx={{ mb: '18px' }}>
-          <Typography sx={{ fontSize: 12, fontWeight: 700, mb: '6px' }}>نقشهٔ استناد</Typography>
-          {lesson.evidence_map.map((e, i) => (
-            <Typography key={i} sx={{ fontSize: 11, color: tokens.muted, lineHeight: 1.9 }}>
-              گام {toFa(e.lesson_step_number)} ← {toFa(e.supported_by_chunk_ids.length)} منبع
-            </Typography>
-          ))}
-        </Card>
+        </Section>
       )}
 
       {/* next action */}
-      <Box sx={{ display: 'grid', gap: '10px', mt: '6px' }}>
+      <Box sx={{ display: 'grid', gap: '10px', mt: '20px' }}>
         {nextNodeId && (
           <PrimaryButton
             startIcon={<AppIcon name="focus" sx={{ '& svg': { width: 18, height: 18 } }} />}
@@ -306,35 +340,180 @@ export function LessonPage() {
   )
 }
 
-// ---- helpers ---------------------------------------------------------------
-/** Render a loosely-typed backend object (formula_box / worked_example /
- * quick_check) defensively: primitive entries as key/value rows, arrays as a
- * list. Shapes vary by lesson so we never assume specific keys. */
-function ObjectBlock({ data, mono }: { data: Record<string, unknown>; mono?: boolean }) {
-  const entries = Object.entries(data).filter(([, v]) => v != null && v !== '')
-  if (entries.length === 0) return null
+// ---- section scaffold ------------------------------------------------------
+/** Icon-anchored section heading + body. Gives each block a scannable anchor
+ * without the bare repeated-heading feel. */
+function Section({ icon, title, meta, children }: { icon: IconName; title: string; meta?: ReactNode; children: ReactNode }) {
   return (
-    <Box sx={{ display: 'grid', gap: '8px' }}>
-      {entries.map(([k, v]) => (
-        <Box key={k}>
-          <Typography sx={{ fontSize: 10.5, color: tokens.muted, mb: '2px' }}>{FIELD_LABEL[k] ?? k}</Typography>
-          <Typography
-            dir={mono ? 'ltr' : undefined}
+    <Box sx={{ mb: '20px' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '7px', m: '0 2px 11px' }}>
+        <AppIcon name={icon} sx={{ color: tokens.tealDark, '& svg': { width: 16, height: 16 } }} />
+        <Typography component="h2" sx={{ m: 0, fontSize: 15, fontWeight: 700, letterSpacing: '-0.02em', flex: 1 }}>
+          {title}
+        </Typography>
+        {meta && <Typography component="span" sx={{ color: tokens.muted, fontSize: 11 }}>{meta}</Typography>}
+      </Box>
+      {children}
+    </Box>
+  )
+}
+
+function Label({ children }: { children: ReactNode }) {
+  return (
+    <Typography sx={{ fontSize: 10.5, fontWeight: 700, color: tokens.muted, mb: '5px', letterSpacing: '0.02em' }}>
+      {children}
+    </Typography>
+  )
+}
+
+function Chip({ children, tone, icon }: { children: ReactNode; tone: 'teal' | 'neutral'; icon?: IconName }) {
+  const teal = tone === 'teal'
+  return (
+    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', px: '9px', height: 24, borderRadius: '99px', fontSize: 10.5, fontWeight: 700, backgroundColor: teal ? tokens.aquaSoft : '#eef4f3', color: teal ? tokens.tealDark : tokens.navySoft }}>
+      {icon && <AppIcon name={icon} sx={{ color: 'inherit', '& svg': { width: 12, height: 12 } }} />}
+      {children}
+    </Box>
+  )
+}
+
+/** Text that may mix Persian prose with chemistry/math equations. dir="auto"
+ * lets each visual line resolve its own direction so arrows/subscripts read
+ * correctly without us having to parse the equation out. */
+function Equationish({ text, size = 13 }: { text: string; size?: number }) {
+  return (
+    <Typography dir="auto" sx={{ fontSize: size, lineHeight: 2, color: tokens.fg, whiteSpace: 'pre-wrap' }}>
+      {text}
+    </Typography>
+  )
+}
+
+// ---- interactive quick-check ----------------------------------------------
+function QuickCheck({ data }: { data: Record<string, unknown> }) {
+  const [picked, setPicked] = useState<number | null>(null)
+  const question = pick(data, 'question')
+  const options = pickArray(data, 'options')
+  const explanation = pick(data, 'explanation')
+  const correct = pick(data, 'correct_option', 'answer')
+  const correctIdx = resolveCorrectIndex(options, correct)
+  const answered = picked !== null
+
+  return (
+    <Card p="14px">
+      {question && (
+        <Typography sx={{ fontSize: 13.5, fontWeight: 700, lineHeight: 2, color: tokens.fg, mb: '11px' }}>
+          {question}
+        </Typography>
+      )}
+      <Box sx={{ display: 'grid', gap: '8px' }}>
+        {options.map((opt, i) => {
+          const isCorrect = i === correctIdx
+          const isPicked = i === picked
+          // after answering: correct -> teal, wrongly-picked -> coral, rest -> muted
+          const show = answered && (isCorrect || isPicked)
+          const bg = !answered ? '#fff' : isCorrect ? tokens.aquaPale : isPicked ? tokens.coralPale : '#fff'
+          const bd = !answered ? tokens.border : isCorrect ? tokens.teal : isPicked ? tokens.coral : tokens.border
+          return (
+            <Box
+              key={i}
+              component="button"
+              type="button"
+              disabled={answered}
+              onClick={() => setPicked(i)}
+              sx={{
+                textAlign: 'start',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '9px',
+                p: '11px 12px',
+                borderRadius: '13px',
+                border: `1.5px solid ${bd}`,
+                backgroundColor: bg,
+                color: tokens.fg,
+                cursor: answered ? 'default' : 'pointer',
+                font: 'inherit',
+                transition: 'border-color .15s, background-color .15s',
+              }}
+            >
+              <Typography dir="auto" sx={{ flex: 1, fontSize: 12.5, lineHeight: 1.7, fontWeight: show ? 700 : 500 }}>
+                {opt}
+              </Typography>
+              {show && (
+                <AppIcon
+                  name={isCorrect ? 'check' : 'plus'}
+                  sx={{ flexShrink: 0, color: isCorrect ? tokens.teal : tokens.coral, transform: isCorrect ? 'none' : 'rotate(45deg)', '& svg': { width: 16, height: 16 } }}
+                />
+              )}
+            </Box>
+          )
+        })}
+      </Box>
+
+      {answered && (
+        <Box sx={{ mt: '11px' }}>
+          <Box
             sx={{
-              fontSize: 13,
-              lineHeight: 1.9,
-              color: tokens.fg,
-              whiteSpace: 'pre-wrap',
-              fontFamily: mono ? 'monospace' : 'inherit',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              px: '10px',
+              height: 26,
+              borderRadius: '99px',
+              fontSize: 11,
+              fontWeight: 700,
+              backgroundColor: picked === correctIdx ? tokens.aquaSoft : tokens.coralSoft,
+              color: picked === correctIdx ? tokens.tealDark : '#be2b47',
             }}
           >
-            {valueToText(v)}
+            {picked === correctIdx ? 'آفرین! درست بود' : 'پاسخ درست را ببین'}
+          </Box>
+          {explanation && (
+            <Typography sx={{ fontSize: 12.5, lineHeight: 2, color: tokens.navySoft, mt: '9px' }}>
+              {explanation}
+            </Typography>
+          )}
+          <Box
+            component="button"
+            type="button"
+            onClick={() => setPicked(null)}
+            sx={{ mt: '10px', font: 'inherit', border: 'none', background: 'none', color: tokens.tealDark, fontSize: 11.5, fontWeight: 700, cursor: 'pointer', p: 0 }}
+          >
+            تلاش دوباره
+          </Box>
+        </Box>
+      )}
+    </Card>
+  )
+}
+
+// ---- loosely-typed formula box --------------------------------------------
+/** Renders a formula object's known fields as labelled rows; unknown scalar
+ * fields fall through with a humanised label. Non-scalars are skipped (we never
+ * dump JSON or internal id arrays at the student). */
+function KeyValueList({ data, accent, monoValues }: { data: Record<string, unknown>; accent: string; monoValues?: boolean }) {
+  const rows = Object.entries(data).filter(
+    ([k, v]) => !HIDDEN_KEYS.has(k) && (typeof v === 'string' || typeof v === 'number') && String(v).trim() !== '',
+  )
+  if (rows.length === 0) return null
+  return (
+    <Box sx={{ display: 'grid', gap: '9px' }}>
+      {rows.map(([k, v]) => (
+        <Box key={k}>
+          <Typography sx={{ fontSize: 10.5, fontWeight: 700, color: accent, mb: '2px' }}>{FIELD_LABEL[k] ?? k}</Typography>
+          <Typography dir={monoValues ? 'ltr' : 'auto'} sx={{ fontSize: 13.5, lineHeight: 1.9, color: tokens.fg, whiteSpace: 'pre-wrap', fontFamily: monoValues ? 'ui-monospace, monospace' : 'inherit', textAlign: monoValues ? 'end' : 'start' }}>
+            {String(v)}
           </Typography>
         </Box>
       ))}
     </Box>
   )
 }
+
+// ---- helpers ---------------------------------------------------------------
+/** Keys that are internal plumbing and must never be shown to a student. */
+const HIDDEN_KEYS = new Set([
+  'source_chunk_ids', 'chunk_ids', 'chunk_id', 'supported_by_chunk_ids',
+  'correct_option', 'correct_answer',
+])
 
 const FIELD_LABEL: Record<string, string> = {
   title: 'عنوان',
@@ -344,37 +523,71 @@ const FIELD_LABEL: Record<string, string> = {
   description: 'توضیح',
   explanation: 'توضیح',
   variables: 'متغیرها',
-  problem: 'صورت مسئله',
-  question: 'پرسش',
-  options: 'گزینه‌ها',
-  answer: 'پاسخ',
-  solution: 'راه‌حل',
-  steps: 'مراحل',
+  note: 'یادداشت',
 }
 
-function valueToText(v: unknown): string {
-  if (Array.isArray(v)) return v.map((x) => (typeof x === 'object' && x ? JSON.stringify(x) : String(x))).join('\n')
-  if (typeof v === 'object' && v) return JSON.stringify(v)
-  return String(v)
+/** First non-empty string among `keys` on a loosely-typed object. */
+function pick(o: Record<string, unknown>, ...keys: string[]): string {
+  for (const k of keys) {
+    const v = o[k]
+    if (typeof v === 'string' && v.trim()) return v
+    if (typeof v === 'number') return String(v)
+  }
+  return ''
 }
 
-function stringifyMistake(m: unknown): string {
-  if (typeof m === 'string') return m
+/** First array-of-strings among `keys` (coerces scalar members to string). */
+function pickArray(o: Record<string, unknown>, ...keys: string[]): string[] {
+  for (const k of keys) {
+    const v = o[k]
+    if (Array.isArray(v)) {
+      return v
+        .map((x) => (typeof x === 'string' ? x : typeof x === 'number' ? String(x) : ''))
+        .filter((x) => x.trim() !== '')
+    }
+  }
+  return []
+}
+
+/** Match the correct option to its index. Options usually start with a marker
+ * ("A) …", "ب) …"); correct_option is that marker ("A"/"B"). Fall back to a
+ * substring match, then to -1 (nothing highlighted rather than a wrong one). */
+function resolveCorrectIndex(options: string[], correct: string): number {
+  const want = correct.trim().replace(/[^A-Za-z0-9آ-ی]/g, '').charAt(0).toUpperCase()
+  if (want) {
+    const byMarker = options.findIndex((o) => {
+      const m = o.trim().match(/^([A-Za-zآ-ی0-9])\s*[).:\-–]/)
+      return m ? m[1].toUpperCase() === want : false
+    })
+    if (byMarker >= 0) return byMarker
+  }
+  if (correct.trim()) {
+    const bySub = options.findIndex((o) => o.includes(correct.trim()))
+    if (bySub >= 0) return bySub
+  }
+  return -1
+}
+
+/** Normalise a common-mistake entry (string or {mistake, correction, …}) into a
+ * mistake/correction pair. */
+function mistakeParts(m: unknown): { mistake: string; correction: string } {
+  if (typeof m === 'string') return { mistake: m, correction: '' }
   if (m && typeof m === 'object') {
     const o = m as Record<string, unknown>
-    const parts = [o.mistake, o.text, o.why, o.correction].filter((x) => typeof x === 'string')
-    if (parts.length) return parts.join(' — ')
-    return JSON.stringify(m)
+    const s = (...keys: string[]) => {
+      for (const k of keys) if (typeof o[k] === 'string' && (o[k] as string).trim()) return o[k] as string
+      return ''
+    }
+    return { mistake: s('mistake', 'text', 'why', 'error'), correction: s('correction', 'fix', 'correct') }
   }
-  return String(m)
+  return { mistake: '', correction: '' }
 }
 
 function sourceLabel(s: LessonSource): string {
   const parts: string[] = []
   if (s.book) parts.push(s.book)
   if (s.grade) parts.push(`پایه ${s.grade}`)
-  if (s.chapter) parts.push(`فصل ${s.chapter}`)
-  if (s.section_title) parts.push(s.section_title)
-  if (s.page_start) parts.push(`صفحه ${toFa(s.page_start)}`)
-  return parts.join(' · ') || s.chunk_id
+  if (s.section_title) parts.push(`«${s.section_title}»`)
+  if (s.page_start) parts.push(`صفحهٔ ${toFa(s.page_start)}`)
+  return parts.join(' · ') || 'کتاب درسی'
 }
