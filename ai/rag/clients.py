@@ -41,6 +41,17 @@ RERANK_URL = os.environ["RERANK_URL"]
 CHAT_URL = os.environ["CHAT_URL"]
 MODEL_NAME = os.environ.get("MODEL_NAME")
 OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
+# Embedding provider shape. Default "raw" = the self-hosted BGE-M3 service
+# ({"embedding_type","sentences_1"} -> {"embeddings_1"}). Set EMBED_FORMAT=openai
+# to talk to an OpenAI-compatible /v1/embeddings gateway (e.g. ArvanCloud):
+# {"model","input"} -> {"data":[{"index","embedding"}]}, Bearer-authed. Both serve
+# BGE-M3 @ 1024-dim L2-normalized, so stored vectors stay compatible either way.
+EMBED_FORMAT = os.environ.get("EMBED_FORMAT", "raw").lower()
+EMBED_MODEL = os.environ.get("EMBED_MODEL", "bge-m3")
+EMBED_API_KEY = os.environ.get("EMBED_API_KEY")
+# Kill-switch for the reranker (e.g. when the rerank service is down/slow):
+# retrieval falls back to dense-only order. Any of 1/true/yes enables it.
+RERANK_DISABLED = os.environ.get("RERANK_DISABLED", "").strip().lower() in {"1", "true", "yes"}
 # Some gateways front reasoning models that spend the whole token budget on
 # hidden chain-of-thought, leaving `content` empty. Set CHAT_REASONING_EFFORT
 # (e.g. "none") to disable reasoning so the answer comes back directly. Omitted
@@ -105,17 +116,34 @@ def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
     return obj
 
 def embed_texts(texts: List[str], batch: int = 32) -> List[List[float]]:
-    """BGE-M3 dense embeddings. Batched to keep requests small."""
+    """BGE-M3 dense embeddings. Batched to keep requests small. Speaks either the
+    self-hosted "raw" shape or an OpenAI-compatible /v1/embeddings gateway,
+    selected by EMBED_FORMAT."""
     log.info("embed: %d texts in %d batch(es)", len(texts), (len(texts) + batch - 1) // batch)
     out: List[List[float]] = []
     for i in range(0, len(texts), batch):
         chunk = texts[i:i + batch]
-        resp = _post(EMBED_URL, {"embedding_type": "dense", "sentences_1": chunk})
-        out.extend(resp["embeddings_1"])
+        if EMBED_FORMAT == "openai":
+            headers = {"Authorization": f"Bearer {EMBED_API_KEY}"} if EMBED_API_KEY else None
+            resp = _post(EMBED_URL, {"model": EMBED_MODEL, "input": chunk}, headers=headers)
+            # keep provider order deterministic regardless of how data is returned
+            rows = sorted(resp["data"], key=lambda d: d.get("index", 0))
+            out.extend(r["embedding"] for r in rows)
+        else:
+            resp = _post(EMBED_URL, {"embedding_type": "dense", "sentences_1": chunk})
+            out.extend(resp["embeddings_1"])
     return out
 
 def rerank(query: str, docs: List[str]) -> List[Dict]:
-    """Return [{index, document, score}] sorted by score desc."""
+    """Return [{index, document, score}] sorted by score desc.
+
+    When RERANK_DISABLED is set, skip the rerank service and pass candidates
+    through in their incoming (dense-similarity) order with synthetic descending
+    scores — a graceful dense-only fallback that keeps every caller's contract."""
+    if RERANK_DISABLED:
+        log.info("rerank: DISABLED -> dense-only passthrough (%d docs)", len(docs))
+        return [{"index": i, "document": d, "score": 1.0 - i * 1e-6}
+                for i, d in enumerate(docs)]
     log.info("rerank: %d docs", len(docs))
     resp = _post(RERANK_URL, {"query": query, "docs": docs})
     data = resp.get("data", [])
