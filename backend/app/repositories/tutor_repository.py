@@ -47,10 +47,52 @@ class TutorRepository:
         return list(self.db.scalars(stmt).all())
 
     def add_message(self, *, session_id: str, author: str, text: str,
-                    grounding_status: Optional[str] = None) -> TutorMessage:
-        m = TutorMessage(session_id=session_id, author=author, text=text,
-                         grounding_status=grounding_status)
+                    grounding_status: Optional[str] = None,
+                    roadmap_suggestion: Optional[dict] = None,
+                    roadmap_suggestion_status: Optional[str] = None) -> TutorMessage:
+        m = TutorMessage(
+            session_id=session_id, author=author, text=text,
+            grounding_status=grounding_status,
+            roadmap_suggestion=roadmap_suggestion,
+            roadmap_suggestion_status=roadmap_suggestion_status)
         self.db.add(m)
         self.db.commit()
         self.db.refresh(m)
         return m
+
+    def get_message(self, message_id: str) -> Optional[TutorMessage]:
+        return self.db.get(TutorMessage, message_id)
+
+    def set_roadmap_suggestion_status(
+        self, message_id: str, status: str,
+        linked_roadmap_id: Optional[str] = None,
+    ) -> Optional[TutorMessage]:
+        """Atomic status update. If linked_roadmap_id is provided it is written
+        too (used when status transitions to 'created')."""
+        m = self.db.get(TutorMessage, message_id)
+        if m is None:
+            return None
+        m.roadmap_suggestion_status = status
+        if linked_roadmap_id is not None:
+            m.linked_roadmap_id = linked_roadmap_id
+        self.db.commit()
+        self.db.refresh(m)
+        return m
+
+    @staticmethod
+    def to_chat_message(m: TutorMessage):
+        """Map a TutorMessage row to a ChatMessage schema, rehydrating the
+        roadmap suggestion (if any) from its stored JSON + status + link."""
+        # local import to avoid a circular import at module load time
+        from backend.app.schemas.tutor import ChatMessage, RoadmapSuggestion
+        suggested = None
+        if m.roadmap_suggestion and m.roadmap_suggestion_status:
+            suggested = RoadmapSuggestion(
+                title=m.roadmap_suggestion.get("title", ""),
+                subject=m.roadmap_suggestion.get("subject", ""),
+                closing_line=m.roadmap_suggestion.get("closing_line", ""),
+                status=m.roadmap_suggestion_status,
+                roadmap_id=m.linked_roadmap_id,
+            )
+        return ChatMessage(author=m.author, text=m.text,
+                           session_id=m.session_id, suggested_roadmap=suggested)
