@@ -1,0 +1,46 @@
+# Development override — apply on top of docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# Frontend: Vite dev server with HMR on http://localhost:5173
+# Backend:  uvicorn --reload on http://localhost:8000
+#
+# Both mount the source from the host, so edits take effect without a rebuild.
+
+services:
+  backend:
+    command:
+      - uvicorn
+      - backend.app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+    volumes:
+      - ./backend:/app/backend
+      - ./ai:/app/ai
+      - ./output:/app/output
+
+  frontend:
+    build:
+      # dependencies only; the app code arrives via the bind mount below
+      target: dev
+      args:
+        VITE_API_BASE: ""
+    ports:
+      - "5173:5173"
+    # In dev there is no nginx to proxy /api, so the browser talks to uvicorn
+    # directly. The backend's CORS middleware already allows any origin.
+    environment:
+      VITE_API_BASE: http://localhost:8000
+    volumes:
+      - ./front/curve:/app
+      # keep the image's node_modules — the host copy is macOS/arm-specific and
+      # would shadow it (or be missing entirely)
+      - /app/node_modules
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      disable: true

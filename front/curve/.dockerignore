@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-ssr
+.DS_Store
+*.log
+
+# the committed .env points VITE_API_BASE at localhost:8000; the image writes its
+# own .env.production instead (see Dockerfile), so keep this out of the context
+.env
+.env.local
+*.local

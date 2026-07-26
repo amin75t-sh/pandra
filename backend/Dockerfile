@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1
+#
+# FastAPI RAG "roadmap" backend.
+#
+# The build context is the REPO ROOT, not backend/ — app/main.py imports
+# `backend.app.*` and the shared `ai.*` package, and resolves .env / output/
+# relative to the project root, so /app has to mirror the repo layout:
+#
+#   docker build -f backend/Dockerfile -t sample-book-backend .
+#
+FROM python:3.11-slim AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+# Requirements first so editing code doesn't reinstall the dependency tree.
+# backend/requirements.txt pulls in ../ai/requirements.txt, hence both files.
+COPY backend/requirements.txt backend/requirements.txt
+COPY ai/requirements.txt ai/requirements.txt
+RUN pip install -r backend/requirements.txt
+
+COPY backend/ backend/
+COPY ai/ ai/
+
+# output/ (SQLite) and ai/output/ (Chroma) are bind-mounted by compose; create
+# them anyway so a bare `docker run` still boots, and make them writable by the
+# non-root user. uid 1000 matches the usual first host user, which keeps
+# bind-mount writes working on Linux (Docker Desktop maps ownership for you).
+RUN mkdir -p output ai/output ai/books \
+ && useradd --uid 1000 --create-home --shell /usr/sbin/nologin app \
+ && chown -R app:app /app
+USER app
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+
+CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]

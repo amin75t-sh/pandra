@@ -1,0 +1,40 @@
+# Build context for backend/Dockerfile is the REPO ROOT, because the FastAPI app
+# imports `backend.app.*` plus the shared `ai.*` package. Everything the API does
+# not need at build time is excluded here — above all the ~134 MB of generated
+# data under ai/output, which is bind-mounted at runtime instead of baked in.
+
+.git
+.gitignore
+.dockerignore
+**/.DS_Store
+
+# python caches / local virtualenv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+venv
+.venv
+
+# runtime data — bind-mounted by docker-compose (see the volumes: block)
+output
+ai/output
+ai/books
+log
+
+# secrets — injected via compose `env_file`, never copied into an image
+.env
+ai/.env
+server/.env
+
+# not part of the backend image
+front
+server
+docs
+.scratch
+.claude
+.codex
+.zcode
+.superpowers
+AGENTS.md
+CLAUDE.md
+docker-compose*.yml
