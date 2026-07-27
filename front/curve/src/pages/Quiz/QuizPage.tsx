@@ -1,93 +1,179 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Box, Typography } from '@mui/material'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { IconButton } from '../../shared/components/IconButton'
 import { PrimaryButton } from '../../shared/components/Buttons'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
 import { toFa } from '../../utils/faDigits'
-import { xpGain } from '../../utils/format'
-import { quizQuestion } from '../../shared/data/mockData'
-import type { QuizAnswer } from '../../shared/data/mockData'
+import { generateNodeQuiz } from '../../shared/api/quizApi'
+import type { Quiz } from '../../shared/api/quizApi'
+import { ApiError } from '../../shared/api/client'
 
-type Phase = 'selecting' | 'answered'
+type Phase = 'loading' | 'ready' | 'error' | 'prompt' | 'empty'
+type AnswerState = 'idle' | 'selected' | 'correct' | 'incorrect'
+
+const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F']
 
 /**
- * Smart quiz — one-question demo with client-side scoring. Select an answer,
- * submit, see correct/incorrect feedback + XP, then "next" routes to result.
+ * Per-node quiz — a real, textbook-grounded multiple-choice quiz generated for a
+ * roadmap node (via /app/quiz?roadmap=…&node=…). One question at a time with
+ * client-side scoring; on the last question routes to the result screen.
  */
 export function QuizPage() {
   const nav = useNavigate()
   const toast = useToast()
-  const [selected, setSelected] = useState<QuizAnswer['letter'] | null>(null)
-  const [phase, setPhase] = useState<Phase>('selecting')
+  const [params] = useSearchParams()
+  const roadmapId = params.get('roadmap')
+  const nodeId = params.get('node')
 
-  const answered = phase === 'answered'
-  const isCorrect = answered && selected === quizQuestion.correctLetter
+  const [quiz, setQuiz] = useState<Quiz | null>(null)
+  const [phase, setPhase] = useState<Phase>('loading')
+  const [error, setError] = useState<string | null>(null)
+  const [i, setI] = useState(0)
+  const [picked, setPicked] = useState<number | null>(null)
+  const [answered, setAnswered] = useState(false)
+  const [correctSoFar, setCorrectSoFar] = useState(0)
+
+  const load = useCallback(async () => {
+    if (!roadmapId || !nodeId) {
+      setPhase('prompt')
+      return
+    }
+    setPhase('loading')
+    setError(null)
+    setI(0)
+    setPicked(null)
+    setAnswered(false)
+    setCorrectSoFar(0)
+    try {
+      const q = await generateNodeQuiz(roadmapId, nodeId)
+      setQuiz(q)
+      setPhase(q.questions.length === 0 ? 'empty' : 'ready')
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'ساخت آزمون ناموفق بود.')
+      setPhase('error')
+    }
+  }, [roadmapId, nodeId])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const q = quiz?.questions[i]
+  const isCorrect = answered && q != null && picked === q.correct_index
 
   function submit() {
-    if (answered) {
-      nav('/app/result')
+    if (!quiz || !q) return
+    if (!answered) {
+      if (picked === null) {
+        toast.show('لطفاً یک گزینه انتخاب کنید')
+        return
+      }
+      if (picked === q.correct_index) setCorrectSoFar((c) => c + 1)
+      setAnswered(true)
       return
     }
-    if (!selected) {
-      toast.show('لطفاً یک گزینه انتخاب کنید')
+    const isLast = i === quiz.questions.length - 1
+    if (isLast) {
+      const total = quiz.questions.length
+      const correct = correctSoFar // already includes the current question
+      nav('/app/result', {
+        state: { score: Math.round((correct / total) * 100), correct, total },
+      })
       return
     }
-    setPhase('answered')
+    setI(i + 1)
+    setPicked(null)
+    setAnswered(false)
   }
 
-  function answerState(letter: QuizAnswer['letter']): 'idle' | 'selected' | 'correct' | 'incorrect' {
-    if (!answered) return selected === letter ? 'selected' : 'idle'
-    if (letter === quizQuestion.correctLetter) return 'correct'
-    if (letter === selected) return 'incorrect'
+  function answerState(k: number): AnswerState {
+    if (!answered) return picked === k ? 'selected' : 'idle'
+    if (q && k === q.correct_index) return 'correct'
+    if (k === picked) return 'incorrect'
     return 'idle'
   }
 
-  const borderFor: Record<string, string> = {
+  const borderFor: Record<AnswerState, string> = {
     idle: tokens.border,
     selected: '#0f766e',
     correct: '#16a34a',
     incorrect: '#dc2626',
   }
-  const bgFor: Record<string, string> = {
+  const bgFor: Record<AnswerState, string> = {
     idle: '#ffffff',
     selected: tokens.aquaPale,
     correct: 'rgba(22,163,74,0.08)',
     incorrect: tokens.dangerSoft,
   }
 
+  // ---- non-question phases --------------------------------------------------
+  if (phase === 'prompt' || phase === 'empty' || phase === 'error' || phase === 'loading') {
+    return (
+      <Box className="ta-quiz-shell" sx={{ pb: '180px' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: '48px 1fr 48px', alignItems: 'center', mb: '24px' }}>
+          <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
+          <Typography sx={{ textAlign: 'center', fontSize: 14, fontWeight: 700 }}>آزمون این مرحله</Typography>
+          <Box />
+        </Box>
+        <Box sx={{ textAlign: 'center', mt: '48px', px: 2 }}>
+          {phase === 'loading' && (
+            <Typography sx={{ color: tokens.muted, fontSize: 13 }}>
+              در حال ساخت آزمون از روی کتاب… چند لحظه صبر کن.
+            </Typography>
+          )}
+          {phase === 'prompt' && (
+            <>
+              <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>ابتدا یک درس را باز کن</Typography>
+              <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px' }}>
+                آزمون از روی مرحلهٔ درسی ساخته می‌شود. از صفحهٔ درس، «آزمون این مرحله» را بزن.
+              </Typography>
+              <PrimaryButton onClick={() => nav('/app/roadmap')}>نقشه‌های راه</PrimaryButton>
+            </>
+          )}
+          {phase === 'empty' && (
+            <>
+              <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>آزمونی ساخته نشد</Typography>
+              <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px' }}>
+                برای این مرحله محتوای کافی در کتاب پیدا نشد. بعداً دوباره تلاش کن یا مرحلهٔ دیگری را باز کن.
+              </Typography>
+              <PrimaryButton onClick={() => nav(-1)}>بازگشت به درس</PrimaryButton>
+            </>
+          )}
+          {phase === 'error' && (
+            <>
+              <Typography sx={{ color: tokens.muted, fontSize: 13, mb: '12px' }}>{error}</Typography>
+              <PrimaryButton onClick={() => void load()}>تلاش دوباره</PrimaryButton>
+            </>
+          )}
+        </Box>
+      </Box>
+    )
+  }
+
+  // ---- question phase -------------------------------------------------------
+  if (!quiz || !q) return null
+  const total = quiz.questions.length
+
   return (
     <Box className="ta-quiz-shell" sx={{ pb: '180px' }}>
       {/* Header */}
-      <Box
-        className="ta-quiz-header"
-        sx={{ display: 'grid', gridTemplateColumns: '48px 1fr 48px', gap: '8px', alignItems: 'center', mb: '16px' }}
-      >
+      <Box sx={{ display: 'grid', gridTemplateColumns: '48px 1fr 48px', gap: '8px', alignItems: 'center', mb: '16px' }}>
         <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
-        <Box sx={{ textAlign: 'center' }}>
-          <Typography component="span" sx={{ display: 'block', fontSize: 13, fontWeight: 700 }}>
-            {quizQuestion.topic}
-          </Typography>
-          <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: '5px', mt: '3px', fontSize: 10, color: tokens.muted }}>
-            <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#d97706' }} />
-            {quizQuestion.difficulty}
-          </Box>
-        </Box>
-        <IconButton icon="book" aria-label="راهنما" onClick={() => toast.show('راهنما')} />
+        <Typography sx={{ textAlign: 'center', fontSize: 14, fontWeight: 700 }}>آزمون این مرحله</Typography>
+        <Box />
       </Box>
 
-      {/* Progress (dots + stats) */}
-      <Box className="ta-quiz-progress" sx={{ mb: '18px' }}>
-        <Box className="ta-step-dots" sx={{ display: 'flex', justifyContent: 'center', gap: '6px', mb: '12px' }}>
-          {Array.from({ length: quizQuestion.total }).map((_, n) => {
-            const idx = n + 1
-            const state =
-              idx < quizQuestion.currentIndex ? 'done' : idx === quizQuestion.currentIndex ? (answered ? 'done' : 'current') : ''
+      {/* Progress (dots + counter) */}
+      <Box sx={{ mb: '18px' }}>
+        <Box sx={{ display: 'flex', justifyContent: 'center', gap: '6px', mb: '12px' }}>
+          {quiz.questions.map((_, n) => {
+            const state = n < i || (n === i && answered) ? 'done' : n === i ? 'current' : ''
             return (
               <Box
-                key={idx}
+                key={n}
                 sx={{
                   width: 24,
                   height: 5,
@@ -102,12 +188,8 @@ export function QuizPage() {
         </Box>
         <Box
           sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            p: '10px 14px',
-            borderRadius: '14px',
-            backgroundColor: 'rgba(255,255,255,0.92)',
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            p: '10px 14px', borderRadius: '14px', backgroundColor: 'rgba(255,255,255,0.92)',
             border: `1px solid ${tokens.border}`,
           }}
         >
@@ -115,132 +197,64 @@ export function QuizPage() {
             <Box sx={{ width: 20, height: 20, borderRadius: '6px', display: 'grid', placeItems: 'center', backgroundColor: 'rgba(22,163,74,0.15)', color: '#16a34a' }}>
               <AppIcon name="check" sx={{ '& svg': { width: 13, height: 13 } }} />
             </Box>
-            {toFa(quizQuestion.correctSoFar)}
+            {toFa(correctSoFar)}
           </Box>
           <Typography sx={{ fontSize: 13, fontWeight: 800 }}>
-            سؤال {toFa(quizQuestion.currentIndex)} از {toFa(quizQuestion.total)}
+            سؤال {toFa(i + 1)} از {toFa(total)}
           </Typography>
-          <Box dir="ltr" sx={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-            <AppIcon name="focus" sx={{ color: '#0f766e', '& svg': { width: 16, height: 16 } }} />
-            <Typography sx={{ fontSize: 14, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: tokens.navySoft }}>
-              08:45
-            </Typography>
-          </Box>
         </Box>
       </Box>
 
       {/* Question */}
       <Box
-        className="ta-question-card"
         sx={{
-          position: 'relative',
-          overflow: 'hidden',
-          p: '22px 18px',
-          textAlign: 'center',
-          mb: '16px',
-          borderRadius: '18px',
-          border: `1px solid ${tokens.border}`,
-          backgroundColor: '#ffffff',
+          position: 'relative', overflow: 'hidden', p: '22px 18px', textAlign: 'center',
+          mb: '16px', borderRadius: '18px', border: `1px solid ${tokens.border}`, backgroundColor: '#ffffff',
         }}
       >
         <Box
           aria-hidden="true"
           sx={{ position: 'absolute', top: '-40px', insetInlineEnd: '-40px', width: 100, height: 100, borderRadius: '50%', backgroundColor: 'rgba(45,212,191,0.12)' }}
         />
-        <Box
-          className="ta-question-number"
-          sx={{
-            display: 'inline-block',
-            px: '12px',
-            py: '5px',
-            borderRadius: '99px',
-            backgroundColor: tokens.aquaSoft,
-            color: '#0b5f59',
-            fontSize: 11,
-            fontWeight: 700,
-            mb: '12px',
-          }}
-        >
-          {quizQuestion.number}
+        <Box sx={{ display: 'inline-block', px: '12px', py: '5px', borderRadius: '99px', backgroundColor: tokens.aquaSoft, color: '#0b5f59', fontSize: 11, fontWeight: 700, mb: '12px' }}>
+          سؤال {toFa(i + 1)}
         </Box>
-        <Typography component="h1" sx={{ m: '0 0 14px', fontSize: 18, fontWeight: 800, lineHeight: 1.45 }}>
-          {quizQuestion.text}
+        <Typography component="h1" dir="auto" sx={{ m: 0, fontSize: 17, fontWeight: 800, lineHeight: 1.6, position: 'relative', zIndex: 1 }}>
+          {q.question}
         </Typography>
-        <Box className="ta-question-body" sx={{ position: 'relative', zIndex: 1 }}>
-          <Typography component="p" sx={{ m: 0, fontSize: 16, lineHeight: 2, fontWeight: 600 }}>
-            {quizQuestion.preamble}
-          </Typography>
-          <Box
-            component="p"
-            className="ta-equation-highlight"
-            sx={{
-              mt: '8px',
-              p: '10px 16px',
-              borderRadius: '12px',
-              backgroundColor: '#ffffff',
-              border: '1px solid rgba(15,118,110,0.25)',
-              fontSize: 18,
-              fontWeight: 600,
-            }}
-          >
-            <Box component="span" dir="ltr" sx={{ display: 'inline-block', fontFamily: 'ui-rounded, "SF Pro Rounded", inherit' }}>
-              {quizQuestion.prompt}
-            </Box>
-          </Box>
-        </Box>
       </Box>
 
       {/* Answers */}
-      <Box className="ta-answers" sx={{ display: 'grid', gap: '10px' }}>
-        {quizQuestion.answers.map((a) => {
-          const st = answerState(a.letter)
+      <Box sx={{ display: 'grid', gap: '10px' }}>
+        {q.options.map((opt, k) => {
+          const st = answerState(k)
           return (
             <Box
-              key={a.letter}
+              key={k}
               component="button"
               type="button"
               disabled={answered}
-              onClick={() => setSelected(a.letter)}
-              data-answer={a.letter}
+              onClick={() => setPicked(k)}
               sx={{
-                width: '100%',
-                minHeight: 62,
-                p: '12px 15px',
-                display: 'grid',
-                gridTemplateColumns: '32px 1fr 26px',
-                alignItems: 'center',
-                gap: '10px',
-                textAlign: 'start',
-                cursor: answered ? 'default' : 'pointer',
+                width: '100%', minHeight: 60, p: '12px 15px', display: 'grid',
+                gridTemplateColumns: '32px 1fr 26px', alignItems: 'center', gap: '10px',
+                textAlign: 'start', cursor: answered ? 'default' : 'pointer',
                 border: `${st === 'idle' ? '1.5px' : '2px'} solid ${borderFor[st]}`,
-                borderRadius: '18px',
-                backgroundColor: bgFor[st],
-                boxShadow: 'none',
-                color: tokens.fg,
-                transition: 'all .2s ease',
+                borderRadius: '18px', backgroundColor: bgFor[st], boxShadow: 'none',
+                color: tokens.fg, transition: 'all .2s ease',
               }}
             >
               <Box
                 dir="ltr"
                 sx={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: '10px',
-                  display: 'grid',
-                  placeItems: 'center',
-                  backgroundColor:
-                    st === 'selected' ? '#0f766e' : st === 'correct' ? '#16a34a' : st === 'incorrect' ? '#dc2626' : tokens.aquaPale,
-                  color: st === 'idle' ? tokens.muted : '#ffffff',
-                  fontSize: 14,
-                  fontWeight: 800,
-                  transition: 'all .2s ease',
+                  width: 32, height: 32, borderRadius: '10px', display: 'grid', placeItems: 'center',
+                  backgroundColor: st === 'selected' ? '#0f766e' : st === 'correct' ? '#16a34a' : st === 'incorrect' ? '#dc2626' : tokens.aquaPale,
+                  color: st === 'idle' ? tokens.muted : '#ffffff', fontSize: 14, fontWeight: 800, transition: 'all .2s ease',
                 }}
               >
-                {a.letter}
+                {LETTERS[k]}
               </Box>
-              <Typography component="strong" dir="ltr" sx={{ fontSize: 15, fontFamily: 'ui-rounded, "SF Pro Rounded", inherit' }}>
-                {a.text}
-              </Typography>
+              <Typography component="span" dir="auto" sx={{ fontSize: 15 }}>{opt}</Typography>
               <Box sx={{ color: st === 'correct' ? '#16a34a' : '#0b5f59', opacity: st === 'selected' || st === 'correct' ? 1 : 0, transition: 'opacity .2s ease' }}>
                 <AppIcon name="check" sx={{ '& svg': { width: 20, height: 20 } }} />
               </Box>
@@ -249,134 +263,45 @@ export function QuizPage() {
         })}
       </Box>
 
-      {/* Feedback toast (in-content) */}
+      {/* Feedback + explanation */}
       {answered && (
         <Box
           role="status"
-          className={`ta-quiz-feedback ${isCorrect ? '' : 'incorrect'}`}
           sx={{
-            mt: '16px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            p: '12px 16px',
-            borderRadius: '16px',
-            backgroundColor: '#ffffff',
+            mt: '16px', p: '12px 16px', borderRadius: '16px', backgroundColor: '#ffffff',
             border: `1px solid ${isCorrect ? 'rgba(22,163,74,0.35)' : 'rgba(220,38,38,0.35)'}`,
             animation: 'ta-rise .3s ease both',
           }}
         >
-          <Box
-            sx={{
-              width: 28,
-              height: 28,
-              borderRadius: '50%',
-              display: 'grid',
-              placeItems: 'center',
-              backgroundColor: isCorrect ? 'rgba(22,163,74,0.15)' : 'rgba(220,38,38,0.15)',
-              color: isCorrect ? '#16a34a' : '#dc2626',
-            }}
-          >
-            <AppIcon name={isCorrect ? 'correct' : 'target'} sx={{ '& svg': { width: 16, height: 16 } }} />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', mb: q.explanation ? '8px' : 0 }}>
+            <Box sx={{ width: 28, height: 28, borderRadius: '50%', display: 'grid', placeItems: 'center', backgroundColor: isCorrect ? 'rgba(22,163,74,0.15)' : 'rgba(220,38,38,0.15)', color: isCorrect ? '#16a34a' : '#dc2626' }}>
+              <AppIcon name={isCorrect ? 'correct' : 'target'} sx={{ '& svg': { width: 16, height: 16 } }} />
+            </Box>
+            <Typography sx={{ fontSize: 13, fontWeight: 700 }}>
+              {isCorrect ? 'آفرین! پاسخ درست است.' : `پاسخ درست گزینهٔ ${LETTERS[q.correct_index]} بود.`}
+            </Typography>
           </Box>
-          <Typography sx={{ fontSize: 13, fontWeight: 700 }}>
-            {isCorrect ? 'آفرین! پاسخ درست است.' : `پاسخ درست گزینه ${quizQuestion.correctLetter} بود.`}
-          </Typography>
+          {q.explanation && (
+            <Typography dir="auto" sx={{ fontSize: 12.5, lineHeight: 1.9, color: tokens.navySoft }}>
+              {q.explanation}
+            </Typography>
+          )}
         </Box>
       )}
 
-      {/* Footer (XP preview + submit) */}
+      {/* Footer submit */}
       <Box
-        className="ta-quiz-footer"
         sx={{
-          position: 'fixed',
-          insetInlineStart: '50%',
-          transform: 'translateX(-50%)',
-          bottom: '100px',
-          width: 'min(100% - 36px, 394px)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-          zIndex: 20,
+          position: 'fixed', insetInlineStart: '50%', transform: 'translateX(-50%)', bottom: '100px',
+          width: 'min(100% - 36px, 394px)', zIndex: 20,
         }}
       >
-        <Box
-          className="ta-xp-preview"
-          sx={{
-            alignSelf: 'center',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            px: '16px',
-            py: '8px',
-            borderRadius: '99px',
-            border: '1px solid',
-            borderColor: isCorrect ? 'rgba(22,163,74,0.25)' : tokens.border,
-            backgroundColor: isCorrect ? 'linear-gradient(135deg,#16a34a,#2dd4bf)' : tokens.aquaSoft,
-            color: isCorrect ? '#ffffff' : tokens.muted,
-            fontSize: 13,
-            fontWeight: 800,
-            transition: 'all .25s ease',
-          }}
+        <PrimaryButton
+          startIcon={<AppIcon name={answered ? 'check' : 'focus'} sx={{ '& svg': { width: 19, height: 19 } }} />}
+          onClick={submit}
         >
-          <AppIcon name={isCorrect ? 'bolt' : 'book'} sx={{ display: 'flex', '& svg': { width: 16, height: 16 } }} />
-          {isCorrect ? `${xpGain(quizQuestion.xpReward)} دریافت شد!` : 'مرور کن و دوباره تلاش کن'}
-        </Box>
-        <PrimaryButton startIcon={<AppIcon name={answered ? 'check' : 'focus'} sx={{ '& svg': { width: 19, height: 19 } }} />} onClick={submit}>
-          {answered ? 'سؤال بعدی' : 'ثبت پاسخ'}
+          {!answered ? 'ثبت پاسخ' : i === total - 1 ? 'دیدن نتیجه' : 'سؤال بعدی'}
         </PrimaryButton>
-      </Box>
-
-      {/* Hints */}
-      <Box className="ta-quiz-hints" sx={{ display: 'flex', gap: '8px', mt: '18px' }}>
-        <Box
-          component="button"
-          type="button"
-          onClick={() => toast.show('راهنمایی: تابع ترکیبی یعنی g(x) را در f قرار می‌دهیم')}
-          sx={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '7px',
-            minHeight: 44,
-            border: `1px solid ${tokens.border}`,
-            borderRadius: '14px',
-            backgroundColor: 'rgba(255,255,255,0.90)',
-            color: tokens.muted,
-            fontSize: 11,
-            fontWeight: 600,
-            cursor: 'pointer',
-            boxShadow: 'none',
-          }}
-        >
-          <AppIcon name="robot" sx={{ '& svg': { width: 18, height: 18 } }} />
-          <span>راهنمایی AI</span>
-        </Box>
-        <Box
-          component="button"
-          type="button"
-          onClick={() => toast.show('این سؤال از آزمون‌های سال گذشته است')}
-          sx={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '7px',
-            minHeight: 44,
-            border: `1px solid ${tokens.border}`,
-            borderRadius: '14px',
-            backgroundColor: 'rgba(255,255,255,0.90)',
-            color: tokens.muted,
-            fontSize: 11,
-            fontWeight: 600,
-            cursor: 'pointer',
-            boxShadow: 'none',
-          }}
-        >
-          <AppIcon name="book" sx={{ '& svg': { width: 18, height: 18 } }} />
-          <span>منبع سؤال</span>
-        </Box>
       </Box>
     </Box>
   )
