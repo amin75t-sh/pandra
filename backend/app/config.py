@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     ROADMAP_LLM_TEMPERATURE: float = 0.2
     ROADMAP_LLM_TIMEOUT_SECONDS: int = 60
     ROADMAP_LESSON_MAX_TOKENS: int = 35000  # per-node lesson budget (complete coverage)
+    ROADMAP_QUIZ_MAX_TOKENS: int = 4000     # per-node quiz budget (a handful of MCQs)
+    ROADMAP_QUIZ_NUM_QUESTIONS: int = 5     # target question count per node quiz
 
     # retrieval
     ROADMAP_RAG_TOP_K: int = 8            # default cap when caller doesn't specify
