@@ -5,7 +5,8 @@ from typing import Optional, List
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from backend.app.models.roadmaps import (
-    Roadmap, RoadmapNode, RoadmapItemLesson, RoadmapRagContextSnapshot)
+    Roadmap, RoadmapNode, RoadmapItemLesson, RoadmapItemQuiz,
+    RoadmapRagContextSnapshot)
 
 class RoadmapRepository:
     def __init__(self, db: Session):
@@ -165,6 +166,28 @@ class RoadmapRepository:
         target.rag_context_request = lesson.get("rag_context_request")
         target.suggested_retrieval_queries = lesson.get("suggested_retrieval_queries", [])
         target.raw_llm_output = lesson
+        if existing is None:
+            self.db.add(target)
+        self.db.commit()
+        self.db.refresh(target)
+        return target
+
+    # ---- quizzes ------------------------------------------------------------
+    def get_quiz(self, roadmap_id: str, node_id: str) -> Optional[RoadmapItemQuiz]:
+        stmt = (select(RoadmapItemQuiz)
+                .where(RoadmapItemQuiz.roadmap_id == roadmap_id,
+                       RoadmapItemQuiz.roadmap_node_id == node_id)
+                .order_by(RoadmapItemQuiz.created_at.desc()))
+        return self.db.scalars(stmt).first()
+
+    def save_quiz(self, *, roadmap_id: str, node_id: str, quiz: dict,
+                  existing: Optional[RoadmapItemQuiz] = None) -> RoadmapItemQuiz:
+        target = existing or RoadmapItemQuiz(roadmap_id=roadmap_id, roadmap_node_id=node_id)
+        target.questions = quiz.get("questions", [])
+        target.context_status = quiz.get("context_status", "insufficient")
+        target.grounding_status = quiz.get("grounding_status", "not_enough_rag_context")
+        target.suggested_retrieval_queries = quiz.get("suggested_retrieval_queries", [])
+        target.raw_llm_output = quiz
         if existing is None:
             self.db.add(target)
         self.db.commit()

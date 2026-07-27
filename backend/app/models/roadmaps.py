@@ -91,6 +91,21 @@ class RoadmapItemLesson(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
+class RoadmapItemQuiz(Base):
+    __tablename__ = "roadmap_item_quizzes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    roadmap_id: Mapped[str] = mapped_column(ForeignKey("roadmaps.id", ondelete="CASCADE"))
+    roadmap_node_id: Mapped[str] = mapped_column(
+        ForeignKey("roadmap_nodes.id", ondelete="CASCADE"))
+    type: Mapped[str] = mapped_column(String(60), default="roadmap_item_quiz")
+    questions: Mapped[list] = mapped_column(JSON, default=list)
+    context_status: Mapped[str] = mapped_column(String(20), default="insufficient")
+    grounding_status: Mapped[str] = mapped_column(String(30), default="not_enough_rag_context")
+    suggested_retrieval_queries: Mapped[list] = mapped_column(JSON, default=list)
+    raw_llm_output: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
 class RoadmapRagContextSnapshot(Base):
     __tablename__ = "roadmap_rag_context_snapshots"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
