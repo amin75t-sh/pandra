@@ -104,6 +104,23 @@ class LessonOutput(BaseModel):
     rag_context_request: Optional[Dict[str, Any]] = None
     suggested_retrieval_queries: List[str] = []
 
+# ---- quiz LLM output --------------------------------------------------------
+class QuizQuestionOutput(BaseModel):
+    question: str
+    options: List[str] = Field(min_length=2, max_length=6)
+    correct_index: int = 0
+    explanation: str = ""
+    difficulty: str = "medium"
+    source_chunk_ids: List[str] = []
+
+class QuizOutput(BaseModel):
+    type: Literal["roadmap_item_quiz"]
+    roadmap_item_id: str
+    questions: List[QuizQuestionOutput] = []
+    context_status: ContextStatus
+    grounding_status: GroundingStatus
+    suggested_retrieval_queries: List[str] = []
+
 # ---- API request bodies -----------------------------------------------------
 class GenerateRoadmapRequest(BaseModel):
     user_request: str = Field(min_length=1)

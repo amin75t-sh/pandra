@@ -48,6 +48,38 @@ def validate_no_fake_page_numbers(lesson: Dict[str, Any],
             if s.get("page_start") not in ok and real_start is not None:
                 raise ValueError(f"source page_start {s.get('page_start')} not from chunk {cid}")
 
+def validate_quiz_sources_against_rag_context(quiz: Dict[str, Any],
+                                              rag_context: Dict[str, Any]) -> None:
+    """Every quiz question must cite only chunk_ids present in rag_context."""
+    allowed = allowed_chunk_ids(rag_context)
+    for q in quiz.get("questions", []):
+        for cid in q.get("source_chunk_ids", []):
+            if cid not in allowed:
+                raise ValueError(f"quiz question cites unknown chunk_id: {cid}")
+
+
+def sanitize_quiz_grounding(quiz: Dict[str, Any], rag_context: Dict[str, Any],
+                            roadmap_item_id: str) -> Dict[str, Any]:
+    """Defense-in-depth for quizzes: drop questions with no grounded source,
+    strip unknown ids, clamp correct_index into [0, len(options)-1], and pin the
+    item id. Guarantees grounding even if the model strays."""
+    allowed = allowed_chunk_ids(rag_context)
+    quiz["roadmap_item_id"] = roadmap_item_id
+    kept = []
+    for q in quiz.get("questions", []):
+        ids = [i for i in q.get("source_chunk_ids", []) if i in allowed]
+        if not ids:
+            continue
+        q["source_chunk_ids"] = ids
+        opts = q.get("options") or []
+        ci = q.get("correct_index", 0)
+        if not isinstance(ci, int) or ci < 0 or ci >= len(opts):
+            q["correct_index"] = 0
+        kept.append(q)
+    quiz["questions"] = kept
+    return quiz
+
+
 def sanitize_lesson_grounding(lesson: Dict[str, Any], rag_context: Dict[str, Any],
                               roadmap_item_id: str) -> Dict[str, Any]:
     """
