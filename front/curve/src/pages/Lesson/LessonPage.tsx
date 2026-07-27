@@ -332,6 +332,12 @@ export function LessonPage() {
             {lesson.next_action?.label || 'مرحلهٔ بعدی'}
           </PrimaryButton>
         )}
+        <SecondaryButton
+          startIcon={<AppIcon name="target" sx={{ '& svg': { width: 18, height: 18 } }} />}
+          onClick={() => nav(`/app/quiz?roadmap=${id}&node=${nodeId}`)}
+        >
+          آزمون این مرحله
+        </SecondaryButton>
         <SecondaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: 18, height: 18 } }} />} onClick={() => nav('/app/tutor')}>
           پرسش از همدرس
         </SecondaryButton>
