@@ -4,6 +4,7 @@
  * side-effect free so they can be checked deterministically (see
  * `scripts/api-mapping-check.mjs`) without a browser.
  */
+import { toFa } from '../../utils/faDigits'
 import type { Roadmap as RoadmapCardData, RoadStep as RoadStepData } from '../data/mockData'
 import type { RoadmapListItem, RoadmapNode, Lesson } from './roadmapApi'
 
@@ -58,4 +59,22 @@ export function lessonGroundingNotice(lesson: Pick<Lesson, 'context_status' | 'g
     return 'این درس تا حدی بر پایهٔ کتاب ساخته شده است؛ برای اطمینان به منابع مراجعه کن.'
   }
   return null
+}
+
+export const DIFFICULTY_LABEL: Record<'easy' | 'medium' | 'hard', string> = {
+  easy: 'آسان',
+  medium: 'متوسط',
+  hard: 'دشوار',
+}
+
+/** The node a student should open next: the first un-hydrated (pending) node,
+ * else the first node. Null when the roadmap has no nodes. */
+export function firstOpenNode(nodes: RoadmapNode[]): RoadmapNode | null {
+  if (nodes.length === 0) return null
+  return nodes.find((n) => n.detail_status !== 'ready') ?? nodes[0]
+}
+
+/** Honest home progress line derived from real roadmap counts. */
+export function homeProgressSummary(count: number, steps: number): string {
+  return `${toFa(count)} نقشهٔ فعال · ${toFa(steps)} مرحله`
 }
