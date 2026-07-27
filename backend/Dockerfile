@@ -21,10 +21,17 @@ WORKDIR /app
 # backend/requirements.txt pulls in ../ai/requirements.txt, hence both files.
 COPY backend/requirements.txt backend/requirements.txt
 COPY ai/requirements.txt ai/requirements.txt
-RUN pip install -r backend/requirements.txt
+RUN pip install -r backend/requirements.txt \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends gosu \
+ && rm -rf /var/lib/apt/lists/*
 
 COPY backend/ backend/
 COPY ai/ ai/
+# Root entrypoint that reconciles bind-mount ownership/perms for /app/output
+# (host uid vs. the container's uid 1000) before dropping to the `app` user.
+COPY backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # output/ (SQLite) and ai/output/ (Chroma) are bind-mounted by compose; create
 # them anyway so a bare `docker run` still boots, and make them writable by the
@@ -33,9 +40,9 @@ COPY ai/ ai/
 RUN mkdir -p output ai/output ai/books \
  && useradd --uid 1000 --create-home --shell /usr/sbin/nologin app \
  && chown -R app:app /app
-USER app
 
-EXPOSE 8000
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+# Runs as `app` — the entrypoint drops privileges with gosu before exec'ing this.
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
