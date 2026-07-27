@@ -72,7 +72,9 @@ check("main has reading_order 0", ordered[0].column_id == "main")
 
 print("8) JSONL records carry full schema")
 import ai.cli.run_pipeline as R
-recs, _ = R.process_page(_pdf.pages[10], 11)
+_bm = TB.get_book_meta(book_id="shimi_12")
+recs, _ = R.process_page(_pdf.pages[10], 11, _bm, _bm.get("chapters") or TB.CHAPTERS,
+                         _bm.get("printed_offset"))
 REQ = {"id","book","grade","subject","chapter","section_title","page_start","page_end",
        "type","text","normalized_text","char_length","bbox","column_id","reading_order",
        "extraction_method","extraction_confidence","needs_vision","hard_page_reason",
@@ -80,6 +82,26 @@ REQ = {"id","book","grade","subject","chapter","section_title","page_start","pag
 check("all required fields present", recs and REQ <= set(recs[0].keys()),
       str(REQ - set(recs[0].keys())) if recs else "no records")
 check("page citation preserved", all(r["page_start"] == 11 for r in recs))
+
+print("9) Ligature glyphs survive the RTL flip")
+# A ligature glyph carries SEVERAL characters already in logical order; reversing
+# them individually silently transposed words corpus-wide (نماد -> مناد).
+check("multi-char unit kept intact", TB.fix_rtl_units(["د", "ا", "نم"]) == "نماد",
+      TB.fix_rtl_units(["د", "ا", "نم"]))
+check("single-char units unaffected", TB.fix_rtl_units(list("دامن")) == "نماد",
+      TB.fix_rtl_units(list("دامن")))
+# latin glyphs arrive one per char, in visual order, so the run is re-flipped after
+_latin = TB.fix_rtl_units(["د", "ا", "نم", " ", "H", "2", "O"])
+check("latin runs stay LTR", _latin == "H2O نماد", _latin)
+
+print("10) Extracted prose is not transposed (page 33 of شیمی ۱)")
+_sh1 = pdfplumber.open(TB.book_pdf_path(TB.get_book_meta(book_id="shimi_10")))
+_page_text = " ".join(
+    TB.fix_rtl_units(TB.line_units(ln))
+    for ln in TB.group_words_into_lines(TB.extract_words_with_bboxes(_sh1.pages[32])))
+_sh1.close()
+check("نماد not transposed to مناد", "مناد" not in _page_text)
+check("کالا not transposed to کاال", "کاال" not in _page_text)
 
 _pdf.close()
 print(f"\n{passed} passed, {failed} failed")

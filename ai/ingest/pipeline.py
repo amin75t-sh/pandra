@@ -21,11 +21,11 @@ from ai.config import (BOOK_META, BOOKS_META, CHAPTERS, RTL_MAIN_ON_RIGHT,
                     CALLOUT_HEADINGS, TARGET_MIN, TARGET_MAX, HARD_MAX, SMALL_TYPES,
                     BOOKS_DIR, get_books_meta, get_book_meta, get_available_subjects,
                     get_book_index, get_glossary_terms, book_pdf_path)
-from ai.common.persian_text import normalize_persian_text, fix_rtl_line
+from ai.common.persian_text import normalize_persian_text, fix_rtl_line, fix_rtl_units
 from ai.ingest.equations import (detect_equation_lines, is_formula_dense,
                        repair_chemical_equation)
 from ai.ingest.layout import (Block, extract_words_with_bboxes, group_words_into_lines,
-                    detect_columns, order_blocks_rtl, render_block)
+                    detect_columns, order_blocks_rtl, render_block, line_units)
 from ai.ingest.classify import classify_block_type
 from ai.ingest.hard_pages import detect_hard_pages
 from ai.ingest.chunking import build_record, create_educational_chunks
@@ -39,10 +39,10 @@ __all__ = [
     "TARGET_MIN", "TARGET_MAX", "HARD_MAX", "SMALL_TYPES",
     "BOOKS_DIR", "get_books_meta", "get_book_meta", "get_available_subjects",
     "get_book_index", "get_glossary_terms", "book_pdf_path",
-    "normalize_persian_text", "fix_rtl_line",
+    "normalize_persian_text", "fix_rtl_line", "fix_rtl_units",
     "detect_equation_lines", "is_formula_dense", "repair_chemical_equation",
     "Block", "extract_words_with_bboxes", "group_words_into_lines",
-    "detect_columns", "order_blocks_rtl", "render_block",
+    "detect_columns", "order_blocks_rtl", "render_block", "line_units",
     "classify_block_type", "detect_hard_pages",
     "build_record", "create_educational_chunks",
     "reconstruct_math", "reconstruct_region", "is_meaningful_math", "is_clean_math",

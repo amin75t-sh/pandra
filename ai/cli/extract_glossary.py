@@ -34,7 +34,7 @@ def main():
     entries = []
     for idx in GLOSSARY_PDF_PAGES:
         for line in TB.group_words_into_lines(TB.extract_words_with_bboxes(pdf.pages[idx])):
-            t = TB.fix_rtl_line(" ".join(w["text"] for w in line))
+            t = TB.fix_rtl_units(TB.line_units(line))
             e = parse_line(t)
             if e:
                 entries.append(e)

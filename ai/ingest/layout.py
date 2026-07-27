@@ -11,13 +11,21 @@ from dataclasses import dataclass, field
 from typing import List, Tuple
 
 from ai.config import RTL_MAIN_ON_RIGHT
-from ai.common.persian_text import fix_rtl_line
+from ai.common.persian_text import fix_rtl_units
 from ai.ingest.equations import detect_equation_lines, repair_chemical_equation, is_formula_dense
 
 def extract_words_with_bboxes(page) -> List[dict]:
-    """Wrapper isolating pdfplumber. `size` is needed to detect formula subscripts."""
-    return page.extract_words(use_text_flow=False, keep_blank_chars=False,
-                              extra_attrs=["size"])
+    """Wrapper isolating pdfplumber. `size` is needed to detect formula subscripts.
+
+    Each word also carries `units`: its glyphs as the PDF emits them. A glyph is
+    not always one character (ligatures map to several), and only the glyph
+    boundaries tell fix_rtl_units where it may NOT reverse — see persian_text.
+    """
+    words = page.extract_words(use_text_flow=False, keep_blank_chars=False,
+                               extra_attrs=["size"], return_chars=True)
+    for w in words:
+        w["units"] = [c["text"] for c in w.pop("chars")]
+    return words
 
 def group_words_into_lines(words: List[dict]) -> List[List[dict]]:
     """
@@ -144,6 +152,17 @@ def order_blocks_rtl(blocks: List[Block]) -> List[Block]:
     """Already ordered by detect_columns; kept as an explicit, named step."""
     return sorted(blocks, key=lambda b: b.reading_order)
 
+def line_units(seg: List[dict]) -> List[str]:
+    """Flatten a visual-order row into glyph units, space-separated between words.
+    Words built by hand (tests, synthetic fixtures) carry no `units`; one
+    character per unit is the correct reading for those."""
+    units: List[str] = []
+    for i, w in enumerate(seg):
+        if i:
+            units.append(" ")
+        units += w.get("units") or list(w["text"])
+    return units
+
 def render_block(block: Block) -> Tuple[str, List[dict], float]:
     """
     Returns (text, line_meta, min_confidence). Each line is repaired as prose or as
@@ -151,8 +170,7 @@ def render_block(block: Block) -> Tuple[str, List[dict], float]:
     """
     out_lines, meta, confs = [], [], []
     for seg in block.lines:
-        visual = " ".join(w["text"] for w in seg)
-        prose = fix_rtl_line(visual)
+        prose = fix_rtl_units(line_units(seg))
         is_eq, _ = detect_equation_lines(prose)
         if is_eq:
             repaired, conf = repair_chemical_equation(seg)
