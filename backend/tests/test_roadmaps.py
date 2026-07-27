@@ -13,6 +13,7 @@ from backend.app.database import Base, get_db
 import backend.app.models.roadmaps  # noqa: F401  register models
 from backend.app.services import roadmap_planner_service as planner_mod
 from backend.app.services import roadmap_lesson_service as lesson_mod
+from backend.app.services import quiz_service as quiz_mod
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
 # route module imports plan_roadmap_stream directly -> patch it there
 from backend.app.api.routes import roadmaps as roadmap_routes
@@ -34,7 +35,7 @@ app.dependency_overrides[get_db] = _override_db
 client = TestClient(app)
 
 # ---- fakes -----------------------------------------------------------------
-CALLS = {"planner": 0, "lesson": 0, "retrieve": 0}
+CALLS = {"planner": 0, "lesson": 0, "retrieve": 0, "quiz": 0}
 
 def fake_roadmap(user_request, role="student", selected_book=None, selected_grade=None):
     CALLS["planner"] += 1
@@ -110,14 +111,36 @@ def fake_generate_lesson(payload):
             "context_status": "sufficient", "grounding_status": "fully_grounded",
             "rag_context_request": None, "suggested_retrieval_queries": []}
 
+def fake_generate_quiz(payload):
+    CALLS["quiz"] += 1
+    rag = payload["rag_context"]
+    item_id = payload["roadmap_item"]["id"]
+    if not rag["chunks"]:
+        return {"type": "roadmap_item_quiz", "roadmap_item_id": item_id, "questions": [],
+                "context_status": "insufficient", "grounding_status": "not_enough_rag_context",
+                "suggested_retrieval_queries": ["اسید چیست"]}
+    first = rag["chunks"][0]["chunk_id"]
+    # deliberately cite a HALLUCINATED id to prove backend sanitization drops it
+    return {"type": "roadmap_item_quiz", "roadmap_item_id": item_id,
+            "questions": [
+                {"question": "اسید چه مزه‌ای دارد؟", "options": ["ترش", "تلخ", "شور", "بی‌مزه"],
+                 "correct_index": 0, "explanation": "طبق متن اسید ترش‌مزه است.",
+                 "difficulty": "easy", "source_chunk_ids": [first]},
+                {"question": "سؤال بی‌استناد", "options": ["الف", "ب", "پ", "ت"],
+                 "correct_index": 1, "explanation": "", "difficulty": "easy",
+                 "source_chunk_ids": ["HALLUCINATED"]}],
+            "context_status": "sufficient", "grounding_status": "fully_grounded",
+            "suggested_retrieval_queries": []}
+
 @pytest.fixture(autouse=True)
 def _mocks(monkeypatch):
     # Re-bind get_db to this module's engine (other API test modules override it
     # too; last import wins) so the full suite stays isolated when run together.
     app.dependency_overrides[get_db] = _override_db
-    CALLS.update(planner=0, lesson=0, retrieve=0)
+    CALLS.update(planner=0, lesson=0, retrieve=0, quiz=0)
     monkeypatch.setattr(planner_mod, "plan_roadmap", fake_roadmap)
     monkeypatch.setattr(lesson_mod, "generate_lesson", fake_generate_lesson)
+    monkeypatch.setattr(quiz_mod, "generate_quiz", fake_generate_quiz)
     monkeypatch.setattr(RoadmapRagContextService, "retrieve", fake_retrieve_sufficient)
     yield
 
@@ -435,3 +458,47 @@ def test_structure_502_on_planner_error(monkeypatch):
     r = client.post("/api/roadmaps/generate/structure",
                     json={"user_request": "x", "role": "student"})
     assert r.status_code == 502 and r.json()["error"]["code"] == "LLM_PROVIDER_ERROR"
+
+
+# ---- quiz endpoints ---------------------------------------------------------
+def test_generate_quiz_runs_rag_and_llm_and_saves():
+    rm = _make_roadmap()
+    nid = rm["nodes"][0]["id"]
+    r = client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz",
+                    json={"regenerate": False})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert CALLS["retrieve"] == 1 and CALLS["quiz"] == 1
+    assert body["type"] == "roadmap_item_quiz"
+    assert body["grounding_status"] == "fully_grounded"
+    # the ungrounded (HALLUCINATED) question was dropped by sanitize
+    assert len(body["questions"]) == 1
+    assert body["questions"][0]["source_chunk_ids"] == ["c1"]
+    assert body["questions"][0]["correct_index"] == 0
+
+
+def test_quiz_cache_hit_skips_llm():
+    rm = _make_roadmap()
+    nid = rm["nodes"][0]["id"]
+    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz", json={"regenerate": False})
+    assert CALLS["quiz"] == 1
+    r2 = client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz", json={"regenerate": False})
+    assert r2.status_code == 200
+    assert CALLS["quiz"] == 1                      # served from cache, no second LLM call
+
+
+def test_get_quiz_404_before_generation():
+    rm = _make_roadmap()
+    nid = rm["nodes"][0]["id"]
+    r = client.get(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz")
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "QUIZ_NOT_FOUND"
+
+
+def test_get_quiz_after_generation_returns_saved():
+    rm = _make_roadmap()
+    nid = rm["nodes"][0]["id"]
+    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz", json={"regenerate": False})
+    r = client.get(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz")
+    assert r.status_code == 200
+    assert len(r.json()["questions"]) == 1

@@ -17,12 +17,13 @@ from ai.rag.clients import RateLimitError
 from backend.app.repositories.roadmap_repository import RoadmapRepository
 from backend.app.services.roadmap_planner_service import roadmap_planner_service
 from backend.app.services.roadmap_lesson_service import RoadmapLessonService
+from backend.app.services.quiz_service import RoadmapQuizService
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
 from backend.app.schemas.roadmaps import (
     GenerateRoadmapRequest, GenerateLessonRequest, RagContextPreviewRequest,
     RoadmapResponse, RoadmapNodeResponse, RoadmapListItem, LessonResponse,
     RagContextResponse, DetectedScope, RoadmapStructureResponse,
-    RoadmapStructureNodeOut)
+    RoadmapStructureNodeOut, QuizOutput)
 
 from ai.rag.roadmap_planner import (
     book_index as planner_book_index, plan_roadmap_stream,
@@ -374,6 +375,55 @@ def get_item_lesson(roadmap_id: str, node_id: str, db: Session = Depends(get_db)
     if not lesson:
         raise not_found("LESSON_NOT_FOUND", "No lesson generated for this item yet.")
     return _lesson_resp(lesson)
+
+# ---- 5b. per-node quiz ------------------------------------------------------
+def _quiz_resp(saved) -> QuizOutput:
+    return QuizOutput(
+        type="roadmap_item_quiz", roadmap_item_id=saved.roadmap_node_id,
+        questions=saved.questions or [], context_status=saved.context_status,
+        grounding_status=saved.grounding_status,
+        suggested_retrieval_queries=saved.suggested_retrieval_queries or [])
+
+@router.post("/{roadmap_id}/items/{node_id}/quiz", response_model=QuizOutput)
+def generate_item_quiz(roadmap_id: str, node_id: str, req: GenerateLessonRequest,
+                       db: Session = Depends(get_db)):
+    repo = RoadmapRepository(db)
+    rm = repo.get_roadmap(roadmap_id)
+    if not rm:
+        raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
+    node = repo.get_node(roadmap_id, node_id)
+    if not node:
+        raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
+
+    if not req.regenerate:
+        existing = repo.get_quiz(roadmap_id, node.id)
+        if existing:
+            log.info("quiz_cache_hit roadmap=%s node=%s", roadmap_id, node.id)
+            return _quiz_resp(existing)
+
+    try:
+        result = RoadmapQuizService(repo).generate_for_node(rm, node)
+    except RateLimitError:
+        raise rate_limited(_RATE_LIMIT_MSG)
+    except URLError as e:
+        raise retriever_error(f"retriever/LLM provider unreachable: {e}")
+    except (ValidationError, ValueError) as e:
+        raise llm_error(f"invalid/ungrounded quiz from LLM: {e}")
+    rc = result["rag_context"]
+    log.info("quiz_generated roadmap=%s node=%s status=%s chunks=%d",
+             roadmap_id, node.id, rc["retrieval_status"], len(rc["chunks"]))
+    return _quiz_resp(result["saved"])
+
+@router.get("/{roadmap_id}/items/{node_id}/quiz", response_model=QuizOutput)
+def get_item_quiz(roadmap_id: str, node_id: str, db: Session = Depends(get_db)):
+    repo = RoadmapRepository(db)
+    node = repo.get_node(roadmap_id, node_id)
+    if not node:
+        raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
+    quiz = repo.get_quiz(roadmap_id, node.id)
+    if not quiz:
+        raise not_found("QUIZ_NOT_FOUND", "No quiz generated for this item yet.")
+    return _quiz_resp(quiz)
 
 # ---- 6. preview rag context (debug/admin) ----------------------------------
 @router.post("/{roadmap_id}/items/{node_id}/rag-context", response_model=RagContextResponse)
