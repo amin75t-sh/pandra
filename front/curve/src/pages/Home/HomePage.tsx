@@ -10,6 +10,7 @@ import { PlanList } from './components/PlanList'
 import { RoadmapTeaser } from './components/RoadmapTeaser'
 import { useHomeData } from './useHomeData'
 import { todayFa } from '../../utils/faDate'
+import { toFa } from '../../utils/faDigits'
 import { homeProgressSummary } from '../../shared/api/roadmapMappers'
 
 export function HomePage() {
@@ -71,7 +72,7 @@ export function HomePage() {
 
           {home.active && home.plan.length > 0 && (
             <Box sx={{ mb: 1 }}>
-              <SectionTitle title="برنامهٔ امروز" meta={`${home.plan.length} مرحله`} />
+              <SectionTitle title="برنامهٔ امروز" meta={`${toFa(home.plan.length)} مرحله`} />
               <PlanList items={home.plan} roadmapId={home.active.roadmapId} />
             </Box>
           )}
