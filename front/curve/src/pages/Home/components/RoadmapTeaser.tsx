@@ -5,15 +5,16 @@ import { AppIcon } from '../../../shared/icons/AppIcon'
 import { ProgressTrack } from '../../../shared/components/ProgressTrack'
 import { Chip } from '../../../shared/components/Chip'
 import { pct } from '../../../utils/format'
-import { roadmaps } from '../../../shared/data/mockData'
+import type { Roadmap as RoadmapCardData } from '../../../shared/data/mockData'
 
 /**
  * Home roadmaps teaser — shows the first active roadmap as a tappable card.
  * Clicking opens the detail screen. Mirrors a single `.lib-card`.
  */
-export function RoadmapTeaser() {
+export function RoadmapTeaser({ items }: { items: RoadmapCardData[] }) {
   const nav = useNavigate()
-  const first = roadmaps[0]
+  const first = items[0]
+  if (!first) return null
   return (
     <Box
       component="button"

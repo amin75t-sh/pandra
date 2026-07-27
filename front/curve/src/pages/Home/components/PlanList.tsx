@@ -1,48 +1,40 @@
 import { Box, Typography } from '@mui/material'
+import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../../theme/tokens'
 import { Card } from '../../../shared/components/Card'
-import { homePlan } from '../../../shared/data/mockData'
+import { DIFFICULTY_LABEL } from '../../../shared/api/roadmapMappers'
 
-/**
- * Today's plan — vertical list of sessions with a status pill. The active
- * item shows a green dot beside its status (in-progress). Mirrors `.plan-list`.
- */
-export function PlanList() {
+interface PlanRow { nodeId: string; header: string; difficulty: 'easy' | 'medium' | 'hard' }
+
+export function PlanList({ items, roadmapId }: { items: PlanRow[]; roadmapId: string }) {
+  const nav = useNavigate()
   return (
     <Card className="ta-plan-list" p="2px 14px" surface="#ffffff" sx={{ borderRadius: '18px' }}>
-      {homePlan.map((item, i) => (
-        <Box
-          key={item.title}
-          className="ta-plan-item"
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: '10px 1fr auto',
-            gap: '10px',
-            alignItems: 'center',
-            minHeight: 58,
-            borderBottom: i < homePlan.length - 1 ? `1px solid ${tokens.border}` : 'none',
-          }}
-        >
-          <Box sx={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#0f766e' }} />
-          <Box>
-            <Typography component="strong" sx={{ display: 'block', fontSize: 13 }}>
-              {item.title}
-            </Typography>
-            <Typography component="span" sx={{ color: tokens.muted, fontSize: 10 }}>
-              {item.time}
-            </Typography>
-          </Box>
+      {items.map((item, i) => {
+        const open = () => nav(`/app/roadmap/${roadmapId}/lesson/${item.nodeId}`)
+        return (
           <Box
-            component="span"
-            sx={{ display: 'flex', alignItems: 'center', gap: '4px', color: tokens.muted, fontSize: 10 }}
+            key={item.nodeId}
+            role="button"
+            tabIndex={0}
+            onClick={open}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open() } }}
+            className="ta-plan-item"
+            sx={{
+              display: 'grid', gridTemplateColumns: '10px 1fr auto', gap: '10px',
+              alignItems: 'center', minHeight: 58, cursor: 'pointer', outline: 'none',
+              borderBottom: i < items.length - 1 ? `1px solid ${tokens.border}` : 'none',
+              '&:focus-visible': { boxShadow: `inset 0 0 0 2px ${tokens.teal}`, borderRadius: '10px' },
+            }}
           >
-            {item.active && (
-              <Box component="i" sx={{ width: 7, height: 7, borderRadius: '50%', backgroundColor: '#16a34a' }} />
-            )}
-            {item.status}
+            <Box sx={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#0f766e' }} />
+            <Typography component="strong" sx={{ fontSize: 13 }}>{item.header}</Typography>
+            <Typography component="span" sx={{ color: tokens.muted, fontSize: 10 }}>
+              {DIFFICULTY_LABEL[item.difficulty]}
+            </Typography>
           </Box>
-        </Box>
-      ))}
+        )
+      })}
     </Card>
   )
 }

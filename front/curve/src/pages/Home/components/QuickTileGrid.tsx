@@ -4,7 +4,6 @@ import { tokens } from '../../../theme/tokens'
 import { cn } from '../../../utils/cn'
 import { AppIcon } from '../../../shared/icons/AppIcon'
 import type { IconName } from '../../../shared/icons/AppIcon'
-import { homeTiles } from '../../../shared/data/mockData'
 
 interface Tile {
   icon: IconName
@@ -19,9 +18,13 @@ interface Tile {
  * Home quick-actions grid — two equal tiles (continue / quiz) plus a wide
  * "ask AI" tile spanning both columns. Matches `.tile-grid` / `.tile`.
  */
-export function QuickTileGrid() {
+export function QuickTileGrid({ continueTo, quizTo }: { continueTo: string | null; quizTo: string | null }) {
   const nav = useNavigate()
-  const tiles = homeTiles as Tile[]
+  const tiles: Tile[] = [
+    { icon: 'focus', title: 'ادامهٔ مطالعه', sub: 'ادامهٔ نقشهٔ راه فعال', href: continueTo ?? '/app/roadmap', accent: true },
+    { icon: 'target', title: 'آزمون این مرحله', sub: 'سنجش از روی کتاب', href: quizTo ?? '/app/roadmap' },
+    { icon: 'chat', title: 'از همدرس بپرس', sub: 'سؤال درسی بپرس یا نقشهٔ راه بساز', href: '/app/tutor', wide: true },
+  ]
 
   return (
     <Box className="ta-tile-grid" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', mb: '18px' }}>
