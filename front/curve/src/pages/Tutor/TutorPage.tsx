@@ -175,8 +175,8 @@ export function TutorPage() {
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
           <RobotAvatar size={42} radius={14} />
           <Box>
-            <Typography component="h1" dir="ltr" sx={{ m: 0, fontSize: 18, fontWeight: 800 }}>
-              AI Teacher
+            <Typography component="h1" sx={{ m: 0, fontSize: 18, fontWeight: 800 }}>
+              همدرس
             </Typography>
             <Box component="span" sx={{ color: '#16a34a', fontSize: 10, display: 'flex', alignItems: 'center', gap: '5px', '&::before': { content: '""', width: 7, height: 7, borderRadius: '50%', backgroundColor: '#16a34a' } }}>
               آنلاین

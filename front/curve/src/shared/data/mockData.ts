@@ -60,7 +60,7 @@ export const homeTiles = [
   {
     kind: 'ask' as const,
     icon: 'chat' as const,
-    title: 'از AI Teacher بپرس',
+    title: 'از همدرس بپرس',
     sub: 'سؤال درسی بپرس یا نقشهٔ راه بساز',
     href: '/app/tutor',
     wide: true,

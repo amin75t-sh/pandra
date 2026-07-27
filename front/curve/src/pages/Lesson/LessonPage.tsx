@@ -333,7 +333,7 @@ export function LessonPage() {
           </PrimaryButton>
         )}
         <SecondaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: 18, height: 18 } }} />} onClick={() => nav('/app/tutor')}>
-          پرسش از AI Teacher
+          پرسش از همدرس
         </SecondaryButton>
       </Box>
     </Box>

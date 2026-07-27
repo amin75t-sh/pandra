@@ -1,4 +1,4 @@
-import { InputAdornment, TextField, Typography } from '@mui/material'
+import { TextField } from '@mui/material'
 
 interface Props {
   value: string
@@ -8,7 +8,7 @@ interface Props {
   onEnter?: () => void
 }
 
-/** Mobile-number field with a +۹۸ adornment, matching the design. */
+/** Mobile-number field for the local (۰۹…) number. */
 export function PhoneField({ value, onChange, helperText, error, onEnter }: Props) {
   return (
     <TextField
@@ -24,15 +24,6 @@ export function PhoneField({ value, onChange, helperText, error, onEnter }: Prop
       helperText={helperText}
       slotProps={{
         htmlInput: { inputMode: 'tel', dir: 'ltr' },
-        input: {
-          endAdornment: (
-            <InputAdornment position="end">
-              <Typography dir="ltr" sx={{ fontWeight: 600, color: 'text.secondary' }}>
-                ۹۸+
-              </Typography>
-            </InputAdornment>
-          ),
-        },
       }}
     />
   )

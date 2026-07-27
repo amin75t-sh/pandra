@@ -158,7 +158,7 @@ export function RoadmapDetailPage() {
           شروع مرحلهٔ اول
         </PrimaryButton>
         <SecondaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: 19, height: 19 } }} />} onClick={() => nav('/app/tutor')}>
-          پرسش از AI Teacher
+          پرسش از همدرس
         </SecondaryButton>
       </Box>
     </Box>

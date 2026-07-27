@@ -18,14 +18,12 @@ interface Tab {
   label: string
   icon: IconName
   href: string
-  /** The AI tab keeps its label in English per the design ("AI Teacher"). */
-  ai?: boolean
 }
 
 const TABS: Tab[] = [
   { key: 'home', label: 'خانه', icon: 'home', href: '/app/home' },
   { key: 'roadmap', label: 'نقشه راه', icon: 'map', href: '/app/roadmap' },
-  { key: 'tutor', label: 'AI Teacher', icon: 'robot', href: '/app/tutor', ai: true },
+  { key: 'tutor', label: 'همدرس', icon: 'robot', href: '/app/tutor' },
   { key: 'focus', label: 'تمرکز', icon: 'focus', href: '/app/focus' },
   { key: 'profile', label: 'پروفایل', icon: 'profile', href: '/app/profile' },
 ]
@@ -87,7 +85,7 @@ export function BottomNav({ active, subtle }: BottomNavProps) {
             }}
           >
             <AppIcon name={tab.icon} sx={{ '& svg': { width: 20, height: 20 } }} />
-            <span dir={tab.ai ? 'ltr' : undefined}>{tab.label}</span>
+            <span>{tab.label}</span>
           </Box>
         )
       })}

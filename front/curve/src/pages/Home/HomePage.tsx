@@ -51,7 +51,7 @@ export function HomePage() {
       {/* keep the ask-AI hint legible against the teal nav */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: tokens.muted, fontSize: 11 }}>
         <AppIcon name="robot" sx={{ '& svg': { width: 16, height: 16 } }} />
-        <span>با AI Teacher هر زمان سؤال داشتی بپرس.</span>
+        <span>با همدرس هر زمان سؤال داشتی بپرس.</span>
       </Box>
       {/* plan count reference for clarity */}
       <Box sx={{ display: 'none' }}>{homePlan.length}</Box>
