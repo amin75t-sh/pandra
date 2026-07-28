@@ -17,7 +17,13 @@ services:
       - --port
       - "8000"
       - --reload
-    volumes:
+    # !override REPLACES the base service's volume list instead of merging into
+    # it. Without this, base's `./ai/output:/app/ai/output` survives the merge and
+    # sits *nested* inside `./ai:/app/ai` below — a bind mount inside a bind mount,
+    # which Docker Desktop (VirtioFS) leaves empty, so Chroma sees a fresh empty
+    # store (0 items). `./ai:/app/ai` already exposes ai/output from the same host
+    # dir, so the separate mount is redundant here anyway.
+    volumes: !override
       - ./backend:/app/backend
       - ./ai:/app/ai
       - ./output:/app/output
