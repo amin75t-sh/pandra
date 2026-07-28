@@ -18,6 +18,12 @@ from backend.app.schemas.tutor import SubjectInfo, ChatSession, ChatMessage
 from backend.app.services.tutor_rag_service import TutorRagService
 
 import ai.config as CFG
+from ai.rag.intent_router import classify as classify_intent
+
+# How many of the most recent persisted turns to feed the LLM as history. Caps
+# token cost on long sessions while keeping enough context to resolve follow-ups
+# like «خیلی ساده توضیح بده» / «یک مثال حل‌شده نشانم بده».
+MAX_HISTORY_TURNS = 8
 
 
 def _opener(subject: str) -> str:
@@ -85,23 +91,39 @@ class TutorService:
                                 session_id=session_id)]
         return [self._msg_out(m) for m in rows]
 
+    def _history_for(self, session_id: str) -> List[dict]:
+        """Recent prior turns as OpenAI-shaped chat messages (oldest first),
+        capped to MAX_HISTORY_TURNS. The DB stores ``author`` as "user"|"ai";
+        the chat API expects "user"|"assistant", so we remap. Used to give the
+        model enough context to resolve follow-ups like «توضیح ساده‌تر بده»."""
+        rows = (self.repo.list_messages(session_id) or [])[-MAX_HISTORY_TURNS:]
+        return [{"role": ("assistant" if m.author == "ai" else "user"),
+                 "content": m.text} for m in rows]
+
     def post_message(self, user: User, session_id: str,
                      text: str) -> Tuple[ChatMessage, ChatMessage]:
-        """Generate the grounded reply FIRST, then persist both messages
-        atomically. On a provider failure nothing is stored, which keeps the
-        frontend's optimistic-bubble rollback correct."""
+        """Classify the message's intent (follow-up vs standalone question),
+        then route to a direct reply or the RAG-grounded path. Generates the
+        reply FIRST, then persists both messages atomically. On a provider
+        failure nothing is stored, which keeps the frontend's optimistic-bubble
+        rollback correct."""
         s = self._owned_session(user, session_id)
-        # may raise RateLimitError / URLError -> mapped by the route; persists nothing
-        result = self.rag.generate_reply(s.subject, text.strip())
-        suggestion = None
-        if result.get("roadmap_worthy") and result.get("roadmap_title"):
-            suggestion = {
-                "title": result["roadmap_title"],
-                "subject": s.subject,
-                "closing_line": result.get("roadmap_closing_line", ""),
-            }
+        clean = text.strip()
+        history = self._history_for(session_id)
+        decision = classify_intent(clean, history=history, subject=s.subject)
+        if decision["intent"] == "followup":
+            # follow-up / chitchat -> answer directly from history, no retrieval
+            # (so bare «خیلی ساده توضیح بده» never hits the «not found» fallback).
+            result = self.rag.direct_reply(s.subject, clean, history=history)
+        else:
+            # standalone question -> RAG on the router's standalone rewrite when
+            # available (turns «یک مثال بده» into «یک مثال از استوکیومتری بده»).
+            query = decision.get("standalone_query") or clean
+            # may raise RateLimitError / URLError -> mapped by the route
+            result = self.rag.generate_reply(s.subject, query, history=history)
+        suggestion = self._suggestion_from(result, s.subject)
         user_row = self.repo.add_message(
-            session_id=session_id, author="user", text=text.strip())
+            session_id=session_id, author="user", text=clean)
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=result["text"],
             grounding_status=result.get("grounding_status"),
@@ -113,23 +135,25 @@ class TutorService:
         """Generator of semantic events (status/token/done). Streams the answer,
         then persists BOTH messages atomically once the stream completes —
         nothing is persisted if the provider fails mid-stream (the delta loop
-        raises before the add_message calls run)."""
+        raises before the add_message calls run). Branches on intent exactly
+        like post_message: follow-up -> direct stream; standalone -> RAG stream."""
         s = self._owned_session(user, session_id)
         clean = text.strip()
-        yield {"event": "status", "phase": "searching"}
-        meta, deltas = self.rag.generate_reply_stream(s.subject, clean)
+        history = self._history_for(session_id)
+        decision = classify_intent(clean, history=history, subject=s.subject)
+        if decision["intent"] == "followup":
+            yield {"event": "status", "phase": "thinking"}
+            meta, deltas = self.rag.direct_reply_stream(s.subject, clean, history=history)
+        else:
+            yield {"event": "status", "phase": "searching"}
+            query = decision.get("standalone_query") or clean
+            meta, deltas = self.rag.generate_reply_stream(s.subject, query, history=history)
         acc = []
         for d in deltas:                 # may raise RateLimitError / URLError -> route maps
             acc.append(d)
             yield {"event": "token", "delta": d}
         full = "".join(acc)
-        suggestion = None
-        if meta.get("roadmap_worthy") and meta.get("roadmap_title"):
-            suggestion = {
-                "title": meta["roadmap_title"],
-                "subject": s.subject,
-                "closing_line": meta.get("roadmap_closing_line", ""),
-            }
+        suggestion = self._suggestion_from(meta, s.subject)
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
         ai_row = self.repo.add_message(
@@ -140,6 +164,17 @@ class TutorService:
         yield {"event": "done",
                "user": self._msg_out(user_row).model_dump(),
                "ai": self._msg_out(ai_row).model_dump()}
+
+    @staticmethod
+    def _suggestion_from(result: dict, subject: str):
+        """Build a roadmap-suggestion dict when the reply was roadmap-worthy."""
+        if result.get("roadmap_worthy") and result.get("roadmap_title"):
+            return {
+                "title": result["roadmap_title"],
+                "subject": subject,
+                "closing_line": result.get("roadmap_closing_line", ""),
+            }
+        return None
 
     # ---- roadmap suggestion lifecycle --------------------------------------
     def accept_roadmap_suggestion(

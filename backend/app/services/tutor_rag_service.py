@@ -19,7 +19,8 @@ the route, which maps them to the structured error envelope.
 from typing import Dict, Any, List, Optional
 
 from ai.rag.query_normalizer import normalize_query
-from ai.rag.retrieve import retrieve_multi, answer, answer_stream
+from ai.rag.retrieve import (retrieve_multi, answer, answer_stream,
+                             answer_direct, answer_direct_stream)
 from ai.index.vector_store import get_store, COLLECTION
 from ai.config import get_collection_for_subject
 
@@ -47,10 +48,12 @@ class TutorRagService:
         coll = get_collection_for_subject(subject) or COLLECTION
         return get_store(coll)
 
-    def generate_reply(self, subject: str, text: str,
-                       role: str = "student") -> Dict[str, Any]:
+    def generate_reply(self, subject: str, text: str, role: str = "student",
+                       history: Optional[List[Dict]] = None) -> Dict[str, Any]:
         """Return {text, grounding_status, sources}. Grounded in `subject`'s
-        corpus only. Raises RateLimitError / URLError on provider failure."""
+        corpus only. `history` (prior turns as OpenAI-shaped dicts) is threaded
+        into the final answer so the model can resolve follow-ups. Raises
+        RateLimitError / URLError on provider failure."""
         # 1) normalize + expand the student's question into search queries
         nq = normalize_query(text, subject=subject)
         queries = (nq.get("retrieval_queries") or [text])[:5]
@@ -69,7 +72,7 @@ class TutorRagService:
                     "roadmap_worthy": False, "roadmap_title": ""}
 
         # 4) grounded answer (chat model, restricted to the retrieved chunks)
-        reply = answer(rerank_q, hits, role=role, subject=subject)
+        reply = answer(rerank_q, hits, role=role, subject=subject, history=history)
         prefix = nq.get("answer_prefix") or ""
         if prefix:
             reply = f"{prefix}\n\n{reply}"
@@ -80,10 +83,12 @@ class TutorRagService:
                 "roadmap_title": (nq.get("roadmap_title") or "").strip(),
                 "roadmap_closing_line": (nq.get("roadmap_closing_line") or "").strip()}
 
-    def generate_reply_stream(self, subject: str, text: str, role: str = "student"):
+    def generate_reply_stream(self, subject: str, text: str, role: str = "student",
+                              history: Optional[List[Dict]] = None):
         """Return (meta, deltas). `meta` is known after normalize+retrieve;
-        `deltas` is a generator of answer text chunks. Raises RateLimitError /
-        URLError from the provider (during retrieval or streaming)."""
+        `deltas` is a generator of answer text chunks. `history` is threaded
+        into the streamed answer. Raises RateLimitError / URLError from the
+        provider (during retrieval or streaming)."""
         nq = normalize_query(text, subject=subject)
         queries = (nq.get("retrieval_queries") or [text])[:5]
         rerank_q = nq.get("corrected_query") or text
@@ -103,7 +108,30 @@ class TutorRagService:
         def _gen():
             if prefix:
                 yield prefix + "\n\n"
-            yield from answer_stream(rerank_q, hits, role=role, subject=subject)
+            yield from answer_stream(rerank_q, hits, role=role, subject=subject,
+                                     history=history)
+
+        return meta, _gen()
+
+    # ---- direct (non-grounded) reply for follow-ups / chitchat ----------------
+    def direct_reply(self, subject: str, text: str,
+                     history: Optional[List[Dict]] = None) -> Dict[str, Any]:
+        """Answer a follow-up / chitchat message directly from history, skipping
+        retrieval entirely (no «not found in books» fallback). Same return shape
+        as generate_reply so the caller treats both uniformly. Raises
+        RateLimitError / URLError on provider failure."""
+        reply = answer_direct(text, subject=subject, history=history)
+        return {"text": reply, "grounding_status": "direct", "sources": [],
+                "roadmap_worthy": False, "roadmap_title": ""}
+
+    def direct_reply_stream(self, subject: str, text: str,
+                            history: Optional[List[Dict]] = None):
+        """Stream a direct (non-grounded) reply. Returns (meta, deltas)."""
+        meta = {"grounding_status": "direct", "sources": [],
+                "roadmap_worthy": False, "roadmap_title": ""}
+
+        def _gen():
+            yield from answer_direct_stream(text, subject=subject, history=history)
 
         return meta, _gen()
 

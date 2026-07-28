@@ -47,8 +47,15 @@ def retrieve_multi(queries, store, rerank_query, n_dense=15, k=5, where=None):
 def retrieve(query, store, n_dense=20, k=5, where=None):
     return retrieve_multi([query], store, query, n_dense, k, where)
 
-def _answer_msgs(query, hits, role, subject):
-    """Build the grounded system+user messages shared by answer() and answer_stream()."""
+def _answer_msgs(query, hits, role, subject, history=None):
+    """Build the grounded system+user messages shared by answer() and answer_stream().
+
+    `history`, when given, is a list of prior turns as OpenAI-shaped dicts
+    (``{"role": "user"|"assistant", "content": str}``), oldest first. They are
+    spliced between the system persona and the final ``منابع:.../پرسش`` user
+    message so the grounded answer can resolve follow-ups ("توضیح ساده‌تر بده")
+    without the student having to restate the topic. ``history=None`` keeps the
+    original two-message behaviour (used by the CLI and legacy callers)."""
     ctx = "\n\n".join(
         f"[منبع {i+1} | کتاب {h['payload'].get('book')} (پایه {h['payload'].get('grade')}) "
         f"| فصل {h['payload'].get('chapter')} | صفحه {h['payload']['page_start']}]\n"
@@ -57,8 +64,8 @@ def _answer_msgs(query, hits, role, subject):
     if role == "teacher":
         style = ("پاسخ دقیق و کامل بده و در پایان فهرست منابع با نام کتاب، پایه و شماره صفحه را بیاور.")
     else:
-        style = ("به زبان ساده و قابل فهم برای دانش‌آموز توضیح بده و نام کتاب، پایه و شماره "
-                 "صفحهٔ کتاب را در پاسخ ذکر کن.")
+        style = ("به زبان ساده و قابل فهم برای دانش‌آموز توضیح بده و نام کتاب، پایه و "
+                 "شماره صفحهٔ کتاب را در پاسخ ذکر کن.")
     # subject-aware persona (was hardcoded to شیمی, which made math answers hedge
     # "اگر منظورتان کاربرد در شیمی است"). Falls back to a generic tutor when unknown.
     domain = f"کتاب‌های «{subject}»" if subject else "کتاب‌های درسی"
@@ -66,8 +73,11 @@ def _answer_msgs(query, hits, role, subject):
                "فقط بر اساس «منابع» زیر پاسخ بده و از دانش بیرونی استفاده نکن. اگر منابع از چند "
                "کتاب/پایه بودند و به هم مرتبط‌اند، رابطه را فقط بر پایهٔ همان منابع توضیح بده. "
                "اگر پاسخ در منابع نبود، بگو که در کتاب‌ها یافت نشد. " + style)
-    return [{"role": "system", "content": sys_msg},
-            {"role": "user", "content": f"منابع:\n{ctx}\n\nپرسش: {query}"}]
+    msgs = [{"role": "system", "content": sys_msg}]
+    if history:
+        msgs.extend({"role": m["role"], "content": m["content"]} for m in history)
+    msgs.append({"role": "user", "content": f"منابع:\n{ctx}\n\nپرسش: {query}"})
+    return msgs
 
 
 def _answer_max_tokens():
@@ -77,16 +87,53 @@ def _answer_max_tokens():
     return int(os.environ.get("CHAT_ANSWER_MAX_TOKENS", "2000"))
 
 
-def answer(query, hits, role="student", subject=None):
-    log.info("answer: role=%s subject=%s grounded on %d hits", role, subject, len(hits))
+def answer(query, hits, role="student", subject=None, history=None):
+    log.info("answer: role=%s subject=%s grounded on %d hits history=%d",
+             role, subject, len(hits), len(history) if history else 0)
     with step("answer.llm", log, role=role, hits=len(hits)):
-        return chat(_answer_msgs(query, hits, role, subject), max_tokens=_answer_max_tokens())
+        return chat(_answer_msgs(query, hits, role, subject, history), max_tokens=_answer_max_tokens())
 
 
-def answer_stream(query, hits, role="student", subject=None):
+def answer_stream(query, hits, role="student", subject=None, history=None):
     """Yield answer text deltas (streamed), grounded in `hits`."""
-    log.info("answer_stream: role=%s subject=%s hits=%d", role, subject, len(hits))
-    yield from chat_stream(_answer_msgs(query, hits, role, subject), max_tokens=_answer_max_tokens())
+    log.info("answer_stream: role=%s subject=%s hits=%d history=%d",
+             role, subject, len(hits), len(history) if history else 0)
+    yield from chat_stream(_answer_msgs(query, hits, role, subject, history), max_tokens=_answer_max_tokens())
+
+
+def _direct_msgs(text, subject, history):
+    """Build the conversational messages for a direct (non-grounded) reply.
+
+    Used for follow-ups and chitchat the intent router decided NOT to send
+    through RAG (so they never hit the «not found in books» fallback). Unlike
+    ``_answer_msgs`` there is no strict «answer only from sources» clamp and no
+    retrieved context — the model continues the discussion from history."""
+    domain = f"درس «{subject}»" if subject else "درس‌های دبیرستان"
+    sys_msg = (f"تو دستیار آموزشی {domain} دبیرستان هستی. در حال ادامهٔ یک گفت‌وگو با "
+               "دانش‌آموز هستی. پاسخ را دقیق و مفید و به زبان ساده و قابل فهم بده و به "
+               "پیام‌های قبلی دانش‌آموز اشاره کن تا بحث یکپارچه بماند. اگر پرسش نیاز به "
+               "اطلاعات کتاب درسی دارد، کوتاه از دانش عمومی خودت کمک بگیر و در پایان به "
+               "دانش‌آموز پیشنهاد بده موضوع را در کتاب پیگیری کند.")
+    msgs = [{"role": "system", "content": sys_msg}]
+    if history:
+        msgs.extend({"role": m["role"], "content": m["content"]} for m in history)
+    msgs.append({"role": "user", "content": text})
+    return msgs
+
+
+def answer_direct(text, subject=None, history=None):
+    """Direct (non-grounded) conversational reply. Skips retrieval entirely —
+    used for follow-ups/chitchat where the router decided RAG is not needed."""
+    log.info("answer_direct: subject=%s history=%d", subject, len(history) if history else 0)
+    with step("answer_direct.llm", log, subject=subject,
+              history=len(history) if history else 0):
+        return chat(_direct_msgs(text, subject, history), max_tokens=_answer_max_tokens())
+
+
+def answer_direct_stream(text, subject=None, history=None):
+    """Yield direct (non-grounded) reply deltas, streamed."""
+    log.info("answer_direct_stream: subject=%s history=%d", subject, len(history) if history else 0)
+    yield from chat_stream(_direct_msgs(text, subject, history), max_tokens=_answer_max_tokens())
 
 def main():
     args = sys.argv[1:]

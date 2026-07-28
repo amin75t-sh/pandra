@@ -41,7 +41,7 @@ client = TestClient(app)
 CALLS = {"reply": 0}
 
 
-def fake_reply_grounded(self, subject, text, role="student"):
+def fake_reply_grounded(self, subject, text, role="student", history=None):
     CALLS["reply"] += 1
     return {"text": f"[{subject}] پاسخ مبتنی بر کتاب برای: {text}",
             "grounding_status": "grounded",
@@ -49,7 +49,7 @@ def fake_reply_grounded(self, subject, text, role="student"):
                          "page_start": 13, "chunk_id": "c1"}]}
 
 
-def fake_reply_insufficient(self, subject, text, role="student"):
+def fake_reply_insufficient(self, subject, text, role="student", history=None):
     CALLS["reply"] += 1
     return {"text": f"در کتاب‌های «{subject}» پاسخی پیدا نکردم.",
             "grounding_status": "insufficient", "sources": []}
@@ -192,7 +192,7 @@ def test_insufficient_context_returns_grounded_fallback(monkeypatch):
 
 # ---- provider failure modes -------------------------------------------------
 def test_provider_rate_limit_maps_to_429(monkeypatch):
-    def boom(self, subject, text, role="student"):
+    def boom(self, subject, text, role="student", history=None):
         raise RateLimitError()
     monkeypatch.setattr(TutorRagService, "generate_reply", boom)
     h = _auth(_login())
@@ -206,7 +206,7 @@ def test_provider_rate_limit_maps_to_429(monkeypatch):
 
 
 def test_provider_network_failure_maps_to_503(monkeypatch):
-    def boom(self, subject, text, role="student"):
+    def boom(self, subject, text, role="student", history=None):
         raise URLError("connection refused")
     monkeypatch.setattr(TutorRagService, "generate_reply", boom)
     h = _auth(_login())
@@ -227,9 +227,9 @@ def test_missing_session_is_404():
 def test_reply_uses_session_subject(monkeypatch):
     captured = {}
 
-    def capture(self, subject, text, role="student"):
+    def capture(self, subject, text, role="student", history=None):
         captured["subject"] = subject
-        return fake_reply_grounded(self, subject, text, role)
+        return fake_reply_grounded(self, subject, text, role, history=history)
 
     monkeypatch.setattr(TutorRagService, "generate_reply", capture)
     h = _auth(_login())
@@ -246,7 +246,7 @@ assert tutor_service_mod.TutorService is not None
 
 
 # ---- roadmap suggestion on AI message ---------------------------------------
-def fake_reply_worthy(self, subject, text, role="student"):
+def fake_reply_worthy(self, subject, text, role="student", history=None):
     CALLS["reply"] += 1
     return {"text": f"[{subject}] پاسخ", "grounding_status": "grounded", "sources": [],
             "roadmap_worthy": True, "roadmap_title": "موازنهٔ معادله‌ها"}
@@ -276,7 +276,7 @@ def test_post_message_no_suggestion_when_not_worthy():
 import json as _json
 
 
-def _fake_stream(self, subject, text, role="student"):
+def _fake_stream(self, subject, text, role="student", history=None):
     meta = {"grounding_status": "grounded", "sources": [],
             "roadmap_worthy": True, "roadmap_title": "موازنه"}
     return meta, iter(["سلام ", "دنیا"])
@@ -319,7 +319,7 @@ def test_message_stream_emits_tokens_and_done(monkeypatch):
 
 
 def test_message_stream_provider_error_persists_nothing(monkeypatch):
-    def _boom(self, subject, text, role="student"):
+    def _boom(self, subject, text, role="student", history=None):
         def _g():
             raise URLError("down")
             yield  # pragma: no cover
