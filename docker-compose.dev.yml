@@ -21,6 +21,11 @@ services:
       - ./backend:/app/backend
       - ./ai:/app/ai
       - ./output:/app/output
+      # Chroma vector store — explicit mount (matches docker-compose.yml) so the
+      # entrypoint can reconcile its ownership without chowning all of ./ai.
+      # The store lives at ai/output/chroma_db and is owned by the host uid,
+      # which the container's uid-1000 app user cannot open without this fix.
+      - ./ai/output:/app/ai/output
 
   frontend:
     build:
