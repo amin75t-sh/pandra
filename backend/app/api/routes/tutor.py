@@ -69,10 +69,12 @@ def get_messages(session_id: str, user=Depends(get_current_user),
 # ---- 5. send a message ------------------------------------------------------
 @router.post("/sessions/{session_id}/messages", response_model=PostMessageResponse)
 def post_message(session_id: str, req: PostMessageRequest,
+                 background_tasks: BackgroundTasks,
                  user=Depends(get_current_user), db: Session = Depends(get_db)):
     svc = _service(db)
     try:
-        user_msg, ai_msg = svc.post_message(user, session_id, req.text)
+        user_msg, ai_msg = svc.post_message(
+            user, session_id, req.text, background_tasks=background_tasks)
     except RateLimitError:
         raise rate_limited(_RATE_LIMIT_MSG)
     except URLError as e:
@@ -131,7 +133,9 @@ def _stream_message(gen):
 
 @router.post("/sessions/{session_id}/messages/stream")
 def post_message_stream(session_id: str, req: PostMessageRequest,
+                        background_tasks: BackgroundTasks,
                         user=Depends(get_current_user), db: Session = Depends(get_db)):
-    gen = _service(db).post_message_stream(user, session_id, req.text)
+    gen = _service(db).post_message_stream(
+        user, session_id, req.text, background_tasks=background_tasks)
     return StreamingResponse(_stream_message(gen), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

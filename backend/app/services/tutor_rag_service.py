@@ -31,6 +31,14 @@ def _insufficient_message(subject: str) -> str:
             "متن کتاب برایت توضیح دهم.")
 
 
+def _roadmap_ack_message(topic: str) -> str:
+    """Persian acknowledgement shown in the chat bubble while a roadmap is being
+    built in the background. The suggestion card (status=accepted) rendered next
+    to the bubble handles the «در حال ساخت» -> «نقشهٔ راه آماده شد» lifecycle."""
+    return (f"بسیار عالی! دارم یک نقشهٔ راهِ گام‌به‌گام برای یادگیریِ «{topic}» می‌سازم. "
+            "چند لحظه صبر کن، به‌محض آماده‌شدن دکمهٔ مشاهده ظاهر می‌شود.")
+
+
 class TutorRagService:
     """Subject-scoped, textbook-grounded answering for the tutor chat."""
 
@@ -132,6 +140,30 @@ class TutorRagService:
 
         def _gen():
             yield from answer_direct_stream(text, subject=subject, history=history)
+
+        return meta, _gen()
+
+    # ---- roadmap request: acknowledge, the build runs in the background -------
+    def roadmap_reply(self, subject: str, topic: str) -> Dict[str, Any]:
+        """Acknowledge an explicit roadmap request. Returns the standard reply
+        dict shape with ``grounding_status="roadmap"`` and
+        ``roadmap_worthy=True, roadmap_title=topic`` so the service layer builds
+        a suggestion in the ``accepted`` state and schedules the background
+        build. Pure compute (no LLM, no retrieval) — the actual roadmap is
+        generated asynchronously by RoadmapSuggestionService._build_roadmap."""
+        return {"text": _roadmap_ack_message(topic),
+                "grounding_status": "roadmap", "sources": [],
+                "roadmap_worthy": True, "roadmap_title": topic}
+
+    def roadmap_reply_stream(self, subject: str, topic: str):
+        """Stream the roadmap acknowledgement. Returns (meta, deltas). The build
+        itself runs in the background; this only streams the short ack message."""
+        meta = {"grounding_status": "roadmap", "sources": [],
+                "roadmap_worthy": True, "roadmap_title": topic}
+        text = _roadmap_ack_message(topic)
+
+        def _gen():
+            yield text
 
         return meta, _gen()
 

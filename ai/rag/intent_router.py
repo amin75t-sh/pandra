@@ -42,8 +42,74 @@ from ai.common.logging import get_logger, step
 log = get_logger("ai.rag.intent_router")
 
 # Intents. Bare string literals, mirroring subject_router's convention (no Enum).
-RAG_QUESTION = "rag_question"   # substantive question -> retrieve from corpus
-FOLLOWUP = "followup"           # follow-up / chitchat / meta -> direct reply, no RAG
+RAG_QUESTION = "rag_question"      # substantive question -> retrieve from corpus
+FOLLOWUP = "followup"              # follow-up / chitchat / meta -> direct reply, no RAG
+ROADMAP_REQUEST = "roadmap_request"  # explicit "give me a roadmap about X" -> planner
+
+
+# Deterministic roadmap-request detector. Run BEFORE the LLM: an explicit
+# roadmap request is a meta-request, not a textbook question, so sending it to
+# the vector store finds nothing and bounces back as «در کتاب‌ها یافت نشد».
+# Catching it by keyword is faster (no LLM round-trip) and far more reliable
+# than asking the model. Covers Persian + English phrasings.
+_ROADMAP_KEYWORDS = (
+    "رودمپ", "نقشه راه", "نقشه‌راه", "نقشه راهم", "نقشه‌راهم",
+    "برنامه یادگیری", "برنامهٔ یادگیری", "برنامه مطالعه", "برنامهٔ مطالعه",
+    "roadmap", "learning plan", "study plan", "learning path", "مسیر یادگیری",
+)
+# Filler words/phrases to strip when extracting the topic from a roadmap
+# request, so «یه رودمپ بده از استوکیومتری بهم» -> topic «استوکیومتری». Persian
+# has no \b word boundary for Arabic script, so we match these as standalone
+# tokens delimited by whitespace/leading-trailing punctuation only — never as
+# substrings inside other words (which would corrupt «باز» -> «ب»).
+_FILLER_WORDS = {
+    # persian fillers
+    "یه", "یک", "برام", "برای", "من", "بهم", "م", "ام", "لطفاً", "لطفا",
+    "به", "و", "یا", "هم", "رو", "را", "از", "درباره", "دربارهٔ", "درباره ی",
+    "بده", "بساز", "بکن", "کن", "درست", "لطف", "کنید",
+    "می‌خوام", "میخوام", "می‌خواهم", "میخواهم", "مایلم", "خواستم", "می‌خواستم", "میخواستم",
+    # english fillers
+    "give", "me", "a", "an", "the", "for", "of", "on", "about", "to",
+    "i", "want", "need", "make", "build", "create", "generate", "please",
+}
+# The roadmap keyword phrases themselves, stripped as whole phrases. Multi-word
+# phrases are matched before single-word filler removal.
+_ROADMAP_PHRASES = (
+    "learning plan", "study plan", "learning path",
+    "برنامهٔ یادگیری", "برنامه یادگیری", "برنامهٔ مطالعه", "برنامه مطالعه",
+    "مسیر یادگیری", "نقشه‌راه", "نقشه راه", "رودمپ",
+    "roadmap",
+)
+
+
+def _detect_roadmap_request(message: str):
+    """Return the extracted topic if `message` is a roadmap request, else None.
+
+    A request is any message containing a roadmap keyword AND a request verb
+    (so «رودمپ چیه؟» — a question ABOUT roadmaps — does not trigger a build).
+    The topic is the message with roadmap phrases + filler words stripped;
+    if nothing meaningful is left we return the full message as the topic so
+    the planner still gets something to work with."""
+    low = message.lower()
+    if not any(kw in low for kw in _ROADMAP_KEYWORDS):
+        return None
+    # needs a verb-ish request marker so we don't misfire on «رودمپ چیه؟». Note
+    # Persian input often omits the ZWNJ (میخوام vs می‌خوام), so include both.
+    request_markers = ("بده", "بساز", "بکن", "درست کن", "مایلم",
+                       "می‌خوام", "میخوام", "می‌خواهم", "میخواهم",
+                       "want", "need", "make", "build", "create", "give", "generate")
+    if not any(m in low for m in request_markers):
+        return None
+    # 1) remove whole roadmap phrases first (case-insensitive, multi-word safe)
+    cleaned = message
+    for phrase in _ROADMAP_PHRASES:
+        cleaned = re.sub(re.escape(phrase), " ", cleaned, flags=re.IGNORECASE)
+    # 2) remove standalone filler tokens (whitespace-delimited, so «از» inside
+    #    «باز» is untouched)
+    tokens = [t for t in re.split(r"[\s،.,?!:؛]+", cleaned) if t]
+    kept = [t for t in tokens if t.lower() not in _FILLER_WORDS]
+    topic = " ".join(kept).strip(" .،?!:؛")
+    return topic or message
 
 
 def _extract_json(s: str) -> dict:
@@ -56,26 +122,31 @@ def _extract_json(s: str) -> dict:
 
 # ---------- LLM prompt ------------------------------------------------------
 SYS = """تو «مسیریاب نیت» یک دستیار آموزشی فارسی هستی.
-وظیفه‌ات این است که برای پیام جدیدِ دانش‌آموز، با توجه به تاریخچهٔ گفت‌وگو، یکی از دو تصمیم زیر را بگیری:
+وظیفه‌ات این است که برای پیام جدیدِ دانش‌آموز، با توجه به تاریخچهٔ گفت‌وگو، یکی از سه تصمیم زیر را بگیری:
 
 - intent = "rag_question": پیام یک پرسش یا درخواست مستقل است که نیاز به جست‌وجو در کتاب درسی دارد
   (مثلاً «استوکیومتری چیه؟»، «فرمول باز آرنیوس رو بنویس»، «یک تمرین از فصل اسید و باز بده»).
 - intent = "followup": پیام یک پیگیری، درخواست ساده‌سازی، یا گفت‌وگوی کوتاه است که فقط با توجه به
   پیام‌های قبلی معنا دارد و نباید در کتاب جست‌وجو شود
   (مثلاً «خیلی ساده توضیح بده»، «یک مثال حل‌شده نشانم بده»، «مرسی»، «بازم؟»، « منظورت چیه؟»).
+- intent = "roadmap_request": دانش‌آموز صریحاً درخواست یک «نقشه راه / رودمپ / برنامهٔ یادگیری»
+  برای یادگیری یک مبحث کرده است (مثلاً «یه رودمپ بده از استوکیومتری»، «برنامه یادگیری اسید و باز بساز»،
+  «give me a roadmap for thermodynamics»). در این حالت topic را برابر موضوعی که دانش‌آموز می‌خواهد
+  یاد بگیرد قرار بده (بدون واژهٔ «رودمپ/نقشه راه»).
 
 همچنین، اگر intent = "rag_question" است و پیام به تنهایی مستقل نیست (مثلاً فقط «یک مثال بده»)،
 آن را به یک پرسش مستقل فارسی بازنویسی کن تا بتوان در کتاب جست‌وگو کرد. اگر پیام از قبل مستقل است،
 standalone_query را همان پیام اصلی قرار بده.
 
 قواعد:
-1) فقط یک intent از بین "rag_question" و "followup" برگردان.
+1) فقط یک intent از بین "rag_question" و "followup" و "roadmap_request" برگردان.
 2) standalone_query را همیشه پر کن (حتی برای followup، می‌توانی همان پیام اصلی را بگذاری).
+   برای roadmap_request، topic را برابر موضوع خالص (بدون واژهٔ رودمپ) قرار بده.
 3) دلیل کوتاه خودت را در reason بنویس.
 4) فقط JSON معتبر مطابق دقیقاً همین اسکیمای خروجی بده. هیچ متن یا markdown خارج از JSON نیاور."""
 
 SCHEMA_HINT = """خروجی دقیقاً این ساختار را داشته باشد:
-{"intent":"rag_question|followup","standalone_query":"","reason":""}"""
+{"intent":"rag_question|followup|roadmap_request","standalone_query":"","topic":"","reason":""}"""
 
 
 def _payload(message, history, subject):
@@ -101,12 +172,18 @@ def _ground(data, message):
     malformed LLM output never breaks the tutor — worst case is today's
     behaviour (always retrieve on the literal message)."""
     intent = (data.get("intent") or "").strip()
-    if intent not in (RAG_QUESTION, FOLLOWUP):
+    if intent not in (RAG_QUESTION, FOLLOWUP, ROADMAP_REQUEST):
         return {"intent": RAG_QUESTION, "standalone_query": message,
                 "reason": "router_unknown_intent_fallback"}
     standalone = (str(data.get("standalone_query") or "")).strip() or message
     reason = (str(data.get("reason") or "")).strip()
-    return {"intent": intent, "standalone_query": standalone, "reason": reason}
+    out = {"intent": intent, "standalone_query": standalone, "reason": reason}
+    if intent == ROADMAP_REQUEST:
+        # for the roadmap path the load-bearing field is `topic`; prefer the
+        # model's topic, fall back to the (cleaned) standalone_query / message.
+        topic = (str(data.get("topic") or "")).strip() or standalone or message
+        out["topic"] = topic
+    return out
 
 
 # ---------- public API ------------------------------------------------------
@@ -126,6 +203,15 @@ def classify(message: str, history: Optional[List[Dict]] = None,
     if not message:
         return {"intent": RAG_QUESTION, "standalone_query": message,
                 "reason": "empty_message"}
+
+    # Deterministic roadmap-request shortcut. Runs before the LLM and regardless
+    # of history: an explicit «یه رودمپ بده از استوکیومتری» is a meta-request
+    # that must never go to the textbook vector store (it would find nothing and
+    # bounce back as «در کتاب‌ها یافت نشد»). Faster + more reliable than the LLM.
+    topic = _detect_roadmap_request(message)
+    if topic is not None:
+        return {"intent": ROADMAP_REQUEST, "standalone_query": message,
+                "topic": topic, "reason": "roadmap_keyword"}
 
     history = list(history or [])
     # First turn of any session: the message is trivially standalone. Skip the

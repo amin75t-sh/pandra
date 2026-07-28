@@ -101,20 +101,30 @@ class TutorService:
                  "content": m.text} for m in rows]
 
     def post_message(self, user: User, session_id: str,
-                     text: str) -> Tuple[ChatMessage, ChatMessage]:
-        """Classify the message's intent (follow-up vs standalone question),
-        then route to a direct reply or the RAG-grounded path. Generates the
-        reply FIRST, then persists both messages atomically. On a provider
-        failure nothing is stored, which keeps the frontend's optimistic-bubble
-        rollback correct."""
+                     text: str, background_tasks=None) -> Tuple[ChatMessage, ChatMessage]:
+        """Classify the message's intent (follow-up vs standalone question vs
+        roadmap request), then route accordingly. Generates the reply FIRST,
+        then persists both messages atomically. On a provider failure nothing is
+        stored, which keeps the frontend's optimistic-bubble rollback correct.
+
+        For an explicit roadmap request the AI message is persisted with
+        roadmap_suggestion_status='accepted' (the user asked, so skip the
+        accept step) and the background build is scheduled via `background_tasks`
+        (the FastAPI BackgroundTasks handle)."""
         s = self._owned_session(user, session_id)
         clean = text.strip()
         history = self._history_for(session_id)
         decision = classify_intent(clean, history=history, subject=s.subject)
-        if decision["intent"] == "followup":
+        intent = decision["intent"]
+        if intent == "followup":
             # follow-up / chitchat -> answer directly from history, no retrieval
             # (so bare «خیلی ساده توضیح بده» never hits the «not found» fallback).
             result = self.rag.direct_reply(s.subject, clean, history=history)
+        elif intent == "roadmap_request":
+            # explicit roadmap request -> acknowledge + schedule background build.
+            # Never sent to the vector store (would find nothing -> «not found»).
+            topic = decision.get("topic") or clean
+            result = self.rag.roadmap_reply(s.subject, topic)
         else:
             # standalone question -> RAG on the router's standalone rewrite when
             # available (turns «یک مثال بده» into «یک مثال از استوکیومتری بده»).
@@ -122,28 +132,44 @@ class TutorService:
             # may raise RateLimitError / URLError -> mapped by the route
             result = self.rag.generate_reply(s.subject, query, history=history)
         suggestion = self._suggestion_from(result, s.subject)
+        # roadmap_request: the user explicitly asked, so jump straight to the
+        # 'accepted' state (the frontend polls accepted -> created automatically).
+        suggestion_status = None
+        if suggestion:
+            suggestion_status = "accepted" if intent == "roadmap_request" else "pending"
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=result["text"],
             grounding_status=result.get("grounding_status"),
             roadmap_suggestion=suggestion,
-            roadmap_suggestion_status=("pending" if suggestion else None))
+            roadmap_suggestion_status=suggestion_status)
+        # schedule the background build only for an explicit roadmap request
+        if intent == "roadmap_request" and suggestion and background_tasks is not None:
+            self._schedule_roadmap_build(background_tasks, ai_row.id, user.id,
+                                         suggestion["title"], s.subject)
         return self._msg_out(user_row), self._msg_out(ai_row)
 
-    def post_message_stream(self, user: User, session_id: str, text: str):
+    def post_message_stream(self, user: User, session_id: str, text: str,
+                            background_tasks=None):
         """Generator of semantic events (status/token/done). Streams the answer,
         then persists BOTH messages atomically once the stream completes —
         nothing is persisted if the provider fails mid-stream (the delta loop
         raises before the add_message calls run). Branches on intent exactly
-        like post_message: follow-up -> direct stream; standalone -> RAG stream."""
+        like post_message. For a roadmap request the background build is
+        scheduled after the ack is fully streamed."""
         s = self._owned_session(user, session_id)
         clean = text.strip()
         history = self._history_for(session_id)
         decision = classify_intent(clean, history=history, subject=s.subject)
-        if decision["intent"] == "followup":
+        intent = decision["intent"]
+        if intent == "followup":
             yield {"event": "status", "phase": "thinking"}
             meta, deltas = self.rag.direct_reply_stream(s.subject, clean, history=history)
+        elif intent == "roadmap_request":
+            yield {"event": "status", "phase": "planning"}
+            topic = decision.get("topic") or clean
+            meta, deltas = self.rag.roadmap_reply_stream(s.subject, topic)
         else:
             yield {"event": "status", "phase": "searching"}
             query = decision.get("standalone_query") or clean
@@ -154,16 +180,40 @@ class TutorService:
             yield {"event": "token", "delta": d}
         full = "".join(acc)
         suggestion = self._suggestion_from(meta, s.subject)
+        suggestion_status = None
+        if suggestion:
+            suggestion_status = "accepted" if intent == "roadmap_request" else "pending"
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=full,
             grounding_status=meta.get("grounding_status"),
             roadmap_suggestion=suggestion,
-            roadmap_suggestion_status=("pending" if suggestion else None))
+            roadmap_suggestion_status=suggestion_status)
+        if intent == "roadmap_request" and suggestion and background_tasks is not None:
+            self._schedule_roadmap_build(background_tasks, ai_row.id, user.id,
+                                         suggestion["title"], s.subject)
         yield {"event": "done",
                "user": self._msg_out(user_row).model_dump(),
                "ai": self._msg_out(ai_row).model_dump()}
+
+    @staticmethod
+    def _schedule_roadmap_build(background_tasks, message_id, user_id, title, subject):
+        """Schedule the (slow) two-phase roadmap build as a background task —
+        reusing RoadmapSuggestionService._build_roadmap, the same path the
+        accept-button uses. The build opens its own DB session, persists the
+        roadmap, links it to the message, and emits a Notification when ready;
+        the frontend polls the message's suggestion status (accepted -> created)
+        and surfaces the «مشاهده» link.
+
+        `repo=None` is safe: _build_roadmap + _finalize_failure both open their
+        own SessionLocal() and never touch the injected repo (the module itself
+        constructs RoadmapSuggestionService(repo=None) as its singleton)."""
+        from backend.app.services.roadmap_suggestion_service import (
+            RoadmapSuggestionService)
+        build_svc = RoadmapSuggestionService(repo=None)
+        background_tasks.add_task(
+            build_svc._build_roadmap, message_id, user_id, title, subject)
 
     @staticmethod
     def _suggestion_from(result: dict, subject: str):
