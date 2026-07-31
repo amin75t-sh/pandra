@@ -146,18 +146,33 @@ class RoadmapRagContextService:
             mode = "strict_pinned"
 
         # In strict mode the planner's book/grade/chapter guess can be wrong or the
-        # concept may simply live in another book. If the strict pass is empty/weak,
-        # broaden to the whole SUBJECT (concept-wide) and keep the stronger result.
-        # (Skipped for an explicit pin -- we trust the pinned chapter's own chunks.)
-        if narrowing and not pinned:
+        # concept may simply live in another book. So (unless this is an explicit
+        # chapter pin) we ALSO probe the whole SUBJECT and keep the wider result when
+        # it covers the concept better.
+        #
+        # Why probe even when the strict pass looks healthy by score: the pinned book
+        # can return several chunks that merely PASS the threshold yet only
+        # tangentially touch the concept -- a prerequisite that actually lives in
+        # another grade's book. That was the جرم مولی/جرم اتمی bug: a grade-11 شیمی۲
+        # roadmap pinned شیمی۲, whose mole-adjacent chunks scored >= 0.5, so the real
+        # grade-10 شیمی۱ content was never retrieved. A score-only "top < 0.5" gate
+        # can't see that; comparing against the subject-wide best can.
+        if narrowing and not pinned and subject_where != strict_where:
+            strict_above = [s for _, s in scored if s >= threshold]
             top_f = scored[0][1] if scored else 0.0
-            if top_f < 0.5 and subject_where != strict_where:
-                broadened = ranked_for(subject_where)
-                top_u = broadened[0][1] if broadened else 0.0
-                if top_u > top_f:
-                    scored = broadened
-                    mode = "concept_wide"
-                    filters = {**filters, "_filter_relaxed": True}
+            broadened = ranked_for(subject_where)
+            top_u = broadened[0][1] if broadened else 0.0
+            # Flip to the wider result when EITHER the strict pass was too weak to
+            # teach from (mediocre best hit or too few above-threshold chunks) and
+            # the wider pass is at least as good, OR the wider pass covers the
+            # concept clearly better. The margin guards a healthy in-book pin from
+            # leaking into other books on a near-tie.
+            strict_weak = top_f < 0.5 or len(strict_above) < min_k
+            broaden_margin = 0.08
+            if (strict_weak and top_u > top_f) or top_u >= top_f + broaden_margin:
+                scored = broadened
+                mode = "concept_wide"
+                filters = {**filters, "_filter_relaxed": True}
 
         # ---- DYNAMIC-K selection: keep all chunks above the relevance threshold,
         # bounded by [min_k, cap]. So 15 strong chunks -> 15 kept; 1 strong -> at

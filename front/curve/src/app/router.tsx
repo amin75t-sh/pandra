@@ -14,6 +14,7 @@ import { FocusPage } from '../pages/Focus/FocusPage'
 import { ProfilePage } from '../pages/Profile/ProfilePage'
 import { QuizPage } from '../pages/Quiz/QuizPage'
 import { ResultPage } from '../pages/Result/ResultPage'
+import { ProgressPage } from '../pages/Progress/ProgressPage'
 import { NotificationsPage } from '../pages/Notifications/NotificationsPage'
 
 /**
@@ -54,7 +55,10 @@ export const router = createBrowserRouter([
   },
   {
     element: <AppLayout nav="profile" />,
-    children: [{ path: '/app/profile', element: <ProfilePage /> }],
+    children: [
+      { path: '/app/profile', element: <ProfilePage /> },
+      { path: '/app/progress', element: <ProgressPage /> },
+    ],
   },
   // Quiz uses the subtle nav variant (no highlighted tab).
   {

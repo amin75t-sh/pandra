@@ -12,8 +12,10 @@ from typing import List, Dict, Optional
 
 from ai.config.paths import OUTPUT_DIR
 
-# anchor the chroma dir to ai/output so it resolves regardless of cwd
-PERSIST_DIR = os.path.join(OUTPUT_DIR, "chroma_db")
+# Where the Chroma store lives. Prefer an explicit CHROMA_PERSIST_DIR (set by
+# docker-compose so the container never depends on __file__ resolution or the
+# cwd); otherwise anchor to ai/output relative to this package.
+PERSIST_DIR = os.environ.get("CHROMA_PERSIST_DIR") or os.path.join(OUTPUT_DIR, "chroma_db")
 # grade-agnostic collection: holds all chemistry books (was "shimi3", single-book)
 COLLECTION = "chemistry_books"
 

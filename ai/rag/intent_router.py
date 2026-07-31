@@ -31,6 +31,7 @@ Usage:
         --history '[{"role":"user","content":"استوکیومتری چیه؟"}, \
                     {"role":"assistant","content":"استوکیومتری = ..."}]' --subject شیمی
 """
+import os
 import re
 import json
 import sys
@@ -45,6 +46,16 @@ log = get_logger("ai.rag.intent_router")
 RAG_QUESTION = "rag_question"      # substantive question -> retrieve from corpus
 FOLLOWUP = "followup"              # follow-up / chitchat / meta -> direct reply, no RAG
 ROADMAP_REQUEST = "roadmap_request"  # explicit "give me a roadmap about X" -> planner
+OFF_SUBJECT = "off_subject"        # a real school question, but for ANOTHER subject
+UNRELATED = "unrelated"            # not a high-school textbook question at all
+
+# Topic guard (off_subject / unrelated). On by default; TUTOR_TOPIC_GUARD=0 turns
+# it off, restoring the original behaviour: the first turn skips the LLM and the
+# two guard verdicts collapse back to rag_question (so the vector store's «not
+# found in books» stays the only backstop). The guard must run on the FIRST turn
+# too — a wrong-subject or off-topic message usually opens the chat — so with it
+# enabled the no-history fast-path yields to one classification round-trip.
+_GUARD_ENABLED = os.environ.get("TUTOR_TOPIC_GUARD", "1") != "0"
 
 
 # Deterministic roadmap-request detector. Run BEFORE the LLM: an explicit
@@ -121,32 +132,36 @@ def _extract_json(s: str) -> dict:
 
 
 # ---------- LLM prompt ------------------------------------------------------
-SYS = """تو «مسیریاب نیت» یک دستیار آموزشی فارسی هستی.
-وظیفه‌ات این است که برای پیام جدیدِ دانش‌آموز، با توجه به تاریخچهٔ گفت‌وگو، یکی از سه تصمیم زیر را بگیری:
+SYS = """تو «مسیریاب و نگهبانِ نیت» یک دستیار آموزشی فارسی برای دبیرستان هستی.
+گفتگو به یک «درسِ انتخاب‌شده» محدود است که در ورودی با کلید subject می‌آید.
+درس‌های سامانه: شیمی، فیزیک، ریاضی، عربی، زیست‌شناسی، فارسی.
+برای پیام جدیدِ دانش‌آموز، با توجه به تاریخچهٔ گفت‌وگو و درسِ انتخاب‌شده، دقیقاً یکی از تصمیم‌های زیر را بگیر:
 
-- intent = "rag_question": پیام یک پرسش یا درخواست مستقل است که نیاز به جست‌وجو در کتاب درسی دارد
-  (مثلاً «استوکیومتری چیه؟»، «فرمول باز آرنیوس رو بنویس»، «یک تمرین از فصل اسید و باز بده»).
-- intent = "followup": پیام یک پیگیری، درخواست ساده‌سازی، یا گفت‌وگوی کوتاه است که فقط با توجه به
-  پیام‌های قبلی معنا دارد و نباید در کتاب جست‌وجو شود
-  (مثلاً «خیلی ساده توضیح بده»، «یک مثال حل‌شده نشانم بده»، «مرسی»، «بازم؟»، « منظورت چیه؟»).
-- intent = "roadmap_request": دانش‌آموز صریحاً درخواست یک «نقشه راه / رودمپ / برنامهٔ یادگیری»
-  برای یادگیری یک مبحث کرده است (مثلاً «یه رودمپ بده از استوکیومتری»، «برنامه یادگیری اسید و باز بساز»،
-  «give me a roadmap for thermodynamics»). در این حالت topic را برابر موضوعی که دانش‌آموز می‌خواهد
-  یاد بگیرد قرار بده (بدون واژهٔ «رودمپ/نقشه راه»).
+- intent = "rag_question": پیام یک پرسش/درخواستِ درسیِ مستقل و مربوط به «همان درسِ انتخاب‌شده» است که باید در کتاب درسی جست‌وجو شود
+  (مثلاً وقتی درس «شیمی» است: «استوکیومتری چیه؟»، «فرمول آرنیوس رو بنویس»، «یک تمرین از فصل اسید و باز بده»).
+- intent = "followup": پیام یک پیگیری، ساده‌سازی، یا گفت‌وگوی کوتاه است که فقط با پیام‌های قبلی معنا دارد
+  (مثلاً «خیلی ساده توضیح بده»، «یک مثال حل‌شده نشانم بده»، «مرسی»، «بازم؟»، «منظورت چیه؟»). این‌ها هرگز «نامرتبط» نیستند.
+- intent = "roadmap_request": درخواست صریحِ یک «نقشه راه / رودمپ / برنامهٔ یادگیری» برای یک مبحث.
+  در این حالت topic را برابر موضوعِ خالص (بدون واژهٔ رودمپ/نقشه راه) قرار بده.
+- intent = "off_subject": پیام یک پرسشِ درسیِ واقعی است، اما به‌روشنی به «درسِ دیگری» (نه درسِ انتخاب‌شده) تعلق دارد
+  (مثلاً درسِ انتخاب‌شده «شیمی» است ولی دانش‌آموز دربارهٔ «قوانین نیوتن» یا «انتگرال» می‌پرسد).
+  در این حالت detected_subject را برابر نام آن درسِ دیگر از فهرست بالا قرار بده.
+- intent = "unrelated": پیام اصلاً یک پرسشِ درسیِ دبیرستان نیست
+  (مثلاً «برام کد پایتون بنویس»، «یک جوک بگو»، «امروز چندشنبه است؟»، درخواست‌های شخصی یا خارج از درس).
 
-همچنین، اگر intent = "rag_question" است و پیام به تنهایی مستقل نیست (مثلاً فقط «یک مثال بده»)،
-آن را به یک پرسش مستقل فارسی بازنویسی کن تا بتوان در کتاب جست‌وگو کرد. اگر پیام از قبل مستقل است،
-standalone_query را همان پیام اصلی قرار بده.
+همچنین، اگر intent = "rag_question" است و پیام به‌تنهایی مستقل نیست (مثلاً فقط «یک مثال بده»)،
+آن را به یک پرسشِ مستقلِ فارسی بازنویسی کن؛ اگر از قبل مستقل است، standalone_query را همان پیام قرار بده.
 
 قواعد:
-1) فقط یک intent از بین "rag_question" و "followup" و "roadmap_request" برگردان.
-2) standalone_query را همیشه پر کن (حتی برای followup، می‌توانی همان پیام اصلی را بگذاری).
-   برای roadmap_request، topic را برابر موضوع خالص (بدون واژهٔ رودمپ) قرار بده.
-3) دلیل کوتاه خودت را در reason بنویس.
-4) فقط JSON معتبر مطابق دقیقاً همین اسکیمای خروجی بده. هیچ متن یا markdown خارج از JSON نیاور."""
+1) فقط یک intent از بین "rag_question"، "followup"، "roadmap_request"، "off_subject"، "unrelated" برگردان.
+2) اگر مبحث می‌تواند بخشی از درسِ انتخاب‌شده باشد، rag_question بده و به off_subject نرو؛ تصمیمِ نبودِ محتوا با جست‌وجو گرفته می‌شود، نه اینجا.
+3) followupها را هرگز unrelated نکن.
+4) standalone_query را همیشه پر کن. برای roadmap_request، topic را پر کن. برای off_subject، detected_subject را پر کن.
+5) دلیل کوتاه را در reason بنویس.
+6) فقط JSON معتبر مطابق دقیقاً همین اسکیمای خروجی بده. هیچ متن یا markdown خارج از JSON نیاور."""
 
 SCHEMA_HINT = """خروجی دقیقاً این ساختار را داشته باشد:
-{"intent":"rag_question|followup|roadmap_request","standalone_query":"","topic":"","reason":""}"""
+{"intent":"rag_question|followup|roadmap_request|off_subject|unrelated","standalone_query":"","topic":"","detected_subject":"","reason":""}"""
 
 
 def _payload(message, history, subject):
@@ -172,9 +187,14 @@ def _ground(data, message):
     malformed LLM output never breaks the tutor — worst case is today's
     behaviour (always retrieve on the literal message)."""
     intent = (data.get("intent") or "").strip()
-    if intent not in (RAG_QUESTION, FOLLOWUP, ROADMAP_REQUEST):
+    if intent not in (RAG_QUESTION, FOLLOWUP, ROADMAP_REQUEST, OFF_SUBJECT, UNRELATED):
         return {"intent": RAG_QUESTION, "standalone_query": message,
                 "reason": "router_unknown_intent_fallback"}
+    # Guard disabled -> the two guard verdicts collapse to a normal question, so
+    # retrieval's «not found in books» stays the only backstop (legacy behaviour).
+    if intent in (OFF_SUBJECT, UNRELATED) and not _GUARD_ENABLED:
+        return {"intent": RAG_QUESTION, "standalone_query": message,
+                "reason": "guard_disabled"}
     standalone = (str(data.get("standalone_query") or "")).strip() or message
     reason = (str(data.get("reason") or "")).strip()
     out = {"intent": intent, "standalone_query": standalone, "reason": reason}
@@ -183,6 +203,9 @@ def _ground(data, message):
         # model's topic, fall back to the (cleaned) standalone_query / message.
         topic = (str(data.get("topic") or "")).strip() or standalone or message
         out["topic"] = topic
+    elif intent == OFF_SUBJECT:
+        # the guard message names the subject the question actually belongs to.
+        out["detected_subject"] = (str(data.get("detected_subject") or "")).strip()
     return out
 
 
@@ -214,9 +237,11 @@ def classify(message: str, history: Optional[List[Dict]] = None,
                 "topic": topic, "reason": "roadmap_keyword"}
 
     history = list(history or [])
-    # First turn of any session: the message is trivially standalone. Skip the
-    # LLM call entirely (keeps the common path free of the router round-trip).
-    if not history:
+    # First turn of any session: the message is trivially standalone, so with the
+    # guard OFF we skip the LLM entirely (keeps the common path round-trip free).
+    # With the guard ON we still classify — a wrong-subject / off-topic message
+    # usually IS the first turn, so it must be caught here.
+    if not history and not _GUARD_ENABLED:
         return {"intent": RAG_QUESTION, "standalone_query": message,
                 "reason": "no_history"}
 

@@ -60,6 +60,7 @@ def init_db() -> None:
     import backend.app.models.auth      # noqa: F401  users / otp codes / auth tokens
     import backend.app.models.tutor     # noqa: F401  tutor sessions / messages
     import backend.app.models.notification  # noqa: F401  notifications
+    import backend.app.models.progress  # noqa: F401  user_progress / xp_events / badges
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
 

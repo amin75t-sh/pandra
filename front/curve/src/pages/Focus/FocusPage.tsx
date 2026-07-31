@@ -11,8 +11,9 @@ import { focusSession } from '../../shared/data/mockData'
 
 /**
  * Focus timer — a working 25:00 countdown. State machine: running → paused,
- * stop resets to the start length and toasts. The conic ring reflects the
- * fraction elapsed (fixed at 85% in the design; here it tracks real time).
+ * stop resets to the start length and toasts. The conic ring shows the fraction
+ * of time still remaining, so the teal arc drains as the session runs down; when
+ * it reaches zero the session ends on its own.
  */
 export function FocusPage() {
   const nav = useNavigate()
@@ -24,12 +25,28 @@ export function FocusPage() {
   useEffect(() => {
     if (!running) return
     intervalRef.current = window.setInterval(() => {
-      setSeconds((s) => (s > 0 ? s - 1 : 0))
+      setSeconds((s) => Math.max(0, s - 1))
     }, 1000)
     return () => window.clearInterval(intervalRef.current)
   }, [running])
 
+  // Auto-finish when the countdown hits zero.
+  useEffect(() => {
+    if (seconds === 0 && running) {
+      setRunning(false)
+      toast.show('جلسه تمرکز کامل شد 🎉')
+    }
+  }, [seconds, running, toast])
+
+  const done = seconds === 0
+
   function toggle() {
+    // After a completed session, the play control restarts a fresh one.
+    if (done) {
+      setSeconds(focusSession.startSeconds)
+      setRunning(true)
+      return
+    }
     setRunning((r) => !r)
   }
 
@@ -40,12 +57,8 @@ export function FocusPage() {
     toast.show('جلسه تمرکز پایان یافت')
   }
 
-  const elapsedPct = Math.round(
-    ((focusSession.startSeconds - seconds) / focusSession.startSeconds) * 100,
-  )
-  // Render the conic ring at ~85% to match the design's static look, then
-  // reflect real progress once the session advances past that point.
-  const ringPct = Math.max(85, 100 - elapsedPct)
+  // Teal arc = share of the session still left (100% at start → 0% at the end).
+  const ringPct = Math.max(0, Math.min(100, (seconds / focusSession.startSeconds) * 100))
 
   return (
     <Box
@@ -89,7 +102,9 @@ export function FocusPage() {
           <Typography component="strong" dir="ltr" sx={{ display: 'block', fontSize: 44, lineHeight: 1, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums' }}>
             {mmss(seconds)}
           </Typography>
-          <Typography sx={{ display: 'block', mt: '10px', color: tokens.muted, fontSize: 13 }}>تمرکز کن</Typography>
+          <Typography sx={{ display: 'block', mt: '10px', color: done ? tokens.teal : tokens.muted, fontSize: 13, fontWeight: done ? 800 : 400 }}>
+            {done ? 'کامل شد' : running ? 'تمرکز کن' : 'مکث'}
+          </Typography>
         </Box>
       </Box>
 
@@ -98,7 +113,7 @@ export function FocusPage() {
           startIcon={<AppIcon name={running ? 'pause' : 'play'} sx={{ '& svg': { width: 19, height: 19 } }} />}
           onClick={toggle}
         >
-          {running ? 'توقف' : 'ادامه'}
+          {done ? 'شروع دوباره' : running ? 'توقف' : 'ادامه'}
         </SecondaryButton>
         <DangerButton
           startIcon={<AppIcon name="stop" sx={{ '& svg': { width: 19, height: 19 } }} />}

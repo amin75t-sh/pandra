@@ -12,7 +12,8 @@ import inspect
 import pytest
 
 import ai.rag.intent_router as IR
-from ai.rag.intent_router import classify, RAG_QUESTION, FOLLOWUP
+from ai.rag.intent_router import (
+    classify, RAG_QUESTION, FOLLOWUP, OFF_SUBJECT, UNRELATED)
 from ai.rag.retrieve import _answer_msgs, _direct_msgs
 
 
@@ -24,19 +25,38 @@ def _fake_chat(payload_obj):
     return _f
 
 
-# ---- deterministic: no history -> rag_question, no LLM call -----------------
-def test_no_history_is_rag_question_without_llm(monkeypatch):
-    """First turn of a session is trivially standalone -> no router call."""
+# ---- first turn: guard classifies it (guard ON, the default) ----------------
+def test_no_history_classifies_via_guard_llm(monkeypatch):
+    """With the topic guard ON, even the first turn is classified so a
+    wrong-subject / off-topic opener can be caught. A plain in-subject question
+    still resolves to rag_question with the message as its standalone query."""
+    called = {"n": 0}
+
+    def _chat(*a, **k):
+        called["n"] += 1
+        return json.dumps({"intent": "rag_question",
+                           "standalone_query": "استوکیومتری چیه؟"}, ensure_ascii=False)
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", True)
+    monkeypatch.setattr(IR, "chat", _chat)
+
+    r = classify("استوکیومتری چیه؟", history=[], subject="شیمی")
+    assert r["intent"] == RAG_QUESTION
+    assert r["standalone_query"] == "استوکیومتری چیه؟"
+    assert called["n"] >= 1    # the guard DID classify the first turn
+
+
+def test_guard_disabled_no_history_skips_llm(monkeypatch):
+    """Kill-switch: TUTOR_TOPIC_GUARD=0 restores the round-trip-free first turn."""
     called = {"n": 0}
 
     def _should_not_be_called(*a, **k):
         called["n"] += 1
         return "[]"
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", False)
     monkeypatch.setattr(IR, "chat", _should_not_be_called)
 
     r = classify("استوکیومتری چیه؟", history=[], subject="شیمی")
     assert r["intent"] == RAG_QUESTION
-    assert r["standalone_query"] == "استوکیومتری چیه؟"
     assert r["reason"] == "no_history"
     assert called["n"] == 0    # the LLM was NOT called
 
@@ -106,6 +126,38 @@ def test_empty_standalone_query_uses_original(monkeypatch):
         {"intent": "rag_question", "standalone_query": ""}))
     r = classify("فرمول آب", history=[{"role": "user", "content": "x"}])
     assert r["standalone_query"] == "فرمول آب"
+
+
+# ---- topic guard: off-subject / unrelated ----------------------------------
+def test_off_subject_detected_with_subject(monkeypatch):
+    """A physics question inside a شیمی chat -> off_subject, carrying the subject
+    it actually belongs to so the guard message can name it."""
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", True)
+    monkeypatch.setattr(IR, "chat", _fake_chat(
+        {"intent": "off_subject", "detected_subject": "فیزیک",
+         "reason": "پرسش دربارهٔ قوانین نیوتن است"}))
+    r = classify("قوانین نیوتن را توضیح بده", history=[], subject="شیمی")
+    assert r["intent"] == OFF_SUBJECT
+    assert r["detected_subject"] == "فیزیک"
+
+
+def test_unrelated_detected(monkeypatch):
+    """«برام کد پایتون بنویس» is not a textbook question at all -> unrelated."""
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", True)
+    monkeypatch.setattr(IR, "chat", _fake_chat(
+        {"intent": "unrelated", "reason": "درخواست کدنویسی"}))
+    r = classify("برام کد پایتون بنویس", history=[], subject="شیمی")
+    assert r["intent"] == UNRELATED
+
+
+def test_guard_disabled_collapses_verdicts_to_rag(monkeypatch):
+    """With the guard OFF, an off_subject/unrelated verdict from the model must
+    collapse to rag_question so retrieval's «not found» stays the only backstop."""
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", False)
+    monkeypatch.setattr(IR, "chat", _fake_chat({"intent": "unrelated"}))
+    r = classify("برام کد بنویس", history=[{"role": "user", "content": "x"}])
+    assert r["intent"] == RAG_QUESTION
+    assert r["reason"] == "guard_disabled"
 
 
 # ---- _answer_msgs splices history in the right place -----------------------
@@ -227,6 +279,50 @@ def test_service_threads_history_into_generate_reply(monkeypatch):
     assert all(m["role"] in ("user", "assistant") for m in last_history)
     # the original message was used as the retrieval query (standalone_query=msg)
     assert captured["text"] == "فرمول آب چیست؟"
+
+
+def test_service_guards_off_subject_without_retrieval(monkeypatch):
+    """An off_subject verdict must produce the guard redirect (naming the real
+    subject) and NEVER call generate_reply — no textbook retrieval happens."""
+    import backend.app.services.tutor_service as TS
+    calls = {"generate": 0, "direct": 0}
+    monkeypatch.setattr(TutorRagService, "generate_reply",
+                        lambda *a, **k: calls.__setitem__("generate", calls["generate"] + 1) or {})
+    monkeypatch.setattr(TutorRagService, "direct_reply",
+                        lambda *a, **k: calls.__setitem__("direct", calls["direct"] + 1) or {})
+    monkeypatch.setattr(TS, "classify_intent",
+                        lambda *a, **k: {"intent": "off_subject",
+                                         "detected_subject": "فیزیک", "reason": "t"})
+
+    h = _auth(_login(phone="09990000010"))
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"},
+                      headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "قوانین نیوتن را توضیح بده"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert calls["generate"] == 0 and calls["direct"] == 0
+    body = r.json()["ai"]
+    assert "فیزیک" in body["text"] and "شیمی" in body["text"]
+
+
+def test_service_guards_unrelated_message(monkeypatch):
+    """An unrelated verdict (e.g. a code request) must produce the «not a
+    textbook question» reply and skip retrieval entirely."""
+    import backend.app.services.tutor_service as TS
+    calls = {"generate": 0}
+    monkeypatch.setattr(TutorRagService, "generate_reply",
+                        lambda *a, **k: calls.__setitem__("generate", calls["generate"] + 1) or {})
+    monkeypatch.setattr(TS, "classify_intent",
+                        lambda *a, **k: {"intent": "unrelated", "reason": "t"})
+
+    h = _auth(_login(phone="09990000011"))
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"},
+                      headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "برام کد پایتون بنویس"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert calls["generate"] == 0
+    assert "مربوط نیست" in r.json()["ai"]["text"]
 
 
 def test_history_capped_to_max_turns(monkeypatch):

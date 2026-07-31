@@ -10,7 +10,10 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
-from backend.app.api.routes.auth import get_optional_user
+from backend.app.api.routes.auth import get_optional_user, get_current_user
+from backend.app.services.learning_reward_service import LearningRewardService
+from backend.app.schemas.progress import (
+    QuizAnswerRequest, QuizAnswerResponse, LessonCompleteResponse)
 from backend.app.errors import (APIError, not_found, llm_error, retriever_error,
                                  bad_request, rate_limited)
 from ai.rag.clients import RateLimitError
@@ -424,6 +427,21 @@ def get_item_quiz(roadmap_id: str, node_id: str, db: Session = Depends(get_db)):
     if not quiz:
         raise not_found("QUIZ_NOT_FOUND", "No quiz generated for this item yet.")
     return _quiz_resp(quiz)
+
+# ---- 5c. learning events that earn XP (server-evaluated, auth required) -----
+# The backend grades the answer against the stored correct_index and awards XP
+# itself — the client's claim of correctness is never trusted (spec §7/§12).
+@router.post("/{roadmap_id}/items/{node_id}/quiz/answer", response_model=QuizAnswerResponse)
+def answer_quiz_question(roadmap_id: str, node_id: str, req: QuizAnswerRequest,
+                         db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return LearningRewardService(db).submit_quiz_answer(
+        user.id, roadmap_id, node_id, req.questionIndex, req.selectedIndex, req.attemptId)
+
+
+@router.post("/{roadmap_id}/items/{node_id}/complete", response_model=LessonCompleteResponse)
+def complete_lesson_node(roadmap_id: str, node_id: str,
+                         db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return LearningRewardService(db).complete_lesson(user.id, roadmap_id, node_id)
 
 # ---- 6. preview rag context (debug/admin) ----------------------------------
 @router.post("/{roadmap_id}/items/{node_id}/rag-context", response_model=RagContextResponse)

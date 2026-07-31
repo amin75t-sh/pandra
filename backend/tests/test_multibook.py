@@ -242,6 +242,53 @@ def test_pinned_chapter_trusted_despite_low_scores(monkeypatch):
     assert len(rc["chunks"]) >= 3                            # kept a teaching set
 
 
+def test_strict_tangential_passing_broadens_when_subject_clearly_better(monkeypatch):
+    """The pinned book returns several chunks that PASS the threshold and top >= 0.5,
+    but only tangentially touch the concept, while the real content lives in another
+    grade's book. We must still broaden -- a score-only 'top < 0.5' gate can't.
+
+    Regression for جرم مولی/جرم اتمی: a grade-11 شیمی۲ roadmap pinned شیمی۲, whose
+    mole-adjacent chunks scored >= 0.5, so the grade-10 شیمی۱ content was never found.
+    """
+    monkeypatch.setattr(rag_mod, "embed_texts", lambda texts, batch=32: [[0.0]] * len(texts))
+    def rk(query, docs):
+        # grade-10 REAL content reranks highest; grade-11 tangential chunks still
+        # pass the 0.30 threshold with a healthy-looking top ~0.6.
+        out = [{"index": i, "score": (0.92 if "REAL" in d else 0.6 - i * 0.01)}
+               for i, d in enumerate(docs)]
+        return sorted(out, key=lambda r: r["score"], reverse=True)
+    monkeypatch.setattr(rag_mod, "rerank", rk)
+    # book/grade pinned but NO chapter -> strict (not an explicit chapter pin)
+    chunks = [_make_chunk("t1", "شیمی ۲", "11", "3", "مول در واکنش تانژانتی یک"),
+              _make_chunk("t2", "شیمی ۲", "11", "3", "مول در واکنش تانژانتی دو"),
+              _make_chunk("t3", "شیمی ۲", "11", "3", "مول در واکنش تانژانتی سه"),
+              _make_chunk("r1", "شیمی ۱", "10", "1", "REAL جرم مولی و جرم اتمی")]
+    store = FakeStore(chunks)
+    svc = RoadmapRagContextService(store=store)
+    rc = svc.retrieve({"retrieval_query": "جرم مولی و جرم اتمی",
+                       "retrieval_queries": ["جرم مولی", "جرم اتمی"],
+                       "filters": {"subject": "شیمی", "book": "شیمی ۲", "grade": "11"}})
+    assert rc["filters_used"]["_mode"] == "concept_wide"
+    assert rc["filters_used"].get("_filter_relaxed") is True
+    assert "شیمی ۱" in {c["book"] for c in rc["chunks"]}     # real content surfaced
+
+
+def test_healthy_strict_pin_not_broadened_on_near_tie(fake_embed_rerank):
+    """A pinned book that covers the concept well must NOT leak into other books
+    just because the subject-wide pass returns a near-tie (guards the margin)."""
+    chunks = [_make_chunk("a1", "شیمی ۲", "11", "2", "محتوای دقیق کتاب فعلی"),
+              _make_chunk("a2", "شیمی ۲", "11", "2", "محتوای دقیق دیگر کتاب فعلی"),
+              _make_chunk("a3", "شیمی ۲", "11", "2", "محتوای دقیق سوم کتاب فعلی"),
+              _make_chunk("b1", "شیمی ۱", "10", "1", "محتوای پایه‌تر")]
+    store = FakeStore(chunks)
+    svc = RoadmapRagContextService(store=store)
+    rc = svc.retrieve({"retrieval_query": "اسید", "retrieval_queries": ["اسید"],
+                       "filters": {"subject": "شیمی", "book": "شیمی ۲", "grade": "11"}})
+    assert rc["filters_used"]["_mode"] == "strict"
+    assert rc["filters_used"].get("_filter_relaxed") is not True
+    assert {c["book"] for c in rc["chunks"]} == {"شیمی ۲"}
+
+
 # ===========================================================================
 # F. Lesson grounding — cross-book sources cite only retrieved chunks
 # ===========================================================================

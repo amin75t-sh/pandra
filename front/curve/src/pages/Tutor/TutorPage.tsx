@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { IconButton } from '../../shared/components/IconButton'
 import { RobotAvatar } from '../../shared/components/RobotAvatar'
+import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
 import { SubjectTabs } from './components/SubjectTabs'
@@ -213,6 +214,8 @@ export function TutorPage() {
             </Box>
             برای شروع، یک درس را از بالا انتخاب کن.
           </Box>
+        ) : loadingSession ? (
+          <GeneratingLoader title="در حال باز کردن گفتگو" subtitle="گفتگوی این درس را آماده می‌کنم…" lines={2} />
         ) : (
           <>
             {messages.map((m, i) => (

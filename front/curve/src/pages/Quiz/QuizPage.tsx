@@ -4,11 +4,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { IconButton } from '../../shared/components/IconButton'
 import { PrimaryButton } from '../../shared/components/Buttons'
+import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
 import { toFa } from '../../utils/faDigits'
 import { generateNodeQuiz } from '../../shared/api/quizApi'
 import type { Quiz } from '../../shared/api/quizApi'
+import { answerQuizQuestion } from '../../shared/api/progressApi'
+import { useUserProgress } from '../../shared/context/ProgressProvider'
 import { ApiError } from '../../shared/api/client'
 
 type Phase = 'loading' | 'ready' | 'error' | 'prompt' | 'empty'
@@ -24,6 +27,7 @@ const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F']
 export function QuizPage() {
   const nav = useNavigate()
   const toast = useToast()
+  const { applyAward } = useUserProgress()
   const [params] = useSearchParams()
   const roadmapId = params.get('roadmap')
   const nodeId = params.get('node')
@@ -64,7 +68,7 @@ export function QuizPage() {
   const q = quiz?.questions[i]
   const isCorrect = answered && q != null && picked === q.correct_index
 
-  function submit() {
+  async function submit() {
     if (!quiz || !q) return
     if (!answered) {
       if (picked === null) {
@@ -73,6 +77,14 @@ export function QuizPage() {
       }
       if (picked === q.correct_index) setCorrectSoFar((c) => c + 1)
       setAnswered(true)
+      // Server grades the answer and awards XP; the client's correctness display
+      // is cosmetic. Best-effort — a failed award never blocks the quiz.
+      if (roadmapId && nodeId) {
+        try {
+          const res = await answerQuizQuestion(roadmapId, nodeId, i, picked)
+          res.awards.forEach(applyAward)
+        } catch { /* ignore: XP is non-blocking */ }
+      }
       return
     }
     const isLast = i === quiz.questions.length - 1
@@ -118,12 +130,14 @@ export function QuizPage() {
           <Typography sx={{ textAlign: 'center', fontSize: 14, fontWeight: 700 }}>آزمون این مرحله</Typography>
           <Box />
         </Box>
-        <Box sx={{ textAlign: 'center', mt: '48px', px: 2 }}>
-          {phase === 'loading' && (
-            <Typography sx={{ color: tokens.muted, fontSize: 13 }}>
-              در حال ساخت آزمون از روی کتاب… چند لحظه صبر کن.
-            </Typography>
-          )}
+        {phase === 'loading' && (
+          <GeneratingLoader
+            title="در حال ساخت آزمون از روی کتاب"
+            subtitle="از روی درس این مرحله چند پرسش می‌سازم؛ چند لحظه صبر کن."
+            lines={4}
+          />
+        )}
+        <Box sx={{ textAlign: 'center', mt: '48px', px: 2, display: phase === 'loading' ? 'none' : 'block' }}>
           {phase === 'prompt' && (
             <>
               <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>ابتدا یک درس را باز کن</Typography>
@@ -298,7 +312,7 @@ export function QuizPage() {
       >
         <PrimaryButton
           startIcon={<AppIcon name={answered ? 'check' : 'focus'} sx={{ '& svg': { width: 19, height: 19 } }} />}
-          onClick={submit}
+          onClick={() => void submit()}
         >
           {!answered ? 'ثبت پاسخ' : i === total - 1 ? 'دیدن نتیجه' : 'سؤال بعدی'}
         </PrimaryButton>

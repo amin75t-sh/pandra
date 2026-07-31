@@ -37,4 +37,12 @@ class Settings(BaseSettings):
     ROADMAP_ENABLE_RERANKER: bool = True
     ROADMAP_ENABLE_BM25: bool = False
 
+    # ---- Level & XP system (spec §16: these must be configurable, not baked into
+    # the client). The level curve + per-event XP table live in xp_config.py; the
+    # operational knobs that ops may want to tune per environment live here.
+    XP_DAILY_CAP: int = 150                 # max XP a learner can earn per local day
+    XP_TIMEZONE: str = "Asia/Tehran"        # "local calendar day" for cap + streak
+    XP_ENABLE_BADGES: bool = False          # MVP: off until the badge rules land
+    XP_ENABLE_DAILY_CHALLENGE: bool = False # MVP: off until challenge assignment lands
+
 settings = Settings()

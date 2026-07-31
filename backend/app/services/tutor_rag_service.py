@@ -31,6 +31,24 @@ def _insufficient_message(subject: str) -> str:
             "متن کتاب برایت توضیح دهم.")
 
 
+def _off_subject_message(subject: str, detected: Optional[str] = None) -> str:
+    """Guard reply when a real academic question belongs to a DIFFERENT subject
+    than the one the chat is scoped to. Points the student back to this subject
+    (or to switch the subject at the top), naming the likely subject when known."""
+    if detected and detected != subject:
+        return (f"این پرسش به درس «{subject}» مربوط نمی‌شود؛ به نظر می‌رسد به درس «{detected}» "
+                "مربوط است. لطفاً سؤالت را از همین درس بپرس، یا از بالای صفحه درسِ درست را انتخاب کن.")
+    return (f"این پرسش به درس «{subject}» مربوط نمی‌شود. لطفاً سؤالِ درستی از همین درس بپرس، "
+            "یا از بالای صفحه درسِ مناسب را انتخاب کن.")
+
+
+def _unrelated_message(subject: str) -> str:
+    """Guard reply when the message is not a high-school textbook question at all
+    (code requests, chit-chat, personal asks). Keeps the chat on task."""
+    return (f"این گفتگو فقط برای پرسش‌های درسیِ «{subject}» است و این پیام به محتوای درسی مربوط نیست. "
+            f"لطفاً سؤالی از درس «{subject}» بپرس.")
+
+
 def _roadmap_ack_message(topic: str) -> str:
     """Persian acknowledgement shown in the chat bubble while a roadmap is being
     built in the background. The suggestion card (status=accepted) rendered next
@@ -142,6 +160,34 @@ class TutorRagService:
             yield from answer_direct_stream(text, subject=subject, history=history)
 
         return meta, _gen()
+
+    # ---- topic guard: off-subject / unrelated (pure compute, no LLM) ----------
+    def off_subject_reply(self, subject: str,
+                          detected_subject: Optional[str] = None) -> Dict[str, Any]:
+        """Reply for a question that belongs to another subject. No retrieval,
+        no LLM — a fixed, honest redirect. Same shape as generate_reply."""
+        return {"text": _off_subject_message(subject, detected_subject),
+                "grounding_status": "off_subject", "sources": [],
+                "roadmap_worthy": False, "roadmap_title": ""}
+
+    def off_subject_reply_stream(self, subject: str,
+                                 detected_subject: Optional[str] = None):
+        """Stream variant of off_subject_reply. Returns (meta, deltas)."""
+        meta = {"grounding_status": "off_subject", "sources": [],
+                "roadmap_worthy": False, "roadmap_title": ""}
+        return meta, iter([_off_subject_message(subject, detected_subject)])
+
+    def unrelated_reply(self, subject: str) -> Dict[str, Any]:
+        """Reply for a message that isn't a textbook question at all."""
+        return {"text": _unrelated_message(subject),
+                "grounding_status": "unrelated", "sources": [],
+                "roadmap_worthy": False, "roadmap_title": ""}
+
+    def unrelated_reply_stream(self, subject: str):
+        """Stream variant of unrelated_reply. Returns (meta, deltas)."""
+        meta = {"grounding_status": "unrelated", "sources": [],
+                "roadmap_worthy": False, "roadmap_title": ""}
+        return meta, iter([_unrelated_message(subject)])
 
     # ---- roadmap request: acknowledge, the build runs in the background -------
     def roadmap_reply(self, subject: str, topic: str) -> Dict[str, Any]:

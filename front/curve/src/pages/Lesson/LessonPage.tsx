@@ -6,6 +6,7 @@ import { tokens } from '../../theme/tokens'
 import { BackHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
 import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
+import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import type { IconName } from '../../shared/icons/AppIcon'
 import { toFa } from '../../utils/faDigits'
@@ -16,6 +17,8 @@ import {
 } from '../../shared/api/roadmapApi'
 import type { Lesson, LessonSource } from '../../shared/api/roadmapApi'
 import { lessonGroundingNotice } from '../../shared/api/roadmapMappers'
+import { completeLessonNode } from '../../shared/api/progressApi'
+import { useUserProgress } from '../../shared/context/ProgressProvider'
 import { ApiError } from '../../shared/api/client'
 
 /**
@@ -56,9 +59,20 @@ function classifyError(e: unknown): ErrState {
 export function LessonPage() {
   const nav = useNavigate()
   const { id, nodeId } = useParams()
+  const { applyAward } = useUserProgress()
   const [phase, setPhase] = useState<Phase>('loading')
   const [lesson, setLesson] = useState<Lesson | null>(null)
   const [err, setErr] = useState<ErrState | null>(null)
+  const [completed, setCompleted] = useState(false)
+
+  const markComplete = useCallback(async () => {
+    if (!id || !nodeId) return
+    try {
+      const res = await completeLessonNode(id, nodeId)
+      res.awards.forEach(applyAward)
+      setCompleted(true)
+    } catch { /* completion XP is best-effort; never block the lesson */ }
+  }, [id, nodeId, applyAward])
 
   const load = useCallback(
     async (regenerate = false) => {
@@ -130,14 +144,10 @@ export function LessonPage() {
     return (
       <Box className="ta-stagger">
         <BackHeader title="درس" onBack={() => nav(-1)} />
-        <Box sx={{ textAlign: 'center', mt: '48px' }}>
-          <Box sx={{ mb: '12px' }}>
-            <AppIcon name="book" sx={{ color: tokens.teal, '& svg': { width: 38, height: 38 } }} />
-          </Box>
-          <Typography sx={{ color: tokens.muted, fontSize: 13 }}>
-            در حال ساخت درس از روی کتاب…
-          </Typography>
-        </Box>
+        <GeneratingLoader
+          title="در حال ساخت درس از روی کتاب"
+          subtitle="محتوای این مرحله را از متن کتاب درسی آماده می‌کنم؛ چند لحظه صبر کن."
+        />
       </Box>
     )
   }
@@ -332,6 +342,13 @@ export function LessonPage() {
             {lesson.next_action?.label || 'مرحلهٔ بعدی'}
           </PrimaryButton>
         )}
+        <PrimaryButton
+          startIcon={<AppIcon name="check" sx={{ '& svg': { width: 18, height: 18 } }} />}
+          disabled={completed}
+          onClick={() => void markComplete()}
+        >
+          {completed ? 'این درس را کامل کردی' : 'درس را کامل کردم'}
+        </PrimaryButton>
         <SecondaryButton
           startIcon={<AppIcon name="target" sx={{ '& svg': { width: 18, height: 18 } }} />}
           onClick={() => nav(`/app/quiz?roadmap=${id}&node=${nodeId}`)}

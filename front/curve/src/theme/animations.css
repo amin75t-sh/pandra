@@ -28,6 +28,43 @@
   }
 }
 
+/* Loading: gentle breathing for the mascot while content is generated. */
+@keyframes ta-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.86;
+  }
+}
+
+/* Loading: an expanding halo that radiates out from the mascot. */
+@keyframes ta-halo {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.5;
+  }
+  70%,
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+/* Loading: a highlight sweeping across skeleton bars (text being written).
+   Uses background-position so it's orientation-agnostic in RTL. */
+@keyframes ta-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
 /* App-shell staggered entrance — screens feel alive on load. */
 .ta-stagger > * {
   animation: ta-enter 0.5s ease both;

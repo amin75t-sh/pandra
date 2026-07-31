@@ -116,7 +116,13 @@ class TutorService:
         history = self._history_for(session_id)
         decision = classify_intent(clean, history=history, subject=s.subject)
         intent = decision["intent"]
-        if intent == "followup":
+        if intent == "off_subject":
+            # right kind of question, wrong subject -> redirect, no retrieval.
+            result = self.rag.off_subject_reply(s.subject, decision.get("detected_subject"))
+        elif intent == "unrelated":
+            # not a textbook question at all -> say so, no retrieval.
+            result = self.rag.unrelated_reply(s.subject)
+        elif intent == "followup":
             # follow-up / chitchat -> answer directly from history, no retrieval
             # (so bare «خیلی ساده توضیح بده» never hits the «not found» fallback).
             result = self.rag.direct_reply(s.subject, clean, history=history)
@@ -163,7 +169,14 @@ class TutorService:
         history = self._history_for(session_id)
         decision = classify_intent(clean, history=history, subject=s.subject)
         intent = decision["intent"]
-        if intent == "followup":
+        if intent == "off_subject":
+            yield {"event": "status", "phase": "checking"}
+            meta, deltas = self.rag.off_subject_reply_stream(
+                s.subject, decision.get("detected_subject"))
+        elif intent == "unrelated":
+            yield {"event": "status", "phase": "checking"}
+            meta, deltas = self.rag.unrelated_reply_stream(s.subject)
+        elif intent == "followup":
             yield {"event": "status", "phase": "thinking"}
             meta, deltas = self.rag.direct_reply_stream(s.subject, clean, history=history)
         elif intent == "roadmap_request":

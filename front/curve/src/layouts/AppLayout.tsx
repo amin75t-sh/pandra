@@ -4,6 +4,7 @@ import { Outlet } from 'react-router-dom'
 import { tokens } from '../theme/tokens'
 import { BottomNav } from '../shared/components/BottomNav'
 import type { NavKey } from '../shared/components/BottomNav'
+import { LevelProgressChip } from '../shared/components/LevelProgressChip'
 
 export interface AppLayoutProps {
   /** Which bottom-nav tab is active. Omit for the subtle variant. */
@@ -55,6 +56,10 @@ export function AppLayout({ nav, subtle, noNav, pb }: AppLayoutProps) {
             pb: pb ?? (noNav ? '24px' : '104px'),
           }}
         >
+          {/* Always-available level/XP chip (renders only when signed in). */}
+          <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: '10px' }}>
+            <LevelProgressChip />
+          </Box>
           <Outlet />
         </Box>
         {!noNav && <BottomNav active={nav} subtle={subtle} />}

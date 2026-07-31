@@ -7,6 +7,7 @@ import { Card } from '../../shared/components/Card'
 import { Chip } from '../../shared/components/Chip'
 import { RobotAvatar } from '../../shared/components/RobotAvatar'
 import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
+import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { SectionTitle } from '../../shared/components/SectionTitle'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { toFa } from '../../utils/faDigits'
@@ -56,9 +57,10 @@ export function RoadmapDetailPage() {
     return (
       <Box className="ta-stagger">
         <BackHeader title="نقشهٔ راه" onBack={() => nav(-1)} />
-        <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '40px' }}>
-          در حال بارگذاری…
-        </Typography>
+        <GeneratingLoader
+          title="در حال آماده‌سازی نقشهٔ راه"
+          subtitle="مراحل این مسیر یادگیری را می‌چینم؛ چند لحظه صبر کن."
+        />
       </Box>
     )
   }

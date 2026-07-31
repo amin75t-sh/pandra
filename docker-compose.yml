@@ -26,6 +26,10 @@ services:
     environment:
       # Absolute so the DB never depends on the process working directory.
       DATABASE_URL: sqlite:////app/output/roadmaps.db
+      # Absolute Chroma path, read by ai/index/vector_store.py, so the store
+      # location never depends on __file__ resolution. Must sit under the
+      # ./ai/output bind mount below.
+      CHROMA_PERSIST_DIR: /app/ai/output/chroma_db
       # ai/.env points CHAT_URL at http://localhost:20128, which inside a
       # container means the container itself. Redirect it at the host gateway.
       # Override by exporting CHAT_URL before `docker compose up` (e.g. when the
