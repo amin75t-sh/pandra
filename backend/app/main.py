@@ -12,16 +12,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
+from backend.app.config import settings
 from backend.app.database import init_db
 from backend.app.errors import APIError, api_error_handler, api_error_response
-from backend.app.api.routes import roadmaps, auth, tutor, progress, account, adaptive_learning
+from backend.app.api.routes import roadmaps, auth, tutor, progress, account, adaptive_learning, catalog
+from backend.app.services.generation_queue import build_rq_queue
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     init_db()
+    # Real RQ/Redis wiring only when the feature is explicitly enabled — a
+    # default local/test run never attempts a live Redis connection.
+    app.state.rq_queue = build_rq_queue() if settings.ADAPTIVE_LEARNING_ENABLED else None
     yield
 
 app = FastAPI(title="Persian Educational RAG — Roadmap Module", version="1.0.0",
@@ -54,3 +59,4 @@ app.include_router(progress.router)
 app.include_router(account.router)
 app.include_router(adaptive_learning.router)
 app.include_router(adaptive_learning.jobs_router)
+app.include_router(catalog.router)

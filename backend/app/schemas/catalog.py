@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Read-only book/chapter catalog — lets the adaptive-learning wizard offer
+valid book -> chapter choices instead of free text. Sourced from
+`ai.config.books.get_books_meta()`, the single place that registry lives."""
+from pydantic import BaseModel
+
+
+class CatalogChapter(BaseModel):
+    chapter_id: str
+    title: str
+
+
+class CatalogBook(BaseModel):
+    book_id: str
+    book: str
+    subject: str
+    grade: str
+    grade_label: str
+    chapters: list[CatalogChapter]
+
+
+class CatalogResponse(BaseModel):
+    books: list[CatalogBook]
