@@ -148,6 +148,12 @@ class AdaptiveLearningRepository:
                 .where(RoadmapVersion.id == version_id, LearningSession.user_id == user_id))
         return self.db.scalars(stmt).first()
 
+    def get_latest_preview_version(self, session_id: str) -> Optional[RoadmapVersion]:
+        stmt = (select(RoadmapVersion)
+                .where(RoadmapVersion.session_id == session_id, RoadmapVersion.status == "preview")
+                .order_by(RoadmapVersion.version.desc()))
+        return self.db.scalars(stmt).first()
+
     def get_nodes(self, roadmap_version_id: str) -> list[AdaptiveRoadmapNode]:
         stmt = (select(AdaptiveRoadmapNode)
                 .where(AdaptiveRoadmapNode.roadmap_version_id == roadmap_version_id)

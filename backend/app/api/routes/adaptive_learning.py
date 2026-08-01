@@ -11,13 +11,16 @@ from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
 from backend.app.api.routes.auth import get_current_user
-from backend.app.errors import not_found
-from backend.app.models.adaptive_learning import LearningSession
-from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
+from backend.app.errors import conflict, not_found
+from backend.app.models.adaptive_learning import AdaptiveRoadmapNode, LearningSession, RoadmapVersion
+from backend.app.repositories.adaptive_learning_repository import (
+    AdaptiveLearningRepository, VersionConflict)
 from backend.app.schemas.adaptive_learning import (
-    CreateSessionRequest, DiagnosticResponse, DiagnosticResultResponse,
-    DiagnosticSkipRequest, DiagnosticSubmitRequest, SessionResponse)
+    ActivateRoadmapRequest, CreateSessionRequest, DiagnosticResponse,
+    DiagnosticResultResponse, DiagnosticSkipRequest, DiagnosticSubmitRequest,
+    RoadmapNodeOut, RoadmapVersionResponse, SessionResponse)
 from backend.app.services.adaptive_learning_service import AdaptiveLearningService
+from backend.app.services.adaptive_roadmap_service import AdaptiveRoadmapService
 from backend.app.services.diagnostic_service import DiagnosticService
 
 log = logging.getLogger("adaptive_learning")
@@ -40,6 +43,22 @@ def _owned_session_or_404(repo: AdaptiveLearningRepository, session_id: str,
     if session is None:
         raise not_found("SESSION_NOT_FOUND", "Learning session not found.")
     return session
+
+
+def _node_out(n: AdaptiveRoadmapNode) -> RoadmapNodeOut:
+    return RoadmapNodeOut(id=n.id, node_key=n.node_key, order=n.order, skill_ids=n.skill_ids,
+                          learning_objective=n.learning_objective, node_type=n.node_type,
+                          estimated_minutes=n.estimated_minutes, prerequisites=n.prerequisites,
+                          mastery_target=n.mastery_target, status=n.status)
+
+
+def _roadmap_version_resp(repo: AdaptiveLearningRepository,
+                          version: RoadmapVersion) -> RoadmapVersionResponse:
+    nodes = repo.get_nodes(version.id)
+    return RoadmapVersionResponse(id=version.id, session_id=version.session_id,
+                                  version=version.version, source=version.source,
+                                  status=version.status, total_minutes=version.total_minutes,
+                                  nodes=[_node_out(n) for n in nodes])
 
 
 @router.post("", response_model=SessionResponse, status_code=201)
@@ -83,3 +102,42 @@ def skip_diagnostic(session_id: str, req: DiagnosticSkipRequest,
     svc = AdaptiveLearningService(repo)
     updated = svc.skip_diagnostic(session, req.declared_level)
     return _session_resp(updated)
+
+
+@router.post("/{session_id}/roadmap/generate", response_model=RoadmapVersionResponse)
+def generate_roadmap(session_id: str, db: Session = Depends(get_db),
+                     user=Depends(get_current_user)):
+    repo = AdaptiveLearningRepository(db)
+    session = _owned_session_or_404(repo, session_id, user.id)
+    version = AdaptiveRoadmapService(repo).generate_version(session)
+    repo.set_status(session, "roadmap_review")
+    log.info("adaptive_roadmap_generated session=%s version=%s nodes=%d",
+             session.id, version.version, len(repo.get_nodes(version.id)))
+    return _roadmap_version_resp(repo, version)
+
+
+@router.get("/{session_id}/roadmap/preview", response_model=RoadmapVersionResponse)
+def preview_roadmap(session_id: str, db: Session = Depends(get_db),
+                    user=Depends(get_current_user)):
+    repo = AdaptiveLearningRepository(db)
+    session = _owned_session_or_404(repo, session_id, user.id)
+    version = repo.get_latest_preview_version(session.id)
+    if version is None:
+        raise not_found("ROADMAP_VERSION_NOT_FOUND", "No roadmap preview for this session.")
+    return _roadmap_version_resp(repo, version)
+
+
+@router.post("/{session_id}/roadmap/activate", response_model=RoadmapVersionResponse)
+def activate_roadmap(session_id: str, req: ActivateRoadmapRequest,
+                     db: Session = Depends(get_db), user=Depends(get_current_user)):
+    repo = AdaptiveLearningRepository(db)
+    session = _owned_session_or_404(repo, session_id, user.id)
+    version = repo.get_owned_roadmap_version(req.version_id, user.id)
+    if version is None or version.session_id != session.id:
+        raise not_found("ROADMAP_VERSION_NOT_FOUND", "Roadmap version not found.")
+    try:
+        activated = repo.activate_roadmap(session.id, req.version_id, req.expected_version)
+    except VersionConflict as e:
+        raise conflict("ROADMAP_VERSION_CONFLICT", str(e))
+    log.info("adaptive_roadmap_activated session=%s version=%s", session.id, activated.version)
+    return _roadmap_version_resp(repo, activated)
