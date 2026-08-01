@@ -14,6 +14,15 @@ import {
   lessonGroundingNotice,
   LEVEL_LABEL,
 } from '../src/shared/api/roadmapMappers.ts'
+import {
+  mapCatalogToBookOptions,
+  chaptersForBook,
+  jobStatusMessage,
+  isJobTerminal,
+  diagnosticProgressLabel,
+  mapNodesToPreviewRows,
+  totalMinutesLabel,
+} from '../src/shared/api/adaptiveLearningMappers.ts'
 
 let passed = 0
 function check(name: string, fn: () => void) {
@@ -110,6 +119,79 @@ check('fully grounded -> no notice', () => {
     grounding_status: 'fully_grounded',
   })
   assert.equal(notice, null)
+})
+
+// ---- adaptive learning: catalog -> wizard options ---------------------------
+const catalog = {
+  books: [
+    {
+      book_id: 'riazi_12', book: 'ریاضی ۳', subject: 'ریاضی', grade: '12',
+      grade_label: 'دوازدهم',
+      chapters: [{ chapter_id: '4', title: 'مشتق' }, { chapter_id: '5', title: 'کاربرد مشتق' }],
+    },
+    { book_id: 'shimi_10', book: 'شیمی ۱', subject: 'شیمی', grade: '10', grade_label: 'دهم', chapters: [] },
+  ],
+}
+
+check('maps catalog books to select options with grade label', () => {
+  const options = mapCatalogToBookOptions(catalog)
+  assert.deepEqual(options, [
+    { value: 'riazi_12', label: 'ریاضی ۳ (دوازدهم)' },
+    { value: 'shimi_10', label: 'شیمی ۱ (دهم)' },
+  ])
+})
+
+check('chapters for a book with verified structure', () => {
+  const chapters = chaptersForBook(catalog, 'riazi_12')
+  assert.deepEqual(chapters, [
+    { value: '4', label: 'مشتق' },
+    { value: '5', label: 'کاربرد مشتق' },
+  ])
+})
+
+check('chapters for a book with no verified structure is empty, not invented', () => {
+  assert.deepEqual(chaptersForBook(catalog, 'shimi_10'), [])
+})
+
+// ---- adaptive learning: generation job status --------------------------------
+check('maps each job status to a Persian message', () => {
+  assert.equal(jobStatusMessage({ status: 'queued' }), 'در صف تولید محتوا…')
+  assert.equal(jobStatusMessage({ status: 'succeeded' }), 'آماده شد')
+  assert.equal(jobStatusMessage({ status: 'failed' }), 'ساخت محتوا ناموفق بود')
+})
+
+check('only succeeded/failed are terminal', () => {
+  assert.equal(isJobTerminal({ status: 'succeeded' }), true)
+  assert.equal(isJobTerminal({ status: 'failed' }), true)
+  assert.equal(isJobTerminal({ status: 'generating' }), false)
+})
+
+// ---- adaptive learning: diagnostic + roadmap preview --------------------------
+check('diagnostic progress label uses Persian digits', () => {
+  assert.equal(diagnosticProgressLabel(2, 5), 'سؤال ۲ از ۵')
+})
+
+check('maps roadmap nodes to sorted preview rows', () => {
+  const rows = mapNodesToPreviewRows([
+    {
+      id: 'n2', node_key: 'practice', order: 2, skill_ids: ['s1'],
+      learning_objective: 'تمرین مشتق', node_type: 'practice', estimated_minutes: 15,
+      prerequisites: ['n1'], mastery_target: 70, status: 'locked',
+    },
+    {
+      id: 'n1', node_key: 'learn', order: 1, skill_ids: ['s1'],
+      learning_objective: 'فهم مشتق', node_type: 'learn', estimated_minutes: 20,
+      prerequisites: [], mastery_target: 70, status: 'ready',
+    },
+  ])
+  assert.equal(rows[0].id, 'n1')
+  assert.equal(rows[0].typeLabel, 'آموزش')
+  assert.equal(rows[0].minutesLabel, '۲۰ دقیقه')
+  assert.equal(rows[1].prerequisiteCount, 1)
+})
+
+check('formats total minutes with Persian digits', () => {
+  assert.equal(totalMinutesLabel(45), '۴۵ دقیقه')
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)

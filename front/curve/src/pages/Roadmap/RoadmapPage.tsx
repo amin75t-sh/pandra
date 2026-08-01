@@ -6,12 +6,12 @@ import { AppHeader } from '../../shared/components/AppHeader'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { RobotAvatar } from '../../shared/components/RobotAvatar'
 import { PrimaryButton } from '../../shared/components/Buttons'
-import { useToast } from '../../shared/components/Toast'
 import { toFa } from '../../utils/faDigits'
-import { listRoadmaps, generateRoadmapStructure } from '../../shared/api/roadmapApi'
+import { listRoadmaps } from '../../shared/api/roadmapApi'
 import type { RoadmapListItem } from '../../shared/api/roadmapApi'
 import { mapListItemToCard } from '../../shared/api/roadmapMappers'
-import { ApiError } from '../../shared/api/client'
+import { errorMessage } from '../../shared/api/client'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { FilterTabs } from './components/FilterTabs'
 import type { FilterValue } from './components/FilterTabs'
 import { RoadmapCard } from './components/RoadmapCard'
@@ -19,13 +19,11 @@ import { RoadmapCard } from './components/RoadmapCard'
 /** Roadmap library — the current user's AI-generated roadmaps from the backend. */
 export function RoadmapPage() {
   const nav = useNavigate()
-  const toast = useToast()
   const [filter, setFilter] = useState<FilterValue>('all')
   const [items, setItems] = useState<RoadmapListItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
-  const [showCreate, setShowCreate] = useState(false)
-  const [topic, setTopic] = useState('')
+
+  useDocumentTitle('نقشه‌های راه')
 
   const load = useCallback(async () => {
     setError(null)
@@ -33,7 +31,7 @@ export function RoadmapPage() {
     try {
       setItems(await listRoadmaps())
     } catch (e: unknown) {
-      setError(e instanceof ApiError ? e.message : 'بارگذاری نقشه‌ها ناموفق بود.')
+      setError(errorMessage(e, 'بارگذاری نقشه‌ها ناموفق بود.'))
     }
   }, [])
 
@@ -47,22 +45,6 @@ export function RoadmapPage() {
     [cards, filter],
   )
 
-  const createRoadmap = useCallback(async () => {
-    const clean = topic.trim()
-    if (!clean || creating) return
-    setCreating(true)
-    try {
-      const structure = await generateRoadmapStructure({ user_request: clean })
-      setShowCreate(false)
-      setTopic('')
-      nav(`/app/roadmap/${structure.roadmap_id}`)
-    } catch (e: unknown) {
-      toast.show(e instanceof ApiError ? e.message : 'ساخت نقشه ناموفق بود.')
-    } finally {
-      setCreating(false)
-    }
-  }, [topic, creating, nav, toast])
-
   return (
     <Box className="ta-stagger">
       <AppHeader
@@ -70,14 +52,14 @@ export function RoadmapPage() {
         subtitle={items ? `${toFa(items.length)} نقشه` : 'کتابخانهٔ مسیرهای یادگیری'}
         actionIcon="plus"
         actionLabel="ساخت نقشهٔ جدید"
-        onAction={() => setShowCreate(true)}
+        onAction={() => nav('/app/learn/new')}
       />
 
       {/* Generate-new CTA */}
       <Box
         component="button"
         type="button"
-        onClick={() => setShowCreate(true)}
+        onClick={() => nav('/app/learn/new')}
         className="ta-lib-generate"
         sx={{
           width: '100%',
@@ -151,92 +133,6 @@ export function RoadmapPage() {
         </Box>
       )}
 
-      {/* Create dialog */}
-      {showCreate && (
-        <Box
-          role="dialog"
-          aria-modal="true"
-          aria-label="ساخت نقشهٔ راه"
-          onClick={() => !creating && setShowCreate(false)}
-          sx={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 40,
-            display: 'grid',
-            placeItems: 'center',
-            p: '18px',
-            backgroundColor: 'rgba(16,42,42,0.45)',
-            backdropFilter: 'blur(3px)',
-          }}
-        >
-          <Box
-            component="form"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => {
-              e.preventDefault()
-              void createRoadmap()
-            }}
-            sx={{ width: 'min(100%, 380px)', p: '18px', borderRadius: '20px', backgroundColor: '#ffffff', border: `1px solid ${tokens.border}`, display: 'grid', gap: '12px' }}
-          >
-            <Typography component="h2" sx={{ m: 0, fontSize: 16, fontWeight: 800 }}>
-              نقشهٔ راه جدید
-            </Typography>
-            <Typography sx={{ m: 0, color: tokens.muted, fontSize: 12 }}>
-              چه چیزی می‌خواهی یاد بگیری؟ مثلاً «فصل استوکیومتری شیمی» یا «مثلثات یازدهم».
-            </Typography>
-            <Box
-              component="input"
-              autoFocus
-              aria-label="موضوع نقشه"
-              placeholder="موضوع یا فصل درسی…"
-              value={topic}
-              disabled={creating}
-              onChange={(e) => setTopic((e.target as HTMLInputElement).value)}
-              sx={{
-                height: 48,
-                border: `1px solid ${tokens.border}`,
-                borderRadius: '14px',
-                px: '14px',
-                fontFamily: 'inherit',
-                fontSize: 14,
-                color: tokens.fg,
-                outline: 'none',
-                backgroundColor: '#ffffff',
-              }}
-            />
-            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-              <Box
-                component="button"
-                type="button"
-                disabled={creating}
-                onClick={() => setShowCreate(false)}
-                sx={{ height: 46, borderRadius: '14px', border: `1px solid ${tokens.border}`, backgroundColor: '#ffffff', color: tokens.muted, fontWeight: 700, fontFamily: 'inherit', fontSize: 13, cursor: 'pointer' }}
-              >
-                انصراف
-              </Box>
-              <Box
-                component="button"
-                type="submit"
-                disabled={creating || !topic.trim()}
-                sx={{
-                  height: 46,
-                  borderRadius: '14px',
-                  border: 0,
-                  backgroundColor: '#0f766e',
-                  color: '#ffffff',
-                  fontWeight: 800,
-                  fontFamily: 'inherit',
-                  fontSize: 13,
-                  cursor: creating || !topic.trim() ? 'not-allowed' : 'pointer',
-                  opacity: creating || !topic.trim() ? 0.6 : 1,
-                }}
-              >
-                {creating ? 'در حال ساخت…' : 'بساز'}
-              </Box>
-            </Box>
-          </Box>
-        </Box>
-      )}
     </Box>
   )
 }

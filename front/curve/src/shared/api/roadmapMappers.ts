@@ -4,8 +4,8 @@
  * side-effect free so they can be checked deterministically (see
  * `scripts/api-mapping-check.mjs`) without a browser.
  */
-import { toFa } from '../../utils/faDigits'
-import type { Roadmap as RoadmapCardData, RoadStep as RoadStepData } from '../data/mockData'
+import { toFa } from '../../utils/faDigits.ts'
+import type { Roadmap as RoadmapCardData, RoadStep as RoadStepData } from '../types/roadmap'
 import type { RoadmapListItem, RoadmapNode, Lesson } from './roadmapApi'
 
 export const LEVEL_LABEL: Record<string, string> = {

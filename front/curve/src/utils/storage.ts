@@ -1,6 +1,112 @@
 const TOKEN_KEY = 'auth.token'
+const PENDING_PHONE_KEY = 'auth.pendingPhone'
+const CHAT_DRAFT_PREFIX = 'tutor.draft.'
+const DIAGNOSTIC_PROGRESS_PREFIX = 'adaptive.diagnostic.'
+const GENERATION_KEY_PREFIX = 'adaptive.genKey.'
+
+/**
+ * Browser storage helpers.
+ *
+ * Every read is guarded: Safari private mode and embedded webviews can throw on
+ * `localStorage` access, and a storage failure must never take a screen down.
+ */
+function safeGet(store: Storage, key: string): string | null {
+  try {
+    return store.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function safeSet(store: Storage, key: string, value: string): void {
+  try {
+    store.setItem(key, value)
+  } catch {
+    /* quota or disabled storage — non-fatal */
+  }
+}
+
+function safeRemove(store: Storage, key: string): void {
+  try {
+    store.removeItem(key)
+  } catch {
+    /* non-fatal */
+  }
+}
 
 /** Bearer-token persistence in localStorage. */
-export const saveToken = (t: string): void => localStorage.setItem(TOKEN_KEY, t)
-export const getToken = (): string | null => localStorage.getItem(TOKEN_KEY)
-export const clearToken = (): void => localStorage.removeItem(TOKEN_KEY)
+export const saveToken = (t: string): void => safeSet(localStorage, TOKEN_KEY, t)
+export const getToken = (): string | null => safeGet(localStorage, TOKEN_KEY)
+export const clearToken = (): void => safeRemove(localStorage, TOKEN_KEY)
+
+/**
+ * The phone number waiting for OTP verification.
+ *
+ * Held in sessionStorage rather than React state so a refresh (or the SMS app
+ * stealing focus and the tab being reloaded) doesn't bounce the user back to
+ * the phone screen mid-verification. Cleared as soon as the session starts.
+ */
+export const savePendingPhone = (p: string): void =>
+  safeSet(sessionStorage, PENDING_PHONE_KEY, p)
+export const getPendingPhone = (): string => safeGet(sessionStorage, PENDING_PHONE_KEY) ?? ''
+export const clearPendingPhone = (): void => safeRemove(sessionStorage, PENDING_PHONE_KEY)
+
+/**
+ * Unsent chat text, kept per tutor session so switching subjects (or leaving
+ * the page entirely) doesn't discard what the student was typing.
+ */
+export const saveChatDraft = (sessionId: string, text: string): void => {
+  if (text.trim()) safeSet(localStorage, CHAT_DRAFT_PREFIX + sessionId, text)
+  else safeRemove(localStorage, CHAT_DRAFT_PREFIX + sessionId)
+}
+export const getChatDraft = (sessionId: string): string =>
+  safeGet(localStorage, CHAT_DRAFT_PREFIX + sessionId) ?? ''
+export const clearChatDraft = (sessionId: string): void =>
+  safeRemove(localStorage, CHAT_DRAFT_PREFIX + sessionId)
+
+/**
+ * In-progress diagnostic answers, kept per session.
+ *
+ * `POST .../diagnostic/start` is not idempotent — it regenerates a fresh quiz
+ * from the LLM every time — so a reload must restore the already-fetched
+ * questions/answers from here rather than starting over and burning another
+ * generation call.
+ */
+export interface DiagnosticProgress {
+  diagnosticId: string
+  questions: unknown[]
+  answers: Record<string, unknown>
+}
+
+export const saveDiagnosticProgress = (sessionId: string, progress: DiagnosticProgress): void =>
+  safeSet(sessionStorage, DIAGNOSTIC_PROGRESS_PREFIX + sessionId, JSON.stringify(progress))
+
+export const getDiagnosticProgress = (sessionId: string): DiagnosticProgress | null => {
+  const raw = safeGet(sessionStorage, DIAGNOSTIC_PROGRESS_PREFIX + sessionId)
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as DiagnosticProgress
+  } catch {
+    return null
+  }
+}
+
+export const clearDiagnosticProgress = (sessionId: string): void =>
+  safeRemove(sessionStorage, DIAGNOSTIC_PROGRESS_PREFIX + sessionId)
+
+/**
+ * A stable Idempotency-Key per (session, generation kind), so a reload while
+ * a roadmap/lesson generation job is in flight retries the *same* request
+ * instead of enqueuing a duplicate job.
+ */
+export const getOrCreateGenerationKey = (sessionId: string, kind: string): string => {
+  const storeKey = GENERATION_KEY_PREFIX + kind + '.' + sessionId
+  const existing = safeGet(sessionStorage, storeKey)
+  if (existing) return existing
+  const fresh = crypto.randomUUID()
+  safeSet(sessionStorage, storeKey, fresh)
+  return fresh
+}
+
+export const clearGenerationKey = (sessionId: string, kind: string): void =>
+  safeRemove(sessionStorage, GENERATION_KEY_PREFIX + kind + '.' + sessionId)
