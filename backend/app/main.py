@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from backend.app.database import init_db
 from backend.app.errors import APIError, api_error_handler, api_error_response
-from backend.app.api.routes import roadmaps, auth, tutor, progress
+from backend.app.api.routes import roadmaps, auth, tutor, progress, account, adaptive_learning
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -51,3 +51,5 @@ app.include_router(roadmaps.router)
 app.include_router(auth.router)
 app.include_router(tutor.router)
 app.include_router(progress.router)
+app.include_router(account.router)
+app.include_router(adaptive_learning.router)

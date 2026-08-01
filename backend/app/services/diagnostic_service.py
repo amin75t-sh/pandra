@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Diagnostic quiz: reuses the existing textbook-grounded MCQ generator
+(ai.rag.quiz_generator, via RoadmapRagContextService for retrieval) scoped to
+a session's book/chapter/topic instead of a roadmap node. Grading and mastery
+updates are deterministic — the LLM never decides correctness.
+
+v1 simplification: every diagnostic question is tagged with the session's own
+topic as its skill_id (matching the "one topic per session" scope in
+00-overview.md's locked decisions); per-prerequisite skill breakdown is a
+later refinement, not required for the session/diagnostic state machine this
+service exists to drive.
+"""
+from datetime import datetime, timezone
+from typing import Optional
+
+from ai.rag.quiz_generator import generate_quiz
+from backend.app.config import settings
+from backend.app.models.adaptive_learning import DiagnosticAttempt, LearningSession
+from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
+from backend.app.schemas.adaptive_learning import (
+    DiagnosticAnswer, DiagnosticQuestionOut, DiagnosticResponse,
+    DiagnosticResultResponse, EvidenceKind, SkillResult)
+from backend.app.services.mastery_service import update_mastery
+from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+
+_MIN_QUESTIONS = 5
+_MAX_QUESTIONS = 8
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class DiagnosticService:
+    def __init__(self, repo: AdaptiveLearningRepository,
+                rag: Optional[RoadmapRagContextService] = None):
+        self.repo = repo
+        self.rag = rag or RoadmapRagContextService()
+
+    def start(self, session: LearningSession) -> DiagnosticResponse:
+        rag_task = {
+            "action": "practice",
+            "retrieval_query": session.topic_id,
+            "retrieval_queries": [session.topic_id],
+            "filters": {"book": session.book_id, "chapter": session.chapter_id,
+                       "topic": session.topic_id},
+        }
+        rag_context = self.rag.retrieve(rag_task)
+        quiz = generate_quiz({
+            "role": "student",
+            "roadmap_item": {"id": session.topic_id, "header": session.topic_id,
+                             "learning_goal": "", "estimated_difficulty": "medium"},
+            "rag_context": rag_context,
+            "num_questions": _MAX_QUESTIONS,
+            "max_tokens": settings.ROADMAP_QUIZ_MAX_TOKENS,
+        })
+        raw_questions = (quiz.get("questions") or [])[:_MAX_QUESTIONS]
+        questions = [
+            {"id": f"q{i + 1}", "skill_id": session.topic_id, "type": "multiple_choice",
+             "prompt": q.get("question", ""), "options": q.get("options", []),
+             "correct_index": q.get("correct_index", 0)}
+            for i, q in enumerate(raw_questions)
+        ]
+        attempt = self.repo.create_diagnostic_attempt(session.id, questions)
+        self.repo.set_status(session, "diagnostic")
+        return self._to_response(attempt)
+
+    def submit(self, session: LearningSession,
+              answers: list[DiagnosticAnswer]) -> DiagnosticResultResponse:
+        attempt = self.repo.get_latest_diagnostic_attempt(session.id)
+        answer_by_question = {a.question_id: a.answer for a in answers}
+        per_skill: dict[str, list[float]] = {}
+        for q in attempt.questions:
+            given = answer_by_question.get(q["id"])
+            is_correct = isinstance(given, int) and given == q.get("correct_index")
+            per_skill.setdefault(q["skill_id"], []).append(100.0 if is_correct else 0.0)
+
+        skills: list[SkillResult] = []
+        for skill_id, results in per_skill.items():
+            result_percent = sum(results) / len(results)
+            current = self.repo.get_mastery_state(session.id, skill_id)
+            updated = update_mastery(current, result_percent, EvidenceKind.DIAGNOSTIC)
+            self.repo.save_mastery_state(session.id, skill_id, updated)
+            self.repo.add_mastery_evidence(session.id, skill_id, EvidenceKind.DIAGNOSTIC,
+                                           result_percent)
+            skills.append(SkillResult(skill_id=skill_id, score=updated.score,
+                                      confidence=updated.confidence))
+
+        attempt.answers = [a.model_dump() for a in answers]
+        attempt.skill_results = [s.model_dump() for s in skills]
+        attempt.status = "submitted"
+        attempt.submitted_at = _now()
+        self.repo.save_diagnostic_attempt(attempt)
+        updated_session = self.repo.set_status(session, "roadmap_generating")
+        return DiagnosticResultResponse(id=attempt.id, skills=skills,
+                                        status=updated_session.status)
+
+    @staticmethod
+    def _to_response(attempt: DiagnosticAttempt) -> DiagnosticResponse:
+        # project through DiagnosticQuestionOut explicitly — never return the
+        # stored dicts directly, since they carry correct_index.
+        questions = [
+            DiagnosticQuestionOut(id=q["id"], skill_id=q["skill_id"], type=q["type"],
+                                  prompt=q["prompt"], options=q["options"])
+            for q in attempt.questions
+        ]
+        return DiagnosticResponse(id=attempt.id, questions=questions)

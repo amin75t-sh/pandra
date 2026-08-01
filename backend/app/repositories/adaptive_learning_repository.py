@@ -6,8 +6,16 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from backend.app.models.adaptive_learning import (
-    LearningSession, RoadmapVersion, AdaptiveRoadmapNode)
-from backend.app.schemas.adaptive_learning import CreateSessionRequest
+    LearningSession, RoadmapVersion, AdaptiveRoadmapNode, DiagnosticAttempt,
+    SkillMastery, MasteryEvidence)
+from backend.app.schemas.adaptive_learning import CreateSessionRequest, EvidenceKind
+from backend.app.services.mastery_service import MasteryState
+
+
+def _kind_value(kind: EvidenceKind) -> str:
+    """EvidenceKind is a str Enum; persist the plain value ("diagnostic"), not
+    the member's repr, so a fresh read compares equal to the literal string."""
+    return kind.value if isinstance(kind, EvidenceKind) else str(kind)
 
 
 class VersionConflict(Exception):
@@ -43,6 +51,59 @@ class AdaptiveLearningRepository:
         self.db.commit()
         self.db.refresh(session)
         return session
+
+    # ---- diagnostic ---------------------------------------------------------
+    def create_diagnostic_attempt(self, session_id: str, questions: list[dict]) -> DiagnosticAttempt:
+        attempt = DiagnosticAttempt(session_id=session_id, questions=questions,
+                                    status="in_progress")
+        self.db.add(attempt)
+        self.db.commit()
+        self.db.refresh(attempt)
+        return attempt
+
+    def get_latest_diagnostic_attempt(self, session_id: str) -> Optional[DiagnosticAttempt]:
+        stmt = (select(DiagnosticAttempt)
+                .where(DiagnosticAttempt.session_id == session_id)
+                .order_by(DiagnosticAttempt.created_at.desc()))
+        return self.db.scalars(stmt).first()
+
+    def save_diagnostic_attempt(self, attempt: DiagnosticAttempt) -> DiagnosticAttempt:
+        self.db.commit()
+        self.db.refresh(attempt)
+        return attempt
+
+    # ---- mastery --------------------------------------------------------
+    def get_mastery_state(self, session_id: str, skill_id: str) -> MasteryState:
+        stmt = select(SkillMastery).where(SkillMastery.session_id == session_id,
+                                          SkillMastery.skill_id == skill_id)
+        row = self.db.scalars(stmt).first()
+        if row is None:
+            return MasteryState(0.0, 0.0, 0)
+        return MasteryState(row.score, row.confidence, row.evidence_count)
+
+    def save_mastery_state(self, session_id: str, skill_id: str,
+                           state: MasteryState) -> SkillMastery:
+        stmt = select(SkillMastery).where(SkillMastery.session_id == session_id,
+                                          SkillMastery.skill_id == skill_id)
+        row = self.db.scalars(stmt).first()
+        if row is None:
+            row = SkillMastery(session_id=session_id, skill_id=skill_id)
+            self.db.add(row)
+        row.score = state.score
+        row.confidence = state.confidence
+        row.evidence_count = state.evidence_count
+        self.db.commit()
+        self.db.refresh(row)
+        return row
+
+    def add_mastery_evidence(self, session_id: str, skill_id: str, kind: EvidenceKind,
+                             result_percent: float) -> MasteryEvidence:
+        evidence = MasteryEvidence(session_id=session_id, skill_id=skill_id,
+                                   kind=_kind_value(kind), result_percent=result_percent)
+        self.db.add(evidence)
+        self.db.commit()
+        self.db.refresh(evidence)
+        return evidence
 
     # ---- roadmap versions -------------------------------------------------
     def create_roadmap_version(self, session_id: str, nodes: list[dict],

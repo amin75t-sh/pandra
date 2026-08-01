@@ -14,7 +14,8 @@ import backend.app.models.adaptive_learning   # noqa: F401
 from backend.app.models.auth import User
 from backend.app.repositories.adaptive_learning_repository import (
     AdaptiveLearningRepository, VersionConflict)
-from backend.app.schemas.adaptive_learning import CreateSessionRequest
+from backend.app.schemas.adaptive_learning import CreateSessionRequest, EvidenceKind
+from backend.app.services.mastery_service import MasteryState
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
@@ -124,3 +125,24 @@ def test_activate_roadmap_archives_previous_active_version(db, user):
     v2_reloaded = repo.get_owned_roadmap_version(v2.id, user.id)
     assert v1_reloaded.status == "archived"
     assert v2_reloaded.status == "active"
+
+
+def test_mastery_evidence_kind_persists_as_plain_string(db, user):
+    """EvidenceKind is a str Enum; a naive assignment on a plain String column
+    could round-trip as "EvidenceKind.MICRO_CHECK" instead of "micro_check"
+    depending on driver coercion. Guard the exact stored/reread value."""
+    repo = AdaptiveLearningRepository(db)
+    session = repo.create_session(user.id, _session_request())
+    repo.add_mastery_evidence(session.id, "derivative", EvidenceKind.MICRO_CHECK, 80.0)
+    db.expire_all()  # force a fresh read from the DB, not the identity map
+    from backend.app.models.adaptive_learning import MasteryEvidence
+    row = db.query(MasteryEvidence).filter_by(session_id=session.id).one()
+    assert row.kind == "micro_check"
+
+
+def test_mastery_state_round_trips_through_repository(db, user):
+    repo = AdaptiveLearningRepository(db)
+    session = repo.create_session(user.id, _session_request())
+    assert repo.get_mastery_state(session.id, "derivative") == MasteryState(0.0, 0.0, 0)
+    repo.save_mastery_state(session.id, "derivative", MasteryState(72.5, 0.6, 2))
+    assert repo.get_mastery_state(session.id, "derivative") == MasteryState(72.5, 0.6, 2)
