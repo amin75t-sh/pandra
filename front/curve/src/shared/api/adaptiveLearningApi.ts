@@ -84,6 +84,11 @@ export const getRoadmapPreview = (sessionId: string) =>
     headers: authHeader(),
   })
 
+export const getActiveRoadmap = (sessionId: string) =>
+  apiFetch<RoadmapVersionResponse>(`/api/adaptive-sessions/${sessionId}/roadmap/active`, {
+    headers: authHeader(),
+  })
+
 export const activateRoadmap = (sessionId: string, body: ActivateRoadmapRequest) =>
   apiFetch<RoadmapVersionResponse>(`/api/adaptive-sessions/${sessionId}/roadmap/activate`, {
     method: 'POST',

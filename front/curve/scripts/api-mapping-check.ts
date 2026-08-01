@@ -22,6 +22,13 @@ import {
   diagnosticProgressLabel,
   mapNodesToPreviewRows,
   totalMinutesLabel,
+  sourcesForStage,
+  sourceCitationLabel,
+  stageKindLabel,
+  mapOperationsToRows,
+  totalMinutesAfterSelection,
+  currentNode,
+  nodeStatusToBookmarkState,
 } from '../src/shared/api/adaptiveLearningMappers.ts'
 
 let passed = 0
@@ -192,6 +199,96 @@ check('maps roadmap nodes to sorted preview rows', () => {
 
 check('formats total minutes with Persian digits', () => {
   assert.equal(totalMinutesLabel(45), '۴۵ دقیقه')
+})
+
+// ---- adaptive learning: lesson stage source disclosure ------------------------
+const sourcePack = [
+  { chunk_id: 'c1', book: 'ریاضی ۳', chapter: '4', page_start: 65, page_end: 70 },
+  { chunk_id: 'c2', book: 'ریاضی ۳', chapter: '4', page_start: 71, page_end: null },
+]
+
+check('resolves a stage\'s cited chunks from the source pack', () => {
+  const sources = sourcesForStage({ source_chunk_ids: ['c1'] }, sourcePack)
+  assert.equal(sources.length, 1)
+  assert.equal(sources[0].chunk_id, 'c1')
+})
+
+check('formats a source citation with book, chapter, and page range', () => {
+  assert.equal(sourceCitationLabel(sourcePack[0]), 'ریاضی ۳ · فصل ۴ · صفحهٔ ۶۵ تا ۷۰')
+})
+
+check('formats a single-page citation without a range', () => {
+  assert.equal(sourceCitationLabel(sourcePack[1]), 'ریاضی ۳ · فصل ۴ · صفحهٔ ۷۱')
+})
+
+check('maps stage kinds to Persian labels', () => {
+  assert.equal(stageKindLabel('remedial'), 'مرور جبرانی')
+  assert.equal(stageKindLabel('unknown_kind'), 'unknown_kind')
+})
+
+// ---- adaptive learning: adaptation proposal diff -------------------------------
+const operations = [
+  {
+    id: 'op1', type: 'add_node' as const, reason: 'تسلط پایین است.', time_delta_minutes: 15,
+    skill_id: 's1', node_id: null, before_node_id: 'n1',
+    node: { learning_objective: 'جبران پیش‌نیاز' }, new_order: null, delta_minutes: null,
+  },
+  {
+    id: 'op2', type: 'remove_node' as const, reason: 'تسلط بالا.', time_delta_minutes: -10,
+    skill_id: 's2', node_id: 'n3', before_node_id: null, node: null, new_order: null,
+    delta_minutes: null,
+  },
+]
+
+check('maps operations to rows with signed Persian-digit time deltas', () => {
+  const rows = mapOperationsToRows(operations)
+  assert.equal(rows[0].typeLabel, 'افزودن گام')
+  assert.equal(rows[0].title, 'جبران پیش‌نیاز')
+  assert.equal(rows[0].deltaLabel, '+۱۵ دقیقه')
+  assert.equal(rows[1].deltaLabel, '−۱۰ دقیقه')
+})
+
+check('sums only the selected operations into the after-total', () => {
+  assert.equal(totalMinutesAfterSelection(60, operations, new Set(['op1'])), 75)
+  assert.equal(totalMinutesAfterSelection(60, operations, new Set(['op1', 'op2'])), 65)
+  assert.equal(totalMinutesAfterSelection(60, operations, new Set()), 60)
+})
+
+// ---- adaptive learning: current-node selection + bookmark state ---------------
+function roadmapNode(overrides: Partial<Parameters<typeof mapNodesToPreviewRows>[0][number]>) {
+  return {
+    id: 'x', node_key: 'x', order: 1, skill_ids: [], learning_objective: 'x',
+    node_type: 'learn' as const, estimated_minutes: 10, prerequisites: [], mastery_target: 70,
+    status: 'ready' as const, ...overrides,
+  }
+}
+
+check('current node is the first not-completed node, in order', () => {
+  const nodes = [
+    roadmapNode({ id: 'n1', order: 1, status: 'completed' }),
+    roadmapNode({ id: 'n2', order: 2, status: 'in_progress' }),
+    roadmapNode({ id: 'n3', order: 3, status: 'locked' }),
+  ]
+  assert.equal(currentNode(nodes)?.id, 'n2')
+})
+
+check('current node falls back to the first node (by order) when all are completed', () => {
+  const nodes = [
+    roadmapNode({ id: 'n1', order: 1, status: 'completed' }),
+    roadmapNode({ id: 'n2', order: 2, status: 'completed' }),
+  ]
+  assert.equal(currentNode(nodes)?.id, 'n1')
+})
+
+check('current node is null for an empty roadmap', () => {
+  assert.equal(currentNode([]), null)
+})
+
+check('collapses node statuses to the 4 bookmark states', () => {
+  assert.equal(nodeStatusToBookmarkState('ready'), 'locked')
+  assert.equal(nodeStatusToBookmarkState('in_progress'), 'active')
+  assert.equal(nodeStatusToBookmarkState('completed'), 'complete')
+  assert.equal(nodeStatusToBookmarkState('needs_review'), 'review')
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)

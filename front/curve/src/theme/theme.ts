@@ -1,6 +1,8 @@
 import { createTheme } from '@mui/material/styles'
 import { tokens } from './tokens'
 
+const HEADING_FONT = '"Estedad Variable", "Vazirmatn Variable", "Vazirmatn", Tahoma, system-ui, sans-serif'
+
 /**
  * "Calm Teal" theme — mirrors `desin/app-ta/styles.css`. Deep-teal primary,
  * mist canvas, white surfaces; elevation removed at the component level
@@ -36,8 +38,13 @@ export const theme = createTheme({
       '"Vazirmatn Variable", "Vazirmatn", "IRANSansX", "Dana", Tahoma, system-ui, sans-serif',
     fontSize: 14,
     button: { textTransform: 'none', fontWeight: 700 },
-    h1: { fontWeight: 800, letterSpacing: '-0.03em' },
-    h2: { fontWeight: 800, letterSpacing: '-0.02em' },
+    // Headings use Estedad; body text and buttons stay on Vazirmatn.
+    h1: { fontFamily: HEADING_FONT, fontWeight: 800, letterSpacing: '-0.03em' },
+    h2: { fontFamily: HEADING_FONT, fontWeight: 800, letterSpacing: '-0.02em' },
+    h3: { fontFamily: HEADING_FONT, fontWeight: 800 },
+    h4: { fontFamily: HEADING_FONT, fontWeight: 700 },
+    h5: { fontFamily: HEADING_FONT, fontWeight: 700 },
+    h6: { fontFamily: HEADING_FONT, fontWeight: 700 },
   },
   shape: { borderRadius: tokens.radiusSm },
   components: {

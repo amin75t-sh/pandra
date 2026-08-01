@@ -29,6 +29,17 @@ export const tokens = {
   muted: '#52706c',
   border: 'rgba(15, 118, 110, 0.16)',
 
+  // Semantic learning-node states (staged lesson bookmark + roadmap steps).
+  // Derived from the existing 70/20/10 teal/amber/coral palette — no new hues.
+  learningComplete: '#0f766e',
+  learningCompleteSoft: 'rgba(15, 118, 110, 0.14)',
+  learningActive: '#f59e0b',
+  learningActiveSoft: 'rgba(245, 158, 11, 0.14)',
+  learningReview: '#fb7185',
+  learningReviewSoft: 'rgba(251, 113, 133, 0.14)',
+  learningLocked: '#94a3a0',
+  learningLockedSoft: 'rgba(148, 163, 160, 0.16)',
+
   // Radii — mobile, generous but not pill-shaped everywhere.
   radiusSm: 12,
   radius: 18,

@@ -26,6 +26,8 @@ const NotificationsPage = lazy(() => import('../pages/Notifications/Notification
 const CreateTopicSessionPage = lazy(() => import('../pages/AdaptiveLearning/CreateTopicSessionPage').then((m) => ({ default: m.CreateTopicSessionPage })))
 const DiagnosticPage = lazy(() => import('../pages/AdaptiveLearning/DiagnosticPage').then((m) => ({ default: m.DiagnosticPage })))
 const RoadmapReviewPage = lazy(() => import('../pages/AdaptiveLearning/RoadmapReviewPage').then((m) => ({ default: m.RoadmapReviewPage })))
+const LearningSessionPage = lazy(() => import('../pages/AdaptiveLearning/LearningSessionPage').then((m) => ({ default: m.LearningSessionPage })))
+const AdaptationReviewPage = lazy(() => import('../pages/AdaptiveLearning/AdaptationReviewPage').then((m) => ({ default: m.AdaptationReviewPage })))
 
 /** Centered spinner shown while a route's chunk is in flight. */
 function RouteFallback() {
@@ -74,7 +76,13 @@ export const router = createBrowserRouter([
           { path: '/app/learn/new', element: suspended(<CreateTopicSessionPage />) },
           { path: '/app/learn/:id/diagnostic', element: suspended(<DiagnosticPage />) },
           { path: '/app/learn/:id/roadmap-review', element: suspended(<RoadmapReviewPage />) },
+          { path: '/app/learn/:id/adaptation', element: suspended(<AdaptationReviewPage />) },
         ],
+      },
+      {
+        // Extra bottom padding clears the lesson stage's fixed submit button.
+        element: <AppLayout nav="roadmap" pb="150px" />,
+        children: [{ path: '/app/learn/:id', element: suspended(<LearningSessionPage />) }],
       },
       {
         element: <AppLayout nav="tutor" pb="150px" />,

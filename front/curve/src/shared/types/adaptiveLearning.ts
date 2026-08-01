@@ -140,6 +140,15 @@ export interface LessonStageOut {
   kind: string
   content: Record<string, unknown>
   status: string
+  source_chunk_ids: string[]
+}
+
+export interface SourcePackEntry {
+  chunk_id: string
+  book: string | null
+  chapter: string | null
+  page_start: number | null
+  page_end: number | null
 }
 
 export interface LessonVersionResponse {
@@ -148,6 +157,7 @@ export interface LessonVersionResponse {
   version: number
   status: string
   stages: LessonStageOut[]
+  source_pack: SourcePackEntry[]
 }
 
 export interface SubmitAttemptRequest {
@@ -213,3 +223,6 @@ export interface GenerationJobResponse {
   created_at: string
   updated_at: string
 }
+
+// ---- UI-only: roadmap-step bookmark state --------------------------------------
+export type LearningNodeState = 'locked' | 'active' | 'complete' | 'review'

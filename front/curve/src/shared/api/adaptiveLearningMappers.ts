@@ -5,12 +5,17 @@
  */
 import { toFa } from '../../utils/faDigits.ts'
 import type {
+  AdaptationOperationOut,
   CatalogBook,
   CatalogResponse,
   GenerationJobResponse,
   JobStatus,
+  LearningNodeState,
+  LessonStageOut,
+  NodeStatus,
   NodeType,
   RoadmapNodeOut,
+  SourcePackEntry,
 } from '../types/adaptiveLearning'
 
 // ---- catalog -> wizard options ------------------------------------------------
@@ -93,9 +98,119 @@ export function totalMinutesLabel(totalMinutes: number): string {
   return `${toFa(totalMinutes)} دقیقه`
 }
 
+/** The node `get_current_lesson` would pick server-side: the first
+ * not-yet-completed node in order, else the last node — kept identical to
+ * `backend/app/api/routes/adaptive_learning.py`'s `get_current_lesson` so the
+ * client never guesses a different node than the one the API will serve. */
+export function currentNode(nodes: RoadmapNodeOut[]): RoadmapNodeOut | null {
+  if (nodes.length === 0) return null
+  const sorted = [...nodes].sort((a, b) => a.order - b.order)
+  return sorted.find((n) => n.status !== 'completed') ?? sorted[0]
+}
+
+/** Collapses the 5 backend node statuses to the 4 bookmark states — a node
+ * that's merely unlocked-but-not-reached ("ready") reads the same as
+ * "locked" until it becomes the active node. */
+const NODE_STATUS_TO_BOOKMARK: Record<NodeStatus, LearningNodeState> = {
+  locked: 'locked',
+  ready: 'locked',
+  in_progress: 'active',
+  completed: 'complete',
+  needs_review: 'review',
+}
+
+export function nodeStatusToBookmarkState(status: NodeStatus): LearningNodeState {
+  return NODE_STATUS_TO_BOOKMARK[status] ?? 'locked'
+}
+
 /** Distinct book options a stranger book_id might still resolve against; used
  * to render a fallback label if a session references a book not in the
  * catalog snapshot the wizard fetched (e.g. removed after session creation). */
 export function findBook(catalog: CatalogResponse, bookId: string): CatalogBook | undefined {
   return catalog.books.find((b) => b.book_id === bookId)
+}
+
+// ---- lesson stage sources ("از کجای کتاب؟") -------------------------------------
+/** The source-pack entries a stage actually cites, in pack order. */
+export function sourcesForStage(
+  stage: Pick<LessonStageOut, 'source_chunk_ids'>,
+  sourcePack: SourcePackEntry[],
+): SourcePackEntry[] {
+  const ids = new Set(stage.source_chunk_ids)
+  return sourcePack.filter((s) => ids.has(s.chunk_id))
+}
+
+/** e.g. "ریاضی ۳ · فصل ۴ · صفحهٔ ۶۵ تا ۷۰" — omits parts the pack doesn't have. */
+export function sourceCitationLabel(entry: SourcePackEntry): string {
+  const parts: string[] = []
+  if (entry.book) parts.push(entry.book)
+  if (entry.chapter) parts.push(`فصل ${toFa(entry.chapter)}`)
+  if (entry.page_start != null) {
+    parts.push(
+      entry.page_end != null && entry.page_end !== entry.page_start
+        ? `صفحهٔ ${toFa(entry.page_start)} تا ${toFa(entry.page_end)}`
+        : `صفحهٔ ${toFa(entry.page_start)}`,
+    )
+  }
+  return parts.join(' · ') || 'منبع کتاب'
+}
+
+// ---- staged lesson: stage kind -------------------------------------------------
+export const STAGE_KIND_LABEL: Record<string, string> = {
+  explanation: 'توضیح',
+  example: 'مثال',
+  question: 'سؤال',
+  remedial: 'مرور جبرانی',
+  summary: 'جمع‌بندی',
+}
+
+export function stageKindLabel(kind: string): string {
+  return STAGE_KIND_LABEL[kind] ?? kind
+}
+
+// ---- adaptation proposal diff ---------------------------------------------------
+const OPERATION_TYPE_LABEL: Record<AdaptationOperationOut['type'], string> = {
+  add_node: 'افزودن گام',
+  remove_node: 'حذف گام',
+  move_node: 'جابه‌جایی گام',
+  change_duration: 'تغییر مدت‌زمان',
+}
+
+export interface AdaptationOperationRow {
+  id: string
+  typeLabel: string
+  title: string
+  reason: string
+  deltaLabel: string
+}
+
+/** One row per operation: a Persian type/title/reason and a signed,
+ * digit-formatted time delta (e.g. "+۱۵ دقیقه" / "−۱۰ دقیقه"). */
+export function mapOperationsToRows(operations: AdaptationOperationOut[]): AdaptationOperationRow[] {
+  return operations.map((op) => {
+    const title =
+      op.type === 'add_node'
+        ? String((op.node?.learning_objective as string | undefined) ?? 'گام جدید')
+        : op.node_id ?? ''
+    const sign = op.time_delta_minutes > 0 ? '+' : op.time_delta_minutes < 0 ? '−' : ''
+    return {
+      id: op.id,
+      typeLabel: OPERATION_TYPE_LABEL[op.type] ?? op.type,
+      title,
+      reason: op.reason,
+      deltaLabel: `${sign}${toFa(Math.abs(op.time_delta_minutes))} دقیقه`,
+    }
+  })
+}
+
+/** Total roadmap minutes after applying only the selected operations. */
+export function totalMinutesAfterSelection(
+  baseMinutes: number,
+  operations: AdaptationOperationOut[],
+  selectedIds: Set<string>,
+): number {
+  return operations.reduce(
+    (sum, op) => (selectedIds.has(op.id) ? sum + op.time_delta_minutes : sum),
+    baseMinutes,
+  )
 }
