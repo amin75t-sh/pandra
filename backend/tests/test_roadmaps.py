@@ -34,6 +34,24 @@ def _override_db():
 app.dependency_overrides[get_db] = _override_db
 client = TestClient(app)
 
+# ---- auth (node/lesson/quiz/detail endpoints are owner-scoped) -------------
+# This module's DB is NOT reset between tests (see _mocks below), so a fixed
+# phone number would exhaust the request-otp rate limit partway through the
+# file. Each call gets its own phone instead.
+_AUTH = {}
+_PHONE_SEQ = iter(range(9120000000, 9130000000))
+
+def _login() -> str:
+    phone = f"0{next(_PHONE_SEQ)}"
+    code = client.post("/api/auth/request-otp", json={"phone": phone}).json()["dev_code"]
+    return client.post("/api/auth/verify-otp",
+                       json={"phone": phone, "code": code}).json()["token"]
+
+def _h():
+    if "headers" not in _AUTH:
+        _AUTH["headers"] = {"Authorization": f"Bearer {_login()}"}
+    return _AUTH["headers"]
+
 # ---- fakes -----------------------------------------------------------------
 CALLS = {"planner": 0, "lesson": 0, "retrieve": 0, "quiz": 0}
 
@@ -137,6 +155,7 @@ def _mocks(monkeypatch):
     # Re-bind get_db to this module's engine (other API test modules override it
     # too; last import wins) so the full suite stays isolated when run together.
     app.dependency_overrides[get_db] = _override_db
+    _AUTH.clear()  # force a fresh login (own phone/token) per test
     CALLS.update(planner=0, lesson=0, retrieve=0, quiz=0)
     monkeypatch.setattr(planner_mod, "plan_roadmap", fake_roadmap)
     monkeypatch.setattr(lesson_mod, "generate_lesson", fake_generate_lesson)
@@ -145,7 +164,7 @@ def _mocks(monkeypatch):
     yield
 
 def _make_roadmap():
-    r = client.post("/api/roadmaps/generate", json={
+    r = client.post("/api/roadmaps/generate", headers=_h(), json={
         "user_request": "فصل اسید و باز رو از صفر یادم بده", "role": "student",
         "selected_book": "شیمی ۳", "selected_grade": "12", "session_id": "s1"})
     assert r.status_code == 200, r.text
@@ -175,7 +194,7 @@ def test_generate_lesson_runs_rag_and_llm_and_saves():
     rm = _make_roadmap()
     nid = rm["nodes"][0]["id"]
     r = client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson",
-                    json={"regenerate": False})
+                    headers=_h(), json={"regenerate": False})
     assert r.status_code == 200, r.text
     body = r.json()
     assert CALLS["retrieve"] == 1 and CALLS["lesson"] == 1
@@ -187,7 +206,7 @@ def test_sources_cannot_cite_unknown_chunks():
     rm = _make_roadmap()
     nid = rm["nodes"][0]["id"]
     body = client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson",
-                       json={"regenerate": False}).json()
+                       headers=_h(), json={"regenerate": False}).json()
     src_ids = {s["chunk_id"] for s in body["sources"]}
     assert "HALLUCINATED" not in src_ids                    # backend stripped it
     assert src_ids == {"c1"}
@@ -199,19 +218,23 @@ def test_sources_cannot_cite_unknown_chunks():
 def test_lesson_cache_hit_skips_llm():
     rm = _make_roadmap()
     nid = rm["nodes"][0]["id"]
-    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson", json={"regenerate": False})
+    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson", headers=_h(),
+               json={"regenerate": False})
     n_lesson_after_first = CALLS["lesson"]
     # second call with regenerate=false must NOT call the LLM again
-    r2 = client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson", json={"regenerate": False})
+    r2 = client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson", headers=_h(),
+                     json={"regenerate": False})
     assert r2.status_code == 200
     assert CALLS["lesson"] == n_lesson_after_first
 
 def test_regenerate_calls_llm_again():
     rm = _make_roadmap()
     nid = rm["nodes"][0]["id"]
-    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson", json={"regenerate": False})
+    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson", headers=_h(),
+               json={"regenerate": False})
     before = CALLS["lesson"]
-    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson", json={"regenerate": True})
+    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson", headers=_h(),
+               json={"regenerate": True})
     assert CALLS["lesson"] == before + 1
 
 def test_insufficient_context(monkeypatch):
@@ -219,7 +242,7 @@ def test_insufficient_context(monkeypatch):
     rm = _make_roadmap()
     nid = rm["nodes"][0]["id"]
     body = client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson",
-                       json={"regenerate": True}).json()
+                       headers=_h(), json={"regenerate": True}).json()
     assert body["context_status"] == "insufficient"
     assert body["grounding_status"] == "not_enough_rag_context"
     assert body["lesson_steps"] == []
@@ -236,7 +259,8 @@ def test_filters_passed_to_rag_layer():
     orig = m.RoadmapRagContextService.retrieve
     m.RoadmapRagContextService.retrieve = capture
     try:
-        client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson", json={"regenerate": True})
+        client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson", headers=_h(),
+                   json={"regenerate": True})
     finally:
         m.RoadmapRagContextService.retrieve = orig
     assert captured["filters"]["chapter"] == "1"
@@ -248,7 +272,8 @@ def test_404_missing_roadmap():
 
 def test_404_missing_node():
     rid = _make_roadmap()["roadmap_id"]
-    r = client.post(f"/api/roadmaps/{rid}/items/nope/lesson", json={"regenerate": True})
+    r = client.post(f"/api/roadmaps/{rid}/items/nope/lesson", headers=_h(),
+                    json={"regenerate": True})
     assert r.status_code == 404 and r.json()["error"]["code"] == "ROADMAP_NODE_NOT_FOUND"
 
 def test_502_invalid_llm_output(monkeypatch):
@@ -261,7 +286,7 @@ def test_502_invalid_llm_output(monkeypatch):
 def test_get_lesson_404_when_missing():
     rm = _make_roadmap()
     nid = rm["nodes"][1]["id"]
-    r = client.get(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson")
+    r = client.get(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/lesson", headers=_h())
     assert r.status_code == 404 and r.json()["error"]["code"] == "LESSON_NOT_FOUND"
 
 
@@ -409,12 +434,12 @@ def test_structure_returns_lean_pending_nodes_and_persists(monkeypatch):
 def test_detail_hydrates_pending_node_and_marks_ready(monkeypatch):
     monkeypatch.setattr(roadmap_routes, "plan_roadmap_structure", fake_structure)
     monkeypatch.setattr(roadmap_routes, "plan_node_detail", fake_node_detail)
-    struct = client.post("/api/roadmaps/generate/structure", json={
+    struct = client.post("/api/roadmaps/generate/structure", headers=_h(), json={
         "user_request": "فصل اسید و باز", "role": "student",
         "selected_book": "شیمی ۳", "selected_grade": "12"}).json()
     rid = struct["roadmap_id"]
     nid = struct["nodes"][0]["id"]                    # pending node
-    r = client.post(f"/api/roadmaps/{rid}/items/{nid}/detail")
+    r = client.post(f"/api/roadmaps/{rid}/items/{nid}/detail", headers=_h())
     assert r.status_code == 200, r.text
     node = r.json()
     assert node["detail_status"] == "ready"
@@ -431,23 +456,23 @@ def test_detail_is_idempotent_when_already_ready(monkeypatch):
         calls["detail"] += 1
         return fake_node_detail(node, user_request)
     monkeypatch.setattr(roadmap_routes, "plan_node_detail", counting_detail)
-    struct = client.post("/api/roadmaps/generate/structure", json={
+    struct = client.post("/api/roadmaps/generate/structure", headers=_h(), json={
         "user_request": "x", "role": "student",
         "selected_book": "شیمی ۳", "selected_grade": "12"}).json()
     rid, nid = struct["roadmap_id"], struct["nodes"][0]["id"]
-    client.post(f"/api/roadmaps/{rid}/items/{nid}/detail")
+    client.post(f"/api/roadmaps/{rid}/items/{nid}/detail", headers=_h())
     assert calls["detail"] == 1
-    client.post(f"/api/roadmaps/{rid}/items/{nid}/detail")   # already ready
+    client.post(f"/api/roadmaps/{rid}/items/{nid}/detail", headers=_h())   # already ready
     assert calls["detail"] == 1                              # cache hit, no LLM
 
 
 def test_detail_404_missing_node(monkeypatch):
     monkeypatch.setattr(roadmap_routes, "plan_roadmap_structure", fake_structure)
-    struct = client.post("/api/roadmaps/generate/structure", json={
+    struct = client.post("/api/roadmaps/generate/structure", headers=_h(), json={
         "user_request": "x", "role": "student",
         "selected_book": "شیمی ۳", "selected_grade": "12"}).json()
     rid = struct["roadmap_id"]
-    r = client.post(f"/api/roadmaps/{rid}/items/no-such-node/detail")
+    r = client.post(f"/api/roadmaps/{rid}/items/no-such-node/detail", headers=_h())
     assert r.status_code == 404 and r.json()["error"]["code"] == "ROADMAP_NODE_NOT_FOUND"
 
 
@@ -465,7 +490,7 @@ def test_generate_quiz_runs_rag_and_llm_and_saves():
     rm = _make_roadmap()
     nid = rm["nodes"][0]["id"]
     r = client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz",
-                    json={"regenerate": False})
+                    headers=_h(), json={"regenerate": False})
     assert r.status_code == 200, r.text
     body = r.json()
     assert CALLS["retrieve"] == 1 and CALLS["quiz"] == 1
@@ -480,9 +505,11 @@ def test_generate_quiz_runs_rag_and_llm_and_saves():
 def test_quiz_cache_hit_skips_llm():
     rm = _make_roadmap()
     nid = rm["nodes"][0]["id"]
-    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz", json={"regenerate": False})
+    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz", headers=_h(),
+               json={"regenerate": False})
     assert CALLS["quiz"] == 1
-    r2 = client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz", json={"regenerate": False})
+    r2 = client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz", headers=_h(),
+                     json={"regenerate": False})
     assert r2.status_code == 200
     assert CALLS["quiz"] == 1                      # served from cache, no second LLM call
 
@@ -490,7 +517,7 @@ def test_quiz_cache_hit_skips_llm():
 def test_get_quiz_404_before_generation():
     rm = _make_roadmap()
     nid = rm["nodes"][0]["id"]
-    r = client.get(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz")
+    r = client.get(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz", headers=_h())
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "QUIZ_NOT_FOUND"
 
@@ -498,7 +525,8 @@ def test_get_quiz_404_before_generation():
 def test_get_quiz_after_generation_returns_saved():
     rm = _make_roadmap()
     nid = rm["nodes"][0]["id"]
-    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz", json={"regenerate": False})
-    r = client.get(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz")
+    client.post(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz", headers=_h(),
+               json={"regenerate": False})
+    r = client.get(f"/api/roadmaps/{rm['roadmap_id']}/items/{nid}/quiz", headers=_h())
     assert r.status_code == 200
     assert len(r.json()["questions"]) == 1

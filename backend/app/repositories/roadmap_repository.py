@@ -118,6 +118,10 @@ class RoadmapRepository:
     def get_roadmap(self, roadmap_id: str) -> Optional[Roadmap]:
         return self.db.get(Roadmap, roadmap_id)
 
+    def get_owned_roadmap(self, roadmap_id: str, user_id: str) -> Optional[Roadmap]:
+        stmt = select(Roadmap).where(Roadmap.id == roadmap_id, Roadmap.user_id == user_id)
+        return self.db.scalars(stmt).first()
+
     def get_node(self, roadmap_id: str, node_id: str) -> Optional[RoadmapNode]:
         node = self.db.get(RoadmapNode, node_id)
         if node and node.roadmap_id == roadmap_id:
@@ -128,6 +132,19 @@ class RoadmapRepository:
                 RoadmapNode.roadmap_id == roadmap_id, RoadmapNode.node_key == node_id)
             return self.db.scalars(stmt).first()
         return None
+
+    def get_owned_node(self, roadmap_id: str, node_id: str, user_id: str) -> Optional[RoadmapNode]:
+        stmt = (select(RoadmapNode).join(Roadmap)
+                .where(RoadmapNode.roadmap_id == roadmap_id, RoadmapNode.id == node_id,
+                       Roadmap.user_id == user_id))
+        node = self.db.scalars(stmt).first()
+        if node is not None:
+            return node
+        # allow lookup by the stable node_key too
+        stmt = (select(RoadmapNode).join(Roadmap)
+                .where(RoadmapNode.roadmap_id == roadmap_id, RoadmapNode.node_key == node_id,
+                       Roadmap.user_id == user_id))
+        return self.db.scalars(stmt).first()
 
     def list_roadmaps(self, *, session_id=None, user_id=None, selected_book=None,
                       selected_grade=None, limit=20, offset=0) -> List[Roadmap]:

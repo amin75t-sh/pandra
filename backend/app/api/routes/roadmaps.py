@@ -277,12 +277,13 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
 # already-known filters — and flips detail_status to 'ready'. Idempotent: if the
 # node is already ready, returns it as-is (no LLM call).
 @router.post("/{roadmap_id}/items/{node_id}/detail", response_model=RoadmapNodeResponse)
-def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get_db)):
+def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get_db),
+                        user=Depends(get_current_user)):
     repo = RoadmapRepository(db)
-    rm = repo.get_roadmap(roadmap_id)
+    rm = repo.get_owned_roadmap(roadmap_id, user.id)
     if not rm:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
-    node = repo.get_node(roadmap_id, node_id)
+    node = repo.get_owned_node(roadmap_id, node_id, user.id)
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
     if getattr(node, "detail_status", "ready") == "ready":
@@ -338,12 +339,12 @@ def list_roadmaps(session_id: str | None = None, user_id: str | None = None,
 # ---- 4. generate lesson for clicked item -----------------------------------
 @router.post("/{roadmap_id}/items/{node_id}/lesson", response_model=LessonResponse)
 def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonRequest,
-                         db: Session = Depends(get_db)):
+                         db: Session = Depends(get_db), user=Depends(get_current_user)):
     repo = RoadmapRepository(db)
-    rm = repo.get_roadmap(roadmap_id)
+    rm = repo.get_owned_roadmap(roadmap_id, user.id)
     if not rm:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
-    node = repo.get_node(roadmap_id, node_id)
+    node = repo.get_owned_node(roadmap_id, node_id, user.id)
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
 
@@ -369,9 +370,10 @@ def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonReque
 
 # ---- 5. get saved lesson ----------------------------------------------------
 @router.get("/{roadmap_id}/items/{node_id}/lesson", response_model=LessonResponse)
-def get_item_lesson(roadmap_id: str, node_id: str, db: Session = Depends(get_db)):
+def get_item_lesson(roadmap_id: str, node_id: str, db: Session = Depends(get_db),
+                    user=Depends(get_current_user)):
     repo = RoadmapRepository(db)
-    node = repo.get_node(roadmap_id, node_id)
+    node = repo.get_owned_node(roadmap_id, node_id, user.id)
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
     lesson = repo.get_lesson(roadmap_id, node.id)
@@ -389,12 +391,12 @@ def _quiz_resp(saved) -> QuizOutput:
 
 @router.post("/{roadmap_id}/items/{node_id}/quiz", response_model=QuizOutput)
 def generate_item_quiz(roadmap_id: str, node_id: str, req: GenerateLessonRequest,
-                       db: Session = Depends(get_db)):
+                       db: Session = Depends(get_db), user=Depends(get_current_user)):
     repo = RoadmapRepository(db)
-    rm = repo.get_roadmap(roadmap_id)
+    rm = repo.get_owned_roadmap(roadmap_id, user.id)
     if not rm:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
-    node = repo.get_node(roadmap_id, node_id)
+    node = repo.get_owned_node(roadmap_id, node_id, user.id)
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
 
@@ -418,9 +420,10 @@ def generate_item_quiz(roadmap_id: str, node_id: str, req: GenerateLessonRequest
     return _quiz_resp(result["saved"])
 
 @router.get("/{roadmap_id}/items/{node_id}/quiz", response_model=QuizOutput)
-def get_item_quiz(roadmap_id: str, node_id: str, db: Session = Depends(get_db)):
+def get_item_quiz(roadmap_id: str, node_id: str, db: Session = Depends(get_db),
+                  user=Depends(get_current_user)):
     repo = RoadmapRepository(db)
-    node = repo.get_node(roadmap_id, node_id)
+    node = repo.get_owned_node(roadmap_id, node_id, user.id)
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
     quiz = repo.get_quiz(roadmap_id, node.id)
