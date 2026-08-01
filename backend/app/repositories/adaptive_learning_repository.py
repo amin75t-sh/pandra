@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.models.adaptive_learning import (
     LearningSession, RoadmapVersion, AdaptiveRoadmapNode, DiagnosticAttempt,
-    SkillMastery, MasteryEvidence)
+    SkillMastery, MasteryEvidence, LessonVersion, LessonStage, LearningAttempt)
 from backend.app.schemas.adaptive_learning import CreateSessionRequest, EvidenceKind
 from backend.app.services.mastery_service import MasteryState
 
@@ -104,6 +104,82 @@ class AdaptiveLearningRepository:
         self.db.commit()
         self.db.refresh(evidence)
         return evidence
+
+    # ---- roadmap nodes (lookup by id, ownership via the parent session) -----
+    def get_owned_node(self, node_id: str, user_id: str) -> Optional[AdaptiveRoadmapNode]:
+        stmt = (select(AdaptiveRoadmapNode)
+                .join(RoadmapVersion, AdaptiveRoadmapNode.roadmap_version_id == RoadmapVersion.id)
+                .join(LearningSession, RoadmapVersion.session_id == LearningSession.id)
+                .where(AdaptiveRoadmapNode.id == node_id, LearningSession.user_id == user_id))
+        return self.db.scalars(stmt).first()
+
+    # ---- lesson versions and stages ------------------------------------------
+    def create_lesson_version(self, session_id: str, node_id: str,
+                              source_pack: list[dict]) -> LessonVersion:
+        last = self.db.scalar(
+            select(LessonVersion).where(LessonVersion.node_id == node_id)
+            .order_by(LessonVersion.version.desc()))
+        next_version = (last.version + 1) if last else 1
+        version = LessonVersion(session_id=session_id, node_id=node_id, version=next_version,
+                                source_pack=source_pack, status="generating")
+        self.db.add(version)
+        self.db.commit()
+        self.db.refresh(version)
+        return version
+
+    def set_lesson_version_status(self, version: LessonVersion, status: str) -> LessonVersion:
+        version.status = status
+        self.db.commit()
+        self.db.refresh(version)
+        return version
+
+    def get_latest_ready_lesson_version(self, node_id: str) -> Optional[LessonVersion]:
+        stmt = (select(LessonVersion)
+                .where(LessonVersion.node_id == node_id, LessonVersion.status == "ready")
+                .order_by(LessonVersion.version.desc()))
+        return self.db.scalars(stmt).first()
+
+    def get_owned_lesson_version(self, version_id: str, user_id: str) -> Optional[LessonVersion]:
+        stmt = (select(LessonVersion).join(LearningSession)
+                .where(LessonVersion.id == version_id, LearningSession.user_id == user_id))
+        return self.db.scalars(stmt).first()
+
+    def add_lesson_stage(self, lesson_version_id: str, order: int, kind: str, content: dict,
+                         source_chunk_ids: list[str], status: str = "ready") -> LessonStage:
+        stage = LessonStage(lesson_version_id=lesson_version_id, order=order, kind=kind,
+                            content=content, source_chunk_ids=source_chunk_ids, status=status)
+        self.db.add(stage)
+        self.db.commit()
+        self.db.refresh(stage)
+        return stage
+
+    def get_stages(self, lesson_version_id: str) -> list[LessonStage]:
+        stmt = (select(LessonStage).where(LessonStage.lesson_version_id == lesson_version_id)
+                .order_by(LessonStage.order))
+        return list(self.db.scalars(stmt).all())
+
+    def get_owned_stage(self, stage_id: str, user_id: str) -> Optional[LessonStage]:
+        stmt = (select(LessonStage)
+                .join(LessonVersion, LessonStage.lesson_version_id == LessonVersion.id)
+                .join(LearningSession, LessonVersion.session_id == LearningSession.id)
+                .where(LessonStage.id == stage_id, LearningSession.user_id == user_id))
+        return self.db.scalars(stmt).first()
+
+    # ---- learning attempts --------------------------------------------------
+    def count_attempts(self, stage_id: str, user_id: str) -> int:
+        stmt = select(LearningAttempt).where(LearningAttempt.stage_id == stage_id,
+                                             LearningAttempt.user_id == user_id)
+        return len(list(self.db.scalars(stmt).all()))
+
+    def add_attempt(self, stage_id: str, user_id: str, answer: dict, is_correct: bool,
+                    attempt_number: int, feedback_action: str) -> LearningAttempt:
+        attempt = LearningAttempt(stage_id=stage_id, user_id=user_id, answer=answer,
+                                  is_correct=is_correct, attempt_number=attempt_number,
+                                  feedback_action=feedback_action)
+        self.db.add(attempt)
+        self.db.commit()
+        self.db.refresh(attempt)
+        return attempt
 
     # ---- roadmap versions -------------------------------------------------
     def create_roadmap_version(self, session_id: str, nodes: list[dict],

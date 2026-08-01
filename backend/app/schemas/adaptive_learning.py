@@ -126,6 +126,43 @@ class ActivateRoadmapRequest(BaseModel):
     expected_version: int
 
 
+# ---- staged lessons -----------------------------------------------------------
+class LessonStageOut(BaseModel):
+    """`content` is the stage's public payload — the repository layer strips
+    any answer key (e.g. a question stage's `correct_index`) before this is
+    built; never populate it from a raw LessonStage.content dict."""
+    id: str
+    order: int
+    kind: str
+    content: dict[str, Any]
+    status: str
+
+
+class LessonVersionResponse(BaseModel):
+    id: str
+    node_id: str
+    version: int
+    status: str
+    stages: list[LessonStageOut]
+
+
+class SubmitAttemptRequest(BaseModel):
+    answer: dict[str, Any]
+
+
+class MasteryEvidenceOut(BaseModel):
+    kind: str
+    result_percent: float
+
+
+class AttemptResultResponse(BaseModel):
+    stage_id: str
+    is_correct: bool
+    next_action: Literal["continue", "hint", "simpler_explanation", "remedial_stage"]
+    attempt_number: int
+    mastery_evidence: Optional[MasteryEvidenceOut] = None
+
+
 # ---- generation jobs ---------------------------------------------------------
 class GenerationJobResponse(BaseModel):
     id: str

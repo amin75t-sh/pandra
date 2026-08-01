@@ -19,10 +19,12 @@ from backend.app.models.adaptive_learning import AdaptiveRoadmapNode, LearningSe
 from backend.app.repositories.adaptive_learning_repository import (
     AdaptiveLearningRepository, VersionConflict)
 from backend.app.schemas.adaptive_learning import (
-    ActivateRoadmapRequest, CreateSessionRequest, DiagnosticResponse,
+    ActivateRoadmapRequest, AttemptResultResponse, CreateSessionRequest, DiagnosticResponse,
     DiagnosticResultResponse, DiagnosticSkipRequest, DiagnosticSubmitRequest,
-    GenerationJobResponse, RoadmapNodeOut, RoadmapVersionResponse, SessionResponse)
+    GenerationJobResponse, LessonStageOut, LessonVersionResponse, MasteryEvidenceOut,
+    RoadmapNodeOut, RoadmapVersionResponse, SessionResponse, SubmitAttemptRequest)
 from backend.app.services.adaptive_learning_service import AdaptiveLearningService
+from backend.app.services.adaptive_lesson_service import AdaptiveLessonService
 from backend.app.services.adaptive_roadmap_service import AdaptiveRoadmapService
 from backend.app.services.diagnostic_service import DiagnosticService
 from backend.app.services.generation_queue import GenerationQueue
@@ -152,6 +154,73 @@ def activate_roadmap(session_id: str, req: ActivateRoadmapRequest,
         raise conflict("ROADMAP_VERSION_CONFLICT", str(e))
     log.info("adaptive_roadmap_activated session=%s version=%s", session.id, activated.version)
     return _roadmap_version_resp(repo, activated)
+
+
+# ---- staged lessons -------------------------------------------------------
+def _stage_out(s) -> LessonStageOut:
+    # Strip any answer key before this ever reaches a response model — a
+    # question stage's content carries `correct_index` internally.
+    public_content = {k: v for k, v in (s.content or {}).items() if k != "correct_index"}
+    return LessonStageOut(id=s.id, order=s.order, kind=s.kind, content=public_content,
+                          status=s.status)
+
+
+def _lesson_version_resp(repo: AdaptiveLearningRepository, version) -> LessonVersionResponse:
+    stages = repo.get_stages(version.id)
+    return LessonVersionResponse(id=version.id, node_id=version.node_id, version=version.version,
+                                 status=version.status, stages=[_stage_out(s) for s in stages])
+
+
+@router.post("/{session_id}/nodes/{node_id}/lesson", response_model=LessonVersionResponse)
+def generate_node_lesson(session_id: str, node_id: str, db: Session = Depends(get_db),
+                         user=Depends(get_current_user)):
+    repo = AdaptiveLearningRepository(db)
+    session = _owned_session_or_404(repo, session_id, user.id)
+    node = repo.get_owned_node(node_id, user.id)
+    if node is None:
+        raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap node not found.")
+    version = AdaptiveLessonService(repo).prepare_lesson(session, node)
+    return _lesson_version_resp(repo, version)
+
+
+@router.get("/{session_id}/lesson/current", response_model=LessonVersionResponse)
+def get_current_lesson(session_id: str, db: Session = Depends(get_db),
+                       user=Depends(get_current_user)):
+    repo = AdaptiveLearningRepository(db)
+    session = _owned_session_or_404(repo, session_id, user.id)
+    if not session.current_roadmap_version_id:
+        raise not_found("NO_ACTIVE_ROADMAP", "This session has no active roadmap yet.")
+    nodes = repo.get_nodes(session.current_roadmap_version_id)
+    if not nodes:
+        raise not_found("NO_ACTIVE_ROADMAP", "This session has no active roadmap yet.")
+    current_node = next((n for n in nodes if n.status != "completed"), nodes[0])
+    version = repo.get_latest_ready_lesson_version(current_node.id)
+    if version is None:
+        raise not_found("LESSON_NOT_FOUND",
+                        "No lesson generated for the current node yet.")
+    return _lesson_version_resp(repo, version)
+
+
+@router.post("/{session_id}/stages/{stage_id}/attempts", response_model=AttemptResultResponse)
+def submit_stage_attempt(session_id: str, stage_id: str, req: SubmitAttemptRequest,
+                         db: Session = Depends(get_db), user=Depends(get_current_user)):
+    repo = AdaptiveLearningRepository(db)
+    _owned_session_or_404(repo, session_id, user.id)
+    stage = repo.get_owned_stage(stage_id, user.id)
+    if stage is None:
+        raise not_found("LESSON_STAGE_NOT_FOUND", "Lesson stage not found.")
+    version = repo.get_owned_lesson_version(stage.lesson_version_id, user.id)
+    if version is None or version.session_id != session_id:
+        raise not_found("LESSON_STAGE_NOT_FOUND", "Lesson stage not found.")
+    node = repo.get_owned_node(version.node_id, user.id)
+    result = AdaptiveLessonService(repo).submit_attempt(stage, node, user.id, req.answer)
+    evidence = (MasteryEvidenceOut(kind=result.mastery_evidence.kind,
+                                   result_percent=result.mastery_evidence.result_percent)
+               if result.mastery_evidence else None)
+    return AttemptResultResponse(stage_id=result.stage_id, is_correct=result.is_correct,
+                                 next_action=result.next_action,
+                                 attempt_number=result.attempt_number,
+                                 mastery_evidence=evidence)
 
 
 # ---- generation jobs ----------------------------------------------------------

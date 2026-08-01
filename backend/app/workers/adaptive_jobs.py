@@ -11,6 +11,7 @@ from typing import Callable
 from backend.app.database import SessionLocal
 from backend.app.models.adaptive_learning import GenerationJob
 from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
+from backend.app.services.adaptive_lesson_service import AdaptiveLessonService
 from backend.app.services.adaptive_roadmap_service import AdaptiveRoadmapService
 
 log = logging.getLogger("adaptive_jobs")
@@ -28,9 +29,25 @@ def _run_roadmap_job(db, repo: AdaptiveLearningRepository, job: GenerationJob) -
     repo.set_status(session, "roadmap_review")
 
 
-# Extended in Task 7/8 with "lesson_stage" and "adaptation" handlers.
+def _run_lesson_stage_job(db, repo: AdaptiveLearningRepository, job: GenerationJob) -> None:
+    session = repo.get_owned_session(job.session_id, job.owner_id)
+    if session is None:
+        raise ValueError("session not found for job")
+    node_id = job.payload.get("node_id")
+    node = repo.get_owned_node(node_id, job.owner_id) if node_id else None
+    if node is None:
+        raise ValueError("node not found for lesson job")
+    job.status = "retrieving_sources"
+    db.commit()
+    job.status = "generating"
+    db.commit()
+    AdaptiveLessonService(repo).prepare_lesson(session, node)
+
+
+# Extended in Task 8 with an "adaptation" handler.
 _HANDLERS: dict[str, Callable] = {
     "roadmap": _run_roadmap_job,
+    "lesson_stage": _run_lesson_stage_job,
 }
 
 
