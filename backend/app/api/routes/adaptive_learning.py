@@ -277,7 +277,10 @@ def apply_adaptation_proposal(session_id: str, proposal_id: str, req: ApplyPropo
         raise conflict("ROADMAP_VERSION_CONFLICT", str(e))
     if activated is None:
         # empty selection: proposal rejected, roadmap unchanged — return it as-is
-        current = repo.get_owned_roadmap_version(session.current_roadmap_version_id, user.id)
+        current = (repo.get_owned_roadmap_version(session.current_roadmap_version_id, user.id)
+                  if session.current_roadmap_version_id else None)
+        if current is None:
+            raise not_found("ROADMAP_VERSION_NOT_FOUND", "No active roadmap for this session.")
         return _roadmap_version_resp(repo, current)
     return _roadmap_version_resp(repo, activated)
 
