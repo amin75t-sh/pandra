@@ -157,6 +157,18 @@ def preview_roadmap(session_id: str, db: Session = Depends(get_db),
     return _roadmap_version_resp(repo, version)
 
 
+@router.get("/{session_id}/roadmap/active", response_model=RoadmapVersionResponse)
+def get_active_roadmap(session_id: str, db: Session = Depends(get_db),
+                       user=Depends(get_current_user)):
+    repo = AdaptiveLearningRepository(db)
+    session = _owned_session_or_404(repo, session_id, user.id)
+    version = (repo.get_owned_roadmap_version(session.current_roadmap_version_id, user.id)
+              if session.current_roadmap_version_id else None)
+    if version is None:
+        raise not_found("NO_ACTIVE_ROADMAP", "This session has no active roadmap yet.")
+    return _roadmap_version_resp(repo, version)
+
+
 @router.post("/{session_id}/roadmap/activate", response_model=RoadmapVersionResponse)
 def activate_roadmap(session_id: str, req: ActivateRoadmapRequest,
                      db: Session = Depends(get_db), user=Depends(get_current_user)):

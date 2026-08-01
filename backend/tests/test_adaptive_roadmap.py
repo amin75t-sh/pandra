@@ -16,6 +16,7 @@ from backend.app.services.adaptive_roadmap_service import (
     InvalidRoadmap, validate_candidate)
 from backend.app.services import adaptive_roadmap_service as roadmap_mod
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+from backend.app.workers import adaptive_jobs as jobs_mod
 
 
 # ---- pure validator tests ----------------------------------------------------
@@ -115,6 +116,9 @@ def _mocks(monkeypatch):
     Base.metadata.create_all(_engine)
     monkeypatch.setattr(RoadmapRagContextService, "retrieve", _fake_retrieve)
     monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", _fake_structure)
+    # the worker opens its own DB session (SessionLocal) — point it at the
+    # same in-memory test engine so run_generation_job() sees the enqueued job
+    monkeypatch.setattr(jobs_mod, "SessionLocal", _TestSession)
     yield
 
 
@@ -124,23 +128,35 @@ def _create_session(headers):
     return client.post("/api/adaptive-sessions", headers=headers, json=body).json()["id"]
 
 
+def _generate_roadmap(headers, session_id):
+    """POST .../roadmap/generate now enqueues (202 + job_id) rather than
+    generating synchronously. Run the worker inline — no live Redis/RQ
+    involved, run_generation_job() is called directly — then read the
+    resulting preview back."""
+    r = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate", headers=headers)
+    assert r.status_code == 202, r.text
+    job = r.json()
+    assert job["status"] == "queued"
+    jobs_mod.run_generation_job(job["id"])
+    job_status = client.get(f"/api/generation-jobs/{job['id']}", headers=headers).json()
+    assert job_status["status"] == "succeeded", job_status
+    return client.get(f"/api/adaptive-sessions/{session_id}/roadmap/preview",
+                      headers=headers).json()
+
+
 def test_generate_preview_activate_flow():
     headers = _auth()
     session_id = _create_session(headers)
 
-    generated = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate",
-                            headers=headers)
-    assert generated.status_code == 200, generated.text
-    body = generated.json()
+    body = _generate_roadmap(headers, session_id)
     assert body["status"] == "preview"
     assert body["version"] == 1
     node_types = {n["node_type"] for n in body["nodes"]}
     assert {"learn", "practice", "assessment"} <= node_types
 
-    preview = client.get(f"/api/adaptive-sessions/{session_id}/roadmap/preview",
-                         headers=headers)
-    assert preview.status_code == 200
-    assert preview.json()["id"] == body["id"]
+    session_after_generate = client.get(f"/api/adaptive-sessions/{session_id}",
+                                        headers=headers).json()
+    assert session_after_generate["status"] == "roadmap_review"
 
     activated = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/activate",
                             headers=headers,
@@ -153,11 +169,47 @@ def test_generate_preview_activate_flow():
     assert session["current_roadmap_version_id"] == body["id"]
 
 
+def test_active_roadmap_endpoint_requires_activation_first():
+    headers = _auth()
+    session_id = _create_session(headers)
+    body = _generate_roadmap(headers, session_id)
+
+    before = client.get(f"/api/adaptive-sessions/{session_id}/roadmap/active", headers=headers)
+    assert before.status_code == 404
+    assert before.json()["error"]["code"] == "NO_ACTIVE_ROADMAP"
+
+    client.post(f"/api/adaptive-sessions/{session_id}/roadmap/activate", headers=headers,
+               json={"version_id": body["id"], "expected_version": 0})
+    after = client.get(f"/api/adaptive-sessions/{session_id}/roadmap/active", headers=headers)
+    assert after.status_code == 200, after.text
+    assert after.json()["id"] == body["id"]
+    assert after.json()["status"] == "active"
+
+
+def test_generate_enqueues_and_moves_session_to_roadmap_generating():
+    headers = _auth()
+    session_id = _create_session(headers)
+    r = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate", headers=headers)
+    assert r.status_code == 202
+    session = client.get(f"/api/adaptive-sessions/{session_id}", headers=headers).json()
+    assert session["status"] == "roadmap_generating"
+
+
+def test_generate_is_idempotent_on_same_key():
+    headers = _auth()
+    session_id = _create_session(headers)
+    headers_with_key = {**headers, "Idempotency-Key": "retry-1"}
+    first = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate",
+                        headers=headers_with_key)
+    second = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate",
+                         headers=headers_with_key)
+    assert first.json()["id"] == second.json()["id"]
+
+
 def test_activate_rejects_stale_expected_version():
     headers = _auth()
     session_id = _create_session(headers)
-    body = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate",
-                       headers=headers).json()
+    body = _generate_roadmap(headers, session_id)
     stale = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/activate", headers=headers,
                         json={"version_id": body["id"], "expected_version": 5})
     assert stale.status_code == 409
@@ -174,8 +226,7 @@ def test_preview_404_before_generation():
 def test_roadmap_endpoints_ownership_enforced():
     owner, stranger = _auth(), _auth()
     session_id = _create_session(owner)
-    body = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate",
-                       headers=owner).json()
+    body = _generate_roadmap(owner, session_id)
     r = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate", headers=stranger)
     assert r.status_code == 404
     r = client.get(f"/api/adaptive-sessions/{session_id}/roadmap/preview", headers=stranger)
@@ -192,7 +243,6 @@ def test_falls_back_when_planner_repeatedly_produces_invalid_output(monkeypatch)
     monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", bad_structure)
     headers = _auth()
     session_id = _create_session(headers)
-    r = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate", headers=headers)
-    assert r.status_code == 200, r.text
-    node_types = {n["node_type"] for n in r.json()["nodes"]}
+    body = _generate_roadmap(headers, session_id)
+    node_types = {n["node_type"] for n in body["nodes"]}
     assert node_types == {"learn", "practice", "assessment"}
