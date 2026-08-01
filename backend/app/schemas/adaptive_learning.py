@@ -136,6 +136,17 @@ class LessonStageOut(BaseModel):
     kind: str
     content: dict[str, Any]
     status: str
+    source_chunk_ids: list[str] = []
+
+
+class SourcePackEntry(BaseModel):
+    """One retrieved chunk from a lesson version's immutable source pack —
+    lets the UI show "از کجای کتاب؟" for a stage without re-retrieving."""
+    chunk_id: str
+    book: Optional[str] = None
+    chapter: Optional[str] = None
+    page_start: Optional[int] = None
+    page_end: Optional[int] = None
 
 
 class LessonVersionResponse(BaseModel):
@@ -144,6 +155,7 @@ class LessonVersionResponse(BaseModel):
     version: int
     status: str
     stages: list[LessonStageOut]
+    source_pack: list[SourcePackEntry] = []
 
 
 class SubmitAttemptRequest(BaseModel):

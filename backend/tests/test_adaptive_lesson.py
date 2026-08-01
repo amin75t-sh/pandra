@@ -18,6 +18,7 @@ from backend.app.schemas.adaptive_learning import CreateSessionRequest
 from backend.app.services.adaptive_lesson_service import AdaptiveLessonService, UngroundedLesson
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
 from backend.app.services import adaptive_lesson_service as lesson_mod
+from backend.app.workers import adaptive_jobs as jobs_mod
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
@@ -193,7 +194,18 @@ def _api_mocks(monkeypatch):
     monkeypatch.setattr(RoadmapRagContextService, "retrieve", _fake_retrieve)
     monkeypatch.setattr(lesson_mod, "generate_lesson", _fake_generate_lesson)
     monkeypatch.setattr(lesson_mod, "generate_quiz", _fake_generate_quiz)
+    # roadmap/generate and node lesson generation both go through the
+    # durable queue now — run the worker inline (no live Redis/RQ) against
+    # the same in-memory test engine.
+    monkeypatch.setattr(jobs_mod, "SessionLocal", _TestSession)
     yield
+
+
+def _run_job(headers, job_id):
+    jobs_mod.run_generation_job(job_id)
+    status = client.get(f"/api/generation-jobs/{job_id}", headers=headers).json()
+    assert status["status"] == "succeeded", status
+    return status
 
 
 def _create_session_and_node(headers):
@@ -210,21 +222,30 @@ def _create_session_and_node(headers):
         session_id = client.post("/api/adaptive-sessions", headers=headers, json={
             "book_id": "math-12", "chapter_id": "c5", "topic_id": "derivative",
             "goal": "learn", "time_budget_minutes": 60}).json()["id"]
-        generated = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate",
-                                headers=headers).json()
+        job = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate",
+                          headers=headers).json()
+        _run_job(headers, job["id"])
+        generated = client.get(f"/api/adaptive-sessions/{session_id}/roadmap/preview",
+                               headers=headers).json()
         client.post(f"/api/adaptive-sessions/{session_id}/roadmap/activate", headers=headers,
                    json={"version_id": generated["id"], "expected_version": 0})
     node_id = generated["nodes"][0]["id"]
     return session_id, node_id
 
 
+def _generate_lesson(headers, session_id, node_id):
+    job = client.post(f"/api/adaptive-sessions/{session_id}/nodes/{node_id}/lesson",
+                      headers=headers)
+    assert job.status_code == 202, job.text
+    _run_job(headers, job.json()["id"])
+    return client.get(f"/api/adaptive-sessions/{session_id}/lesson/current",
+                      headers=headers).json()
+
+
 def test_generate_lesson_never_leaks_correct_index():
     headers = _auth()
     session_id, node_id = _create_session_and_node(headers)
-    r = client.post(f"/api/adaptive-sessions/{session_id}/nodes/{node_id}/lesson",
-                    headers=headers)
-    assert r.status_code == 200, r.text
-    body = r.json()
+    body = _generate_lesson(headers, session_id, node_id)
     assert body["status"] == "ready"
     for stage in body["stages"]:
         assert "correct_index" not in stage["content"]
@@ -233,11 +254,9 @@ def test_generate_lesson_never_leaks_correct_index():
 def test_get_current_lesson_and_submit_attempt_flow():
     headers = _auth()
     session_id, node_id = _create_session_and_node(headers)
-    client.post(f"/api/adaptive-sessions/{session_id}/nodes/{node_id}/lesson", headers=headers)
+    current = _generate_lesson(headers, session_id, node_id)
 
-    current = client.get(f"/api/adaptive-sessions/{session_id}/lesson/current", headers=headers)
-    assert current.status_code == 200, current.text
-    question_stages = [s for s in current.json()["stages"] if s["kind"] == "question"]
+    question_stages = [s for s in current["stages"] if s["kind"] == "question"]
     assert question_stages, "fixture lesson must contain a question stage"
     stage_id = question_stages[0]["id"]
 
@@ -246,6 +265,26 @@ def test_get_current_lesson_and_submit_attempt_flow():
     assert correct.status_code == 200, correct.text
     assert correct.json()["is_correct"] is True
     assert correct.json()["next_action"] == "continue"
+
+
+def test_lesson_generate_enqueues_a_job():
+    headers = _auth()
+    session_id, node_id = _create_session_and_node(headers)
+    r = client.post(f"/api/adaptive-sessions/{session_id}/nodes/{node_id}/lesson",
+                    headers=headers)
+    assert r.status_code == 202
+    assert r.json()["status"] == "queued"
+    assert r.json()["kind"] == "lesson_stage"
+
+
+def test_current_lesson_exposes_source_pack_and_stage_citations():
+    headers = _auth()
+    session_id, node_id = _create_session_and_node(headers)
+    body = _generate_lesson(headers, session_id, node_id)
+    assert body["source_pack"], "expected the immutable source pack to be exposed"
+    assert body["source_pack"][0]["chunk_id"] == "c1"
+    explanation_stages = [s for s in body["stages"] if s["kind"] == "explanation"]
+    assert explanation_stages and explanation_stages[0]["source_chunk_ids"] == ["c1"]
 
 
 def test_lesson_endpoints_ownership_enforced():

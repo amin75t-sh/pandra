@@ -8,7 +8,9 @@ docs/plans/adaptive-topic-learning/04-backend-architecture.md)."""
 import asyncio
 import json
 import logging
-from fastapi import APIRouter, Depends
+from typing import Optional
+from uuid import uuid4
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -23,11 +25,11 @@ from backend.app.schemas.adaptive_learning import (
     ApplyProposalRequest, AttemptResultResponse, CreateSessionRequest, DiagnosticResponse,
     DiagnosticResultResponse, DiagnosticSkipRequest, DiagnosticSubmitRequest,
     GenerationJobResponse, LessonStageOut, LessonVersionResponse, MasteryEvidenceOut,
-    RoadmapNodeOut, RoadmapVersionResponse, SessionResponse, SubmitAttemptRequest)
+    RoadmapNodeOut, RoadmapVersionResponse, SessionResponse, SourcePackEntry,
+    SubmitAttemptRequest)
 from backend.app.services.adaptation_service import AdaptationService, InvalidSelection, NoActiveRoadmap
 from backend.app.services.adaptive_learning_service import AdaptiveLearningService
 from backend.app.services.adaptive_lesson_service import AdaptiveLessonService
-from backend.app.services.adaptive_roadmap_service import AdaptiveRoadmapService
 from backend.app.services.diagnostic_service import DiagnosticService
 from backend.app.services.generation_queue import GenerationQueue
 
@@ -76,6 +78,14 @@ def _roadmap_version_resp(repo: AdaptiveLearningRepository,
                                   nodes=[_node_out(n) for n in nodes])
 
 
+def _generation_queue(request: Request, db: Session = Depends(get_db)) -> GenerationQueue:
+    """`app.state.rq_queue` is a real rq.Queue only when ADAPTIVE_LEARNING_ENABLED
+    is set at startup (see main.py's lifespan) — otherwise None, so enqueue()
+    still creates the durable GenerationJob row but never touches Redis."""
+    rq_queue = getattr(request.app.state, "rq_queue", None)
+    return GenerationQueue(db, rq_queue=rq_queue)
+
+
 @router.post("", response_model=SessionResponse, status_code=201)
 def create_session(req: CreateSessionRequest, db: Session = Depends(get_db),
                    user=Depends(get_current_user)):
@@ -119,16 +129,21 @@ def skip_diagnostic(session_id: str, req: DiagnosticSkipRequest,
     return _session_resp(updated)
 
 
-@router.post("/{session_id}/roadmap/generate", response_model=RoadmapVersionResponse)
+@router.post("/{session_id}/roadmap/generate", response_model=GenerationJobResponse,
+            status_code=202)
 def generate_roadmap(session_id: str, db: Session = Depends(get_db),
-                     user=Depends(get_current_user)):
+                     user=Depends(get_current_user),
+                     queue: GenerationQueue = Depends(_generation_queue),
+                     idempotency_key: Optional[str] = Header(default=None,
+                                                             alias="Idempotency-Key")):
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
-    version = AdaptiveRoadmapService(repo).generate_version(session)
-    repo.set_status(session, "roadmap_review")
-    log.info("adaptive_roadmap_generated session=%s version=%s nodes=%d",
-             session.id, version.version, len(repo.get_nodes(version.id)))
-    return _roadmap_version_resp(repo, version)
+    # No key from the caller means "no retry-dedup requested" — still safe,
+    # just creates a fresh job instead of reusing one from an earlier retry.
+    job = queue.enqueue("roadmap", user.id, session.id, idempotency_key or str(uuid4()), {})
+    repo.set_status(session, "roadmap_generating")
+    log.info("adaptive_roadmap_job_enqueued session=%s job=%s", session.id, job.id)
+    return _job_resp(job)
 
 
 @router.get("/{session_id}/roadmap/preview", response_model=RoadmapVersionResponse)
@@ -164,25 +179,38 @@ def _stage_out(s) -> LessonStageOut:
     # question stage's content carries `correct_index` internally.
     public_content = {k: v for k, v in (s.content or {}).items() if k != "correct_index"}
     return LessonStageOut(id=s.id, order=s.order, kind=s.kind, content=public_content,
-                          status=s.status)
+                          status=s.status, source_chunk_ids=s.source_chunk_ids or [])
 
 
 def _lesson_version_resp(repo: AdaptiveLearningRepository, version) -> LessonVersionResponse:
     stages = repo.get_stages(version.id)
+    source_pack = [
+        SourcePackEntry(chunk_id=c["chunk_id"], book=c.get("book"), chapter=c.get("chapter"),
+                        page_start=c.get("page_start"), page_end=c.get("page_end"))
+        for c in (version.source_pack or [])
+    ]
     return LessonVersionResponse(id=version.id, node_id=version.node_id, version=version.version,
-                                 status=version.status, stages=[_stage_out(s) for s in stages])
+                                 status=version.status, stages=[_stage_out(s) for s in stages],
+                                 source_pack=source_pack)
 
 
-@router.post("/{session_id}/nodes/{node_id}/lesson", response_model=LessonVersionResponse)
+@router.post("/{session_id}/nodes/{node_id}/lesson", response_model=GenerationJobResponse,
+            status_code=202)
 def generate_node_lesson(session_id: str, node_id: str, db: Session = Depends(get_db),
-                         user=Depends(get_current_user)):
+                         user=Depends(get_current_user),
+                         queue: GenerationQueue = Depends(_generation_queue),
+                         idempotency_key: Optional[str] = Header(default=None,
+                                                                 alias="Idempotency-Key")):
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
     node = repo.get_owned_node(node_id, user.id)
     if node is None:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap node not found.")
-    version = AdaptiveLessonService(repo).prepare_lesson(session, node)
-    return _lesson_version_resp(repo, version)
+    job = queue.enqueue("lesson_stage", user.id, session.id,
+                        idempotency_key or str(uuid4()), {"node_id": node.id})
+    log.info("adaptive_lesson_job_enqueued session=%s node=%s job=%s",
+             session.id, node.id, job.id)
+    return _job_resp(job)
 
 
 @router.get("/{session_id}/lesson/current", response_model=LessonVersionResponse)
