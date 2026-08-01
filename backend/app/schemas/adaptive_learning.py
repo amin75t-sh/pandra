@@ -163,6 +163,32 @@ class AttemptResultResponse(BaseModel):
     mastery_evidence: Optional[MasteryEvidenceOut] = None
 
 
+# ---- adaptation proposals -----------------------------------------------------
+class AdaptationOperationOut(BaseModel):
+    id: str
+    type: Literal["add_node", "remove_node", "move_node", "change_duration"]
+    reason: str
+    time_delta_minutes: int
+    skill_id: Optional[str] = None
+    node_id: Optional[str] = None
+    before_node_id: Optional[str] = None
+    node: Optional[dict[str, Any]] = None
+    new_order: Optional[int] = None
+    delta_minutes: Optional[int] = None
+
+
+class AdaptationProposalResponse(BaseModel):
+    id: str
+    session_id: str
+    status: ProposalStatus
+    operations: list[AdaptationOperationOut]
+
+
+class ApplyProposalRequest(BaseModel):
+    operation_ids: list[str] = Field(default_factory=list)
+    expected_version: int
+
+
 # ---- generation jobs ---------------------------------------------------------
 class GenerationJobResponse(BaseModel):
     id: str

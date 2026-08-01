@@ -19,10 +19,12 @@ from backend.app.models.adaptive_learning import AdaptiveRoadmapNode, LearningSe
 from backend.app.repositories.adaptive_learning_repository import (
     AdaptiveLearningRepository, VersionConflict)
 from backend.app.schemas.adaptive_learning import (
-    ActivateRoadmapRequest, AttemptResultResponse, CreateSessionRequest, DiagnosticResponse,
+    ActivateRoadmapRequest, AdaptationOperationOut, AdaptationProposalResponse,
+    ApplyProposalRequest, AttemptResultResponse, CreateSessionRequest, DiagnosticResponse,
     DiagnosticResultResponse, DiagnosticSkipRequest, DiagnosticSubmitRequest,
     GenerationJobResponse, LessonStageOut, LessonVersionResponse, MasteryEvidenceOut,
     RoadmapNodeOut, RoadmapVersionResponse, SessionResponse, SubmitAttemptRequest)
+from backend.app.services.adaptation_service import AdaptationService, InvalidSelection, NoActiveRoadmap
 from backend.app.services.adaptive_learning_service import AdaptiveLearningService
 from backend.app.services.adaptive_lesson_service import AdaptiveLessonService
 from backend.app.services.adaptive_roadmap_service import AdaptiveRoadmapService
@@ -221,6 +223,63 @@ def submit_stage_attempt(session_id: str, stage_id: str, req: SubmitAttemptReque
                                  next_action=result.next_action,
                                  attempt_number=result.attempt_number,
                                  mastery_evidence=evidence)
+
+
+# ---- adaptation proposals ---------------------------------------------------
+def _proposal_resp(proposal) -> AdaptationProposalResponse:
+    return AdaptationProposalResponse(
+        id=proposal.id, session_id=proposal.session_id, status=proposal.status,
+        operations=[AdaptationOperationOut(**op) for op in proposal.operations])
+
+
+@router.post("/{session_id}/adaptation-proposals/generate",
+            response_model=AdaptationProposalResponse)
+def generate_adaptation_proposal(session_id: str, db: Session = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    repo = AdaptiveLearningRepository(db)
+    session = _owned_session_or_404(repo, session_id, user.id)
+    try:
+        proposal = AdaptationService(repo).build_proposal(session)
+    except NoActiveRoadmap:
+        raise not_found("NO_ACTIVE_ROADMAP", "This session has no active roadmap yet.")
+    return _proposal_resp(proposal)
+
+
+@router.get("/{session_id}/adaptation-proposals/current",
+           response_model=AdaptationProposalResponse)
+def get_current_adaptation_proposal(session_id: str, db: Session = Depends(get_db),
+                                    user=Depends(get_current_user)):
+    repo = AdaptiveLearningRepository(db)
+    session = _owned_session_or_404(repo, session_id, user.id)
+    proposal = repo.get_latest_pending_proposal(session.id)
+    if proposal is None:
+        raise not_found("PROPOSAL_NOT_FOUND", "No pending adaptation proposal.")
+    return _proposal_resp(proposal)
+
+
+@router.post("/{session_id}/adaptation-proposals/{proposal_id}/apply",
+            response_model=RoadmapVersionResponse)
+def apply_adaptation_proposal(session_id: str, proposal_id: str, req: ApplyProposalRequest,
+                              db: Session = Depends(get_db), user=Depends(get_current_user)):
+    repo = AdaptiveLearningRepository(db)
+    session = _owned_session_or_404(repo, session_id, user.id)
+    proposal = repo.get_owned_proposal(proposal_id, user.id)
+    if proposal is None or proposal.session_id != session.id:
+        raise not_found("PROPOSAL_NOT_FOUND", "Adaptation proposal not found.")
+    if proposal.status != "pending":
+        raise conflict("PROPOSAL_ALREADY_RESOLVED", "This proposal was already resolved.")
+    try:
+        activated = AdaptationService(repo).apply_proposal(
+            session, proposal, req.operation_ids, req.expected_version)
+    except InvalidSelection as e:
+        raise conflict("INVALID_ADAPTATION_SELECTION", str(e))
+    except VersionConflict as e:
+        raise conflict("ROADMAP_VERSION_CONFLICT", str(e))
+    if activated is None:
+        # empty selection: proposal rejected, roadmap unchanged — return it as-is
+        current = repo.get_owned_roadmap_version(session.current_roadmap_version_id, user.id)
+        return _roadmap_version_resp(repo, current)
+    return _roadmap_version_resp(repo, activated)
 
 
 # ---- generation jobs ----------------------------------------------------------

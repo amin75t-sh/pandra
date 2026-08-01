@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Ownership-scoped persistence for the AdaptiveLearning module."""
+from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from backend.app.models.adaptive_learning import (
     LearningSession, RoadmapVersion, AdaptiveRoadmapNode, DiagnosticAttempt,
-    SkillMastery, MasteryEvidence, LessonVersion, LessonStage, LearningAttempt)
+    SkillMastery, MasteryEvidence, LessonVersion, LessonStage, LearningAttempt,
+    AdaptationProposal)
 from backend.app.schemas.adaptive_learning import CreateSessionRequest, EvidenceKind
 from backend.app.services.mastery_service import MasteryState
 
@@ -16,6 +18,10 @@ def _kind_value(kind: EvidenceKind) -> str:
     """EvidenceKind is a str Enum; persist the plain value ("diagnostic"), not
     the member's repr, so a fresh read compares equal to the literal string."""
     return kind.value if isinstance(kind, EvidenceKind) else str(kind)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 class VersionConflict(Exception):
@@ -180,6 +186,36 @@ class AdaptiveLearningRepository:
         self.db.commit()
         self.db.refresh(attempt)
         return attempt
+
+    # ---- adaptation proposals -------------------------------------------------
+    def create_adaptation_proposal(self, session_id: str, base_roadmap_version_id: str,
+                                   operations: list[dict]) -> AdaptationProposal:
+        proposal = AdaptationProposal(session_id=session_id,
+                                      base_roadmap_version_id=base_roadmap_version_id,
+                                      operations=operations, status="pending")
+        self.db.add(proposal)
+        self.db.commit()
+        self.db.refresh(proposal)
+        return proposal
+
+    def get_latest_pending_proposal(self, session_id: str) -> Optional[AdaptationProposal]:
+        stmt = (select(AdaptationProposal)
+                .where(AdaptationProposal.session_id == session_id,
+                       AdaptationProposal.status == "pending")
+                .order_by(AdaptationProposal.created_at.desc()))
+        return self.db.scalars(stmt).first()
+
+    def get_owned_proposal(self, proposal_id: str, user_id: str) -> Optional[AdaptationProposal]:
+        stmt = (select(AdaptationProposal).join(LearningSession)
+                .where(AdaptationProposal.id == proposal_id, LearningSession.user_id == user_id))
+        return self.db.scalars(stmt).first()
+
+    def resolve_proposal(self, proposal: AdaptationProposal, status: str) -> AdaptationProposal:
+        proposal.status = status
+        proposal.resolved_at = _now()
+        self.db.commit()
+        self.db.refresh(proposal)
+        return proposal
 
     # ---- roadmap versions -------------------------------------------------
     def create_roadmap_version(self, session_id: str, nodes: list[dict],
