@@ -124,3 +124,14 @@ class RoadmapVersionResponse(BaseModel):
 class ActivateRoadmapRequest(BaseModel):
     version_id: str
     expected_version: int
+
+
+# ---- generation jobs ---------------------------------------------------------
+class GenerationJobResponse(BaseModel):
+    id: str
+    kind: str
+    status: JobStatus
+    progress_percent: int
+    error_code: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime

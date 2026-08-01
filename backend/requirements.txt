@@ -15,6 +15,10 @@ pydantic==2.12.4
 pydantic-settings==2.11.0
 sqlalchemy==2.0.44              # roadmap persistence (SQLite via app.database)
 
+# --- durable job queue (adaptive learning generation) ---
+redis==8.0.1
+rq==2.10.0
+
 # --- tests ---
 httpx==0.27.2                   # required by fastapi TestClient
 pytest==9.1.1

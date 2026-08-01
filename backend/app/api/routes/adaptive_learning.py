@@ -5,8 +5,11 @@
 Every route requires auth; every lookup is ownership-scoped (a stranger's
 session/node/lesson id 404s exactly like a missing one — see
 docs/plans/adaptive-topic-learning/04-backend-architecture.md)."""
+import asyncio
+import json
 import logging
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
@@ -18,14 +21,22 @@ from backend.app.repositories.adaptive_learning_repository import (
 from backend.app.schemas.adaptive_learning import (
     ActivateRoadmapRequest, CreateSessionRequest, DiagnosticResponse,
     DiagnosticResultResponse, DiagnosticSkipRequest, DiagnosticSubmitRequest,
-    RoadmapNodeOut, RoadmapVersionResponse, SessionResponse)
+    GenerationJobResponse, RoadmapNodeOut, RoadmapVersionResponse, SessionResponse)
 from backend.app.services.adaptive_learning_service import AdaptiveLearningService
 from backend.app.services.adaptive_roadmap_service import AdaptiveRoadmapService
 from backend.app.services.diagnostic_service import DiagnosticService
+from backend.app.services.generation_queue import GenerationQueue
 
 log = logging.getLogger("adaptive_learning")
 router = APIRouter(prefix="/api/adaptive-sessions", tags=["adaptive-learning"],
                    dependencies=[Depends(get_current_user)])
+jobs_router = APIRouter(prefix="/api/generation-jobs", tags=["adaptive-learning"],
+                        dependencies=[Depends(get_current_user)])
+
+# terminal states: the job status endpoint/SSE stream stops polling once here
+_TERMINAL_JOB_STATUSES = ("succeeded", "failed")
+_JOB_POLL_SECONDS = 0.5
+_JOB_MAX_POLLS = 40  # ~20s cap so a stuck job can't hold a connection forever
 
 
 def _session_resp(s: LearningSession) -> SessionResponse:
@@ -141,3 +152,49 @@ def activate_roadmap(session_id: str, req: ActivateRoadmapRequest,
         raise conflict("ROADMAP_VERSION_CONFLICT", str(e))
     log.info("adaptive_roadmap_activated session=%s version=%s", session.id, activated.version)
     return _roadmap_version_resp(repo, activated)
+
+
+# ---- generation jobs ----------------------------------------------------------
+def _job_resp(job) -> GenerationJobResponse:
+    return GenerationJobResponse(id=job.id, kind=job.kind, status=job.status,
+                                 progress_percent=job.progress_percent,
+                                 error_code=job.error_code, created_at=job.created_at,
+                                 updated_at=job.updated_at)
+
+
+def _owned_job_or_404(db: Session, job_id: str, user_id: str):
+    job = GenerationQueue(db).get_owned_job(job_id, user_id)
+    if job is None:
+        raise not_found("GENERATION_JOB_NOT_FOUND", "Generation job not found.")
+    return job
+
+
+@jobs_router.get("/{job_id}", response_model=GenerationJobResponse)
+def get_generation_job(job_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    job = _owned_job_or_404(db, job_id, user.id)
+    return _job_resp(job)
+
+
+async def _job_events(db: Session, job_id: str, user_id: str):
+    last_status = None
+    for _ in range(_JOB_MAX_POLLS):
+        job = GenerationQueue(db).get_owned_job(job_id, user_id)
+        if job is None:
+            yield f"event: error\ndata: {json.dumps({'message': 'job not found'})}\n\n"
+            return
+        if job.status != last_status:
+            payload = _job_resp(job).model_dump(mode="json")
+            yield f"event: status\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+            last_status = job.status
+        if job.status in _TERMINAL_JOB_STATUSES:
+            return
+        db.expire_all()  # see status changes committed by the worker's own session
+        await asyncio.sleep(_JOB_POLL_SECONDS)
+
+
+@jobs_router.get("/{job_id}/events")
+def stream_generation_job(job_id: str, db: Session = Depends(get_db),
+                          user=Depends(get_current_user)):
+    _owned_job_or_404(db, job_id, user.id)  # 404 up front, before opening the stream
+    return StreamingResponse(_job_events(db, job_id, user.id), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

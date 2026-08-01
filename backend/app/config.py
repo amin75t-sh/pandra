@@ -45,4 +45,10 @@ class Settings(BaseSettings):
     XP_ENABLE_BADGES: bool = False          # MVP: off until the badge rules land
     XP_ENABLE_DAILY_CHALLENGE: bool = False # MVP: off until challenge assignment lands
 
+    # ---- adaptive learning (docs/plans/adaptive-topic-learning) ----
+    ADAPTIVE_LEARNING_ENABLED: bool = False       # public feature gate (wired in Task 11)
+    REDIS_URL: str = "redis://localhost:6379/0"
+    ADAPTIVE_QUEUE_NAME: str = "adaptive-generation"
+    GENERATION_JOB_TIMEOUT_SECONDS: int = 180
+
 settings = Settings()
