@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Pydantic schemas and enums for the AdaptiveLearning module."""
+from datetime import date, datetime
+from typing import Any, Literal, Optional
+from pydantic import BaseModel, Field
+
+# ---- enums --------------------------------------------------------------
+SessionStatus = Literal[
+    "draft", "diagnostic", "roadmap_generating", "roadmap_review", "active",
+    "assessment", "adaptation_review", "completed", "action_required"]
+NodeType = Literal["learn", "practice", "review", "assessment"]
+NodeStatus = Literal["locked", "ready", "in_progress", "completed", "needs_review"]
+EvidenceKind = Literal["diagnostic", "micro_check", "node_assessment", "final_assessment"]
+JobStatus = Literal[
+    "queued", "retrieving_sources", "generating", "validating", "retrying",
+    "succeeded", "failed"]
+ProposalStatus = Literal["pending", "applied", "rejected"]
+DeclaredLevel = Literal["weak", "average", "strong"]
+SessionGoal = Literal["learn", "remediate", "exam_review"]
+
+
+# ---- session --------------------------------------------------------------
+class CreateSessionRequest(BaseModel):
+    book_id: str = Field(min_length=1)
+    chapter_id: str = Field(min_length=1)
+    topic_id: str = Field(min_length=1)
+    goal: SessionGoal
+    time_budget_minutes: Literal[30, 60, 90]
+    target_date: Optional[date] = None
+    declared_level: Optional[DeclaredLevel] = None
+
+
+class SessionResponse(BaseModel):
+    id: str
+    book_id: str
+    chapter_id: str
+    topic_id: str
+    goal: SessionGoal
+    time_budget_minutes: int
+    target_date: Optional[date] = None
+    declared_level: Optional[DeclaredLevel] = None
+    status: SessionStatus
+    current_roadmap_version_id: Optional[str] = None
+    roadmap_version: int
+    created_at: datetime
+
+
+# ---- diagnostic -------------------------------------------------------------
+class DiagnosticSkipRequest(BaseModel):
+    declared_level: DeclaredLevel
+
+
+class DiagnosticQuestionOut(BaseModel):
+    """No `correct_answer`/answer key — that never leaves the server."""
+    id: str
+    skill_id: str
+    type: Literal["multiple_choice", "boolean", "numeric", "short_answer"]
+    prompt: str
+    options: list[str] = []
+
+
+class DiagnosticResponse(BaseModel):
+    id: str
+    questions: list[DiagnosticQuestionOut]
+
+
+class DiagnosticAnswer(BaseModel):
+    question_id: str
+    answer: Any
+
+
+class DiagnosticSubmitRequest(BaseModel):
+    answers: list[DiagnosticAnswer]
+
+
+class SkillResult(BaseModel):
+    skill_id: str
+    score: float
+    confidence: float
+
+
+class DiagnosticResultResponse(BaseModel):
+    id: str
+    skills: list[SkillResult]
+    status: SessionStatus
+
+
+# ---- roadmap versions -------------------------------------------------------
+class RoadmapNodeOut(BaseModel):
+    id: str
+    node_key: str
+    order: int
+    skill_ids: list[str]
+    learning_objective: str
+    node_type: NodeType
+    estimated_minutes: int
+    prerequisites: list[str] = []
+    mastery_target: int
+    status: NodeStatus
+
+
+class RoadmapVersionResponse(BaseModel):
+    id: str
+    session_id: str
+    version: int
+    source: Literal["generated", "adapted"]
+    status: Literal["preview", "active", "archived"]
+    total_minutes: int
+    nodes: list[RoadmapNodeOut]
+
+
+class ActivateRoadmapRequest(BaseModel):
+    version_id: str
+    expected_version: int

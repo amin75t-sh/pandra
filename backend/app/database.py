@@ -61,6 +61,8 @@ def init_db() -> None:
     import backend.app.models.tutor     # noqa: F401  tutor sessions / messages
     import backend.app.models.notification  # noqa: F401  notifications
     import backend.app.models.progress  # noqa: F401  user_progress / xp_events / badges
+    import backend.app.models.account   # noqa: F401  settings / focus sessions / quiz results
+    import backend.app.models.adaptive_learning  # noqa: F401  adaptive learning sessions
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
 
