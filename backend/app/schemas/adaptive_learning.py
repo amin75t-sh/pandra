@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """Pydantic schemas and enums for the AdaptiveLearning module."""
 from datetime import date, datetime
+from enum import Enum
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
@@ -11,13 +12,23 @@ SessionStatus = Literal[
     "assessment", "adaptation_review", "completed", "action_required"]
 NodeType = Literal["learn", "practice", "review", "assessment"]
 NodeStatus = Literal["locked", "ready", "in_progress", "completed", "needs_review"]
-EvidenceKind = Literal["diagnostic", "micro_check", "node_assessment", "final_assessment"]
 JobStatus = Literal[
     "queued", "retrieving_sources", "generating", "validating", "retrying",
     "succeeded", "failed"]
 ProposalStatus = Literal["pending", "applied", "rejected"]
 DeclaredLevel = Literal["weak", "average", "strong"]
 SessionGoal = Literal["learn", "remediate", "exam_review"]
+
+
+class EvidenceKind(str, Enum):
+    """A real enum (not a Literal) so mastery_service can key its weight table
+    and dispatch logic off `EvidenceKind.DIAGNOSTIC`-style attributes. Being a
+    str subclass, it still round-trips through JSON/Pydantic/SQLAlchemy as the
+    plain lowercase value."""
+    DIAGNOSTIC = "diagnostic"
+    MICRO_CHECK = "micro_check"
+    NODE_ASSESSMENT = "node_assessment"
+    FINAL_ASSESSMENT = "final_assessment"
 
 
 # ---- session --------------------------------------------------------------
