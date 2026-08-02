@@ -12,7 +12,30 @@ from typing import Dict, Any, List, Optional
 from ai.rag.clients import embed_texts, rerank
 from ai.index.vector_store import get_store, COLLECTION
 from ai.config import get_collection_for_subject
+from ai.config.books import get_book_meta
 from backend.app.config import settings
+
+
+def canonical_source_filters(book_id: str, chapter: Optional[str] = None,
+                             topic: Optional[str] = None) -> Dict[str, str]:
+    """Translate an API-facing book id into the metadata stored in Chroma.
+
+    Adaptive sessions persist canonical ids such as ``riazi_12`` while indexed
+    chunks use the display book name (``ریاضی ۳``), grade and subject.
+    Retrieval must use the latter, otherwise it falls back to the default
+    collection and can silently ground a math session in chemistry chunks.
+    """
+    book = get_book_meta(book_id=book_id)
+    filters = {
+        "subject": str(book.get("subject") or ""),
+        "book": str(book.get("book") or ""),
+        "grade": str(book.get("grade") or ""),
+    }
+    if chapter not in (None, ""):
+        filters["chapter"] = str(chapter)
+    if topic not in (None, ""):
+        filters["topic"] = str(topic)
+    return filters
 
 class RoadmapRagContextService:
     def __init__(self, store=None):

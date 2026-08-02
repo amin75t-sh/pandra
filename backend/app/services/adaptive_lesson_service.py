@@ -29,7 +29,8 @@ from backend.app.schemas.adaptive_learning import EvidenceKind
 from backend.app.schemas.roadmaps import LessonOutput
 from backend.app.services.adaptive_metrics import metrics, seconds_since
 from backend.app.services.mastery_service import classify_mastery, update_mastery
-from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+from backend.app.services.roadmap_rag_context_service import (
+    RoadmapRagContextService, canonical_source_filters)
 from backend.app.validation import (
     sanitize_lesson_grounding, sanitize_quiz_grounding,
     validate_evidence_map_against_rag_context, validate_no_fake_page_numbers,
@@ -147,8 +148,8 @@ class AdaptiveLessonService:
             "action": "explain_step_by_step",
             "retrieval_query": node.learning_objective or session.topic_id,
             "retrieval_queries": [node.learning_objective or session.topic_id],
-            "filters": {"book": session.book_id, "chapter": session.chapter_id,
-                       "topic": session.topic_id},
+            "filters": canonical_source_filters(
+                session.book_id, session.chapter_id, session.topic_id),
         }
         return self.rag.retrieve(rag_task)
 

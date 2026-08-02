@@ -14,7 +14,8 @@ from typing import Optional
 from ai.rag.roadmap_planner import plan_roadmap_structure
 from backend.app.models.adaptive_learning import LearningSession, RoadmapVersion
 from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
-from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+from backend.app.services.roadmap_rag_context_service import (
+    RoadmapRagContextService, canonical_source_filters)
 from backend.app.services.topic_skill_blueprint_service import build_topic_skill_blueprint
 
 RoadmapCandidate = list[dict]
@@ -169,8 +170,8 @@ class AdaptiveRoadmapService:
             "action": "explain_step_by_step",
             "retrieval_query": session.topic_id,
             "retrieval_queries": [session.topic_id],
-            "filters": {"book": session.book_id, "chapter": session.chapter_id,
-                       "topic": session.topic_id},
+            "filters": canonical_source_filters(
+                session.book_id, session.chapter_id, session.topic_id),
         }
         rag_context = self.rag.retrieve(rag_task)
         return [c["chunk_id"] for c in rag_context.get("chunks", [])] or ["fallback"]

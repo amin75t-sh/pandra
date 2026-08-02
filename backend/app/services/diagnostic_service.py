@@ -24,7 +24,8 @@ from backend.app.schemas.adaptive_learning import (
     DiagnosticResultResponse, EvidenceKind, SkillResult)
 from backend.app.services.adaptive_metrics import metrics, seconds_since
 from backend.app.services.mastery_service import classify_mastery, update_mastery
-from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+from backend.app.services.roadmap_rag_context_service import (
+    RoadmapRagContextService, canonical_source_filters)
 from backend.app.services.topic_skill_blueprint_service import build_topic_skill_blueprint
 from backend.app.services.adaptive_roadmap_service import (
     adaptive_time_budget, fit_structure_to_budget)
@@ -57,8 +58,8 @@ class DiagnosticService:
             "action": "practice",
             "retrieval_query": session.topic_id,
             "retrieval_queries": [session.topic_id],
-            "filters": {"book": session.book_id, "chapter": session.chapter_id,
-                       "topic": session.topic_id},
+            "filters": canonical_source_filters(
+                session.book_id, session.chapter_id, session.topic_id),
         }
         rag_context = self.rag.retrieve(rag_task)
         quiz = generate_quiz({
