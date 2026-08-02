@@ -48,11 +48,17 @@ class TutorRepository:
 
     def add_message(self, *, session_id: str, author: str, text: str,
                     grounding_status: Optional[str] = None,
+                    answer_meta: Optional[dict] = None,
+                    evidence: Optional[dict] = None,
+                    next_actions: Optional[list] = None,
                     roadmap_suggestion: Optional[dict] = None,
                     roadmap_suggestion_status: Optional[str] = None) -> TutorMessage:
         m = TutorMessage(
             session_id=session_id, author=author, text=text,
             grounding_status=grounding_status,
+            answer_meta=answer_meta,
+            evidence=evidence,
+            next_actions=next_actions,
             roadmap_suggestion=roadmap_suggestion,
             roadmap_suggestion_status=roadmap_suggestion_status)
         self.db.add(m)
@@ -84,16 +90,25 @@ class TutorRepository:
         """Map a TutorMessage row to a ChatMessage schema, rehydrating the
         roadmap suggestion (if any) from its stored JSON + status + link."""
         # local import to avoid a circular import at module load time
-        from backend.app.schemas.tutor import ChatMessage, RoadmapSuggestion
+        from backend.app.schemas.tutor import (
+            AnswerMeta, ChatMessage, Evidence, NextAction, RoadmapSuggestion)
         suggested = None
         if m.roadmap_suggestion and m.roadmap_suggestion_status:
             suggested = RoadmapSuggestion(
                 title=m.roadmap_suggestion.get("title", ""),
                 subject=m.roadmap_suggestion.get("subject", ""),
                 closing_line=m.roadmap_suggestion.get("closing_line", ""),
+                reason_code=m.roadmap_suggestion.get("reason_code", ""),
+                reason=m.roadmap_suggestion.get("reason", ""),
                 status=m.roadmap_suggestion_status,
                 roadmap_id=m.linked_roadmap_id,
             )
+        answer_meta = AnswerMeta(**m.answer_meta) if m.answer_meta else None
+        evidence = Evidence(**(m.evidence or {"sources": []}))
+        next_actions = [NextAction(**item) for item in (m.next_actions or [])]
         return ChatMessage(author=m.author, text=m.text,
                            id=m.id, session_id=m.session_id,
+                           answer_meta=answer_meta,
+                           evidence=evidence,
+                           next_actions=next_actions,
                            suggested_roadmap=suggested)

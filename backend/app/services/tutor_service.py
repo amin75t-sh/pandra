@@ -25,6 +25,15 @@ from ai.rag.intent_router import classify as classify_intent
 # like «خیلی ساده توضیح بده» / «یک مثال حل‌شده نشانم بده».
 MAX_HISTORY_TURNS = 8
 
+_NEXT_ACTIONS = {
+    "simplify": ("ساده‌تر توضیح بده", "همین موضوع را خیلی ساده‌تر و با یک مثال روزمره توضیح بده"),
+    "worked_example": ("یک مثال حل کنیم", "یک مثال حل‌شده و مرحله‌به‌مرحله از همین موضوع نشان بده"),
+    "similar_exercise": ("یک تمرین مشابه", "یک تمرین مشابه از همین موضوع بده و بعد راه‌حلش را توضیح بده"),
+    "prerequisite_review": ("مرور پیش‌نیاز", "پیش‌نیازهای این موضوع را کوتاه و مرحله‌ای مرور کن"),
+    "quick_check": ("خودم را محک بزنم", "یک سؤال کوتاه از همین موضوع از من بپرس"),
+    "harder_question": ("سؤال سخت‌تر", "یک سؤال کمی سخت‌تر از همین موضوع مطرح کن"),
+}
+
 
 def _opener(subject: str) -> str:
     return (f"سلام! من معلم «{subject}» تو هستم. هر سؤالی از این درس داری بپرس تا از "
@@ -125,7 +134,8 @@ class TutorService:
         elif intent == "followup":
             # follow-up / chitchat -> answer directly from history, no retrieval
             # (so bare «خیلی ساده توضیح بده» never hits the «not found» fallback).
-            result = self.rag.direct_reply(s.subject, clean, history=history)
+            result = self.rag.direct_reply(s.subject, clean, history=history,
+                                           plan=decision)
         elif intent == "roadmap_request":
             # explicit roadmap request -> acknowledge + schedule background build.
             # Never sent to the vector store (would find nothing -> «not found»).
@@ -136,8 +146,15 @@ class TutorService:
             # available (turns «یک مثال بده» into «یک مثال از استوکیومتری بده»).
             query = decision.get("standalone_query") or clean
             # may raise RateLimitError / URLError -> mapped by the route
-            result = self.rag.generate_reply(s.subject, query, history=history)
+            result = self.rag.generate_reply(s.subject, query, history=history,
+                                             plan=decision)
+        result = self._decorate_result(result, decision)
+        if intent == "followup" and not result.get("evidence", {}).get("sources"):
+            result["evidence"] = self._latest_evidence(session_id)
         suggestion = self._suggestion_from(result, s.subject)
+        if (suggestion and intent != "roadmap_request" and
+                self._recent_roadmap_suggestion(session_id, suggestion["title"])):
+            suggestion = None
         # roadmap_request: the user explicitly asked, so jump straight to the
         # 'accepted' state (the frontend polls accepted -> created automatically).
         suggestion_status = None
@@ -148,6 +165,9 @@ class TutorService:
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=result["text"],
             grounding_status=result.get("grounding_status"),
+            answer_meta=result.get("answer_meta"),
+            evidence=result.get("evidence"),
+            next_actions=result.get("next_actions"),
             roadmap_suggestion=suggestion,
             roadmap_suggestion_status=suggestion_status)
         # schedule the background build only for an explicit roadmap request
@@ -178,7 +198,8 @@ class TutorService:
             meta, deltas = self.rag.unrelated_reply_stream(s.subject)
         elif intent == "followup":
             yield {"event": "status", "phase": "thinking"}
-            meta, deltas = self.rag.direct_reply_stream(s.subject, clean, history=history)
+            meta, deltas = self.rag.direct_reply_stream(
+                s.subject, clean, history=history, plan=decision)
         elif intent == "roadmap_request":
             yield {"event": "status", "phase": "planning"}
             topic = decision.get("topic") or clean
@@ -186,13 +207,23 @@ class TutorService:
         else:
             yield {"event": "status", "phase": "searching"}
             query = decision.get("standalone_query") or clean
-            meta, deltas = self.rag.generate_reply_stream(s.subject, query, history=history)
+            meta, deltas = self.rag.generate_reply_stream(
+                s.subject, query, history=history, plan=decision)
         acc = []
         for d in deltas:                 # may raise RateLimitError / URLError -> route maps
             acc.append(d)
             yield {"event": "token", "delta": d}
         full = "".join(acc)
+        if meta.get("grounding_status") == "grounded":
+            full = self.rag.ensure_source_references(
+                full, len(meta.get("evidence", {}).get("sources") or []))
+        meta = self._decorate_result(meta, decision)
+        if intent == "followup" and not meta.get("evidence", {}).get("sources"):
+            meta["evidence"] = self._latest_evidence(session_id)
         suggestion = self._suggestion_from(meta, s.subject)
+        if (suggestion and intent != "roadmap_request" and
+                self._recent_roadmap_suggestion(session_id, suggestion["title"])):
+            suggestion = None
         suggestion_status = None
         if suggestion:
             suggestion_status = "accepted" if intent == "roadmap_request" else "pending"
@@ -201,6 +232,9 @@ class TutorService:
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=full,
             grounding_status=meta.get("grounding_status"),
+            answer_meta=meta.get("answer_meta"),
+            evidence=meta.get("evidence"),
+            next_actions=meta.get("next_actions"),
             roadmap_suggestion=suggestion,
             roadmap_suggestion_status=suggestion_status)
         if intent == "roadmap_request" and suggestion and background_tasks is not None:
@@ -236,8 +270,62 @@ class TutorService:
                 "title": result["roadmap_title"],
                 "subject": subject,
                 "closing_line": result.get("roadmap_closing_line", ""),
+                "reason_code": result.get("roadmap_reason_code", ""),
+                "reason": result.get("roadmap_reason", ""),
             }
         return None
+
+    @staticmethod
+    def _decorate_result(result: dict, decision: dict) -> dict:
+        """Attach planner-owned metadata without letting the answer LLM invent it."""
+        result = dict(result)
+        status = result.get("grounding_status") or ""
+        result["answer_meta"] = {
+            "question_type": decision.get("question_type") or "conceptual",
+            "depth": decision.get("answer_depth") or "standard",
+            "grounding_status": status,
+        }
+        result.setdefault("evidence", {"sources": result.get("sources") or []})
+        actions = []
+        for action_type in decision.get("next_action_types") or []:
+            config = _NEXT_ACTIONS.get(action_type)
+            if not config or any(a["type"] == action_type for a in actions):
+                continue
+            label, prompt = config
+            actions.append({"type": action_type, "label": label, "prompt": prompt})
+            if len(actions) == 2:
+                break
+        if status in {"off_subject", "unrelated", "roadmap", "insufficient"}:
+            actions = []
+        result["next_actions"] = actions
+
+        roadmap = decision.get("roadmap") if isinstance(decision.get("roadmap"), dict) else {}
+        result["roadmap_worthy"] = bool(roadmap.get("needed") and roadmap.get("title"))
+        result["roadmap_title"] = str(roadmap.get("title") or "").strip()
+        result["roadmap_reason_code"] = str(roadmap.get("reason_code") or "").strip()
+        result["roadmap_reason"] = str(roadmap.get("reason") or "").strip()
+        result["roadmap_closing_line"] = ""
+        return result
+
+    def _recent_roadmap_suggestion(self, session_id: str, title: str) -> bool:
+        """Avoid repeatedly proposing the same topic in nearby turns."""
+        normalized = " ".join((title or "").split()).casefold()
+        if not normalized:
+            return False
+        for message in (self.repo.list_messages(session_id) or [])[-8:]:
+            suggestion = message.roadmap_suggestion or {}
+            previous = " ".join(str(suggestion.get("title") or "").split()).casefold()
+            if previous == normalized:
+                return True
+        return False
+
+    def _latest_evidence(self, session_id: str) -> dict:
+        """Carry the latest textbook provenance into a pure restatement turn."""
+        for message in reversed(self.repo.list_messages(session_id) or []):
+            evidence = message.evidence or {}
+            if message.author == "ai" and evidence.get("sources"):
+                return evidence
+        return {"sources": []}
 
     # ---- roadmap suggestion lifecycle --------------------------------------
     def accept_roadmap_suggestion(

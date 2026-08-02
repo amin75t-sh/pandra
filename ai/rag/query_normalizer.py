@@ -72,19 +72,10 @@ def _build_sys(subject: str | None) -> str:
 answer_prefix فقط یک یادداشت کوتاه (حداکثر یک جمله) است که اصلاح را به کاربر اطلاع
 می‌دهد، مثل {prefix_ex}. هرگز به پرسش پاسخ نده. اگر هیچ اصلاحی لازم نبود، answer_prefix را خالی بگذار.
 
-قاعدهٔ roadmap: اگر پرسش یک «درخواستِ یادگیریِ یک موضوعِ گسترده» باشد (مثل «... را
-کامل توضیح بده»، «از صفر یاد بگیرم»، «بهم درس بده»)، roadmap_worthy=true،
-roadmap_title یک عنوانِ کوتاه و تمیز برای آن موضوع باشد (مثل «موازنهٔ معادله‌های
-شیمیایی»)، و roadmap_closing_line یک جملهٔ مودبانهٔ فارسی باشد که در پایانِ پاسخ از
-دانش‌آموز می‌پرسد آیا می‌خواهد نقشهٔ راهِ کاملِ این موضوع ساخته شود (مثلاً: «این
-موضوع گسترده‌تر از یک پاسخ است؛ می‌خواهی نقشهٔ راه کاملش را برات بسازم؟»). برای
-پرسش‌های کوتاه و نقطه‌ای (یک تعریف/یک عدد) roadmap_worthy=false و roadmap_title و
-roadmap_closing_line را خالی بگذار.
-
 فقط JSON معتبر خروجی بده، دقیقاً با این کلیدها:
 original_query, normalized_query, corrected_query, correction_applied (bool),
-confidence (0..1), detected_issue, retrieval_queries (list), answer_prefix,
-roadmap_worthy (bool), roadmap_title, roadmap_closing_line."""
+confidence (0..1), detected_issue, retrieval_queries (list), answer_prefix
+"""
 
 def _extract_json(s: str) -> dict:
     s = s.strip()
@@ -121,9 +112,11 @@ def normalize_query(question: str, subject: str | None = None) -> dict:
     data.setdefault("confidence", 0.5)
     data.setdefault("detected_issue", "")
     data.setdefault("answer_prefix", "")
-    data["roadmap_worthy"] = bool(data.get("roadmap_worthy"))
-    data["roadmap_title"] = str(data.get("roadmap_title") or "").strip()
-    data["roadmap_closing_line"] = str(data.get("roadmap_closing_line") or "").strip()
+    # Compatibility fields stay present for legacy callers, but educational
+    # planning now belongs exclusively to Turn Planner.
+    data["roadmap_worthy"] = False
+    data["roadmap_title"] = ""
+    data["roadmap_closing_line"] = ""
     rq = data.get("retrieval_queries") or []
     for q in (data["corrected_query"], norm, question):  # always include the basics
         if q and q not in rq:

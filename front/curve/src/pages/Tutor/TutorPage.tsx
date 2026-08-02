@@ -174,10 +174,9 @@ export function TutorPage() {
         onToken: (delta) => patch((m) => ({ ...m, text: m.text + delta })),
         onDone: ({ ai }) =>
           patch((m) => ({
-            author: 'ai',
-            text: ai.text,
-            id: ai.id,
+            ...ai,
             session_id: ai.session_id ?? m.session_id,
+            streaming: false,
             suggested_roadmap: ai.suggested_roadmap
               ? {
                   ...ai.suggested_roadmap,
@@ -303,6 +302,44 @@ export function TutorPage() {
                     </Typography>
                   )}
                 </Box>
+                {m.author === 'ai' && !m.streaming && m.next_actions?.length ? (
+                  <Box
+                    className="ta-message-actions"
+                    sx={{
+                      alignSelf: 'flex-end',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'flex-end',
+                      gap: '7px',
+                      mt: '-5px',
+                      maxWidth: '86%',
+                    }}
+                  >
+                    {m.next_actions.slice(0, 2).map((action) => (
+                      <Box
+                        key={`${m.id ?? i}-${action.type}`}
+                        component="button"
+                        type="button"
+                        disabled={sending || offline}
+                        onClick={() => void send(action.prompt)}
+                        sx={{
+                          px: '11px',
+                          py: '7px',
+                          border: '1px solid rgba(15,118,110,0.3)',
+                          borderRadius: '999px',
+                          backgroundColor: '#fff',
+                          color: '#0f766e',
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          cursor: sending || offline ? 'not-allowed' : 'pointer',
+                          opacity: sending || offline ? 0.55 : 1,
+                        }}
+                      >
+                        {action.label}
+                      </Box>
+                    ))}
+                  </Box>
+                ) : null}
                 {m.author === 'ai' && m.suggested_roadmap && m.id ? (
                   <RoadmapSuggestionCard
                     sessionId={sessionId ?? ''}

@@ -51,6 +51,11 @@ class TutorMessage(Base):
     text: Mapped[str] = mapped_column(Text)
     # provenance for AI replies: "grounded" | "insufficient" (user msgs: None)
     grounding_status: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    # Structured AI response contract. Nullable keeps every pre-existing row
+    # readable; serializers expose safe empty defaults to clients.
+    answer_meta: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    evidence: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    next_actions: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     # roadmap suggestion state — null on user messages and on AI messages that
     # weren't roadmap-worthy. See RoadmapSuggestionService for the state machine.
     roadmap_suggestion: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Intent router for the tutor chat.
+Turn planner for the tutor chat.
 
 Given the student's NEW message and the recent conversation history, decide
 whether the message is a STANDALONE question (route to RAG, grounded in the
@@ -48,6 +48,16 @@ FOLLOWUP = "followup"              # follow-up / chitchat / meta -> direct reply
 ROADMAP_REQUEST = "roadmap_request"  # explicit "give me a roadmap about X" -> planner
 OFF_SUBJECT = "off_subject"        # a real school question, but for ANOTHER subject
 UNRELATED = "unrelated"            # not a high-school textbook question at all
+
+QUESTION_TYPES = {
+    "conceptual", "calculation", "comparison", "why_how",
+    "broad_learning", "followup", "ambiguous",
+}
+ANSWER_DEPTHS = {"brief", "standard", "deep"}
+NEXT_ACTION_TYPES = {
+    "simplify", "worked_example", "similar_exercise",
+    "prerequisite_review", "quick_check", "harder_question",
+}
 
 # Topic guard (off_subject / unrelated). On by default; TUTOR_TOPIC_GUARD=0 turns
 # it off, restoring the original behaviour: the first turn skips the LLM and the
@@ -132,15 +142,16 @@ def _extract_json(s: str) -> dict:
 
 
 # ---------- LLM prompt ------------------------------------------------------
-SYS = """تو «مسیریاب و نگهبانِ نیت» یک دستیار آموزشی فارسی برای دبیرستان هستی.
+SYS = """تو «برنامه‌ریز هر نوبت» یک دستیار آموزشی فارسی برای دبیرستان هستی.
 گفتگو به یک «درسِ انتخاب‌شده» محدود است که در ورودی با کلید subject می‌آید.
 درس‌های سامانه: شیمی، فیزیک، ریاضی، عربی، زیست‌شناسی، فارسی.
-برای پیام جدیدِ دانش‌آموز، با توجه به تاریخچهٔ گفت‌وگو و درسِ انتخاب‌شده، دقیقاً یکی از تصمیم‌های زیر را بگیر:
+برای پیام جدیدِ دانش‌آموز، با توجه به تاریخچهٔ گفت‌وگو و درسِ انتخاب‌شده، مسیر پاسخ و نیاز آموزشی بعدی را تعیین کن.
 
 - intent = "rag_question": پیام یک پرسش/درخواستِ درسیِ مستقل و مربوط به «همان درسِ انتخاب‌شده» است که باید در کتاب درسی جست‌وجو شود
   (مثلاً وقتی درس «شیمی» است: «استوکیومتری چیه؟»، «فرمول آرنیوس رو بنویس»، «یک تمرین از فصل اسید و باز بده»).
-- intent = "followup": پیام یک پیگیری، ساده‌سازی، یا گفت‌وگوی کوتاه است که فقط با پیام‌های قبلی معنا دارد
-  (مثلاً «خیلی ساده توضیح بده»، «یک مثال حل‌شده نشانم بده»، «مرسی»، «بازم؟»، «منظورت چیه؟»). این‌ها هرگز «نامرتبط» نیستند.
+- intent = "followup": پیام فقط یک بازبیان، ساده‌سازی یا گفت‌وگوی کوتاه است که از متن پاسخ قبلی قابل انجام است
+  (مثلاً «خیلی ساده توضیح بده»، «مرسی»، «منظورت چیه؟»). این‌ها هرگز «نامرتبط» نیستند.
+  درخواست مثال تازه، تمرین تازه، سؤال آزمون یا ادعای درسی جدید را rag_question بده و با کمک تاریخچه standalone_query مستقل بساز تا دوباره از کتاب بازیابی شود.
 - intent = "roadmap_request": درخواست صریحِ یک «نقشه راه / رودمپ / برنامهٔ یادگیری» برای یک مبحث.
   در این حالت topic را برابر موضوعِ خالص (بدون واژهٔ رودمپ/نقشه راه) قرار بده.
 - intent = "off_subject": پیام یک پرسشِ درسیِ واقعی است، اما به‌روشنی به «درسِ دیگری» (نه درسِ انتخاب‌شده) تعلق دارد
@@ -152,6 +163,28 @@ SYS = """تو «مسیریاب و نگهبانِ نیت» یک دستیار آم
 همچنین، اگر intent = "rag_question" است و پیام به‌تنهایی مستقل نیست (مثلاً فقط «یک مثال بده»)،
 آن را به یک پرسشِ مستقلِ فارسی بازنویسی کن؛ اگر از قبل مستقل است، standalone_query را همان پیام قرار بده.
 
+question_type را دقیقاً یکی از این موارد انتخاب کن:
+- conceptual: تعریف یا توضیح یک مفهوم
+- calculation: حل عددی، فرمول یا محاسبه
+- comparison: مقایسهٔ دو یا چند مفهوم
+- why_how: سؤال چرایی، چگونگی یا سازوکار
+- broad_learning: درخواست آموزش گسترده یا چندمرحله‌ای
+- followup: ادامهٔ وابسته به گفت‌وگوی قبلی
+- ambiguous: پیام درسی که دو برداشت متفاوت و مهم دارد
+
+answer_depth را brief فقط برای سؤال واقعاً نقطه‌ای یا درخواست صریح پاسخ کوتاه، deep برای آموزش گسترده،
+و در بقیهٔ موارد standard قرار بده.
+
+برای بیشتر پاسخ‌های آموزشی حداکثر دو next_action_types مرتبط از این فهرست انتخاب کن:
+simplify, worked_example, similar_exercise, prerequisite_review, quick_check, harder_question.
+برای پیام‌های unrelated، off_subject، تشکر و درخواست صریح Roadmap آرایه را خالی بگذار.
+
+قاعدهٔ Roadmap:
+- برای درخواست صریح نقشه راه، یادگیری از صفر، موضوع چندمرحله‌ای، ضعف تکرارشوندهٔ پیش‌نیاز یا آمادگی یک هدف مانند امتحان، needed=true بده.
+- برای تعریف، یک محاسبه، یک مثال یا پیگیری کوتاه needed=false بده.
+- title عنوان کوتاه موضوع باشد؛ reason_code یکی از explicit_request, multi_step_topic, prerequisite_gap, goal_based_learning باشد.
+- در درخواست صریح نقشه راه، explicit=true؛ در پیشنهاد فعال سیستم، explicit=false.
+
 قواعد:
 1) فقط یک intent از بین "rag_question"، "followup"، "roadmap_request"، "off_subject"، "unrelated" برگردان.
 2) اگر مبحث می‌تواند بخشی از درسِ انتخاب‌شده باشد، rag_question بده و به off_subject نرو؛ تصمیمِ نبودِ محتوا با جست‌وجو گرفته می‌شود، نه اینجا.
@@ -161,7 +194,7 @@ SYS = """تو «مسیریاب و نگهبانِ نیت» یک دستیار آم
 6) فقط JSON معتبر مطابق دقیقاً همین اسکیمای خروجی بده. هیچ متن یا markdown خارج از JSON نیاور."""
 
 SCHEMA_HINT = """خروجی دقیقاً این ساختار را داشته باشد:
-{"intent":"rag_question|followup|roadmap_request|off_subject|unrelated","standalone_query":"","topic":"","detected_subject":"","reason":""}"""
+{"intent":"rag_question|followup|roadmap_request|off_subject|unrelated","standalone_query":"","topic":"","detected_subject":"","reason":"","question_type":"conceptual|calculation|comparison|why_how|broad_learning|followup|ambiguous","answer_depth":"brief|standard|deep","learning_signals":[],"next_action_types":[],"roadmap":{"needed":false,"explicit":false,"title":"","reason_code":"","reason":""}}"""
 
 
 def _payload(message, history, subject):
@@ -178,7 +211,35 @@ def _classify_llm(message, history, subject):
         _payload(message, history, subject), ensure_ascii=False)
     return _extract_json(chat(
         [{"role": "system", "content": SYS}, {"role": "user", "content": user}],
-        max_tokens=200, temperature=0.0))
+        max_tokens=500, temperature=0.0))
+
+
+def _fallback_plan(message, reason="planner_fallback"):
+    """Safe, useful plan when the model is unavailable or malformed."""
+    low = message.lower()
+    if any(token in low for token in ("محاسبه", "حساب", "حل کن", "چقدر", "فرمول")):
+        question_type = "calculation"
+        actions = ["similar_exercise", "quick_check"]
+    elif any(token in low for token in ("فرق", "تفاوت", "مقایسه")):
+        question_type = "comparison"
+        actions = ["quick_check"]
+    elif any(token in low for token in ("چرا", "چگونه", "چطور")):
+        question_type = "why_how"
+        actions = ["worked_example", "quick_check"]
+    else:
+        question_type = "conceptual"
+        actions = ["worked_example", "quick_check"]
+    return {
+        "intent": RAG_QUESTION,
+        "standalone_query": message,
+        "reason": reason,
+        "question_type": question_type,
+        "answer_depth": "standard",
+        "learning_signals": [],
+        "next_action_types": actions,
+        "roadmap": {"needed": False, "explicit": False, "title": "",
+                    "reason_code": "", "reason": ""},
+    }
 
 
 def _ground(data, message):
@@ -188,21 +249,59 @@ def _ground(data, message):
     behaviour (always retrieve on the literal message)."""
     intent = (data.get("intent") or "").strip()
     if intent not in (RAG_QUESTION, FOLLOWUP, ROADMAP_REQUEST, OFF_SUBJECT, UNRELATED):
-        return {"intent": RAG_QUESTION, "standalone_query": message,
-                "reason": "router_unknown_intent_fallback"}
+        return _fallback_plan(message, "planner_unknown_intent_fallback")
     # Guard disabled -> the two guard verdicts collapse to a normal question, so
     # retrieval's «not found in books» stays the only backstop (legacy behaviour).
     if intent in (OFF_SUBJECT, UNRELATED) and not _GUARD_ENABLED:
-        return {"intent": RAG_QUESTION, "standalone_query": message,
-                "reason": "guard_disabled"}
+        return _fallback_plan(message, "guard_disabled")
     standalone = (str(data.get("standalone_query") or "")).strip() or message
     reason = (str(data.get("reason") or "")).strip()
-    out = {"intent": intent, "standalone_query": standalone, "reason": reason}
+    question_type = str(data.get("question_type") or "").strip()
+    if question_type not in QUESTION_TYPES:
+        question_type = "followup" if intent == FOLLOWUP else "conceptual"
+    answer_depth = str(data.get("answer_depth") or "").strip()
+    if answer_depth not in ANSWER_DEPTHS:
+        answer_depth = "deep" if question_type == "broad_learning" else "standard"
+    signals = [str(v).strip() for v in (data.get("learning_signals") or [])
+               if str(v).strip()][:4]
+    actions = []
+    for value in data.get("next_action_types") or []:
+        value = str(value).strip()
+        if value in NEXT_ACTION_TYPES and value not in actions:
+            actions.append(value)
+    actions = actions[:2]
+    if not actions and intent == RAG_QUESTION:
+        actions = _fallback_plan(message)["next_action_types"]
+    if intent in (OFF_SUBJECT, UNRELATED, ROADMAP_REQUEST):
+        actions = []
+
+    raw_roadmap = data.get("roadmap") if isinstance(data.get("roadmap"), dict) else {}
+    roadmap = {
+        "needed": bool(raw_roadmap.get("needed")),
+        "explicit": bool(raw_roadmap.get("explicit")),
+        "title": str(raw_roadmap.get("title") or "").strip(),
+        "reason_code": str(raw_roadmap.get("reason_code") or "").strip(),
+        "reason": str(raw_roadmap.get("reason") or "").strip(),
+    }
+    if not roadmap["title"]:
+        roadmap["needed"] = False
+
+    out = {
+        "intent": intent, "standalone_query": standalone, "reason": reason,
+        "question_type": question_type, "answer_depth": answer_depth,
+        "learning_signals": signals, "next_action_types": actions,
+        "roadmap": roadmap,
+    }
     if intent == ROADMAP_REQUEST:
         # for the roadmap path the load-bearing field is `topic`; prefer the
         # model's topic, fall back to the (cleaned) standalone_query / message.
         topic = (str(data.get("topic") or "")).strip() or standalone or message
         out["topic"] = topic
+        out["question_type"] = "broad_learning"
+        out["answer_depth"] = "deep"
+        out["roadmap"] = {"needed": True, "explicit": True, "title": topic,
+                          "reason_code": "explicit_request",
+                          "reason": "کاربر صریحاً ساخت نقشهٔ راه را درخواست کرده است."}
     elif intent == OFF_SUBJECT:
         # the guard message names the subject the question actually belongs to.
         out["detected_subject"] = (str(data.get("detected_subject") or "")).strip()
@@ -224,8 +323,7 @@ def classify(message: str, history: Optional[List[Dict]] = None,
         exactly as it does today."""
     message = (message or "").strip()
     if not message:
-        return {"intent": RAG_QUESTION, "standalone_query": message,
-                "reason": "empty_message"}
+        return _fallback_plan(message, "empty_message")
 
     # Deterministic roadmap-request shortcut. Runs before the LLM and regardless
     # of history: an explicit «یه رودمپ بده از استوکیومتری» is a meta-request
@@ -233,8 +331,15 @@ def classify(message: str, history: Optional[List[Dict]] = None,
     # bounce back as «در کتاب‌ها یافت نشد»). Faster + more reliable than the LLM.
     topic = _detect_roadmap_request(message)
     if topic is not None:
-        return {"intent": ROADMAP_REQUEST, "standalone_query": message,
-                "topic": topic, "reason": "roadmap_keyword"}
+        return {
+            "intent": ROADMAP_REQUEST, "standalone_query": message,
+            "topic": topic, "reason": "roadmap_keyword",
+            "question_type": "broad_learning", "answer_depth": "deep",
+            "learning_signals": [], "next_action_types": [],
+            "roadmap": {"needed": True, "explicit": True, "title": topic,
+                        "reason_code": "explicit_request",
+                        "reason": "کاربر صریحاً ساخت نقشهٔ راه را درخواست کرده است."},
+        }
 
     history = list(history or [])
     # First turn of any session: the message is trivially standalone, so with the
@@ -242,8 +347,7 @@ def classify(message: str, history: Optional[List[Dict]] = None,
     # With the guard ON we still classify — a wrong-subject / off-topic message
     # usually IS the first turn, so it must be caught here.
     if not history and not _GUARD_ENABLED:
-        return {"intent": RAG_QUESTION, "standalone_query": message,
-                "reason": "no_history"}
+        return _fallback_plan(message, "no_history")
 
     data = None
     with step("intent_router_llm", log, msg=(message or "")[:80],
@@ -256,8 +360,7 @@ def classify(message: str, history: Optional[List[Dict]] = None,
                 log.warning("intent_router attempt %d failed: %s: %s",
                             attempt + 1, type(e).__name__, e)
     if not isinstance(data, dict):
-        return {"intent": RAG_QUESTION, "standalone_query": message,
-                "reason": "router_output_unavailable"}
+        return _fallback_plan(message, "planner_output_unavailable")
     return _ground(data, message)
 
 

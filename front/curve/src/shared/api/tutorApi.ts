@@ -26,8 +26,39 @@ export interface RoadmapSuggestion {
   title: string
   subject: string
   closing_line?: string
+  reason_code?: string
+  reason?: string
   status?: RoadmapSuggestionStatus
   roadmap_id?: string | null
+}
+
+export interface AnswerMeta {
+  question_type: string
+  depth: string
+  grounding_status: string
+}
+
+export interface EvidenceSource {
+  chunk_id?: string | null
+  subject?: string | null
+  book?: string | null
+  grade?: string | null
+  chapter?: string | null
+  section_title?: string | null
+  page_start?: number | null
+  page_end?: number | null
+  content: string
+  relevance_score?: number | null
+}
+
+export interface Evidence {
+  sources: EvidenceSource[]
+}
+
+export interface NextAction {
+  type: string
+  label: string
+  prompt: string
 }
 
 export interface ChatMessage {
@@ -35,6 +66,9 @@ export interface ChatMessage {
   text: string
   id?: string | null
   session_id?: string | null
+  answer_meta?: AnswerMeta | null
+  evidence?: Evidence
+  next_actions?: NextAction[]
   suggested_roadmap?: RoadmapSuggestion | null
 }
 

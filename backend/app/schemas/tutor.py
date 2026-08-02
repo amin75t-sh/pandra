@@ -43,9 +43,40 @@ class RoadmapSuggestion(BaseModel):
     title: str
     subject: str
     closing_line: str = ""
+    reason_code: str = ""
+    reason: str = ""
     # state machine: "pending" | "accepted" | "declined" | "created" | "failed"
     status: str = "pending"
     roadmap_id: Optional[str] = None
+
+
+class AnswerMeta(BaseModel):
+    question_type: str = "conceptual"
+    depth: str = "standard"
+    grounding_status: str = ""
+
+
+class EvidenceSource(BaseModel):
+    chunk_id: Optional[str] = None
+    subject: Optional[str] = None
+    book: Optional[str] = None
+    grade: Optional[str] = None
+    chapter: Optional[str] = None
+    section_title: Optional[str] = None
+    page_start: Optional[int] = None
+    page_end: Optional[int] = None
+    content: str = ""
+    relevance_score: Optional[float] = None
+
+
+class Evidence(BaseModel):
+    sources: List[EvidenceSource] = Field(default_factory=list)
+
+
+class NextAction(BaseModel):
+    type: str
+    label: str
+    prompt: str
 
 
 class ChatMessage(BaseModel):
@@ -53,6 +84,9 @@ class ChatMessage(BaseModel):
     text: str
     id: Optional[str] = None
     session_id: Optional[str] = None
+    answer_meta: Optional[AnswerMeta] = None
+    evidence: Evidence = Field(default_factory=Evidence)
+    next_actions: List[NextAction] = Field(default_factory=list)
     suggested_roadmap: Optional[RoadmapSuggestion] = None
 
 
