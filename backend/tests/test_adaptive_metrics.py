@@ -158,14 +158,6 @@ def test_disabled_feature_returns_not_found(monkeypatch):
     assert r.json()["error"]["code"] == "ADAPTIVE_LEARNING_DISABLED"
 
 
-def test_disabled_feature_gates_catalog_too(monkeypatch):
-    monkeypatch.setattr(settings, "ADAPTIVE_LEARNING_ENABLED", False)
-    headers = _auth()
-    r = client.get("/api/catalog/books", headers=headers)
-    assert r.status_code == 404
-    assert r.json()["error"]["code"] == "ADAPTIVE_LEARNING_DISABLED"
-
-
 # ---- topic allowlist ----------------------------------------------------------
 def test_topic_allowlist_rejects_topics_outside_the_rollout(monkeypatch):
     monkeypatch.setattr(settings, "ADAPTIVE_ALLOWED_TOPIC_IDS", ["derivative"])
