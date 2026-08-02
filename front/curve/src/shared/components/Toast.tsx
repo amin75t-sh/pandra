@@ -1,45 +1,107 @@
-import { createContext, useCallback, useContext, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Box } from '@mui/material'
 import { tokens } from '../../theme/tokens'
 
+export interface ToastAction {
+  /** Button copy, e.g. «تلاش دوباره» or «بازگردانی». */
+  label: string
+  onAction: () => void
+}
+
+export interface ToastOptions extends Partial<ToastAction> {
+  /** Override the auto-dismiss delay. Actionable toasts get longer by default. */
+  durationMs?: number
+}
+
 interface ToastValue {
-  show: (message: string) => void
+  show: (message: string, options?: ToastOptions) => void
+  /** Convenience: a failure with a «تلاش دوباره» button wired to `onRetry`. */
+  showRetry: (message: string, onRetry: () => void) => void
+  /** Convenience: a confirmation with a «بازگردانی» button wired to `onUndo`. */
+  showUndo: (message: string, onUndo: () => void) => void
 }
 
 const ToastContext = createContext<ToastValue | null>(null)
 
+const PLAIN_DURATION_MS = 1700
+/** Actionable toasts stay up long enough to actually be pressed. */
+const ACTION_DURATION_MS = 6000
+
+interface ToastState {
+  message: string
+  action?: ToastAction
+}
+
 /**
- * Flat dark toast — the design's `.toast`. Pinned just above the bottom nav,
- * auto-dismisses after ~1.7s. Any screen can fire it via `useToast().show(...)`
- * to mirror the source's `showToast(message)` helper.
+ * Flat dark toast — the design's `.toast`. Pinned just above the bottom nav and
+ * auto-dismissing, but it can also carry a single action button: a failed load
+ * offers «تلاش دوباره», a destructive change offers «بازگردانی».
+ *
+ * Only an actionable toast accepts pointer events; a plain one stays
+ * click-through so it never blocks the UI underneath.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState('')
+  const [toast, setToast] = useState<ToastState>({ message: '' })
   const [visible, setVisible] = useState(false)
   const timer = useRef<number | undefined>(undefined)
 
-  const show = useCallback((msg: string) => {
-    setMessage(msg)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const show = useCallback((message: string, options?: ToastOptions) => {
+    const action =
+      options?.label && options.onAction
+        ? { label: options.label, onAction: options.onAction }
+        : undefined
+    setToast({ message, action })
     setVisible(true)
     window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setVisible(false), 1700)
+    timer.current = window.setTimeout(
+      () => setVisible(false),
+      options?.durationMs ?? (action ? ACTION_DURATION_MS : PLAIN_DURATION_MS),
+    )
   }, [])
 
+  const showRetry = useCallback(
+    (message: string, onRetry: () => void) =>
+      show(message, { label: 'تلاش دوباره', onAction: onRetry }),
+    [show],
+  )
+
+  const showUndo = useCallback(
+    (message: string, onUndo: () => void) =>
+      show(message, { label: 'بازگردانی', onAction: onUndo }),
+    [show],
+  )
+
+  function runAction() {
+    // Dismiss first so the action's own toast (if any) isn't instantly replaced.
+    window.clearTimeout(timer.current)
+    setVisible(false)
+    toast.action?.onAction()
+  }
+
   return (
-    <ToastContext.Provider value={{ show }}>
+    <ToastContext.Provider value={{ show, showRetry, showUndo }}>
       {children}
       <Box
         className="ta-toast"
         role="status"
+        aria-live="polite"
         sx={{
           position: 'fixed',
           insetInlineStart: '50%',
           bottom: '104px',
           transform: visible ? 'translate(-50%, 0)' : 'translate(-50%, 18px)',
           opacity: visible ? 1 : 0,
-          pointerEvents: 'none',
+          // Only grab pointer events when there's something to press, and only
+          // while actually visible.
+          pointerEvents: visible && toast.action ? 'auto' : 'none',
           zIndex: 60,
+          display: 'flex',
+          alignItems: 'center',
+          gap: '12px',
+          maxWidth: 'min(100% - 32px, 380px)',
           borderRadius: '14px',
           px: 1.75,
           py: 1.25,
@@ -47,10 +109,35 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           color: '#ffffff',
           fontSize: 11,
           transition: 'opacity .25s ease, transform .25s ease',
-          whiteSpace: 'nowrap',
         }}
       >
-        {message}
+        <Box component="span" sx={{ minWidth: 0 }}>
+          {toast.message}
+        </Box>
+        {toast.action && (
+          <Box
+            component="button"
+            type="button"
+            onClick={runAction}
+            sx={{
+              flex: 'none',
+              border: 0,
+              borderRadius: '9px',
+              px: '10px',
+              py: '5px',
+              backgroundColor: 'rgba(255,255,255,0.16)',
+              color: '#ffffff',
+              fontFamily: 'inherit',
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: 'pointer',
+              '&:hover': { backgroundColor: 'rgba(255,255,255,0.26)' },
+              '&:focus-visible': { outline: '2px solid #ffffff', outlineOffset: 2 },
+            }}
+          >
+            {toast.action.label}
+          </Box>
+        )}
       </Box>
     </ToastContext.Provider>
   )

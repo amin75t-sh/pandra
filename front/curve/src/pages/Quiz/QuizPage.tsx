@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
@@ -11,8 +11,10 @@ import { toFa } from '../../utils/faDigits'
 import { generateNodeQuiz } from '../../shared/api/quizApi'
 import type { Quiz } from '../../shared/api/quizApi'
 import { answerQuizQuestion } from '../../shared/api/progressApi'
+import { recordQuizResult } from '../../shared/api/accountApi'
 import { useUserProgress } from '../../shared/context/ProgressProvider'
-import { ApiError } from '../../shared/api/client'
+import { errorMessage } from '../../shared/api/client'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 
 type Phase = 'loading' | 'ready' | 'error' | 'prompt' | 'empty'
 type AnswerState = 'idle' | 'selected' | 'correct' | 'incorrect'
@@ -39,6 +41,11 @@ export function QuizPage() {
   const [picked, setPicked] = useState<number | null>(null)
   const [answered, setAnswered] = useState(false)
   const [correctSoFar, setCorrectSoFar] = useState(0)
+  const [finishing, setFinishing] = useState(false)
+  // Wall-clock length of the run, recorded with the result.
+  const startedAt = useRef<number>(Date.now())
+
+  useDocumentTitle('آزمون')
 
   const load = useCallback(async () => {
     if (!roadmapId || !nodeId) {
@@ -56,7 +63,7 @@ export function QuizPage() {
       setQuiz(q)
       setPhase(q.questions.length === 0 ? 'empty' : 'ready')
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'ساخت آزمون ناموفق بود.')
+      setError(errorMessage(e, 'ساخت آزمون ناموفق بود.'))
       setPhase('error')
     }
   }, [roadmapId, nodeId])
@@ -68,6 +75,17 @@ export function QuizPage() {
   const q = quiz?.questions[i]
   const isCorrect = answered && q != null && picked === q.correct_index
 
+  // Per-question outcomes, kept only to summarise the run when it finishes —
+  // real weak/strong topics derived from what was actually missed, not
+  // fabricated. Short-labelled (first few words) so the result screen can show
+  // them as chips rather than full question text.
+  const outcomes = useRef<{ label: string; correct: boolean }[]>([])
+
+  function shortLabel(question: string): string {
+    const words = question.trim().split(/\s+/)
+    return words.length > 6 ? `${words.slice(0, 6).join(' ')}…` : question
+  }
+
   async function submit() {
     if (!quiz || !q) return
     if (!answered) {
@@ -75,7 +93,9 @@ export function QuizPage() {
         toast.show('لطفاً یک گزینه انتخاب کنید')
         return
       }
-      if (picked === q.correct_index) setCorrectSoFar((c) => c + 1)
+      const correct = picked === q.correct_index
+      if (correct) setCorrectSoFar((c) => c + 1)
+      outcomes.current.push({ label: shortLabel(q.question), correct })
       setAnswered(true)
       // Server grades the answer and awards XP; the client's correctness display
       // is cosmetic. Best-effort — a failed award never blocks the quiz.
@@ -89,11 +109,35 @@ export function QuizPage() {
     }
     const isLast = i === quiz.questions.length - 1
     if (isLast) {
+      if (finishing) return
+      setFinishing(true)
       const total = quiz.questions.length
       const correct = correctSoFar // already includes the current question
-      nav('/app/result', {
-        state: { score: Math.round((correct / total) * 100), correct, total },
-      })
+      const localScore = Math.round((correct / total) * 100)
+      const weaknesses = outcomes.current.filter((o) => !o.correct).map((o) => o.label).slice(0, 4)
+      const strengths = outcomes.current.filter((o) => o.correct).map((o) => o.label).slice(0, 4)
+      const durationSeconds = Math.round((Date.now() - startedAt.current) / 1000)
+      try {
+        const result = await recordQuizResult({
+          roadmapId: roadmapId ?? undefined,
+          nodeId: nodeId ?? undefined,
+          totalQuestions: total,
+          correctCount: correct,
+          durationSeconds,
+          strengths,
+          weaknesses,
+        })
+        nav('/app/result', { state: { ...result } })
+      } catch (e) {
+        // Persistence failed, but the student still finished the quiz — show
+        // the result locally rather than stranding them on the last question.
+        toast.show(errorMessage(e, 'ذخیرهٔ نتیجه ناموفق بود.'))
+        nav('/app/result', {
+          state: { score: localScore, correctCount: correct, totalQuestions: total, weaknesses, strengths },
+        })
+      } finally {
+        setFinishing(false)
+      }
       return
     }
     setI(i + 1)
@@ -313,8 +357,9 @@ export function QuizPage() {
         <PrimaryButton
           startIcon={<AppIcon name={answered ? 'check' : 'focus'} sx={{ '& svg': { width: 19, height: 19 } }} />}
           onClick={() => void submit()}
+          disabled={finishing}
         >
-          {!answered ? 'ثبت پاسخ' : i === total - 1 ? 'دیدن نتیجه' : 'سؤال بعدی'}
+          {finishing ? 'در حال ذخیره…' : !answered ? 'ثبت پاسخ' : i === total - 1 ? 'دیدن نتیجه' : 'سؤال بعدی'}
         </PrimaryButton>
       </Box>
     </Box>

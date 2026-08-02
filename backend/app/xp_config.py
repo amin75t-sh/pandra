@@ -26,6 +26,9 @@ XP_VALUES = {
     "lesson_completed": 30,
     "daily_challenge_completed": 40,
     "daily_streak_bonus": 5,
+    # A focus session only earns XP when it runs to completion; the awarding call
+    # is keyed on the session id so a replayed "completed" PATCH can't pay twice.
+    "focus_session_completed": 25,
 }
 
 # Streak-milestone bonus overrides (day count -> XP). Non-milestone qualifying days
@@ -72,3 +75,43 @@ def level_title(level: int) -> str:
     """Human-readable level title (Persian). Kept generic so product can rename
     without touching logic; override this map when copy is finalised."""
     return f"سطح {level}"
+
+
+# ---- achievements -----------------------------------------------------------
+# The badge catalogue lives server-side for the same reason the XP table does:
+# the client must not be able to invent an achievement or decide it earned one.
+# Each entry carries the icon name the frontend's AppIcon already knows, plus a
+# `rule` key naming the stat that unlocks it and the threshold to clear.
+BADGE_CATALOGUE = [
+    {"code": "streak_3",    "label": "روند ۳ روزه",       "icon": "flame",   "rule": "longest_streak_days", "threshold": 3},
+    {"code": "streak_10",   "label": "روند ۱۰ روزه",      "icon": "flame",   "rule": "longest_streak_days", "threshold": 10},
+    {"code": "first_lesson", "label": "اولین درس کامل",   "icon": "medal",   "rule": "lessons_completed",   "threshold": 1},
+    {"code": "lessons_10",  "label": "۱۰ درس کامل",       "icon": "book",    "rule": "lessons_completed",   "threshold": 10},
+    {"code": "correct_50",  "label": "۵۰ پاسخ درست",      "icon": "correct", "rule": "correct_answers",     "threshold": 50},
+    {"code": "xp_500",      "label": "۵۰۰ XP",            "icon": "bolt",    "rule": "total_xp",            "threshold": 500},
+    {"code": "accuracy_95", "label": "دقت ۹۵٪",           "icon": "chart",   "rule": "quiz_accuracy",       "threshold": 95},
+    {"code": "focus_10",    "label": "۱۰ جلسه تمرکز",     "icon": "focus",   "rule": "focus_sessions",      "threshold": 10},
+]
+
+TOTAL_BADGES = len(BADGE_CATALOGUE)
+
+# `quiz_accuracy` is only meaningful once the learner has answered enough
+# questions — without this a single correct answer would read as 100%.
+ACCURACY_BADGE_MIN_QUESTIONS = 20
+
+
+def evaluate_badges(stats: dict) -> set:
+    """Return the set of badge codes earned by a learner with these stats.
+
+    `stats` keys mirror the `rule` values in BADGE_CATALOGUE. A missing key
+    counts as 0, so a partial stats dict simply earns fewer badges.
+    """
+    earned = set()
+    for badge in BADGE_CATALOGUE:
+        value = stats.get(badge["rule"], 0) or 0
+        if badge["rule"] == "quiz_accuracy" and \
+                stats.get("quiz_questions", 0) < ACCURACY_BADGE_MIN_QUESTIONS:
+            continue
+        if value >= badge["threshold"]:
+            earned.add(badge["code"])
+    return earned

@@ -6,8 +6,9 @@ import { ResendTimer } from './components/ResendTimer'
 import { PrimaryButton } from '../../shared/components/PrimaryButton'
 import { ScreenHeader } from '../../shared/components/ScreenHeader'
 import { useAuth } from '../../shared/hooks/useAuth'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { requestOtp, verifyOtp } from '../../shared/api/authApi'
-import { ApiError } from '../../shared/api/client'
+import { errorMessage } from '../../shared/api/client'
 import { toFa } from '../../utils/faDigits'
 
 const CODE_LEN = 5
@@ -23,8 +24,14 @@ export function OtpPage() {
   const [devCode, setDevCode] = useState<string | null>(
     (loc.state as { devCode?: string | null } | null)?.devCode ?? null,
   )
+  // Where to land after verifying: whatever the guard was protecting, else home.
+  const from = (loc.state as { from?: string } | null)?.from ?? '/welcome'
 
-  // no phone in context (e.g. direct nav / refresh) → go back to phone entry
+  useDocumentTitle('کد تأیید')
+
+  // No phone at all (direct nav, or a cleared session) → back to phone entry.
+  // The number itself survives a refresh via sessionStorage, so this now only
+  // fires when there genuinely is nothing in flight.
   useEffect(() => {
     if (!phone) nav('/phone', { replace: true })
   }, [phone, nav])
@@ -36,9 +43,9 @@ export function OtpPage() {
     try {
       const res = await verifyOtp(phone, value)
       saveSession(res)
-      nav('/welcome', { replace: true })
+      nav(from, { replace: true })
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'خطایی رخ داد.')
+      setError(errorMessage(e))
       setCode('')
     } finally {
       setLoading(false)
@@ -52,7 +59,7 @@ export function OtpPage() {
       setError('')
       if (res.dev_code) console.info('DEV OTP code:', res.dev_code)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'خطایی رخ داد.')
+      setError(errorMessage(e))
     }
   }
 
@@ -73,7 +80,7 @@ export function OtpPage() {
           </Typography>
           <Box sx={{ height: 24 }} />
 
-          <OtpInput value={code} onChange={setCode} onComplete={(v) => submit(v)} />
+          <OtpInput autoFocus value={code} onChange={setCode} onComplete={(v) => submit(v)} />
 
           {devCode && (
             <Alert severity="info" sx={{ mt: 2, fontSize: 13 }}>

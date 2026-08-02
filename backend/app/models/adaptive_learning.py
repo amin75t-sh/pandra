@@ -40,6 +40,7 @@ class LearningSession(Base):
     time_budget_minutes: Mapped[int] = mapped_column(Integer)
     target_date: Mapped[Optional[datetime]] = mapped_column(Date, nullable=True)
     declared_level: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    skill_blueprint: Mapped[list] = mapped_column(JSON, default=list)
     # draft -> diagnostic -> roadmap_generating -> roadmap_review -> active ->
     # assessment -> adaptation_review -> completed, or action_required on error.
     status: Mapped[str] = mapped_column(String(24), default="draft")
@@ -103,6 +104,8 @@ class AdaptiveRoadmapNode(Base):
     node_key: Mapped[str] = mapped_column(String(120))
     order: Mapped[int] = mapped_column(Integer)
     skill_ids: Mapped[list] = mapped_column(JSON, default=list)
+    target_skill_id: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    prerequisite_skill_ids: Mapped[list] = mapped_column(JSON, default=list)
     learning_objective: Mapped[str] = mapped_column(Text, default="")
     node_type: Mapped[str] = mapped_column(String(16))  # learn|practice|review|assessment
     estimated_minutes: Mapped[int] = mapped_column(Integer, default=0)

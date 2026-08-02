@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { BackHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
+import { ErrorState } from '../../shared/components/ErrorState'
 import { toFa } from '../../utils/faDigits'
 import { useUserProgress } from '../../shared/context/ProgressProvider'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { listXpEvents } from '../../shared/api/progressApi'
 import type { XpEventItem } from '../../shared/api/progressApi'
+import { errorMessage } from '../../shared/api/client'
 
 const EVENT_LABEL: Record<string, string> = {
   exercise_correct_easy: 'پاسخ درست (آسان)',
@@ -33,11 +36,21 @@ export function ProgressPage() {
   const nav = useNavigate()
   const { progress, refresh } = useUserProgress()
   const [events, setEvents] = useState<XpEventItem[]>([])
+  const [eventsError, setEventsError] = useState<string | null>(null)
+
+  useDocumentTitle('پیشرفت من')
+
+  const loadEvents = useCallback(() => {
+    setEventsError(null)
+    listXpEvents(20)
+      .then((r) => setEvents(r.events))
+      .catch((e: unknown) => setEventsError(errorMessage(e, 'بارگذاری فعالیت‌ها ناموفق بود.')))
+  }, [])
 
   useEffect(() => {
     void refresh()
-    void listXpEvents(20).then((r) => setEvents(r.events)).catch(() => setEvents([]))
-  }, [refresh])
+    loadEvents()
+  }, [refresh, loadEvents])
 
   if (!progress) {
     return (
@@ -87,7 +100,9 @@ export function ProgressPage() {
       <Typography component="h2" sx={{ m: '4px 0 8px', fontSize: 13, fontWeight: 800, color: tokens.navySoft }}>
         فعالیت‌های اخیر
       </Typography>
-      {events.length === 0 ? (
+      {eventsError ? (
+        <ErrorState message={eventsError} onRetry={loadEvents} />
+      ) : events.length === 0 ? (
         <Typography sx={{ fontSize: 12, color: tokens.muted, textAlign: 'center', mt: '16px' }}>
           هنوز فعالیتی ثبت نشده است.
         </Typography>

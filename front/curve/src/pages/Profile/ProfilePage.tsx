@@ -1,35 +1,84 @@
-import { Box, Typography } from '@mui/material'
+import { useCallback } from 'react'
+import { Box, Typography, CircularProgress } from '@mui/material'
+import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { AppHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
 import { ProgressRing } from '../../shared/components/ProgressRing'
 import { ProgressTrack } from '../../shared/components/ProgressTrack'
 import { SectionTitle } from '../../shared/components/SectionTitle'
+import { AchievementCarousel } from '../../shared/components/AchievementCarousel'
+import { ErrorState, EmptyState } from '../../shared/components/ErrorState'
 import { AppIcon } from '../../shared/icons/AppIcon'
-import { useToast } from '../../shared/components/Toast'
-import { xp } from '../../utils/format'
-import { toFa } from '../../utils/faDigits'
-import { profile } from '../../shared/data/mockData'
 import type { IconName } from '../../shared/icons/AppIcon'
+import { SettingsList } from './components/SettingsList'
+import { useAsync } from '../../shared/hooks/useAsync'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+import { useAuth } from '../../shared/hooks/useAuth'
+import { getProfile, getSettings } from '../../shared/api/accountApi'
+import type { AppSettings } from '../../shared/api/accountApi'
+import { toFa } from '../../utils/faDigits'
+import { relativeFa } from '../../utils/faDate'
 
-/** Profile — identity card, stats, badges, activity, settings. */
+/** First letter of the display name, for the avatar disc. */
+const initialOf = (name: string | null): string => (name?.trim()?.[0] ?? '؟')
+
+/** Grade + field as one line, skipping whichever the account hasn't set. */
+function subtitleOf(grade: string | null, field: string | null): string {
+  const parts = [grade, field].filter(Boolean)
+  return parts.length ? parts.join(' — ') : 'اطلاعات تحصیلی ثبت نشده'
+}
+
+/** Profile — identity card, stats, achievements, activity, settings. */
 export function ProfilePage() {
-  const toast = useToast()
+  const nav = useNavigate()
+  const { logout } = useAuth()
+  useDocumentTitle('پروفایل')
+
+  const profileRes = useAsync(useCallback(() => getProfile(), []), {
+    fallbackMessage: 'دریافت پروفایل ناموفق بود.',
+  })
+  const settingsRes = useAsync(useCallback(() => getSettings(), []), {
+    fallbackMessage: 'دریافت تنظیمات ناموفق بود.',
+  })
+
+  const profile = profileRes.data
+
+  if (profileRes.loading && !profile) {
+    return (
+      <Box sx={{ display: 'grid', placeItems: 'center', minHeight: '50dvh' }}>
+        <CircularProgress size={28} />
+      </Box>
+    )
+  }
+
+  if (profileRes.error || !profile) {
+    return (
+      <Box>
+        <AppHeader title="پروفایل" compact />
+        <ErrorState
+          message={profileRes.error ?? 'پروفایل در دسترس نیست.'}
+          onRetry={() => void profileRes.reload()}
+        />
+      </Box>
+    )
+  }
+
+  // Share of the way to the next level. At max level there is no next
+  // threshold, so the ring reads as complete rather than dividing by zero.
+  const levelSpan = (profile.nextLevelMinXp ?? profile.totalXp) - profile.levelMinXp
+  const xpProgress = levelSpan > 0
+    ? Math.round(((profile.totalXp - profile.levelMinXp) / levelSpan) * 100)
+    : 100
 
   return (
     <Box className="ta-stagger">
-      <AppHeader
-        title="پروفایل"
-        compact
-        actionIcon="settings"
-        actionLabel="تنظیمات"
-        onAction={() => toast.show('تنظیمات حساب')}
-      />
+      <AppHeader title="پروفایل" compact />
 
       {/* Identity hero */}
       <Card className="ta-profile-hero" p="20px 14px" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', mb: '14px', borderRadius: '18px' }}>
         <Box sx={{ position: 'relative', width: 76, height: 76 }}>
-          <ProgressRing value={profile.xpProgress} size={76} stroke={4}>
+          <ProgressRing value={xpProgress} size={76} stroke={4}>
             <Box
               sx={{
                 position: 'absolute',
@@ -43,7 +92,7 @@ export function ProfilePage() {
                 fontWeight: 800,
               }}
             >
-              {profile.initial}
+              {initialOf(profile.displayName)}
             </Box>
           </ProgressRing>
           <Box
@@ -63,24 +112,30 @@ export function ProfilePage() {
               whiteSpace: 'nowrap',
             }}
           >
-            سطح {toFa(profile.level)}
+            سطح {toFa(profile.currentLevel)}
           </Box>
         </Box>
         <Typography component="h2" sx={{ m: '6px 0 0', fontSize: 18, fontWeight: 800 }}>
-          {profile.name}
+          {profile.displayName ?? 'دانش‌آموز'}
         </Typography>
-        <Typography sx={{ m: '1px 0 0', color: tokens.muted, fontSize: 11 }}>{profile.sub}</Typography>
+        <Typography sx={{ m: '1px 0 0', color: tokens.muted, fontSize: 11 }}>
+          {subtitleOf(profile.grade, profile.field)}
+        </Typography>
 
         <Box sx={{ width: '100%', mt: '6px' }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, mb: '5px' }}>
             <Typography component="span" sx={{ color: tokens.muted, fontSize: 10 }}>
-              تا سطح {toFa(profile.level + 1)}
+              {profile.nextLevelMinXp === null
+                ? 'بالاترین سطح'
+                : `تا سطح ${toFa(profile.currentLevel + 1)}`}
             </Typography>
             <Typography component="strong" dir="ltr" sx={{ fontSize: 10 }}>
-              {`${toFa(profile.xp)} / ${toFa(profile.xpToNext)} XP`}
+              {profile.nextLevelMinXp === null
+                ? `${toFa(profile.totalXp)} XP`
+                : `${toFa(profile.totalXp)} / ${toFa(profile.nextLevelMinXp)} XP`}
             </Typography>
           </Box>
-          <ProgressTrack value={profile.xpProgress} />
+          <ProgressTrack value={xpProgress} />
         </Box>
       </Card>
 
@@ -94,7 +149,7 @@ export function ProfilePage() {
           >
             <AppIcon name={s.icon as IconName} sx={{ display: 'flex', justifyContent: 'center', mb: '5px', color: '#0b5f59', '& svg': { width: 17, height: 17 } }} />
             <Typography component="strong" sx={{ display: 'block', fontSize: 15, fontWeight: 800 }}>
-              {s.value}
+              {toFa(s.value)}
             </Typography>
             <Typography component="span" sx={{ color: tokens.muted, fontSize: 9 }}>
               {s.label}
@@ -103,131 +158,102 @@ export function ProfilePage() {
         ))}
       </Box>
 
-      {/* Badges */}
+      {/* Achievements */}
       <Box sx={{ mb: '18px' }}>
-        <SectionTitle title="دستاوردها" meta={`${toFa(3)} از ${toFa(8)}`} />
-        <Box
-          className="ta-badge-row"
-          sx={{ display: 'flex', gap: '8px', overflowX: 'auto', scrollbarWidth: 'none', pb: '2px', '&::-webkit-scrollbar': { display: 'none' } }}
-        >
-          {profile.badges.map((b) => (
-            <Box
-              key={b.label}
-              className="ta-badge"
-              sx={{
-                flex: 'none',
-                width: 76,
-                p: '11px 6px',
-                border: `1px solid ${tokens.border}`,
-                borderRadius: '12px',
-                backgroundColor: '#ffffff',
-                textAlign: 'center',
-                opacity: b.locked ? 0.42 : 1,
-              }}
-            >
-              <Box
-                sx={{
-                  width: 34,
-                  height: 34,
-                  m: '0 auto 6px',
-                  display: 'grid',
-                  placeItems: 'center',
-                  borderRadius: '50%',
-                  backgroundColor: b.locked ? tokens.border : tokens.aquaSoft,
-                  color: b.locked ? tokens.muted : '#0b5f59',
-                }}
-              >
-                <AppIcon name={b.icon as IconName} sx={{ '& svg': { width: 16, height: 16 } }} />
-              </Box>
-              <Typography component="small" sx={{ display: 'block', fontSize: 9, fontWeight: 600, lineHeight: 1.3 }}>
-                {b.label}
-              </Typography>
-            </Box>
-          ))}
-        </Box>
+        <SectionTitle
+          title="دستاوردها"
+          meta={`${toFa(profile.earnedAchievementCount)} از ${toFa(profile.totalAchievementCount)}`}
+        />
+        <AchievementCarousel achievements={profile.achievements} />
       </Box>
 
       {/* Recent activity */}
       <Box sx={{ mb: '18px' }}>
-        <SectionTitle title="کارهای اخیر" meta="امروز" />
+        <SectionTitle title="کارهای اخیر" />
         <Card className="ta-activity-list" p="2px 14px" surface="#ffffff" sx={{ borderRadius: '18px' }}>
-          {profile.activities.map((a, i) => (
-            <Box
-              key={a.title}
-              className="ta-activity-row"
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: '38px 1fr auto',
-                alignItems: 'center',
-                gap: '9px',
-                minHeight: 61,
-                borderBottom: i < profile.activities.length - 1 ? `1px solid ${tokens.border}` : 'none',
-              }}
-            >
+          {profile.activities.length === 0 ? (
+            <EmptyState
+              title="هنوز فعالیتی ثبت نشده"
+              hint="یک درس بخوان یا جلسهٔ تمرکز بگیر تا اینجا ظاهر شود."
+            />
+          ) : (
+            profile.activities.map((a, i) => (
               <Box
-                className="ta-activity-icon"
-                sx={{ width: 36, height: 36, borderRadius: '12px', display: 'grid', placeItems: 'center', color: '#0b5f59', backgroundColor: tokens.aquaPale }}
+                key={`${a.title}-${a.createdAt}`}
+                className="ta-activity-row"
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: '38px 1fr auto',
+                  alignItems: 'center',
+                  gap: '9px',
+                  minHeight: 61,
+                  borderBottom: i < profile.activities.length - 1 ? `1px solid ${tokens.border}` : 'none',
+                }}
               >
-                <AppIcon name={a.icon as IconName} sx={{ '& svg': { width: 18, height: 18 } }} />
-              </Box>
-              <Box>
-                <Typography component="strong" sx={{ display: 'block', fontSize: 12 }}>
-                  {a.title}
+                <Box
+                  className="ta-activity-icon"
+                  sx={{ width: 36, height: 36, borderRadius: '12px', display: 'grid', placeItems: 'center', color: '#0b5f59', backgroundColor: tokens.aquaPale }}
+                >
+                  <AppIcon name={a.icon as IconName} sx={{ '& svg': { width: 18, height: 18 } }} />
+                </Box>
+                <Box>
+                  <Typography component="strong" sx={{ display: 'block', fontSize: 12 }}>
+                    {a.title}
+                  </Typography>
+                  <Typography component="span" sx={{ color: tokens.muted, fontSize: 9 }}>
+                    {relativeFa(a.createdAt)}
+                  </Typography>
+                </Box>
+                <Typography dir="ltr" sx={{ color: '#16a34a', fontSize: 11, fontWeight: 800 }}>
+                  {`+${toFa(a.xp)} XP`}
                 </Typography>
-                <Typography component="span" sx={{ color: tokens.muted, fontSize: 9 }}>
-                  {a.time}
-                </Typography>
               </Box>
-              <Typography dir="ltr" sx={{ color: '#16a34a', fontSize: 11, fontWeight: 800 }}>{a.xp}</Typography>
-            </Box>
-          ))}
+            ))
+          )}
         </Card>
       </Box>
 
       {/* Settings */}
       <Box sx={{ mb: 1 }}>
         <SectionTitle title="تنظیمات" />
-        <Card className="ta-settings-list" p={0} surface="#ffffff" sx={{ overflow: 'hidden', borderRadius: '18px' }}>
-          {profile.settings.map((row, i) => (
-            <Box
-              key={row.label}
-              component="button"
-              type="button"
-              onClick={() => toast.show(row.label)}
-              className="ta-settings-row"
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: '18px 1fr auto auto',
-                gap: '10px',
-                alignItems: 'center',
-                width: '100%',
-                p: '13px 14px',
-                backgroundColor: 'transparent',
-                border: 0,
-                borderBottom: i < profile.settings.length - 1 ? `1px solid ${tokens.border}` : 'none',
-                cursor: 'pointer',
-                textAlign: 'start',
-                fontSize: 13,
-                fontWeight: 600,
-                color: 'inherit',
-                '&:active': { backgroundColor: tokens.aquaPale },
-              }}
-            >
-              <AppIcon name={row.icon as IconName} sx={{ color: '#0b5f59', '& svg': { width: 18, height: 18 } }} />
-              <Box component="span">{row.label}</Box>
-              {row.value && (
-                <Box component="span" sx={{ color: tokens.muted, fontSize: 11, fontWeight: 500 }}>
-                  {row.value}
-                </Box>
-              )}
-              <AppIcon name="chevron" sx={{ color: tokens.muted, '& svg': { width: 15, height: 15 } }} />
-            </Box>
-          ))}
-        </Card>
+        {settingsRes.error ? (
+          <ErrorState message={settingsRes.error} onRetry={() => void settingsRes.reload()} />
+        ) : settingsRes.data ? (
+          <SettingsList
+            settings={settingsRes.data}
+            onChange={(next: AppSettings) => settingsRes.setData(next)}
+          />
+        ) : (
+          <Box sx={{ display: 'grid', placeItems: 'center', p: 3 }}>
+            <CircularProgress size={22} />
+          </Box>
+        )}
       </Box>
 
-      {/* quiet reference to xp formatter so it isn't unused if data changes */}
-      <Box sx={{ display: 'none' }}>{xp(profile.xp)}</Box>
+      <Box
+        component="button"
+        type="button"
+        onClick={() => {
+          logout()
+          nav('/phone', { replace: true })
+        }}
+        sx={{
+          display: 'block',
+          width: '100%',
+          mt: '4px',
+          p: '13px',
+          border: 0,
+          background: 'transparent',
+          color: '#dc2626',
+          fontFamily: 'inherit',
+          fontSize: 13,
+          fontWeight: 700,
+          cursor: 'pointer',
+          '&:focus-visible': { outline: '2px solid #dc2626', outlineOffset: 2, borderRadius: '8px' },
+        }}
+      >
+        خروج از حساب
+      </Box>
     </Box>
   )
 }

@@ -20,6 +20,8 @@ import { lessonGroundingNotice } from '../../shared/api/roadmapMappers'
 import { completeLessonNode } from '../../shared/api/progressApi'
 import { useUserProgress } from '../../shared/context/ProgressProvider'
 import { ApiError } from '../../shared/api/client'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+import { subjectIcon } from '../../shared/subjectIcon'
 
 /**
  * Lesson page — hydrates a pending node if needed, then generates (or fetches a
@@ -62,8 +64,11 @@ export function LessonPage() {
   const { applyAward } = useUserProgress()
   const [phase, setPhase] = useState<Phase>('loading')
   const [lesson, setLesson] = useState<Lesson | null>(null)
+  const [subject, setSubject] = useState<string | null>(null)
   const [err, setErr] = useState<ErrState | null>(null)
   const [completed, setCompleted] = useState(false)
+
+  useDocumentTitle(lesson?.title ?? null)
 
   const markComplete = useCallback(async () => {
     if (!id || !nodeId) return
@@ -86,6 +91,7 @@ export function LessonPage() {
       try {
         // hydrate a pending node's detail before asking for its lesson
         const rm = await getRoadmap(id)
+        setSubject(rm.detected_subject)
         const node = rm.nodes.find((n) => n.id === nodeId || n.node_key === nodeId)
         if (node && node.detail_status === 'pending') {
           await hydrateNodeDetail(id, node.id)
@@ -165,8 +171,13 @@ export function LessonPage() {
     <Box className="ta-stagger" sx={{ pb: '8px' }}>
       <BackHeader title={lesson.title || 'درس'} onBack={() => nav(-1)} />
 
-      {/* meta chips: level + grounded badge */}
+      {/* meta chips: subject identity + level + grounded badge */}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px', mb: '14px', m: '0 2px 14px' }}>
+        {subject && (
+          <Chip tone="teal" icon={subjectIcon(subject)}>
+            {subject}
+          </Chip>
+        )}
         {lesson.student_level && <Chip tone="neutral">{lesson.student_level}</Chip>}
         {!insufficient && (
           <Chip tone="teal" icon="check">

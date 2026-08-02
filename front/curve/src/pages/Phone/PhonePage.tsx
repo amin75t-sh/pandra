@@ -1,22 +1,29 @@
 import { useState } from 'react'
 import { Box, Typography, CircularProgress } from '@mui/material'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { PhoneField } from './components/PhoneField'
 import { PrimaryButton } from '../../shared/components/PrimaryButton'
 import { ScreenHeader } from '../../shared/components/ScreenHeader'
 import { useAuth } from '../../shared/hooks/useAuth'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { requestOtp } from '../../shared/api/authApi'
-import { ApiError } from '../../shared/api/client'
+import { errorMessage } from '../../shared/api/client'
 import { normalizePhone, isValidPhone } from '../../utils/phone'
 
 /** Phone screen (شماره موبایل) — requests an OTP for the entered number. */
 export function PhonePage() {
   const nav = useNavigate()
+  const loc = useLocation()
   const { setPhone } = useAuth()
   const [value, setValue] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // Set by AuthGuard when it intercepted a protected route; carried through the
+  // OTP screen so verification returns the user where they were heading.
+  const from = (loc.state as { from?: string } | null)?.from
+
+  useDocumentTitle('ورود')
 
   async function submit() {
     const canonical = normalizePhone(value)
@@ -30,9 +37,9 @@ export function PhonePage() {
       const res = await requestOtp(canonical)
       setPhone(canonical)
       if (res.dev_code) console.info('DEV OTP code:', res.dev_code)
-      nav('/otp', { state: { devCode: res.dev_code ?? null } })
+      nav('/otp', { state: { devCode: res.dev_code ?? null, from } })
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'خطایی رخ داد.')
+      setError(errorMessage(e))
     } finally {
       setLoading(false)
     }

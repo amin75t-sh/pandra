@@ -6,7 +6,7 @@ import { ProgressTrack } from '../../../shared/components/ProgressTrack'
 import { Chip } from '../../../shared/components/Chip'
 import { xp } from '../../../utils/format'
 import { toFa } from '../../../utils/faDigits'
-import type { RoadStep as RoadStepData } from '../../../shared/data/mockData'
+import type { RoadStep as RoadStepData } from '../../../shared/types/roadmap'
 
 export interface RoadStepProps {
   step: RoadStepData

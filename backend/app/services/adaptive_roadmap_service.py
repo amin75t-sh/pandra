@@ -15,12 +15,51 @@ from ai.rag.roadmap_planner import plan_roadmap_structure
 from backend.app.models.adaptive_learning import LearningSession, RoadmapVersion
 from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+from backend.app.services.topic_skill_blueprint_service import build_topic_skill_blueprint
 
 RoadmapCandidate = list[dict]
 ValidatedRoadmap = list[dict]
 
 # 02-roadmap-mastery-and-adaptation.md: "حداقل یک آموزش، یک تمرین و یک سنجش"
 REQUIRED_NODE_TYPES = {"learn", "practice", "assessment"}
+_RESERVE_MINUTES = {30: 15, 60: 15, 90: 20}
+
+
+def adaptive_time_budget(total_minutes: int) -> tuple[int, int]:
+    reserve = _RESERVE_MINUTES.get(total_minutes, max(15, round(total_minutes * 0.2)))
+    return total_minutes - reserve, reserve
+
+
+def _allocate_minutes(total: int, count: int) -> list[int]:
+    if count <= 0:
+        return []
+    if total < count * 5:
+        raise InvalidRoadmap(["TIME_BUDGET_TOO_SMALL"])
+    base, remainder = divmod(total, count)
+    return [base + (1 if index < remainder else 0) for index in range(count)]
+
+
+def fit_structure_to_budget(structure: dict, base_budget: int) -> dict:
+    """Keep a representative ordered subset when the planner emits more
+    five-minute nodes than the adaptive base budget can hold.
+
+    The first and last learning beats are always retained and intermediate
+    beats are sampled across the original sequence. Node types are assigned
+    after this step, so an allowed 30-minute session still has the required
+    learn/practice/assessment sequence plus its 15-minute adaptation reserve.
+    """
+    raw_nodes = list(structure.get("nodes", []))
+    max_nodes = base_budget // 5
+    if len(raw_nodes) <= max_nodes or max_nodes <= 0:
+        return {**structure, "nodes": raw_nodes}
+    if max_nodes == 1:
+        selected = raw_nodes[:1]
+    else:
+        last_index = len(raw_nodes) - 1
+        indices = [round(position * last_index / (max_nodes - 1))
+                   for position in range(max_nodes)]
+        selected = [raw_nodes[index] for index in indices]
+    return {**structure, "nodes": selected}
 
 
 class InvalidRoadmap(Exception):
@@ -104,11 +143,18 @@ class AdaptiveRoadmapService:
 
     def generate_version(self, session: LearningSession) -> RoadmapVersion:
         chunk_ids = self._grounding_chunk_ids(session)
-        candidate = self._normalize(self._plan(session), session, chunk_ids)
+        if session.skill_blueprint:
+            structure = {"nodes": [
+                {"id": item["node_key"], "header": item["label"], "order": index + 1}
+                for index, item in enumerate(session.skill_blueprint)
+            ]}
+        else:
+            structure = self._plan(session)
+        candidate = self._normalize(structure, session, chunk_ids)
         try:
             validated = validate_candidate(candidate, session.time_budget_minutes)
         except InvalidRoadmap:
-            candidate = self._normalize(self._plan(session), session, chunk_ids)
+            candidate = self._normalize(structure, session, chunk_ids)
             try:
                 validated = validate_candidate(candidate, session.time_budget_minutes)
             except InvalidRoadmap:
@@ -135,20 +181,28 @@ class AdaptiveRoadmapService:
 
     def _normalize(self, structure: dict, session: LearningSession,
                    chunk_ids: list[str]) -> RoadmapCandidate:
+        base_budget, _ = adaptive_time_budget(session.time_budget_minutes)
+        structure = fit_structure_to_budget(structure, base_budget)
         raw_nodes = structure.get("nodes", [])
         total = len(raw_nodes)
-        per_node_minutes = max(10, session.time_budget_minutes // max(total, 1))
+        minutes = _allocate_minutes(base_budget, total)
+        blueprint = build_topic_skill_blueprint(structure, session.topic_id)
+        if self.repo is not None:
+            self.repo.save_skill_blueprint(session, blueprint)
         nodes: RoadmapCandidate = []
         for i, n in enumerate(raw_nodes, start=1):
+            skill = blueprint[i - 1]
             node_type = "learn" if i == 1 else ("assessment" if i == total else "practice")
             prev_key = str(raw_nodes[i - 2].get("id") or f"node_{i - 1}") if i > 1 else None
             nodes.append({
                 "node_key": str(n.get("id") or f"node_{i}"),
                 "order": i,
-                "skill_ids": [session.topic_id],
+                "skill_ids": [skill["target_skill_id"], *skill["prerequisite_skill_ids"]],
+                "target_skill_id": skill["target_skill_id"],
+                "prerequisite_skill_ids": skill["prerequisite_skill_ids"],
                 "learning_objective": n.get("header") or session.topic_id,
                 "node_type": node_type,
-                "estimated_minutes": per_node_minutes,
+                "estimated_minutes": minutes[i - 1],
                 "prerequisites": [prev_key] if prev_key else [],
                 "mastery_target": 70,
                 "source_chunk_ids": chunk_ids,
@@ -161,16 +215,21 @@ class AdaptiveRoadmapService:
         Used only after two failed planner attempts, per
         02-roadmap-mastery-and-adaptation.md: never drop below one of each
         required node type just to shorten the plan."""
-        per_node = max(10, session.time_budget_minutes // 3)
+        base_budget, _ = adaptive_time_budget(session.time_budget_minutes)
+        minutes = _allocate_minutes(base_budget, 3)
         steps = [
             ("learn", "learn", []),
             ("practice", "practice", ["learn"]),
             ("assessment", "assessment", ["practice"]),
         ]
         return [
-            {"node_key": key, "order": i + 1, "skill_ids": [session.topic_id],
+            {"node_key": key, "order": i + 1,
+             "target_skill_id": f"{session.topic_id}:{key}",
+             "prerequisite_skill_ids": ([f"{session.topic_id}:{steps[i - 1][0]}"]
+                                         if i > 0 else []),
+             "skill_ids": [f"{session.topic_id}:{key}"],
              "learning_objective": f"{label}: {session.topic_id}", "node_type": key,
-             "estimated_minutes": per_node, "prerequisites": prereqs,
+             "estimated_minutes": minutes[i], "prerequisites": prereqs,
              "mastery_target": 70, "source_chunk_ids": chunk_ids}
             for i, (key, label, prereqs) in enumerate(steps)
         ]

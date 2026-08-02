@@ -103,6 +103,8 @@ class RoadmapNodeOut(BaseModel):
     node_key: str
     order: int
     skill_ids: list[str]
+    target_skill_id: str
+    prerequisite_skill_ids: list[str] = []
     learning_objective: str
     node_type: NodeType
     estimated_minutes: int
@@ -167,12 +169,23 @@ class MasteryEvidenceOut(BaseModel):
     result_percent: float
 
 
+class StageTransitionResponse(BaseModel):
+    stage_status: str
+    node_status: NodeStatus
+    next_node_id: Optional[str] = None
+    session_status: SessionStatus
+
+
 class AttemptResultResponse(BaseModel):
     stage_id: str
     is_correct: bool
     next_action: Literal["continue", "hint", "simpler_explanation", "remedial_stage"]
     attempt_number: int
     mastery_evidence: Optional[MasteryEvidenceOut] = None
+    stage_status: str
+    node_status: NodeStatus
+    next_node_id: Optional[str] = None
+    session_status: SessionStatus
 
 
 # ---- adaptation proposals -----------------------------------------------------

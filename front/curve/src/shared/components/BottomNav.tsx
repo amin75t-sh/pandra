@@ -1,5 +1,5 @@
 import { Box } from '@mui/material'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
 import { cn } from '../../utils/cn'
 import type { IconName } from '../icons/AppIcon'
 import { AppIcon } from '../icons/AppIcon'
@@ -30,13 +30,11 @@ const TABS: Tab[] = [
 
 /**
  * Fixed 5-tab navigation — deep-teal bar pinned to the bottom of the device
- * column. Router-aware: clicking navigates, the active tab is bolded. The
- * `subtle` variant (quiz) shows the bar without a highlighted tab.
+ * column. Built on <NavLink>, so each tab is a real link: focusable in tab
+ * order, activatable with Enter, and openable in a new tab. The `subtle`
+ * variant (quiz) shows the bar without a highlighted tab.
  */
 export function BottomNav({ active, subtle }: BottomNavProps) {
-  const nav = useNavigate()
-  const loc = useLocation()
-
   return (
     <Box
       component="nav"
@@ -60,15 +58,16 @@ export function BottomNav({ active, subtle }: BottomNavProps) {
     >
       {TABS.map((tab) => {
         const isActive = !subtle && active === tab.key
-        const handleClick = () => {
-          if (loc.pathname !== tab.href) nav(tab.href)
-        }
         return (
           <Box
             key={tab.key}
-            component="a"
-            onClick={handleClick}
-            aria-current={isActive ? 'page' : 'false'}
+            component={NavLink}
+            to={tab.href}
+            // The parent route already knows which tab is active, so drive
+            // aria-current from that rather than NavLink's own path matching —
+            // nested routes (e.g. /app/progress under the profile tab) stay
+            // correctly highlighted.
+            aria-current={isActive ? 'page' : undefined}
             sx={{
               minWidth: 0,
               minHeight: 54,
@@ -82,6 +81,13 @@ export function BottomNav({ active, subtle }: BottomNavProps) {
               color: isActive ? '#ffffff' : 'rgba(255,255,255,0.66)',
               cursor: 'pointer',
               textDecoration: 'none',
+              borderRadius: '18px',
+              // Keyboard users need to see where they are; mouse users don't get
+              // a ring. `focus-visible` gives each group what it needs.
+              '&:focus-visible': {
+                outline: '2px solid #ffffff',
+                outlineOffset: '-3px',
+              },
             }}
           >
             <AppIcon name={tab.icon} sx={{ '& svg': { width: 20, height: 20 } }} />

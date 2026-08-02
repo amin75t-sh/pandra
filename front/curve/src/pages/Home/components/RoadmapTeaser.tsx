@@ -5,7 +5,7 @@ import { AppIcon } from '../../../shared/icons/AppIcon'
 import { ProgressTrack } from '../../../shared/components/ProgressTrack'
 import { Chip } from '../../../shared/components/Chip'
 import { pct } from '../../../utils/format'
-import type { Roadmap as RoadmapCardData } from '../../../shared/data/mockData'
+import type { Roadmap as RoadmapCardData } from '../../../shared/types/roadmap'
 
 /**
  * Home roadmaps teaser — shows the first active roadmap as a tappable card.

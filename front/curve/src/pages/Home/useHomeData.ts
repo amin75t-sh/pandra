@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { listRoadmaps, getRoadmap } from '../../shared/api/roadmapApi'
 import { firstOpenNode, mapListItemToCard } from '../../shared/api/roadmapMappers'
-import type { Roadmap as RoadmapCardData } from '../../shared/data/mockData'
+import type { Roadmap as RoadmapCardData } from '../../shared/types/roadmap'
 
 type Difficulty = 'easy' | 'medium' | 'hard'
 export interface HomeData {

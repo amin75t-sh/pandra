@@ -16,6 +16,7 @@ from backend.app.services.adaptive_roadmap_service import (
     InvalidRoadmap, validate_candidate)
 from backend.app.services import adaptive_roadmap_service as roadmap_mod
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+from backend.app.services.topic_skill_blueprint_service import build_topic_skill_blueprint
 from backend.app.workers import adaptive_jobs as jobs_mod
 
 
@@ -63,6 +64,15 @@ def test_valid_candidate_passes_through_unchanged():
         node("assess", 15, node_type="assessment", prerequisites=["practice"]),
     ])
     assert validate_candidate(candidate, budget=60) == candidate
+
+
+def test_duplicate_planner_headers_still_create_distinct_node_skills():
+    blueprint = build_topic_skill_blueprint({"nodes": [
+        {"id": "intro", "header": "تمرین"},
+        {"id": "review", "header": "تمرین"},
+    ]}, "derivative")
+
+    assert blueprint[0]["target_skill_id"] != blueprint[1]["target_skill_id"]
 
 
 # ---- API flow -----------------------------------------------------------
@@ -167,6 +177,60 @@ def test_generate_preview_activate_flow():
     session = client.get(f"/api/adaptive-sessions/{session_id}", headers=headers).json()
     assert session["status"] == "active"
     assert session["current_roadmap_version_id"] == body["id"]
+
+
+def test_generated_roadmap_has_distinct_skill_targets_and_adaptive_reserve():
+    headers = _auth()
+    session_id = _create_session(headers)
+
+    body = _generate_roadmap(headers, session_id)
+
+    target_skills = [n["target_skill_id"] for n in body["nodes"]]
+    assert len(set(target_skills)) == len(target_skills)
+    assert body["nodes"][0]["prerequisite_skill_ids"] == []
+    assert body["nodes"][1]["prerequisite_skill_ids"] == [target_skills[0]]
+    assert body["total_minutes"] == 45
+    assert sum(n["estimated_minutes"] for n in body["nodes"]) == 45
+
+
+def test_thirty_minute_session_compacts_six_planner_nodes_to_fit_reserve(monkeypatch):
+    monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", lambda *args, **kwargs: {
+        "type": "roadmap_structure",
+        "nodes": [
+            {"id": f"n{index}", "order": index, "header": f"گام {index}"}
+            for index in range(1, 7)
+        ],
+    })
+    headers = _auth()
+    response = client.post("/api/adaptive-sessions", headers=headers, json={
+        "book_id": "math-12", "chapter_id": "c5", "topic_id": "derivative",
+        "goal": "learn", "time_budget_minutes": 30,
+    })
+    session_id = response.json()["id"]
+
+    roadmap = _generate_roadmap(headers, session_id)
+
+    assert len(roadmap["nodes"]) == 3
+    assert roadmap["total_minutes"] == 15
+    assert {node["node_type"] for node in roadmap["nodes"]} == {
+        "learn", "practice", "assessment",
+    }
+
+
+def test_activation_unlocks_only_the_first_node():
+    headers = _auth()
+    session_id = _create_session(headers)
+    preview = _generate_roadmap(headers, session_id)
+
+    activated = client.post(
+        f"/api/adaptive-sessions/{session_id}/roadmap/activate",
+        headers=headers,
+        json={"version_id": preview["id"], "expected_version": 0},
+    )
+
+    assert activated.status_code == 200, activated.text
+    statuses = [n["status"] for n in activated.json()["nodes"]]
+    assert statuses == ["ready", "locked", "locked"]
 
 
 def test_active_roadmap_endpoint_requires_activation_first():

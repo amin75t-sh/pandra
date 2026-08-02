@@ -5,20 +5,26 @@ import { BackHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
 import { RobotAvatar } from '../../shared/components/RobotAvatar'
 import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { toFa } from '../../utils/faDigits'
 
 interface QuizResultState {
   score: number
-  correct: number
-  total: number
+  correctCount: number
+  totalQuestions: number
+  /** Short labels of questions missed/gotten — real, derived from this run. */
+  weaknesses?: string[]
+  strengths?: string[]
 }
 
-/** Quiz result — real score ring from the finished quiz (passed via router
- * state). No fabricated strengths/weaknesses: the quiz backend returns no such
- * analysis, so we show an honest score + an encouragement keyed to the score. */
+/** Quiz result — the score persisted via `POST /api/app/quiz-results` (falls
+ * back to a locally computed score if that save failed). Weaknesses/strengths
+ * are short labels drawn from the actual questions missed or answered
+ * correctly this run — not fabricated analysis. */
 export function ResultPage() {
   const nav = useNavigate()
   const state = useLocation().state as QuizResultState | null
+  useDocumentTitle('نتیجه آزمون')
 
   // Direct navigation (no finished quiz) → nothing to show.
   if (!state) {
@@ -35,7 +41,7 @@ export function ResultPage() {
     )
   }
 
-  const { score, correct, total } = state
+  const { score, correctCount, totalQuestions, weaknesses = [], strengths = [] } = state
   const message =
     score >= 80 ? 'عالی بود! تسلط خوبی روی این مرحله داری.'
       : score >= 50 ? 'خوب بود؛ با یک مرور دوباره کامل‌ترش می‌کنی.'
@@ -66,18 +72,54 @@ export function ResultPage() {
           </Box>
         </Box>
         <Typography sx={{ textAlign: 'center', mb: '18px', color: tokens.navySoft, fontWeight: 700 }}>
-          {toFa(correct)} پاسخ درست از {toFa(total)} سؤال
+          {toFa(correctCount)} پاسخ درست از {toFa(totalQuestions)} سؤال
         </Typography>
       </Box>
 
       {/* Encouragement (derived from the real score, not fabricated analysis) */}
-      <Card p="14px" sx={{ mb: 0, display: 'grid', gridTemplateColumns: '46px 1fr', gap: '10px', alignItems: 'center' }}>
+      <Card p="14px" sx={{ mb: weaknesses.length || strengths.length ? '12px' : 0, display: 'grid', gridTemplateColumns: '46px 1fr', gap: '10px', alignItems: 'center' }}>
         <RobotAvatar size={46} radius={15} />
         <Box>
           <Typography component="h2" sx={{ m: 0, color: '#0b5f59', fontSize: 12 }}>همدرس</Typography>
           <Typography sx={{ m: '2px 0 0', fontSize: 12, lineHeight: 1.8 }}>{message}</Typography>
         </Box>
       </Card>
+
+      {/* Real per-question breakdown — only shown when there's something to say. */}
+      {weaknesses.length > 0 && (
+        <Box sx={{ mt: '2px' }}>
+          <Typography sx={{ fontSize: 11, fontWeight: 700, color: tokens.muted, mb: '6px' }}>
+            نقاط قابل تقویت
+          </Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            {weaknesses.map((w) => (
+              <Box
+                key={w}
+                sx={{ px: '10px', py: '5px', borderRadius: '99px', backgroundColor: tokens.coralPale, color: '#e11d48', fontSize: 11, fontWeight: 600 }}
+              >
+                {w}
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      )}
+      {strengths.length > 0 && (
+        <Box sx={{ mt: '10px' }}>
+          <Typography sx={{ fontSize: 11, fontWeight: 700, color: tokens.muted, mb: '6px' }}>
+            نقاط قوت
+          </Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            {strengths.map((s) => (
+              <Box
+                key={s}
+                sx={{ px: '10px', py: '5px', borderRadius: '99px', backgroundColor: tokens.aquaSoft, color: '#0b5f59', fontSize: 11, fontWeight: 600 }}
+              >
+                {s}
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      )}
 
       {/* Actions */}
       <Box sx={{ display: 'grid', gap: '9px', mt: '16px' }}>

@@ -29,9 +29,7 @@ from backend.app.main import app
 from backend.app.database import Base, get_db
 import backend.app.models.auth               # noqa: F401
 import backend.app.models.adaptive_learning   # noqa: F401
-from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
 from backend.app.schemas.adaptive_learning import CreateSessionRequest
-from backend.app.services.mastery_service import MasteryState
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
 from backend.app.services import adaptive_roadmap_service as roadmap_mod
 from backend.app.services import diagnostic_service as diag_mod
@@ -134,6 +132,7 @@ def _reset_db():
 def _mock_case(monkeypatch, case):
     monkeypatch.setattr(RoadmapRagContextService, "retrieve", _fake_retrieve_for(case))
     monkeypatch.setattr(diag_mod, "generate_quiz", _fake_diagnostic_quiz_for(case))
+    monkeypatch.setattr(diag_mod, "plan_roadmap_structure", _fake_structure)
     monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", _fake_structure)
     monkeypatch.setattr(lesson_mod, "generate_lesson", _fake_generate_lesson_for(case))
     monkeypatch.setattr(lesson_mod, "generate_quiz", _fake_lesson_quiz)
@@ -208,50 +207,21 @@ def test_golden_topic_full_journey(monkeypatch, case):
                                 headers=headers).json()
     assert any(s["kind"] == "remedial" for s in after_remedial["stages"])
 
-    # 6. adaptation rule: a weak prerequisite skill proposes remediation
-    #    before the node that depends on it (built directly on this session's
-    #    active roadmap so the prerequisite skill_id is exactly the fixture's,
-    #    rather than the single shared topic skill the auto-generated roadmap
-    #    above uses — see test_adaptation_service.py for the rule's own tests)
-    db = _TestSession()
-    repo = AdaptiveLearningRepository(db)
-    session = repo.get_owned_session(session_id, _user_id(db, session_id))
-    prereq_skill = case["prerequisite_skill_id"]
-    nodes = [
-        # a distinct skill_id keeps this node from itself being the trigger
-        # for the "prereq_skill is weak" rule below
-        {"node_key": "prereq-review", "order": 1, "skill_ids": ["prereq-review-skill"],
-         "learning_objective": "مرور پیش‌نیاز", "node_type": "review", "estimated_minutes": 10,
-         "prerequisites": [], "mastery_target": 70, "source_chunk_ids": ["c1"]},
-        # skill_ids names the prerequisite this node depends on — weak mastery
-        # of it is what proposes a remediation node inserted right before it
-        {"node_key": "dependent-node", "order": 2, "skill_ids": [prereq_skill],
-         "learning_objective": case["topic_id"], "node_type": "learn",
-         "estimated_minutes": 20, "prerequisites": ["prereq-review"], "mastery_target": 70,
-         "source_chunk_ids": ["c1"]},
-        {"node_key": "practice", "order": 3, "skill_ids": [case["topic_id"]],
-         "learning_objective": "تمرین", "node_type": "practice", "estimated_minutes": 20,
-         "prerequisites": ["dependent-node"], "mastery_target": 70, "source_chunk_ids": ["c1"]},
-        {"node_key": "assessment", "order": 4, "skill_ids": [case["topic_id"]],
-         "learning_objective": "سنجش", "node_type": "assessment", "estimated_minutes": 15,
-         "prerequisites": ["practice"], "mastery_target": 70, "source_chunk_ids": ["c1"]},
-    ]
-    version = repo.create_roadmap_version(session.id, nodes, source="generated")
-    repo.activate_roadmap(session.id, version.id, expected_version=1)
-    repo.save_mastery_state(session.id, prereq_skill, MasteryState(30.0, 0.8, 2))
-    db.close()
+    # 6. The real generated roadmap now carries distinct target/prerequisite
+    #    skills. Three wrong answers on node 1 create weak evidence for its
+    #    target skill, which is node 2's prerequisite — no hand-built roadmap.
 
     proposal = client.post(f"/api/adaptive-sessions/{session_id}/adaptation-proposals/generate",
                            headers=headers)
     assert proposal.status_code == 200, proposal.text
     add_ops = [op for op in proposal.json()["operations"] if op["type"] == "add_node"]
     assert add_ops, proposal.json()["operations"]
-    assert add_ops[0]["before_node_id"] == "dependent-node"
+    assert add_ops[0]["before_node_id"] == preview["nodes"][1]["node_key"]
 
     # 7. partial apply: accept the remediation
     apply = client.post(
         f"/api/adaptive-sessions/{session_id}/adaptation-proposals/{proposal.json()['id']}/apply",
-        headers=headers, json={"operation_ids": [add_ops[0]["id"]], "expected_version": 2})
+        headers=headers, json={"operation_ids": [add_ops[0]["id"]], "expected_version": 1})
     assert apply.status_code == 200, apply.text
     assert any(n["node_key"].startswith("remediation-") for n in
               client.get(f"/api/adaptive-sessions/{session_id}/roadmap/active",
@@ -266,11 +236,6 @@ def test_golden_topic_full_journey(monkeypatch, case):
     ]:
         r = client.request(method.upper(), path, headers=stranger, json=body)
         assert r.status_code == 404, (path, r.text)
-
-
-def _user_id(db, session_id):
-    from backend.app.models.adaptive_learning import LearningSession
-    return db.get(LearningSession, session_id).user_id
 
 
 @pytest.mark.parametrize("case", _CASES, ids=[c["id"] for c in _CASES])

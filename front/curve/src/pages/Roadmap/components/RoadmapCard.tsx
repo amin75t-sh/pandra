@@ -5,7 +5,7 @@ import { AppIcon } from '../../../shared/icons/AppIcon'
 import { ProgressTrack } from '../../../shared/components/ProgressTrack'
 import { Chip } from '../../../shared/components/Chip'
 import { pct } from '../../../utils/format'
-import type { Roadmap } from '../../../shared/data/mockData'
+import type { Roadmap } from '../../../shared/types/roadmap'
 
 export interface RoadmapCardProps {
   roadmap: Roadmap

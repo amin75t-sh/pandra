@@ -27,7 +27,7 @@ from backend.app.schemas.adaptive_learning import (
     DiagnosticResultResponse, DiagnosticSkipRequest, DiagnosticSubmitRequest,
     GenerationJobResponse, LessonStageOut, LessonVersionResponse, MasteryEvidenceOut,
     RoadmapNodeOut, RoadmapVersionResponse, SessionResponse, SourcePackEntry,
-    SubmitAttemptRequest)
+    StageTransitionResponse, SubmitAttemptRequest)
 from backend.app.services.adaptation_service import AdaptationService, InvalidSelection, NoActiveRoadmap
 from backend.app.services.adaptive_learning_service import AdaptiveLearningService
 from backend.app.services.adaptive_lesson_service import AdaptiveLessonService
@@ -76,6 +76,8 @@ def _owned_session_or_404(repo: AdaptiveLearningRepository, session_id: str,
 
 def _node_out(n: AdaptiveRoadmapNode) -> RoadmapNodeOut:
     return RoadmapNodeOut(id=n.id, node_key=n.node_key, order=n.order, skill_ids=n.skill_ids,
+                          target_skill_id=n.target_skill_id or n.node_key,
+                          prerequisite_skill_ids=n.prerequisite_skill_ids or [],
                           learning_objective=n.learning_objective, node_type=n.node_type,
                           estimated_minutes=n.estimated_minutes, prerequisites=n.prerequisites,
                           mastery_target=n.mastery_target, status=n.status)
@@ -237,6 +239,10 @@ def generate_node_lesson(session_id: str, node_id: str, db: Session = Depends(ge
     node = repo.get_owned_node(node_id, user.id)
     if node is None:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap node not found.")
+    if node.roadmap_version_id != session.current_roadmap_version_id:
+        raise conflict("ROADMAP_NODE_NOT_ACTIVE", "This node is not in the active roadmap.")
+    if node.status == "locked":
+        raise conflict("ROADMAP_NODE_LOCKED", "Complete the previous node first.")
     job = queue.enqueue("lesson_stage", user.id, session.id,
                         idempotency_key or str(uuid4()), {"node_id": node.id})
     log.info("adaptive_lesson_job_enqueued session=%s node=%s job=%s",
@@ -254,7 +260,9 @@ def get_current_lesson(session_id: str, db: Session = Depends(get_db),
     nodes = repo.get_nodes(session.current_roadmap_version_id)
     if not nodes:
         raise not_found("NO_ACTIVE_ROADMAP", "This session has no active roadmap yet.")
-    current_node = next((n for n in nodes if n.status != "completed"), nodes[0])
+    current_node = next((n for n in nodes if n.status != "completed"), None)
+    if current_node is None:
+        raise conflict("LEARNING_PATH_FINISHED", "All roadmap nodes are completed.")
     version = repo.get_latest_ready_lesson_version(current_node.id)
     if version is None:
         raise not_found("LESSON_NOT_FOUND",
@@ -284,7 +292,33 @@ def submit_stage_attempt(session_id: str, stage_id: str, req: SubmitAttemptReque
     return AttemptResultResponse(stage_id=result.stage_id, is_correct=result.is_correct,
                                  next_action=result.next_action,
                                  attempt_number=result.attempt_number,
-                                 mastery_evidence=evidence)
+                                 mastery_evidence=evidence,
+                                 stage_status=result.stage_status,
+                                 node_status=result.node_status,
+                                 next_node_id=result.next_node_id,
+                                 session_status=result.session_status)
+
+
+@router.post("/{session_id}/stages/{stage_id}/complete",
+             response_model=StageTransitionResponse)
+def complete_lesson_stage(session_id: str, stage_id: str,
+                          db: Session = Depends(get_db), user=Depends(get_current_user)):
+    repo = AdaptiveLearningRepository(db)
+    _owned_session_or_404(repo, session_id, user.id)
+    stage = repo.get_owned_stage(stage_id, user.id)
+    if stage is None:
+        raise not_found("LESSON_STAGE_NOT_FOUND", "Lesson stage not found.")
+    version = repo.get_owned_lesson_version(stage.lesson_version_id, user.id)
+    if version is None or version.session_id != session_id:
+        raise not_found("LESSON_STAGE_NOT_FOUND", "Lesson stage not found.")
+    if stage.kind == "question":
+        raise conflict("QUESTION_REQUIRES_ANSWER",
+                       "Question stages must be completed by submitting an answer.")
+    node = repo.get_owned_node(version.node_id, user.id)
+    transition = AdaptiveLessonService(repo).complete_stage(stage, node)
+    return StageTransitionResponse(
+        stage_status=transition.stage_status, node_status=transition.node_status,
+        next_node_id=transition.next_node_id, session_status=transition.session_status)
 
 
 # ---- adaptation proposals ---------------------------------------------------

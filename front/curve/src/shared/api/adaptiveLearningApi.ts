@@ -15,6 +15,7 @@ import type {
   LessonVersionResponse,
   RoadmapVersionResponse,
   SessionResponse,
+  StageTransitionResponse,
   SubmitAttemptRequest,
 } from '../types/adaptiveLearning'
 
@@ -114,6 +115,12 @@ export const submitStageAttempt = (sessionId: string, stageId: string, body: Sub
     body: JSON.stringify(body),
     headers: authHeader(),
   })
+
+export const completeStage = (sessionId: string, stageId: string) =>
+  apiFetch<StageTransitionResponse>(
+    `/api/adaptive-sessions/${sessionId}/stages/${stageId}/complete`,
+    { method: 'POST', headers: authHeader() },
+  )
 
 // ---- adaptation proposals ---------------------------------------------------------
 export const generateAdaptationProposal = (sessionId: string) =>

@@ -58,6 +58,12 @@ class AdaptiveLearningRepository:
         self.db.refresh(session)
         return session
 
+    def save_skill_blueprint(self, session: LearningSession, blueprint: list[dict]) -> list[dict]:
+        session.skill_blueprint = blueprint
+        self.db.commit()
+        self.db.refresh(session)
+        return list(session.skill_blueprint or [])
+
     # ---- diagnostic ---------------------------------------------------------
     def create_diagnostic_attempt(self, session_id: str, questions: list[dict]) -> DiagnosticAttempt:
         attempt = DiagnosticAttempt(session_id=session_id, questions=questions,
@@ -234,11 +240,16 @@ class AdaptiveLearningRepository:
         self.db.add(rv)
         self.db.flush()  # assign rv.id
         for i, n in enumerate(nodes):
+            target_skill_id = (n.get("target_skill_id")
+                               or next(iter(n.get("skill_ids", [])), None)
+                               or n.get("node_key") or f"node_{i + 1}")
             self.db.add(AdaptiveRoadmapNode(
                 roadmap_version_id=rv.id,
                 node_key=n.get("node_key") or f"node_{i + 1}",
                 order=n.get("order", i + 1),
                 skill_ids=n.get("skill_ids", []),
+                target_skill_id=target_skill_id,
+                prerequisite_skill_ids=n.get("prerequisite_skill_ids", []),
                 learning_objective=n.get("learning_objective", ""),
                 node_type=n.get("node_type", "learn"),
                 estimated_minutes=n.get("estimated_minutes", 0),
@@ -295,6 +306,9 @@ class AdaptiveLearningRepository:
         self.db.execute(
             update(RoadmapVersion).where(RoadmapVersion.id == version_id)
             .values(status="active"))
+        nodes = self.get_nodes(version_id)
+        for index, node in enumerate(nodes):
+            node.status = "ready" if index == 0 else "locked"
         self.db.commit()
         version = self.db.get(RoadmapVersion, version_id)
         self.db.refresh(version)

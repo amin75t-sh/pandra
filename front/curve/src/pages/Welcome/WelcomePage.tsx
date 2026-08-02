@@ -6,11 +6,13 @@ import { PrimaryButton } from '../../shared/components/PrimaryButton'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { fetchMe } from '../../shared/api/authApi'
 import { toFa } from '../../utils/faDigits'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 
 /** Minimal post-login placeholder (home screen is out of scope). */
 export function WelcomePage() {
   const nav = useNavigate()
   const { token, user, setUser, logout } = useAuth()
+  useDocumentTitle('خوش آمدی')
 
   useEffect(() => {
     if (!token) {

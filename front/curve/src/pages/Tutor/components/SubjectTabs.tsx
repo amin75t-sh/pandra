@@ -1,6 +1,7 @@
 import { Box } from '@mui/material'
 import { tokens } from '../../../theme/tokens'
 import { cn } from '../../../utils/cn'
+import { useRovingTabs } from '../../../shared/hooks/useRovingTabs'
 import type { SubjectInfo } from '../../../shared/api/tutorApi'
 
 export interface SubjectTabsProps {
@@ -19,8 +20,15 @@ export interface SubjectTabsProps {
 export function SubjectTabs({ subjects, value, onChange }: SubjectTabsProps) {
   // Available first, disabled last — stable within each group.
   const ordered = [...subjects].sort((a, b) => Number(b.available) - Number(a.available))
+  const activeIndex = Math.max(0, ordered.findIndex((s) => s.subject === value))
+  const { containerRef, onKeyDown } = useRovingTabs(ordered.length, (i) => {
+    const target = ordered[i]
+    if (target && target.available) onChange(target.subject)
+  })
+
   return (
     <Box
+      ref={containerRef}
       className="ta-subject-filters"
       role="tablist"
       aria-label="انتخاب درس"
@@ -33,7 +41,7 @@ export function SubjectTabs({ subjects, value, onChange }: SubjectTabsProps) {
         '&::-webkit-scrollbar': { display: 'none' },
       }}
     >
-      {ordered.map((s) => {
+      {ordered.map((s, i) => {
         const active = value === s.subject
         const disabled = !s.available
         return (
@@ -45,6 +53,10 @@ export function SubjectTabs({ subjects, value, onChange }: SubjectTabsProps) {
             aria-selected={active}
             aria-disabled={disabled}
             disabled={disabled}
+            // Roving tabindex: only the active tab (or the first, before any
+            // selection) is a Tab stop; the rest are reached via arrow keys.
+            tabIndex={i === activeIndex ? 0 : -1}
+            onKeyDown={(e) => onKeyDown(e, i)}
             onClick={() => !disabled && onChange(s.subject)}
             className={cn('ta-subject-filter', active && 'active')}
             sx={{
@@ -61,6 +73,7 @@ export function SubjectTabs({ subjects, value, onChange }: SubjectTabsProps) {
               cursor: disabled ? 'not-allowed' : 'pointer',
               opacity: disabled ? 0.5 : 1,
               boxShadow: 'none',
+              '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
             }}
           >
             {s.subject}

@@ -12,10 +12,12 @@ import { useHomeData } from './useHomeData'
 import { todayFa } from '../../utils/faDate'
 import { toFa } from '../../utils/faDigits'
 import { homeProgressSummary } from '../../shared/api/roadmapMappers'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 
 export function HomePage() {
   const nav = useNavigate()
   const home = useHomeData()
+  useDocumentTitle('خانه')
 
   const continueTo = home.active && home.continueNode
     ? `/app/roadmap/${home.active.roadmapId}/lesson/${home.continueNode.nodeId}`

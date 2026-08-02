@@ -110,6 +110,8 @@ export interface RoadmapNodeOut {
   node_key: string
   order: number
   skill_ids: string[]
+  target_skill_id: string
+  prerequisite_skill_ids: string[]
   learning_objective: string
   node_type: NodeType
   estimated_minutes: number
@@ -177,6 +179,17 @@ export interface AttemptResultResponse {
   next_action: AttemptNextAction
   attempt_number: number
   mastery_evidence: MasteryEvidenceOut | null
+  stage_status: string
+  node_status: NodeStatus
+  next_node_id: string | null
+  session_status: SessionStatus
+}
+
+export interface StageTransitionResponse {
+  stage_status: string
+  node_status: NodeStatus
+  next_node_id: string | null
+  session_status: SessionStatus
 }
 
 // ---- adaptation proposals -----------------------------------------------------------

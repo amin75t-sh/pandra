@@ -12,6 +12,7 @@ from backend.app.main import app
 from backend.app.database import Base, get_db
 import backend.app.models.auth              # noqa: F401
 import backend.app.models.adaptive_learning  # noqa: F401
+from backend.app.models.adaptive_learning import LearningSession
 from backend.app.services import diagnostic_service as diag_mod
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
 
@@ -69,6 +70,14 @@ def _fake_generate_quiz(payload):
             "grounding_status": "fully_grounded", "suggested_retrieval_queries": []}
 
 
+def _fake_structure(user_request, role="student", selected_book=None, selected_grade=None):
+    return {"type": "roadmap_structure", "nodes": [
+        {"id": "n1", "order": 1, "header": "مفهوم مشتق"},
+        {"id": "n2", "order": 2, "header": "قاعده توان"},
+        {"id": "n3", "order": 3, "header": "کاربرد مشتق"},
+    ]}
+
+
 @pytest.fixture(autouse=True)
 def _mocks(monkeypatch):
     app.dependency_overrides[get_db] = _override_db
@@ -76,6 +85,7 @@ def _mocks(monkeypatch):
     Base.metadata.create_all(_engine)
     monkeypatch.setattr(RoadmapRagContextService, "retrieve", _fake_retrieve)
     monkeypatch.setattr(diag_mod, "generate_quiz", _fake_generate_quiz)
+    monkeypatch.setattr(diag_mod, "plan_roadmap_structure", _fake_structure, raising=False)
     yield
 
 
@@ -141,6 +151,38 @@ def test_submit_diagnostic_returns_skill_results():
     assert payload["status"] == "roadmap_generating"
     # a perfect answer key should score high confidence-weighted mastery
     assert payload["skills"][0]["score"] > 0
+
+
+def test_diagnostic_questions_are_distributed_across_blueprint_skills():
+    headers = _auth()
+    session_id = _create_session(headers).json()["id"]
+
+    started = client.post(f"/api/adaptive-sessions/{session_id}/diagnostic/start",
+                          headers=headers)
+
+    assert started.status_code == 200, started.text
+    skill_ids = [question["skill_id"] for question in started.json()["questions"]]
+    assert len(set(skill_ids)) >= 2
+
+
+def test_diagnostic_blueprint_respects_thirty_minute_base_budget(monkeypatch):
+    monkeypatch.setattr(diag_mod, "plan_roadmap_structure", lambda *args, **kwargs: {
+        "type": "roadmap_structure",
+        "nodes": [
+            {"id": f"n{index}", "order": index, "header": f"گام {index}"}
+            for index in range(1, 7)
+        ],
+    })
+    headers = _auth()
+    session_id = _create_session(headers, time_budget_minutes=30).json()["id"]
+
+    started = client.post(f"/api/adaptive-sessions/{session_id}/diagnostic/start",
+                          headers=headers)
+
+    assert started.status_code == 200, started.text
+    with _TestSession() as db:
+        session = db.get(LearningSession, session_id)
+        assert len(session.skill_blueprint) == 3
 
 
 def _find_leaked_keys(value, banned, path=""):

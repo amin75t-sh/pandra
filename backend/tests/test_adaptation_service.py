@@ -67,6 +67,7 @@ def mastery(score, confidence, evidence_count=2):
 def _nodes(*specs):
     """specs: (node_key, node_type, skill_ids, prerequisites, minutes)"""
     return [{"node_key": key, "order": i + 1, "skill_ids": skills,
+            "target_skill_id": skills[0], "prerequisite_skill_ids": skills[1:],
             "learning_objective": key, "node_type": ntype, "estimated_minutes": minutes,
             "prerequisites": prereqs, "mastery_target": 70, "source_chunk_ids": ["c1"]}
            for i, (key, ntype, skills, prereqs, minutes) in enumerate(specs)]
@@ -79,7 +80,8 @@ def session_with_active_roadmap(repo, user):
         goal="learn", time_budget_minutes=90))
     nodes = _nodes(
         ("algebra-review", "review", ["algebra-review-skill"], [], 10),
-        ("derivative-rules", "learn", ["algebra"], ["algebra-review"], 20),
+        ("derivative-rules", "learn", ["derivative-rules", "algebra"],
+         ["algebra-review"], 20),
         ("practice", "practice", ["derivative"], ["derivative-rules"], 20),
         ("assessment", "assessment", ["derivative"], ["practice"], 15),
     )
@@ -97,12 +99,46 @@ def test_low_prerequisite_inserts_remediation_before_dependency(service, session
     assert add_ops[0]["before_node_id"] == "derivative-rules"
 
 
+def test_generated_shape_uses_prerequisite_for_remediation_and_fits_reserved_budget(
+        service, repo, user):
+    session = repo.create_session(user.id, CreateSessionRequest(
+        book_id="math-12", chapter_id="c5", topic_id="derivative",
+        goal="learn", time_budget_minutes=60))
+    nodes = [
+        {"node_key": "basic", "order": 1, "skill_ids": ["basic"],
+         "target_skill_id": "basic", "prerequisite_skill_ids": [],
+         "learning_objective": "basic", "node_type": "learn", "estimated_minutes": 15,
+         "prerequisites": [], "mastery_target": 70, "source_chunk_ids": ["c1"]},
+        {"node_key": "rules", "order": 2, "skill_ids": ["rules", "basic"],
+         "target_skill_id": "rules", "prerequisite_skill_ids": ["basic"],
+         "learning_objective": "rules", "node_type": "practice", "estimated_minutes": 15,
+         "prerequisites": ["basic"], "mastery_target": 70, "source_chunk_ids": ["c1"]},
+        {"node_key": "assessment", "order": 3, "skill_ids": ["assessment", "rules"],
+         "target_skill_id": "assessment", "prerequisite_skill_ids": ["rules"],
+         "learning_objective": "assessment", "node_type": "assessment",
+         "estimated_minutes": 15, "prerequisites": ["rules"], "mastery_target": 70,
+         "source_chunk_ids": ["c1"]},
+    ]
+    version = repo.create_roadmap_version(session.id, nodes, source="generated")
+    repo.activate_roadmap(session.id, version.id, expected_version=0)
+    session = repo.get_owned_session(session.id, user.id)
+
+    proposal = service.build_proposal(session, mastery={"basic": mastery(30, .8)})
+
+    add_ops = [op for op in proposal.operations if op["type"] == "add_node"]
+    assert len(add_ops) == 1
+    assert add_ops[0]["before_node_id"] == "rules"
+    adapted = service.apply_proposal(session, proposal, [add_ops[0]["id"]], expected_version=1)
+    assert adapted.total_minutes == 60
+
+
 def test_learning_mastery_proposes_change_duration(service, session_with_active_roadmap):
     proposal = service.build_proposal(
         session_with_active_roadmap,
         mastery={"algebra": mastery(60, .8), "derivative": mastery(60, .8)})
     ops = [op for op in proposal.operations if op["type"] == "change_duration"]
-    assert {op["node_id"] for op in ops} >= {"derivative-rules", "practice", "assessment"}
+    assert {op["node_id"] for op in ops} == {"derivative-rules", "practice"}
+    assert sum(op["time_delta_minutes"] for op in ops) <= 25
     assert all(op["delta_minutes"] > 0 for op in ops)
 
 
@@ -247,7 +283,8 @@ def test_generate_current_and_apply_proposal_via_api(monkeypatch):
         book_id="math-12", chapter_id="c5", topic_id="derivative",
         goal="learn", time_budget_minutes=90))
     nodes = _nodes(("algebra-review", "review", ["algebra-review-skill"], [], 10),
-                   ("derivative-rules", "learn", ["algebra"], ["algebra-review"], 20),
+        ("derivative-rules", "learn", ["derivative-rules", "algebra"],
+         ["algebra-review"], 20),
                    ("practice", "practice", ["derivative"], ["derivative-rules"], 20),
                    ("assessment", "assessment", ["derivative"], ["practice"], 15))
     version = repo.create_roadmap_version(session.id, nodes, source="generated")

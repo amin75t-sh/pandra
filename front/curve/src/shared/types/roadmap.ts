@@ -1,0 +1,36 @@
+/**
+ * Shared shape for a roadmap card/step across the roadmap library, detail, and
+ * home-teaser UI. Real data is mapped onto these from the backend contract in
+ * `shared/api/roadmapMappers.ts` — this file holds only the shape, no data.
+ */
+
+// ── Roadmaps (library + detail share this shape) ────────────────────────────
+export type RoadmapState = 'active' | 'done'
+
+export interface Roadmap {
+  id: string
+  title: string
+  source: string
+  /** 0–100 completion. */
+  progress: number
+  state: RoadmapState
+  /** "از گفتگو" origin chip. */
+  fromChat: boolean
+  today?: boolean
+  fresh?: boolean
+}
+
+// ── Roadmap detail ──────────────────────────────────────────────────────────
+export type StepState = 'done' | 'active' | 'locked'
+
+export interface RoadStep {
+  n: number
+  title: string
+  meta: string
+  state: StepState
+  progress?: number
+  time?: string
+  xp?: number
+  today?: boolean
+  reward?: boolean
+}

@@ -8,6 +8,7 @@ import { ErrorState } from '../../shared/components/ErrorState'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { ApiError, errorMessage } from '../../shared/api/client'
 import {
+  completeStage,
   generateNodeLesson,
   getActiveRoadmap,
   getCurrentLesson,
@@ -38,11 +39,8 @@ const SIMPLER_MESSAGE = 'توضیح ساده‌تر: با دقت به تعریف
  * Steps through the current node's lesson one stage at a time. Generates the
  * lesson on first visit if it doesn't exist yet.
  *
- * Scope note: the backend never transitions a roadmap node's status away
- * from its initial state (no lesson-completion → node-completion wiring
- * exists yet), so finishing a lesson here shows a completion panel rather
- * than silently auto-advancing to "the next node" — there's no reliable way
- * to know which node that is without that missing piece.
+ * Stage and node transitions are server-authoritative: the client advances
+ * only from the transition returned by the complete/attempt endpoints.
  */
 export function LearningSessionPage() {
   const { id: sessionId = '' } = useParams()
@@ -82,7 +80,8 @@ export function LearningSessionPage() {
       try {
         const existing = await getCurrentLesson(sessionId)
         setLesson(existing)
-        setStageIndex(0)
+        const pendingIndex = existing.stages.findIndex((item) => item.status !== 'completed')
+        setStageIndex(pendingIndex >= 0 ? pendingIndex : 0)
         setPhase('ready')
         return
       } catch (e: unknown) {
@@ -100,7 +99,8 @@ export function LearningSessionPage() {
       clearGenerationKey(sessionId, genKind)
       const ready = await getCurrentLesson(sessionId)
       setLesson(ready)
-      setStageIndex(0)
+      const pendingIndex = ready.stages.findIndex((item) => item.status !== 'completed')
+      setStageIndex(pendingIndex >= 0 ? pendingIndex : 0)
       setPhase('ready')
     } catch (e: unknown) {
       if (e instanceof DOMException && e.name === 'AbortError') return
@@ -137,6 +137,24 @@ export function LearningSessionPage() {
     }
   }, [lesson, stageIndex])
 
+  const continueFromServer = useCallback(async (transition: {
+    node_status: string
+    next_node_id: string | null
+    session_status: string
+  }) => {
+    if (transition.session_status === 'adaptation_review') {
+      setPhase('done')
+      return
+    }
+    if (transition.node_status === 'completed' && transition.next_node_id) {
+      setLesson(null)
+      setStageIndex(0)
+      await load()
+      return
+    }
+    advance()
+  }, [advance, load])
+
   const stage = lesson?.stages[stageIndex] ?? null
   const sources = useMemo(
     () => (stage && lesson ? sourcesForStage(stage, lesson.source_pack) : []),
@@ -151,7 +169,7 @@ export function LearningSessionPage() {
       const answer = dontKnow ? {} : { choice: selectedChoice as number }
       const result = await submitStageAttempt(sessionId, stage.id, { answer })
       if (result.next_action === 'continue') {
-        advance()
+        await continueFromServer(result)
       } else if (result.next_action === 'hint') {
         setWrongBanner(true)
         setHelpMessage(HINT_MESSAGE)
@@ -173,16 +191,30 @@ export function LearningSessionPage() {
     } finally {
       setBusy(false)
     }
-  }, [stage, dontKnow, selectedChoice, sessionId, advance])
+  }, [stage, dontKnow, selectedChoice, sessionId, continueFromServer])
 
   const isLastStage = !!lesson && stageIndex + 1 >= lesson.stages.length
   const primaryLabel = stage?.kind === 'question' ? 'ثبت پاسخ' : isLastStage ? 'پایان' : 'ادامه'
   const primaryDisabled = stage?.kind === 'question' && selectedChoice === null && !dontKnow
 
+  const completeContentStage = useCallback(async () => {
+    if (!stage) return
+    setBusy(true)
+    setError(null)
+    try {
+      const transition = await completeStage(sessionId, stage.id)
+      await continueFromServer(transition)
+    } catch (e: unknown) {
+      setError(errorMessage(e, 'ثبت پیشرفت ناموفق بود.'))
+    } finally {
+      setBusy(false)
+    }
+  }, [stage, sessionId, continueFromServer])
+
   const onPrimary = useCallback(() => {
     if (stage?.kind === 'question') void submitAnswer()
-    else advance()
-  }, [stage, submitAnswer, advance])
+    else void completeContentStage()
+  }, [stage, submitAnswer, completeContentStage])
 
   const activeNodeId = currentNode(nodes)?.id
 

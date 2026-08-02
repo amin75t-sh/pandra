@@ -1,14 +1,66 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { UserPublic } from '../api/authApi'
-import { saveToken, getToken, clearToken } from '../../utils/storage'
+import { fetchMe } from '../api/authApi'
+import { UNAUTHORIZED_EVENT } from '../api/client'
+import {
+  saveToken, getToken, clearToken,
+  getPendingPhone, savePendingPhone, clearPendingPhone,
+} from '../../utils/storage'
 import { AuthContext, type AuthState } from './auth-context'
 
 /** Holds auth state (phone in-flight, token, user) for the onboarding flow. */
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [phone, setPhone] = useState('')
+  // Seeded from sessionStorage so a refresh on the OTP screen keeps the number.
+  const [phone, setPhoneState] = useState(getPendingPhone)
   const [token, setToken] = useState<string | null>(getToken())
   const [user, setUser] = useState<UserPublic | null>(null)
+  const [hydrating, setHydrating] = useState<boolean>(() => Boolean(getToken()))
+
+  const setPhone = useCallback((p: string) => {
+    setPhoneState(p)
+    savePendingPhone(p)
+  }, [])
+
+  const logout = useCallback(() => {
+    clearToken()
+    clearPendingPhone()
+    setToken(null)
+    setUser(null)
+    setPhoneState('')
+  }, [])
+
+  // Validate a stored token once on boot. An expired token is cleared here, so
+  // the guard sees the truth rather than trusting whatever is in localStorage.
+  useEffect(() => {
+    if (!token) {
+      setHydrating(false)
+      return
+    }
+    let cancelled = false
+    fetchMe()
+      .then((u) => {
+        if (!cancelled) setUser(u)
+      })
+      .catch(() => {
+        // 401 already fires UNAUTHORIZED_EVENT below; anything else (offline,
+        // backend down) must NOT log the user out — keep the token and let the
+        // individual screens surface their own errors.
+      })
+      .finally(() => {
+        if (!cancelled) setHydrating(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token])
+
+  // One place handles an expired/invalid token for the whole app.
+  useEffect(() => {
+    const onUnauthorized = () => logout()
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+  }, [logout])
 
   const value = useMemo<AuthState>(
     () => ({
@@ -17,19 +69,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       token,
       user,
       setUser,
+      hydrating,
       saveSession: (r) => {
         saveToken(r.token)
+        clearPendingPhone()   // verification finished; the number is no longer in flight
         setToken(r.token)
         setUser(r.user)
+        setHydrating(false)
       },
-      logout: () => {
-        clearToken()
-        setToken(null)
-        setUser(null)
-        setPhone('')
-      },
+      logout,
     }),
-    [phone, token, user],
+    [phone, setPhone, token, user, hydrating, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

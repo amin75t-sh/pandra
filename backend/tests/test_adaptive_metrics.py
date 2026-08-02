@@ -308,10 +308,8 @@ def _user_id_for(session_id, db):
 
 # ---- adaptation_applied ----------------------------------------------------------
 def test_adaptation_applied_metric():
-    """Builds the active roadmap directly (distinct per-node skills, generous
-    time budget) rather than through the fake-planner generate/activate flow,
-    which packs 3 nodes to exactly the time budget with no headroom for any
-    proposed change — see test_adaptation_service.py's identical pattern."""
+    """Builds the active roadmap directly so this metric contract test stays
+    isolated from planner, worker, and generation-flow behavior."""
     headers = _auth()
     token = headers["Authorization"].split(" ", 1)[1]
     db = _TestSession()
@@ -323,13 +321,16 @@ def test_adaptation_applied_metric():
         book_id="math-12", chapter_id="c5", topic_id="derivative",
         goal="learn", time_budget_minutes=90))
     nodes = [
-        {"node_key": "learn", "order": 1, "skill_ids": ["algebra"],
+        {"node_key": "learn", "order": 1, "skill_ids": ["algebra-intro"],
+         "target_skill_id": "algebra-intro", "prerequisite_skill_ids": [],
          "learning_objective": "learn", "node_type": "learn", "estimated_minutes": 20,
          "prerequisites": [], "mastery_target": 70, "source_chunk_ids": ["c1"]},
-        {"node_key": "practice", "order": 2, "skill_ids": ["derivative"],
+        {"node_key": "practice", "order": 2, "skill_ids": ["derivative", "algebra"],
+         "target_skill_id": "derivative", "prerequisite_skill_ids": ["algebra"],
          "learning_objective": "practice", "node_type": "practice", "estimated_minutes": 20,
          "prerequisites": ["learn"], "mastery_target": 70, "source_chunk_ids": ["c1"]},
-        {"node_key": "assessment", "order": 3, "skill_ids": ["derivative"],
+        {"node_key": "assessment", "order": 3, "skill_ids": ["assessment", "derivative"],
+         "target_skill_id": "assessment", "prerequisite_skill_ids": ["derivative"],
          "learning_objective": "assessment", "node_type": "assessment",
          "estimated_minutes": 15, "prerequisites": ["practice"], "mastery_target": 70,
          "source_chunk_ids": ["c1"]},

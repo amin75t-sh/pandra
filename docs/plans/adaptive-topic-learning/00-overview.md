@@ -31,6 +31,8 @@
 
 برنامهٔ اجرایی فایل‌محور: [07-implementation-plan.md](./07-implementation-plan.md)
 
+پلن رفع شکاف‌های هسته‌ای پس از پیاده‌سازی اولیه: [08-core-gap-fixes.md](./08-core-gap-fixes.md)
+
 ## ترتیب کلان پیاده‌سازی
 
 ۱. بستن نقص‌های مالکیت و احراز هویت endpointهای فعلی  

@@ -16,11 +16,21 @@ import {
   fetchSessionMessages,
   streamSessionMessage,
 } from '../../shared/api/tutorApi'
-import { ApiError } from '../../shared/api/client'
+import { errorMessage } from '../../shared/api/client'
 import type { SubjectInfo, ChatMessage } from '../../shared/api/tutorApi'
+import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+import { getChatDraft, saveChatDraft } from '../../utils/storage'
 
 /** Chat message plus a transient UI-only 'streaming' flag (not part of the API). */
 type UiMsg = ChatMessage & { streaming?: boolean }
+
+/** How the connection badge reads for each real connection state. */
+const STATUS_META = {
+  online: { label: 'آنلاین', color: '#16a34a' },
+  offline: { label: 'آفلاین', color: '#dc2626' },
+  unreachable: { label: 'در دسترس نیست', color: '#d97706' },
+} as const
 
 /**
  * AI Teacher chat — subject-scoped. The student picks a subject (شیمی/فیزیک/
@@ -39,6 +49,10 @@ export function TutorPage() {
   const [loadingSession, setLoadingSession] = useState(false)
   const [sending, setSending] = useState(false)
   const areaRef = useRef<HTMLDivElement | null>(null)
+  const connection = useOnlineStatus()
+  const offline = connection !== 'online'
+
+  useDocumentTitle('همدرس')
 
   // load subject list on mount
   useEffect(() => {
@@ -48,15 +62,26 @@ export function TutorPage() {
         if (!cancelled) setSubjects(r.subjects)
       })
       .catch((e: unknown) => {
-        if (!cancelled) {
-          const msg = e instanceof ApiError ? e.message : 'بارگذاری درس‌ها ناموفق بود.'
-          toast.show(msg)
-        }
+        if (!cancelled) toast.show(errorMessage(e, 'بارگذاری درس‌ها ناموفق بود.'))
       })
     return () => {
       cancelled = true
     }
   }, [toast])
+
+  // Restore whatever was left unsent for this session, and keep it saved as the
+  // student types, so switching subjects or leaving the page never loses text.
+  useEffect(() => {
+    setDraft(sessionId ? getChatDraft(sessionId) : '')
+  }, [sessionId])
+
+  const updateDraft = useCallback(
+    (text: string) => {
+      setDraft(text)
+      if (sessionId) saveChatDraft(sessionId, text)
+    },
+    [sessionId],
+  )
 
   // auto-scroll to the newest message
   useEffect(() => {
@@ -98,7 +123,10 @@ export function TutorPage() {
     }
   }, [messages, sessionId, toast])
 
-  // switch subject -> open/create its session and load messages
+  // switch subject -> open/create its session and load messages.
+  // The retry toast needs to call this back, so it reaches it through a ref
+  // rather than the callback closing over itself.
+  const selectSubjectRef = useRef<((subject: string) => Promise<void>) | null>(null)
   const selectSubject = useCallback(
     async (subject: string) => {
       if (loadingSession) return
@@ -110,8 +138,8 @@ export function TutorPage() {
         const { messages: msgs } = await fetchSessionMessages(session.id)
         setMessages(msgs)
       } catch (e: unknown) {
-        const msg = e instanceof ApiError ? e.message : 'باز کردن گفتگو ناموفق بود.'
-        toast.show(msg)
+        toast.showRetry(errorMessage(e, 'باز کردن گفتگو ناموفق بود.'),
+          () => void selectSubjectRef.current?.(subject))
         setSessionId(null)
         setMessages([])
       } finally {
@@ -120,16 +148,23 @@ export function TutorPage() {
     },
     [loadingSession, toast],
   )
+  selectSubjectRef.current = selectSubject
 
   async function send(text: string) {
     const clean = text.trim()
     if (!clean || !sessionId || sending) return
+    if (offline) {
+      toast.show('برای ارسال پیام باید آنلاین باشی.')
+      return
+    }
     // optimistic user bubble + a streaming AI placeholder (tracked by streamId)
     const streamId = `s-${Date.now()}`
     const userMsg: UiMsg = { author: 'user', text: clean }
     const aiMsg: UiMsg = { author: 'ai', text: '', streaming: true, session_id: streamId }
     setMessages((prev) => [...prev, userMsg, aiMsg])
-    setDraft('')
+    // Only drop the saved draft once the message is genuinely in flight; the
+    // error path below puts it straight back.
+    updateDraft('')
     setSending(true)
     const patch = (fn: (m: UiMsg) => UiMsg) =>
       setMessages((prev) => prev.map((m) => (m.session_id === streamId ? fn(m) : m)))
@@ -151,7 +186,9 @@ export function TutorPage() {
           })),
         onError: (msg) => {
           setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
-          toast.show(msg)
+          // Give the text back rather than losing it, and offer a one-tap resend.
+          updateDraft(clean)
+          toast.showRetry(msg, () => void send(clean))
         },
       })
     } finally {
@@ -179,8 +216,25 @@ export function TutorPage() {
             <Typography component="h1" sx={{ m: 0, fontSize: 18, fontWeight: 800 }}>
               همدرس
             </Typography>
-            <Box component="span" sx={{ color: '#16a34a', fontSize: 10, display: 'flex', alignItems: 'center', gap: '5px', '&::before': { content: '""', width: 7, height: 7, borderRadius: '50%', backgroundColor: '#16a34a' } }}>
-              آنلاین
+            <Box
+              component="span"
+              role="status"
+              sx={{
+                color: STATUS_META[connection].color,
+                fontSize: 10,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                '&::before': {
+                  content: '""',
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  backgroundColor: STATUS_META[connection].color,
+                },
+              }}
+            >
+              {STATUS_META[connection].label}
             </Box>
           </Box>
         </Box>
@@ -338,11 +392,19 @@ export function TutorPage() {
         <Box
           component="input"
           aria-label="پیام"
-          placeholder={sessionId ? 'پیام خود را بنویسید...' : 'ابتدا یک درس انتخاب کنید'}
+          placeholder={
+            offline
+              ? 'اتصال قطع است — متن ذخیره می‌شود'
+              : sessionId
+                ? 'پیام خود را بنویسید...'
+                : 'ابتدا یک درس انتخاب کنید'
+          }
           autoComplete="off"
           value={draft}
+          // Typing stays enabled while offline: the draft is saved, so the
+          // student can keep writing and send once the connection returns.
           disabled={!sessionId || sending}
-          onChange={(e) => setDraft((e.target as HTMLInputElement).value)}
+          onChange={(e) => updateDraft((e.target as HTMLInputElement).value)}
           sx={{
             minWidth: 0,
             height: 50,
@@ -361,7 +423,7 @@ export function TutorPage() {
           component="button"
           type="submit"
           aria-label="ارسال"
-          disabled={!sessionId || sending}
+          disabled={!sessionId || sending || offline}
           sx={{
             width: 50,
             height: 50,
@@ -371,9 +433,10 @@ export function TutorPage() {
             placeItems: 'center',
             color: '#ffffff',
             backgroundColor: '#0f766e',
-            cursor: sessionId && !sending ? 'pointer' : 'not-allowed',
+            cursor: sessionId && !sending && !offline ? 'pointer' : 'not-allowed',
             boxShadow: 'none',
-            opacity: sending ? 0.7 : 1,
+            opacity: sending || offline ? 0.7 : 1,
+            '&:focus-visible': { outline: '2px solid #0f766e', outlineOffset: 2 },
           }}
         >
           <AppIcon name="send" sx={{ transform: 'scaleX(-1)', '& svg': { width: 21, height: 21 } }} />

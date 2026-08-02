@@ -57,6 +57,18 @@ class AttemptResponse:
     next_action: str  # continue | hint | simpler_explanation | remedial_stage
     attempt_number: int
     mastery_evidence: Optional[MasteryEvidenceInfo] = None
+    stage_status: str = "ready"
+    node_status: str = "in_progress"
+    next_node_id: Optional[str] = None
+    session_status: str = "active"
+
+
+@dataclass
+class StageTransition:
+    stage_status: str
+    node_status: str
+    next_node_id: Optional[str]
+    session_status: str
 
 
 class AdaptiveLessonService:
@@ -71,6 +83,10 @@ class AdaptiveLessonService:
         existing = self.repo.get_latest_ready_lesson_version(node.id)
         if existing is not None:
             return existing
+
+        if node.status == "ready":
+            node.status = "in_progress"
+            self.repo.db.commit()
 
         rag_context = self._retrieve(session, node)
         source_pack = self._build_source_pack(rag_context)
@@ -192,6 +208,7 @@ class AdaptiveLessonService:
         if is_correct:
             next_action = "continue"
             evidence = self._record_evidence(node, 100.0)
+            transition = self.complete_stage(stage, node)
         elif attempt_number == 1:
             next_action = "hint"
         elif attempt_number == 2:
@@ -201,9 +218,48 @@ class AdaptiveLessonService:
             self._append_remedial_stage(stage)
             evidence = self._record_evidence(node, 0.0)
 
+        if not is_correct:
+            transition = StageTransition(stage.status, node.status, None,
+                                         self._session_status_for_node(node))
+
         self.repo.add_attempt(stage.id, user_id, answer, is_correct, attempt_number, next_action)
         return AttemptResponse(stage_id=stage.id, is_correct=is_correct, next_action=next_action,
-                               attempt_number=attempt_number, mastery_evidence=evidence)
+                               attempt_number=attempt_number, mastery_evidence=evidence,
+                               stage_status=transition.stage_status,
+                               node_status=transition.node_status,
+                               next_node_id=transition.next_node_id,
+                               session_status=transition.session_status)
+
+    def complete_stage(self, stage: LessonStage,
+                       node: AdaptiveRoadmapNode) -> StageTransition:
+        version = self.repo.db.get(LessonVersion, stage.lesson_version_id)
+        session = self.repo.db.get(LearningSession, version.session_id)
+        if stage.status != "completed":
+            stage.status = "completed"
+
+        stages = self.repo.get_stages(version.id)
+        if all(item.status == "completed" for item in stages):
+            node.status = "completed"
+            roadmap = self.repo.db.get(RoadmapVersion, node.roadmap_version_id)
+            nodes = self.repo.get_nodes(roadmap.id)
+            next_node = next((item for item in nodes if item.order > node.order
+                              and item.status != "completed"), None)
+            if next_node is None:
+                session.status = "adaptation_review"
+            else:
+                next_node.status = "ready"
+                session.status = "active"
+        else:
+            node.status = "in_progress"
+            next_node = None
+        self.repo.db.commit()
+        return StageTransition(stage.status, node.status,
+                               next_node.id if next_node else None, session.status)
+
+    def _session_status_for_node(self, node: AdaptiveRoadmapNode) -> str:
+        session_id = self._session_id_for_node(node)
+        session = self.repo.db.get(LearningSession, session_id)
+        return session.status
 
     def _record_evidence(self, node: AdaptiveRoadmapNode, result_percent: float
                          ) -> MasteryEvidenceInfo:
@@ -249,7 +305,12 @@ class AdaptiveLessonService:
         explanations = [s for s in prior_stages if s.kind == "explanation"]
         source = explanations[-1] if explanations else stage
         next_order = max((s.order for s in prior_stages), default=0) + 1
-        return self.repo.add_lesson_stage(
+        stage.status = "completed"
+        remedial = self.repo.add_lesson_stage(
             version.id, next_order, "remedial",
             {"header": "مرور دوباره", "explanation": source.content.get("explanation", "")},
             source.source_chunk_ids)
+        self.repo.add_lesson_stage(
+            version.id, next_order + 1, "question", dict(stage.content or {}),
+            list(stage.source_chunk_ids or []))
+        return remedial

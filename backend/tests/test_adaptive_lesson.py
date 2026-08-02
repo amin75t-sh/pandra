@@ -136,6 +136,8 @@ def test_third_wrong_attempt_creates_remedial_stage(service, repo, node, questio
     assert response.mastery_evidence.result_percent == 0.0
     stages = repo.get_stages(question_stage.lesson_version_id)
     assert any(s.kind == "remedial" for s in stages)
+    assert [s.kind for s in stages[-2:]] == ["remedial", "question"]
+    assert question_stage.status == "completed"
 
 
 # ---- API flow -------------------------------------------------------------
@@ -267,6 +269,72 @@ def test_get_current_lesson_and_submit_attempt_flow():
     assert correct.json()["next_action"] == "continue"
 
 
+def test_question_stage_cannot_be_completed_without_grading():
+    headers = _auth()
+    session_id, node_id = _create_session_and_node(headers)
+    lesson = _generate_lesson(headers, session_id, node_id)
+    question = next(stage for stage in lesson["stages"] if stage["kind"] == "question")
+
+    response = client.post(
+        f"/api/adaptive-sessions/{session_id}/stages/{question['id']}/complete",
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "QUESTION_REQUIRES_ANSWER"
+
+
+def _complete_lesson_stages(headers, session_id, lesson):
+    transition = None
+    for stage in lesson["stages"]:
+        if stage["kind"] == "question":
+            response = client.post(
+                f"/api/adaptive-sessions/{session_id}/stages/{stage['id']}/attempts",
+                headers=headers, json={"answer": {"choice": 1}})
+        else:
+            response = client.post(
+                f"/api/adaptive-sessions/{session_id}/stages/{stage['id']}/complete",
+                headers=headers)
+        assert response.status_code == 200, response.text
+        transition = response.json()
+    return transition
+
+
+def test_server_completion_advances_all_nodes_and_finishes_session():
+    headers = _auth()
+    session_id, first_node_id = _create_session_and_node(headers)
+    active = client.get(f"/api/adaptive-sessions/{session_id}/roadmap/active",
+                        headers=headers).json()
+    ordered_nodes = sorted(active["nodes"], key=lambda item: item["order"])
+
+    for index, node in enumerate(ordered_nodes):
+        lesson = _generate_lesson(headers, session_id, node["id"])
+        transition = _complete_lesson_stages(headers, session_id, lesson)
+        assert transition["node_status"] == "completed"
+        if index + 1 < len(ordered_nodes):
+            assert transition["next_node_id"] == ordered_nodes[index + 1]["id"]
+            assert transition["session_status"] == "active"
+        else:
+            assert transition["next_node_id"] is None
+            assert transition["session_status"] == "adaptation_review"
+
+    refreshed = client.get(f"/api/adaptive-sessions/{session_id}/roadmap/active",
+                           headers=headers).json()
+    assert [node["status"] for node in refreshed["nodes"]] == [
+        "completed", "completed", "completed"]
+
+    repeated = client.post(
+        f"/api/adaptive-sessions/{session_id}/stages/{lesson['stages'][-1]['id']}/complete",
+        headers=headers)
+    assert repeated.status_code == 200
+    assert repeated.json()["session_status"] == "adaptation_review"
+
+    finished = client.get(f"/api/adaptive-sessions/{session_id}/lesson/current",
+                          headers=headers)
+    assert finished.status_code == 409
+    assert finished.json()["error"]["code"] == "LEARNING_PATH_FINISHED"
+
+
 def test_lesson_generate_enqueues_a_job():
     headers = _auth()
     session_id, node_id = _create_session_and_node(headers)
@@ -275,6 +343,21 @@ def test_lesson_generate_enqueues_a_job():
     assert r.status_code == 202
     assert r.json()["status"] == "queued"
     assert r.json()["kind"] == "lesson_stage"
+
+
+def test_locked_node_cannot_generate_lesson_before_previous_node_completes():
+    headers = _auth()
+    session_id, _ = _create_session_and_node(headers)
+    active = client.get(f"/api/adaptive-sessions/{session_id}/roadmap/active",
+                        headers=headers).json()
+    second_node = sorted(active["nodes"], key=lambda item: item["order"])[1]
+
+    response = client.post(
+        f"/api/adaptive-sessions/{session_id}/nodes/{second_node['id']}/lesson",
+        headers=headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ROADMAP_NODE_LOCKED"
 
 
 def test_current_lesson_exposes_source_pack_and_stage_citations():

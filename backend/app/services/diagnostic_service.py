@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from ai.rag.quiz_generator import generate_quiz
+from ai.rag.roadmap_planner import plan_roadmap_structure
 from backend.app.config import settings
 from backend.app.models.adaptive_learning import DiagnosticAttempt, LearningSession
 from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
@@ -24,6 +25,9 @@ from backend.app.schemas.adaptive_learning import (
 from backend.app.services.adaptive_metrics import metrics, seconds_since
 from backend.app.services.mastery_service import classify_mastery, update_mastery
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+from backend.app.services.topic_skill_blueprint_service import build_topic_skill_blueprint
+from backend.app.services.adaptive_roadmap_service import (
+    adaptive_time_budget, fit_structure_to_budget)
 
 _MIN_QUESTIONS = 5
 _MAX_QUESTIONS = 8
@@ -40,6 +44,15 @@ class DiagnosticService:
         self.rag = rag or RoadmapRagContextService()
 
     def start(self, session: LearningSession) -> DiagnosticResponse:
+        blueprint = list(session.skill_blueprint or [])
+        if not blueprint:
+            structure = plan_roadmap_structure(
+                session.topic_id, role="student", selected_book=session.book_id,
+                selected_grade=None)
+            base_budget, _ = adaptive_time_budget(session.time_budget_minutes)
+            structure = fit_structure_to_budget(structure, base_budget)
+            blueprint = build_topic_skill_blueprint(structure, session.topic_id)
+            self.repo.save_skill_blueprint(session, blueprint)
         rag_task = {
             "action": "practice",
             "retrieval_query": session.topic_id,
@@ -58,7 +71,10 @@ class DiagnosticService:
         })
         raw_questions = (quiz.get("questions") or [])[:_MAX_QUESTIONS]
         questions = [
-            {"id": f"q{i + 1}", "skill_id": session.topic_id, "type": "multiple_choice",
+            {"id": f"q{i + 1}",
+             "skill_id": (blueprint[i % len(blueprint)]["target_skill_id"]
+                          if blueprint else session.topic_id),
+             "type": "multiple_choice",
              "prompt": q.get("question", ""), "options": q.get("options", []),
              "correct_index": q.get("correct_index", 0)}
             for i, q in enumerate(raw_questions)

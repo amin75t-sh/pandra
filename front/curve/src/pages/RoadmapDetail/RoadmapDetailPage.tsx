@@ -14,7 +14,9 @@ import { toFa } from '../../utils/faDigits'
 import { getRoadmap } from '../../shared/api/roadmapApi'
 import type { Roadmap } from '../../shared/api/roadmapApi'
 import { mapNodeToStep, LEVEL_LABEL } from '../../shared/api/roadmapMappers'
-import { ApiError } from '../../shared/api/client'
+import { errorMessage } from '../../shared/api/client'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+import { subjectIcon } from '../../shared/subjectIcon'
 import { RoadStep } from './components/RoadStep'
 
 /** Roadmap detail — real backend roadmap: hero, AI insight, node timeline. */
@@ -24,6 +26,8 @@ export function RoadmapDetailPage() {
   const [rm, setRm] = useState<Roadmap | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  useDocumentTitle(rm ? rm.roadmap_title || rm.user_request : null)
+
   const load = useCallback(async () => {
     if (!id) return
     setError(null)
@@ -31,7 +35,7 @@ export function RoadmapDetailPage() {
     try {
       setRm(await getRoadmap(id))
     } catch (e: unknown) {
-      setError(e instanceof ApiError ? e.message : 'بارگذاری نقشه ناموفق بود.')
+      setError(errorMessage(e, 'بارگذاری نقشه ناموفق بود.'))
     }
   }, [id])
 
@@ -78,7 +82,7 @@ export function RoadmapDetailPage() {
         <Box sx={{ minWidth: 0 }}>
           {rm.detected_subject && (
             <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#0b5f59', fontSize: 11, fontWeight: 700, mb: '4px' }}>
-              <AppIcon name="book" sx={{ '& svg': { width: 13, height: 13 } }} />
+              <AppIcon name={subjectIcon(rm.detected_subject)} sx={{ '& svg': { width: 13, height: 13 } }} />
               {rm.detected_subject}
             </Box>
           )}

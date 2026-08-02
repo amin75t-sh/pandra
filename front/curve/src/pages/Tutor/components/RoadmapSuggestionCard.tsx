@@ -7,7 +7,7 @@ import {
   type RoadmapSuggestionStatus,
 } from '../../../shared/api/tutorApi'
 import { useToast } from '../../../shared/components/Toast'
-import { ApiError } from '../../../shared/api/client'
+import { errorMessage } from '../../../shared/api/client'
 
 interface Props {
   sessionId: string
@@ -37,7 +37,7 @@ export function RoadmapSuggestionCard({
       await acceptRoadmapSuggestion(sessionId, messageId)
       onUpdate({ status: 'accepted' })
     } catch (e: unknown) {
-      toast.show(e instanceof ApiError ? e.message : 'پذیرش پیشنهاد ناموفق بود.')
+      toast.show(errorMessage(e, 'پذیرش پیشنهاد ناموفق بود.'))
       setBusy(false)
     }
   }
@@ -48,7 +48,7 @@ export function RoadmapSuggestionCard({
       await declineRoadmapSuggestion(sessionId, messageId)
       onUpdate({ status: 'declined' })
     } catch (e: unknown) {
-      toast.show(e instanceof ApiError ? e.message : 'رد پیشنهاد ناموفق بود.')
+      toast.show(errorMessage(e, 'رد پیشنهاد ناموفق بود.'))
       setBusy(false)
     }
   }

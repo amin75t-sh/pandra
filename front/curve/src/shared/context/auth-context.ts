@@ -8,6 +8,12 @@ export interface AuthState {
   token: string | null
   user: UserPublic | null
   setUser: (u: UserPublic | null) => void
+  /**
+   * True until the stored token has been checked against the backend. Guards
+   * must wait for this, otherwise a page refresh briefly looks logged-out and
+   * bounces the user to /phone.
+   */
+  hydrating: boolean
   /** persist a successful verify-otp result */
   saveSession: (r: VerifyOtpResponse) => void
   logout: () => void
