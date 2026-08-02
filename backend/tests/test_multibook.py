@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import ai.config as C
+import ai.rag.roadmap_planner as roadmap_planner
 from ai.rag.roadmap_planner import book_index as planner_book_index
 import ai.rag.query_normalizer as QN
 import backend.app.services.roadmap_rag_context_service as rag_mod
@@ -74,6 +75,16 @@ def test_planner_index_has_no_fake_books_or_grades():
         assert str(e["grade"]) in valid_grades
     # focus book is ranked first
     assert idx["index"][0]["book"] == "شیمی ۳"
+
+
+def test_planner_index_accepts_book_id_and_display_name():
+    assert planner_book_index(selected_book="riazi_12")["book"] == "ریاضی ۳"
+    assert planner_book_index(selected_book="ریاضی ۳")["book"] == "ریاضی ۳"
+
+
+def test_planner_payload_canonicalizes_selected_book():
+    payload = roadmap_planner._planner_payload("مشتق", "student", "riazi_12", None)
+    assert payload["selected_book"] == "ریاضی ۳"
 
 def test_planner_index_pages_only_real_or_null():
     """A book with neither indexed chunks nor a configured (TOC-derived) chapter

@@ -42,7 +42,8 @@ def book_index(selected_book=None, selected_grade=None, user_request=""):
     Stays backward-compatible: with a single configured book this collapses to
     that one book, and the top-level book/grade/subject keys keep their old meaning
     (now resolved against the selected book)."""
-    primary = TB.get_book_meta(book=selected_book, grade=selected_grade)
+    primary = TB.get_book_meta(book_id=selected_book, book=selected_book,
+                               grade=selected_grade)
     return {
         # primary/selected book (backward-compatible top-level keys)
         "book": primary.get("book"),
@@ -152,7 +153,7 @@ def _planner_payload(user_request, role, selected_book, selected_grade):
     return {
         "user_request": user_request,
         "role": role,
-        "selected_book": selected_book or idx["book"],
+        "selected_book": idx["book"],
         "selected_grade": selected_grade or idx["grade"],
         "available_subjects": idx["available_subjects"],
         "available_books": idx["books"],
