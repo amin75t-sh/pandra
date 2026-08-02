@@ -150,9 +150,11 @@ def rerank(query: str, docs: List[str]) -> List[Dict]:
     return sorted(data, key=lambda d: d["score"], reverse=True)
 
 def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
-         timeout: int = 120) -> str:
+         timeout: int = 120, stream: bool | None = None) -> str:
     payload = {"messages": messages, "max_tokens": max_tokens,
                "temperature": temperature}
+    if stream is not None:
+        payload["stream"] = stream
     if MODEL_NAME:
         payload["model"] = MODEL_NAME
     if CHAT_REASONING_EFFORT:

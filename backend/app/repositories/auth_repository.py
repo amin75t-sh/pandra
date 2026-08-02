@@ -39,6 +39,13 @@ class AuthRepository:
     def get_user(self, user_id: str) -> Optional[User]:
         return self.db.get(User, user_id)
 
+    def update_profile(self, user: User, *, display_name: str,
+                       grade: str, field: str) -> None:
+        user.display_name = display_name
+        user.grade = grade
+        user.field = field
+        self.db.add(user)
+
     # ---- otp codes ----------------------------------------------------------
     def create_otp(self, *, phone: str, code_hash: str, expires_at: datetime) -> OtpCode:
         otp = OtpCode(phone=phone, code_hash=code_hash, expires_at=expires_at)

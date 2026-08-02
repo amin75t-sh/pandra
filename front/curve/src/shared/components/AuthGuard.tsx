@@ -11,7 +11,7 @@ import { useAuth } from '../hooks/useAuth'
  * location state, so the OTP flow can return them where they were headed.
  */
 export function AuthGuard() {
-  const { token, hydrating } = useAuth()
+  const { token, user, hydrating } = useAuth()
   const loc = useLocation()
 
   if (hydrating) {
@@ -24,6 +24,10 @@ export function AuthGuard() {
 
   if (!token) {
     return <Navigate to="/phone" replace state={{ from: loc.pathname + loc.search }} />
+  }
+
+  if (user && !user.is_complete) {
+    return <Navigate to="/complete-profile" replace />
   }
 
   return <Outlet />

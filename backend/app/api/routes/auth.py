@@ -17,7 +17,7 @@ from backend.app.repositories.auth_repository import AuthRepository
 from backend.app.services.auth_service import AuthService, _user_public
 from backend.app.schemas.auth import (
     RequestOtpRequest, RequestOtpResponse, VerifyOtpRequest, VerifyOtpResponse,
-    UserPublic)
+    UpdateMeRequest, UserPublic)
 
 log = logging.getLogger("auth")
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -70,3 +70,14 @@ def verify_otp(req: VerifyOtpRequest, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserPublic)
 def me(user=Depends(get_current_user)):
     return _user_public(user)
+
+
+@router.patch("/me", response_model=UserPublic)
+def update_me(req: UpdateMeRequest, user=Depends(get_current_user),
+              db: Session = Depends(get_db)):
+    return _service(db).update_profile(
+        user,
+        display_name=req.display_name,
+        grade=req.grade,
+        field=req.field,
+    )

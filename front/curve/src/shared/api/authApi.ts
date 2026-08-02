@@ -7,6 +7,13 @@ export interface UserPublic {
   display_name: string | null
   grade: string | null
   field: string | null
+  is_complete: boolean
+}
+
+export interface UpdateMeInput {
+  display_name: string
+  grade: string
+  field: string
 }
 
 export interface RequestOtpResponse {
@@ -38,5 +45,13 @@ export const verifyOtp = (phone: string, code: string) =>
 /** Current user for the stored bearer token. */
 export const fetchMe = () =>
   apiFetch<UserPublic>('/api/auth/me', {
+    headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+  })
+
+/** Save the required learner identity fields and return the refreshed user. */
+export const updateMe = (profile: UpdateMeInput) =>
+  apiFetch<UserPublic>('/api/auth/me', {
+    method: 'PATCH',
+    body: JSON.stringify(profile),
     headers: { Authorization: `Bearer ${getToken() ?? ''}` },
   })

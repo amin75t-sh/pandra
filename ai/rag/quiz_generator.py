@@ -73,7 +73,8 @@ def generate_quiz(payload: dict) -> dict:
         {"role": "system", "content": SYS},
         {"role": "user", "content": json.dumps(user, ensure_ascii=False)},
     ]
-    raw = chat(messages, max_tokens=int(payload.get("max_tokens", 4000)), temperature=0.2)
+    raw = chat(messages, max_tokens=int(payload.get("max_tokens", 4000)),
+               temperature=0.2, stream=False)
     quiz = _extract_json(raw)
     quiz.setdefault("type", "roadmap_item_quiz")
     quiz.setdefault("questions", [])

@@ -41,8 +41,12 @@ def _hash_token(token: str) -> str:
 
 
 def _user_public(user: User) -> UserPublic:
+    is_complete = all(
+        isinstance(value, str) and bool(value.strip())
+        for value in (user.display_name, user.grade, user.field)
+    )
     return UserPublic(id=user.id, phone=user.phone, display_name=user.display_name,
-                      grade=user.grade, field=user.field)
+                      grade=user.grade, field=user.field, is_complete=is_complete)
 
 
 class AuthService:
@@ -112,6 +116,13 @@ class AuthService:
         if user is None or not user.is_active:
             return None
         return user
+
+    def update_profile(self, user: User, *, display_name: str,
+                       grade: str, field: str) -> UserPublic:
+        self.repo.update_profile(
+            user, display_name=display_name, grade=grade, field=field)
+        self.repo.commit()
+        return _user_public(user)
 
     # ---- helpers ------------------------------------------------------------
     def _issue_token(self, user_id: str, now: datetime) -> str:

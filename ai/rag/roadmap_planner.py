@@ -385,7 +385,8 @@ def plan_roadmap_structure(user_request, role="student",
         with step("plan.structure.llm", log, max_tokens=STRUCT_MAX_TOKENS):
             try:
                 raw = chat(msgs, max_tokens=STRUCT_MAX_TOKENS,
-                           temperature=0.3, timeout=STRUCT_TIMEOUT_S)
+                           temperature=0.3, timeout=STRUCT_TIMEOUT_S,
+                           stream=False)
                 if not raw.strip():
                     raise PlannerOutputError("LLM_EMPTY_RESPONSE")
                 data = _extract_json(raw)

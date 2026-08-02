@@ -5,6 +5,8 @@ import { Box, CircularProgress } from '@mui/material'
 import { AuthLayout } from '../layouts/AuthLayout'
 import { AppLayout } from '../layouts/AppLayout'
 import { AuthGuard } from '../shared/components/AuthGuard'
+import { GuestGuard } from '../shared/components/GuestGuard'
+import { ProfileCompletionGuard } from '../shared/components/ProfileCompletionGuard'
 // Splash is the first paint on a cold start, so it stays in the main bundle;
 // everything else is split so the onboarding flow doesn't ship the whole app.
 import { SplashPage } from '../pages/Splash/SplashPage'
@@ -12,6 +14,7 @@ import { SplashPage } from '../pages/Splash/SplashPage'
 const PhonePage = lazy(() => import('../pages/Phone/PhonePage').then((m) => ({ default: m.PhonePage })))
 const OtpPage = lazy(() => import('../pages/Otp/OtpPage').then((m) => ({ default: m.OtpPage })))
 const WelcomePage = lazy(() => import('../pages/Welcome/WelcomePage').then((m) => ({ default: m.WelcomePage })))
+const CompleteProfilePage = lazy(() => import('../pages/CompleteProfile/CompleteProfilePage').then((m) => ({ default: m.CompleteProfilePage })))
 const HomePage = lazy(() => import('../pages/Home/HomePage').then((m) => ({ default: m.HomePage })))
 const RoadmapPage = lazy(() => import('../pages/Roadmap/RoadmapPage').then((m) => ({ default: m.RoadmapPage })))
 const RoadmapDetailPage = lazy(() => import('../pages/RoadmapDetail/RoadmapDetailPage').then((m) => ({ default: m.RoadmapDetailPage })))
@@ -53,10 +56,21 @@ export const router = createBrowserRouter([
   {
     element: <AuthLayout />,
     children: [
-      { path: '/', element: <SplashPage /> },
-      { path: '/phone', element: suspended(<PhonePage />) },
-      { path: '/otp', element: suspended(<OtpPage />) },
-      { path: '/welcome', element: suspended(<WelcomePage />) },
+      {
+        element: <GuestGuard />,
+        children: [
+          { path: '/', element: <SplashPage /> },
+          { path: '/phone', element: suspended(<PhonePage />) },
+          { path: '/otp', element: suspended(<OtpPage />) },
+          { path: '/welcome', element: suspended(<WelcomePage />) },
+        ],
+      },
+      {
+        element: <ProfileCompletionGuard />,
+        children: [
+          { path: '/complete-profile', element: suspended(<CompleteProfilePage />) },
+        ],
+      },
     ],
   },
   // ---- authenticated app ----------------------------------------------------

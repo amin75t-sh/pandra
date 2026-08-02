@@ -53,11 +53,23 @@ export const getSession = (sessionId: string) =>
   apiFetch<SessionResponse>(`/api/adaptive-sessions/${sessionId}`, { headers: authHeader() })
 
 // ---- diagnostic ---------------------------------------------------------------
-export const startDiagnostic = (sessionId: string) =>
-  apiFetch<DiagnosticResponse>(`/api/adaptive-sessions/${sessionId}/diagnostic/start`, {
+const diagnosticStarts = new Map<string, Promise<DiagnosticResponse>>()
+
+export const startDiagnostic = (sessionId: string): Promise<DiagnosticResponse> => {
+  const pending = diagnosticStarts.get(sessionId)
+  if (pending) return pending
+
+  const request = apiFetch<DiagnosticResponse>(`/api/adaptive-sessions/${sessionId}/diagnostic/start`, {
     method: 'POST',
     headers: authHeader(),
   })
+  diagnosticStarts.set(sessionId, request)
+  const clear = () => {
+    if (diagnosticStarts.get(sessionId) === request) diagnosticStarts.delete(sessionId)
+  }
+  void request.then(clear, clear)
+  return request
+}
 
 export const submitDiagnostic = (sessionId: string, body: DiagnosticSubmitRequest) =>
   apiFetch<DiagnosticResultResponse>(`/api/adaptive-sessions/${sessionId}/diagnostic/submit`, {

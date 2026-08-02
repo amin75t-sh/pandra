@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Pydantic schemas for phone/OTP authentication (requests + responses)."""
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # ---- requests ---------------------------------------------------------------
@@ -13,6 +13,20 @@ class RequestOtpRequest(BaseModel):
 class VerifyOtpRequest(BaseModel):
     phone: str = Field(min_length=3, max_length=32)
     code: str = Field(min_length=1, max_length=12)
+
+
+class UpdateMeRequest(BaseModel):
+    display_name: str = Field(max_length=80)
+    grade: str = Field(max_length=40)
+    field: str = Field(max_length=40)
+
+    @field_validator("display_name", "grade", "field")
+    @classmethod
+    def strip_and_require_value(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("این فیلد الزامی است.")
+        return value
 
 
 # ---- responses --------------------------------------------------------------
@@ -29,6 +43,7 @@ class UserPublic(BaseModel):
     display_name: Optional[str] = None
     grade: Optional[str] = None
     field: Optional[str] = None
+    is_complete: bool
 
 
 class VerifyOtpResponse(BaseModel):
