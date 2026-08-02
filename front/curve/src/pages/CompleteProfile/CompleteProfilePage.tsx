@@ -59,7 +59,7 @@ export function CompleteProfilePage() {
           autoComplete="name"
           autoFocus
           fullWidth
-          inputProps={{ maxLength: 80 }}
+          slotProps={{ htmlInput: { maxLength: 80 } }}
         />
         <TextField
           label="پایه تحصیلی"
@@ -67,7 +67,7 @@ export function CompleteProfilePage() {
           onChange={(event) => setGrade(event.target.value)}
           placeholder="مثلاً یازدهم"
           fullWidth
-          inputProps={{ maxLength: 40 }}
+          slotProps={{ htmlInput: { maxLength: 40 } }}
         />
         <TextField
           label="رشته تحصیلی"
@@ -75,7 +75,7 @@ export function CompleteProfilePage() {
           onChange={(event) => setField(event.target.value)}
           placeholder="مثلاً ریاضی و فیزیک"
           fullWidth
-          inputProps={{ maxLength: 40 }}
+          slotProps={{ htmlInput: { maxLength: 40 } }}
         />
 
         {error && <Alert severity="error">{error}</Alert>}
