@@ -1,0 +1,42 @@
+{
+  "cases": [
+    {
+      "id": "math-derivative",
+      "subject": "math",
+      "book_id": "riazi_12",
+      "book_title": "ریاضی ۳",
+      "chapter_id": "4",
+      "chapter_title": "مشتق",
+      "topic_id": "مشتق تابع مرکب",
+      "prerequisite_skill_id": "algebra",
+      "expected_source": {"page_start": 65, "page_end": 100},
+      "diagnostic_questions": [
+        {"question": "مشتق ثابت چیست؟", "options": ["صفر", "یک", "متغیر", "نامعلوم"],
+         "correct_index": 0},
+        {"question": "قاعده زنجیره‌ای برای چه کاربرد دارد؟",
+         "options": ["توابع مرکب", "توابع ثابت", "اعداد اول", "ماتریس‌ها"], "correct_index": 0}
+      ],
+      "diagnostic_answers": [0, 0],
+      "expected_adaptation_rule": "weak_prerequisite_inserts_remediation_before_dependent_node"
+    },
+    {
+      "id": "chem-ionic-bonding",
+      "subject": "science",
+      "book_id": "shimi_12",
+      "book_title": "شیمی ۳",
+      "chapter_id": "1",
+      "chapter_title": "مولکول‌ها در خدمت تندرستی",
+      "topic_id": "پیوند یونی",
+      "prerequisite_skill_id": "atomic-structure",
+      "expected_source": {"page_start": 1, "page_end": 36},
+      "diagnostic_questions": [
+        {"question": "پیوند یونی بین چه ذراتی تشکیل می‌شود؟",
+         "options": ["یون‌ها", "نوترون‌ها", "ایزوتوپ‌ها", "الکترون آزاد"], "correct_index": 0},
+        {"question": "کدام گروه معمولاً یون منفی می‌سازد؟",
+         "options": ["هالوژن‌ها", "فلزات قلیایی", "گازهای نجیب", "لانتانیدها"], "correct_index": 0}
+      ],
+      "diagnostic_answers": [0, 0],
+      "expected_adaptation_rule": "weak_prerequisite_inserts_remediation_before_dependent_node"
+    }
+  ]
+}

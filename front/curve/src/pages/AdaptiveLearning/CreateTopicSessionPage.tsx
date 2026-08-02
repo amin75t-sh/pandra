@@ -7,7 +7,7 @@ import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
 import { ErrorState } from '../../shared/components/ErrorState'
 import { useAsync } from '../../shared/hooks/useAsync'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
-import { errorMessage } from '../../shared/api/client'
+import { ApiError, errorMessage } from '../../shared/api/client'
 import { getCatalog, createSession, skipDiagnostic } from '../../shared/api/adaptiveLearningApi'
 import { mapCatalogToBookOptions, chaptersForBook } from '../../shared/api/adaptiveLearningMappers'
 import { toFa } from '../../utils/faDigits'
@@ -75,7 +75,13 @@ export function CreateTopicSessionPage() {
         })
         await after(session.id)
       } catch (e: unknown) {
-        setSubmitError(errorMessage(e, 'ساخت جلسهٔ یادگیری ناموفق بود.'))
+        if (e instanceof ApiError && e.code === 'TOPIC_NOT_IN_ROLLOUT') {
+          setSubmitError('این موضوع هنوز برای همه فعال نشده. موضوع دیگری را امتحان کن.')
+        } else if (e instanceof ApiError && e.code === 'ADAPTIVE_LEARNING_DISABLED') {
+          setSubmitError('این قابلیت هنوز فعال نشده است.')
+        } else {
+          setSubmitError(errorMessage(e, 'ساخت جلسهٔ یادگیری ناموفق بود.'))
+        }
       } finally {
         setBusy(false)
       }
