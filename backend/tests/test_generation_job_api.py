@@ -82,6 +82,17 @@ def test_get_job_status():
     assert body["progress_percent"] == 40
 
 
+@pytest.mark.parametrize("code", ["LLM_EMPTY_RESPONSE", "LLM_INVALID_JSON"])
+def test_get_job_status_exposes_safe_planner_error_code(code):
+    headers = _auth()
+    job_id = _make_job(headers, status="failed", error_code=code)
+
+    response = client.get(f"/api/generation-jobs/{job_id}", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()["error_code"] == code
+
+
 def test_get_job_status_requires_auth():
     headers = _auth()
     job_id = _make_job(headers)

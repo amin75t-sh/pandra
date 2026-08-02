@@ -6,6 +6,7 @@ its own; RQ's actual pickup is a deploy-time concern, not this module's."""
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from ai.rag.roadmap_planner import PlannerOutputError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -191,3 +192,21 @@ def test_worker_sanitizes_failure_and_never_leaks_exception_text(monkeypatch, db
     assert refreshed.status == "failed"
     assert refreshed.error_code == "GENERATION_FAILED"
     assert "secret" not in (refreshed.error_code or "")
+
+
+@pytest.mark.parametrize("code", ["LLM_EMPTY_RESPONSE", "LLM_INVALID_JSON"])
+def test_worker_preserves_safe_planner_error_code(monkeypatch, db, queue, user,
+                                                   session, code):
+    def fail(*args, **kwargs):
+        raise PlannerOutputError(code)
+
+    monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", fail)
+    monkeypatch.setattr(RoadmapRagContextService, "retrieve", _fake_retrieve)
+    job = queue.enqueue("roadmap", user.id, session.id, f"job-{code}", {})
+
+    jobs_mod.run_generation_job(job.id)
+
+    db.expire_all()
+    refreshed = db.get(GenerationJob, job.id)
+    assert refreshed.status == "failed"
+    assert refreshed.error_code == code

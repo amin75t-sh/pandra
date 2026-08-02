@@ -8,6 +8,7 @@ like RoadmapSuggestionService._build_roadmap does today for BackgroundTasks.
 import logging
 from typing import Callable
 
+from ai.rag.roadmap_planner import PlannerOutputError
 from backend.app.database import SessionLocal
 from backend.app.models.adaptive_learning import GenerationJob
 from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
@@ -76,12 +77,18 @@ def run_generation_job(job_id: str) -> None:
             job.status = "succeeded"
             job.progress_percent = 100
             db.commit()
-        except Exception:
-            log.exception("generation_job_failed id=%s kind=%s", job.id, job.kind)
+        except Exception as exc:
+            if isinstance(exc, PlannerOutputError):
+                error_code = exc.error_code
+                log.warning("generation_job_failed id=%s kind=%s code=%s",
+                            job.id, job.kind, error_code)
+            else:
+                error_code = "GENERATION_FAILED"
+                log.exception("generation_job_failed id=%s kind=%s", job.id, job.kind)
             db.rollback()
             job = db.get(GenerationJob, job_id)
             job.status = "failed"
-            job.error_code = "GENERATION_FAILED"
+            job.error_code = error_code
             db.commit()
             metrics.emit("generation_failed", job_id=job.id, session_id=job.session_id,
                          kind=job.kind, error_code=job.error_code)
