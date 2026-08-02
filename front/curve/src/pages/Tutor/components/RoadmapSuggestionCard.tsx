@@ -8,6 +8,7 @@ import {
 } from '../../../shared/api/tutorApi'
 import { useToast } from '../../../shared/components/Toast'
 import { errorMessage } from '../../../shared/api/client'
+import { MarkdownText } from '../../../shared/components/MarkdownText'
 
 interface Props {
   sessionId: string
@@ -57,9 +58,9 @@ export function RoadmapSuggestionCard({
   if (status === 'created' && roadmapId) {
     return (
       <CardShell tone="ok">
-        <Typography sx={textStyle}>
-          {`نقشهٔ راهِ «${title}» آماده شد!`}
-        </Typography>
+        <Box sx={textStyle}>
+          نقشهٔ راهِ «<MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{title}</MarkdownText>» آماده شد!
+        </Box>
         <Box sx={{ display: 'flex', gap: '8px' }}>
           <TealButton onClick={() => nav(`/app/roadmap/${roadmapId}`)}>مشاهده</TealButton>
         </Box>
@@ -91,9 +92,9 @@ export function RoadmapSuggestionCard({
   // ---- pending (default) --------------------------------------------------
   return (
     <CardShell tone="ask">
-      <Typography sx={{ ...textStyle, mb: '9px' }}>
-        {`می‌خوای یک نقشهٔ راه کامل برای «${title}» بسازه؟`}
-      </Typography>
+      <Box sx={{ ...textStyle, mb: '9px' }}>
+        می‌خوای یک نقشهٔ راه کامل برای «<MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{title}</MarkdownText>» بسازه؟
+      </Box>
       <Box sx={{ display: 'flex', gap: '8px' }}>
         <TealButton onClick={onAccept} disabled={busy}>
           {busy ? 'یک لحظه…' : 'بله، بساز'}

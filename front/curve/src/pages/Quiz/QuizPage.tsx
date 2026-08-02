@@ -5,6 +5,7 @@ import { tokens } from '../../theme/tokens'
 import { IconButton } from '../../shared/components/IconButton'
 import { PrimaryButton } from '../../shared/components/Buttons'
 import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
+import { MarkdownText } from '../../shared/components/MarkdownText'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
 import { toFa } from '../../utils/faDigits'
@@ -166,7 +167,24 @@ export function QuizPage() {
   }
 
   // ---- non-question phases --------------------------------------------------
-  if (phase === 'prompt' || phase === 'empty' || phase === 'error' || phase === 'loading') {
+  if (phase === 'loading') {
+    return (
+      <Box className="ta-quiz-shell" sx={{ minHeight: '70dvh', pb: '180px' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: '48px 1fr 48px', alignItems: 'center', mb: '24px' }}>
+          <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
+          <Typography sx={{ textAlign: 'center', fontSize: 14, fontWeight: 700 }}>آزمون این مرحله</Typography>
+          <Box />
+        </Box>
+        <GeneratingLoader
+          title="در حال ساخت آزمون از روی کتاب"
+          subtitle="از روی درس این مرحله چند پرسش می‌سازم؛ چند لحظه صبر کن."
+          lines={4}
+        />
+      </Box>
+    )
+  }
+
+  if (phase === 'prompt' || phase === 'empty' || phase === 'error') {
     return (
       <Box className="ta-quiz-shell" sx={{ pb: '180px' }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: '48px 1fr 48px', alignItems: 'center', mb: '24px' }}>
@@ -174,14 +192,7 @@ export function QuizPage() {
           <Typography sx={{ textAlign: 'center', fontSize: 14, fontWeight: 700 }}>آزمون این مرحله</Typography>
           <Box />
         </Box>
-        {phase === 'loading' && (
-          <GeneratingLoader
-            title="در حال ساخت آزمون از روی کتاب"
-            subtitle="از روی درس این مرحله چند پرسش می‌سازم؛ چند لحظه صبر کن."
-            lines={4}
-          />
-        )}
-        <Box sx={{ textAlign: 'center', mt: '48px', px: 2, display: phase === 'loading' ? 'none' : 'block' }}>
+        <Box sx={{ textAlign: 'center', mt: '48px', px: 2 }}>
           {phase === 'prompt' && (
             <>
               <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>ابتدا یک درس را باز کن</Typography>
@@ -277,9 +288,9 @@ export function QuizPage() {
         <Box sx={{ display: 'inline-block', px: '12px', py: '5px', borderRadius: '99px', backgroundColor: tokens.aquaSoft, color: '#0b5f59', fontSize: 11, fontWeight: 700, mb: '12px' }}>
           سؤال {toFa(i + 1)}
         </Box>
-        <Typography component="h1" dir="auto" sx={{ m: 0, fontSize: 17, fontWeight: 800, lineHeight: 1.6, position: 'relative', zIndex: 1 }}>
+        <MarkdownText component="h1" variant="heading" sx={{ m: 0, fontSize: 17, fontWeight: 800, lineHeight: 1.6, position: 'relative', zIndex: 1 }}>
           {q.question}
-        </Typography>
+        </MarkdownText>
       </Box>
 
       {/* Answers */}
@@ -312,7 +323,7 @@ export function QuizPage() {
               >
                 {LETTERS[k]}
               </Box>
-              <Typography component="span" dir="auto" sx={{ fontSize: 15 }}>{opt}</Typography>
+              <MarkdownText component="span" variant="inline" color="inherit" sx={{ fontSize: 15 }}>{opt}</MarkdownText>
               <Box sx={{ color: st === 'correct' ? '#16a34a' : '#0b5f59', opacity: st === 'selected' || st === 'correct' ? 1 : 0, transition: 'opacity .2s ease' }}>
                 <AppIcon name="check" sx={{ '& svg': { width: 20, height: 20 } }} />
               </Box>
@@ -340,9 +351,9 @@ export function QuizPage() {
             </Typography>
           </Box>
           {q.explanation && (
-            <Typography dir="auto" sx={{ fontSize: 12.5, lineHeight: 1.9, color: tokens.navySoft }}>
+            <MarkdownText variant="compact" color={tokens.navySoft} sx={{ fontSize: 12.5, lineHeight: 1.9 }}>
               {q.explanation}
-            </Typography>
+            </MarkdownText>
           )}
         </Box>
       )}

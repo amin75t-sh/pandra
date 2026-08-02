@@ -5,6 +5,7 @@ import { tokens } from '../../theme/tokens'
 import { IconButton } from '../../shared/components/IconButton'
 import { RobotAvatar } from '../../shared/components/RobotAvatar'
 import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
+import { MarkdownText } from '../../shared/components/MarkdownText'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
 import { SubjectTabs } from './components/SubjectTabs'
@@ -290,21 +291,17 @@ export function TutorPage() {
                     borderBottomLeftRadius: m.author === 'user' ? '7px' : undefined,
                   }}
                 >
-                  <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
-                    {m.author === 'ai' && m.streaming && !m.text ? (
-                      <TypingDots />
-                    ) : (
-                      <>
-                        {m.text}
-                        {m.author === 'ai' && m.suggested_roadmap?.closing_line ? (
-                          <>
-                            {'\n\n'}
-                            {m.suggested_roadmap.closing_line}
-                          </>
-                        ) : null}
-                      </>
-                    )}
-                  </Typography>
+                  {m.author === 'ai' && m.streaming && !m.text ? (
+                    <TypingDots />
+                  ) : m.author === 'ai' ? (
+                    <MarkdownText sx={{ fontSize: 13 }}>
+                      {[m.text, m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
+                    </MarkdownText>
+                  ) : (
+                    <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
+                      {m.text}
+                    </Typography>
+                  )}
                 </Box>
                 {m.author === 'ai' && m.suggested_roadmap && m.id ? (
                   <RoadmapSuggestionCard
