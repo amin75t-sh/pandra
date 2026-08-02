@@ -47,9 +47,17 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   failed: 'ساخت محتوا ناموفق بود',
 }
 
+const PLANNER_OUTPUT_ERRORS = new Set(['LLM_EMPTY_RESPONSE', 'LLM_INVALID_JSON'])
+const PLANNER_OUTPUT_MESSAGE = 'پاسخ سرویس هوش مصنوعی کامل نبود. چند لحظه دیگر دوباره تلاش کن.'
+
 /** Persian message for a job's current status; never surfaces the raw
  * `error_code` to the learner. */
-export function jobStatusMessage(job: Pick<GenerationJobResponse, 'status'>): string {
+export function jobStatusMessage(
+  job: Pick<GenerationJobResponse, 'status'> & { error_code?: string | null },
+): string {
+  if (job.status === 'failed' && job.error_code && PLANNER_OUTPUT_ERRORS.has(job.error_code)) {
+    return PLANNER_OUTPUT_MESSAGE
+  }
   return JOB_STATUS_LABEL[job.status] ?? 'در حال پردازش…'
 }
 

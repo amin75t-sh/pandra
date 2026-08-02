@@ -5,7 +5,7 @@ import { jobStatusMessage } from '../../../shared/api/adaptiveLearningMappers'
 import type { GenerationJobResponse } from '../../../shared/types/adaptiveLearning'
 
 interface Props {
-  job: Pick<GenerationJobResponse, 'status'> | null
+  job: Pick<GenerationJobResponse, 'status' | 'error_code'> | null
   onRetry?: () => void
 }
 

@@ -167,6 +167,16 @@ check('maps each job status to a Persian message', () => {
   assert.equal(jobStatusMessage({ status: 'failed' }), 'ساخت محتوا ناموفق بود')
 })
 
+check('maps planner output failures to one learner-safe message', () => {
+  const message = 'پاسخ سرویس هوش مصنوعی کامل نبود. چند لحظه دیگر دوباره تلاش کن.'
+  assert.equal(jobStatusMessage({
+    status: 'failed', error_code: 'LLM_EMPTY_RESPONSE',
+  }), message)
+  assert.equal(jobStatusMessage({
+    status: 'failed', error_code: 'LLM_INVALID_JSON',
+  }), message)
+})
+
 check('only succeeded/failed are terminal', () => {
   assert.equal(isJobTerminal({ status: 'succeeded' }), true)
   assert.equal(isJobTerminal({ status: 'failed' }), true)
