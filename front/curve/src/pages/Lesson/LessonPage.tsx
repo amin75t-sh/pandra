@@ -7,6 +7,7 @@ import { BackHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
 import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
 import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
+import { MarkdownText } from '../../shared/components/MarkdownText'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import type { IconName } from '../../shared/icons/AppIcon'
 import { toFa } from '../../utils/faDigits'
@@ -22,6 +23,7 @@ import { useUserProgress } from '../../shared/context/ProgressProvider'
 import { ApiError } from '../../shared/api/client'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { subjectIcon } from '../../shared/subjectIcon'
+import { resolveQuickCheckCorrectIndex } from './quickCheck'
 
 /**
  * Lesson page — hydrates a pending node if needed, then generates (or fetches a
@@ -169,7 +171,12 @@ export function LessonPage() {
 
   return (
     <Box className="ta-stagger" sx={{ pb: '8px' }}>
-      <BackHeader title={lesson.title || 'درس'} onBack={() => nav(-1)} />
+      <BackHeader
+        title={lesson.title
+          ? <MarkdownText component="span" variant="inline" sx={{ fontSize: 20, fontWeight: 800 }}>{lesson.title}</MarkdownText>
+          : 'درس'}
+        onBack={() => nav(-1)}
+      />
 
       {/* meta chips: subject identity + level + grounded badge */}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px', mb: '14px', m: '0 2px 14px' }}>
@@ -208,7 +215,7 @@ export function LessonPage() {
       {/* introduction — lead paragraph with a teal accent rail */}
       {lesson.short_intro && (
         <Card p="14px" sx={{ mb: '18px', borderInlineStart: `3px solid ${tokens.teal}` }}>
-          <Typography sx={{ fontSize: 13.5, lineHeight: 2.1, color: tokens.fg }}>{lesson.short_intro}</Typography>
+          <MarkdownText sx={{ fontSize: 13.5, lineHeight: 2.1 }}>{lesson.short_intro}</MarkdownText>
         </Card>
       )}
 
@@ -221,7 +228,7 @@ export function LessonPage() {
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px', mb: '12px' }}>
                 {lesson.suggested_retrieval_queries.map((q, i) => (
                   <Box key={i} sx={{ px: '10px', py: '5px', borderRadius: '99px', fontSize: 11, backgroundColor: tokens.aquaSoft, color: tokens.tealDark }}>
-                    {q}
+                    <MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{q}</MarkdownText>
                   </Box>
                 ))}
               </Box>
@@ -241,13 +248,13 @@ export function LessonPage() {
                   <Box sx={{ flexShrink: 0, width: 26, height: 26, borderRadius: '9px', display: 'grid', placeItems: 'center', backgroundColor: tokens.teal, color: '#fff', fontSize: 12.5, fontWeight: 800 }}>
                     {toFa(step.step_number)}
                   </Box>
-                  <Typography component="h3" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.fg }}>
+                  <MarkdownText component="h3" variant="inline" sx={{ m: 0, fontSize: 14, fontWeight: 800 }}>
                     {step.header}
-                  </Typography>
+                  </MarkdownText>
                 </Box>
-                <Typography sx={{ fontSize: 13, lineHeight: 2.05, color: tokens.fg, whiteSpace: 'pre-wrap' }}>
+                <MarkdownText sx={{ fontSize: 13, lineHeight: 2.05 }}>
                   {step.explanation}
-                </Typography>
+                </MarkdownText>
               </Card>
             ))}
           </Box>
@@ -289,9 +296,9 @@ export function LessonPage() {
             {pick(we, 'final_answer', 'answer') && (
               <Box sx={{ p: '12px 14px', backgroundColor: tokens.teal }}>
                 <Typography sx={{ fontSize: 10.5, color: 'rgba(255,255,255,0.8)', mb: '3px', fontWeight: 700 }}>پاسخ نهایی</Typography>
-                <Typography dir="ltr" sx={{ fontSize: 15, fontWeight: 800, color: '#fff', fontFamily: 'ui-monospace, monospace', textAlign: 'end' }}>
+                <MarkdownText variant="inline" color="#fff" sx={{ fontSize: 15, fontWeight: 800, fontFamily: 'ui-monospace, monospace', textAlign: 'end' }}>
                   {pick(we, 'final_answer', 'answer')}
-                </Typography>
+                </MarkdownText>
               </Box>
             )}
           </Card>
@@ -307,13 +314,13 @@ export function LessonPage() {
                 {m.mistake && (
                   <Box sx={{ display: 'grid', gridTemplateColumns: '18px 1fr', gap: '8px', alignItems: 'start' }}>
                     <Box sx={{ mt: '1px', color: tokens.coral, fontWeight: 900, fontSize: 15, lineHeight: 1 }}>✗</Box>
-                    <Typography sx={{ fontSize: 12.5, lineHeight: 1.95, color: tokens.fg }}>{m.mistake}</Typography>
+                    <MarkdownText variant="compact" sx={{ fontSize: 12.5, lineHeight: 1.95 }}>{m.mistake}</MarkdownText>
                   </Box>
                 )}
                 {m.correction && (
                   <Box sx={{ display: 'grid', gridTemplateColumns: '18px 1fr', gap: '8px', alignItems: 'start', mt: m.mistake ? '8px' : 0, pt: m.mistake ? '8px' : 0, borderTop: m.mistake ? `1px solid ${tokens.border}` : 'none' }}>
                     <Box sx={{ mt: '1px', color: tokens.teal, fontWeight: 900, fontSize: 15, lineHeight: 1 }}>✓</Box>
-                    <Typography sx={{ fontSize: 12.5, lineHeight: 1.95, color: tokens.navySoft }}>{m.correction}</Typography>
+                    <MarkdownText variant="compact" color={tokens.navySoft} sx={{ fontSize: 12.5, lineHeight: 1.95 }}>{m.correction}</MarkdownText>
                   </Box>
                 )}
               </Card>
@@ -350,7 +357,9 @@ export function LessonPage() {
             startIcon={<AppIcon name="focus" sx={{ '& svg': { width: 18, height: 18 } }} />}
             onClick={() => nav(`/app/roadmap/${id}/lesson/${nextNodeId}`)}
           >
-            {lesson.next_action?.label || 'مرحلهٔ بعدی'}
+            {lesson.next_action?.label
+              ? <MarkdownText component="span" variant="inline" color="inherit" sx={{ fontSize: 'inherit', fontWeight: 'inherit' }}>{lesson.next_action.label}</MarkdownText>
+              : 'مرحلهٔ بعدی'}
           </PrimaryButton>
         )}
         <PrimaryButton
@@ -415,9 +424,9 @@ function Chip({ children, tone, icon }: { children: ReactNode; tone: 'teal' | 'n
  * correctly without us having to parse the equation out. */
 function Equationish({ text, size = 13 }: { text: string; size?: number }) {
   return (
-    <Typography dir="auto" sx={{ fontSize: size, lineHeight: 2, color: tokens.fg, whiteSpace: 'pre-wrap' }}>
+    <MarkdownText sx={{ fontSize: size, lineHeight: 2 }}>
       {text}
-    </Typography>
+    </MarkdownText>
   )
 }
 
@@ -427,16 +436,15 @@ function QuickCheck({ data }: { data: Record<string, unknown> }) {
   const question = pick(data, 'question')
   const options = pickArray(data, 'options')
   const explanation = pick(data, 'explanation')
-  const correct = pick(data, 'correct_option', 'answer')
-  const correctIdx = resolveCorrectIndex(options, correct)
+  const correctIdx = resolveQuickCheckCorrectIndex(data, options)
   const answered = picked !== null
 
   return (
     <Card p="14px">
       {question && (
-        <Typography sx={{ fontSize: 13.5, fontWeight: 700, lineHeight: 2, color: tokens.fg, mb: '11px' }}>
+        <MarkdownText sx={{ fontSize: 13.5, fontWeight: 700, lineHeight: 2, mb: '11px' }}>
           {question}
-        </Typography>
+        </MarkdownText>
       )}
       <Box sx={{ display: 'grid', gap: '8px' }}>
         {options.map((opt, i) => {
@@ -468,9 +476,9 @@ function QuickCheck({ data }: { data: Record<string, unknown> }) {
                 transition: 'border-color .15s, background-color .15s',
               }}
             >
-              <Typography dir="auto" sx={{ flex: 1, fontSize: 12.5, lineHeight: 1.7, fontWeight: show ? 700 : 500 }}>
+              <MarkdownText variant="compact" color="inherit" sx={{ flex: 1, fontSize: 12.5, lineHeight: 1.7, fontWeight: show ? 700 : 500 }}>
                 {opt}
-              </Typography>
+              </MarkdownText>
               {show && (
                 <AppIcon
                   name={isCorrect ? 'check' : 'plus'}
@@ -501,9 +509,9 @@ function QuickCheck({ data }: { data: Record<string, unknown> }) {
             {picked === correctIdx ? 'آفرین! درست بود' : 'پاسخ درست را ببین'}
           </Box>
           {explanation && (
-            <Typography sx={{ fontSize: 12.5, lineHeight: 2, color: tokens.navySoft, mt: '9px' }}>
+            <MarkdownText variant="compact" color={tokens.navySoft} sx={{ fontSize: 12.5, lineHeight: 2, mt: '9px' }}>
               {explanation}
-            </Typography>
+            </MarkdownText>
           )}
           <Box
             component="button"
@@ -533,9 +541,9 @@ function KeyValueList({ data, accent, monoValues }: { data: Record<string, unkno
       {rows.map(([k, v]) => (
         <Box key={k}>
           <Typography sx={{ fontSize: 10.5, fontWeight: 700, color: accent, mb: '2px' }}>{FIELD_LABEL[k] ?? k}</Typography>
-          <Typography dir={monoValues ? 'ltr' : 'auto'} sx={{ fontSize: 13.5, lineHeight: 1.9, color: tokens.fg, whiteSpace: 'pre-wrap', fontFamily: monoValues ? 'ui-monospace, monospace' : 'inherit', textAlign: monoValues ? 'end' : 'start' }}>
+          <MarkdownText sx={{ fontSize: 13.5, lineHeight: 1.9, fontFamily: monoValues ? 'ui-monospace, monospace' : 'inherit', textAlign: monoValues ? 'end' : 'start' }}>
             {String(v)}
-          </Typography>
+          </MarkdownText>
         </Box>
       ))}
     </Box>
@@ -581,25 +589,6 @@ function pickArray(o: Record<string, unknown>, ...keys: string[]): string[] {
     }
   }
   return []
-}
-
-/** Match the correct option to its index. Options usually start with a marker
- * ("A) …", "ب) …"); correct_option is that marker ("A"/"B"). Fall back to a
- * substring match, then to -1 (nothing highlighted rather than a wrong one). */
-function resolveCorrectIndex(options: string[], correct: string): number {
-  const want = correct.trim().replace(/[^A-Za-z0-9آ-ی]/g, '').charAt(0).toUpperCase()
-  if (want) {
-    const byMarker = options.findIndex((o) => {
-      const m = o.trim().match(/^([A-Za-zآ-ی0-9])\s*[).:\-–]/)
-      return m ? m[1].toUpperCase() === want : false
-    })
-    if (byMarker >= 0) return byMarker
-  }
-  if (correct.trim()) {
-    const bySub = options.findIndex((o) => o.includes(correct.trim()))
-    if (bySub >= 0) return bySub
-  }
-  return -1
 }
 
 /** Normalise a common-mistake entry (string or {mistake, correction, …}) into a
