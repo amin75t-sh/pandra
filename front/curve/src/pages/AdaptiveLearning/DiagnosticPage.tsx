@@ -15,6 +15,7 @@ import {
   saveDiagnosticProgress,
 } from '../../utils/storage'
 import type { DiagnosticQuestionOut } from '../../shared/types/adaptiveLearning'
+import { MarkdownText } from '../../shared/components/MarkdownText'
 
 /** One question at a time, no correctness feedback between them. Progress is
  * persisted to sessionStorage on every answer — `diagnostic/start` is not
@@ -113,7 +114,7 @@ export function DiagnosticPage() {
       {!loading && !error && question && (
         <Box sx={{ display: 'grid', gap: '18px' }}>
           <Box sx={{ p: '18px', borderRadius: '16px', border: `1px solid ${tokens.border}`, backgroundColor: '#ffffff' }}>
-            <Typography sx={{ fontSize: 15, fontWeight: 700, lineHeight: 1.9 }}>{question.prompt}</Typography>
+            <MarkdownText sx={{ fontSize: 15, fontWeight: 700, lineHeight: 1.9 }}>{question.prompt}</MarkdownText>
           </Box>
 
           <Box sx={{ display: 'grid', gap: '8px' }}>
@@ -126,7 +127,7 @@ export function DiagnosticPage() {
                 onClick={() => answerAndAdvance(i)}
                 sx={optionButtonSx}
               >
-                {opt}
+                <MarkdownText component="span" variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{opt}</MarkdownText>
               </Box>
             ))}
             <Box

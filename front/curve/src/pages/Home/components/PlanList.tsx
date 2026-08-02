@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../../theme/tokens'
 import { Card } from '../../../shared/components/Card'
 import { DIFFICULTY_LABEL } from '../../../shared/api/roadmapMappers'
+import { MarkdownText } from '../../../shared/components/MarkdownText'
 
 interface PlanRow { nodeId: string; header: string; difficulty: 'easy' | 'medium' | 'hard' }
 
@@ -28,7 +29,7 @@ export function PlanList({ items, roadmapId }: { items: PlanRow[]; roadmapId: st
             }}
           >
             <Box sx={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#0f766e' }} />
-            <Typography component="strong" sx={{ fontSize: 13 }}>{item.header}</Typography>
+            <MarkdownText component="strong" variant="inline" sx={{ fontSize: 13, fontWeight: 700 }}>{item.header}</MarkdownText>
             <Typography component="span" sx={{ color: tokens.muted, fontSize: 10 }}>
               {DIFFICULTY_LABEL[item.difficulty]}
             </Typography>

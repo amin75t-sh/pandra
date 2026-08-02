@@ -1,6 +1,7 @@
 import { Box, Typography } from '@mui/material'
 import { tokens } from '../../../theme/tokens'
 import { PrimaryButton } from '../../../shared/components/Buttons'
+import { MarkdownText } from '../../../shared/components/MarkdownText'
 import { sourceCitationLabel, stageKindLabel } from '../../../shared/api/adaptiveLearningMappers'
 import type { LessonStageOut, SourcePackEntry } from '../../../shared/types/adaptiveLearning'
 
@@ -55,8 +56,8 @@ export function LessonStageCard({
 
       {(header || explanation) && (
         <Box sx={{ p: '18px', borderRadius: '16px', border: `1px solid ${tokens.border}`, backgroundColor: '#ffffff' }}>
-          {header && <Typography component="h2" sx={{ fontSize: 15, fontWeight: 800, mb: explanation ? '8px' : 0 }}>{header}</Typography>}
-          {explanation && <Typography sx={{ fontSize: 13, lineHeight: 2, color: tokens.fg }}>{explanation}</Typography>}
+          {header && <MarkdownText component="h2" variant="inline" sx={{ fontSize: 15, fontWeight: 800, mb: explanation ? '8px' : 0 }}>{header}</MarkdownText>}
+          {explanation && <MarkdownText sx={{ fontSize: 13, lineHeight: 2 }}>{explanation}</MarkdownText>}
         </Box>
       )}
 
@@ -64,9 +65,9 @@ export function LessonStageCard({
         <Box sx={{ p: '18px', borderRadius: '16px', border: `1px solid ${tokens.border}`, backgroundColor: tokens.aquaPale }}>
           {Object.entries(stage.content).map(([key, value]) =>
             typeof value === 'string' && value.trim() ? (
-              <Typography key={key} sx={{ fontSize: 13, lineHeight: 2, color: tokens.fg, mb: '6px' }}>
+              <MarkdownText key={key} sx={{ fontSize: 13, lineHeight: 2, mb: '6px' }}>
                 {value}
-              </Typography>
+              </MarkdownText>
             ) : null,
           )}
           <Box
@@ -87,14 +88,14 @@ export function LessonStageCard({
 
       {summaryText && (
         <Box sx={{ p: '18px', borderRadius: '16px', border: `1px solid ${tokens.teal}`, backgroundColor: tokens.aquaPale }}>
-          <Typography sx={{ fontSize: 13, fontWeight: 700, lineHeight: 2 }}>{summaryText}</Typography>
+          <MarkdownText sx={{ fontSize: 13, fontWeight: 700, lineHeight: 2 }}>{summaryText}</MarkdownText>
         </Box>
       )}
 
       {isQuestion && prompt && (
         <Box sx={{ display: 'grid', gap: '10px' }}>
           <Box sx={{ p: '18px', borderRadius: '16px', border: `1px solid ${tokens.border}`, backgroundColor: '#ffffff' }}>
-            <Typography sx={{ fontSize: 14, fontWeight: 700, lineHeight: 1.9 }}>{prompt}</Typography>
+            <MarkdownText sx={{ fontSize: 14, fontWeight: 700, lineHeight: 1.9 }}>{prompt}</MarkdownText>
           </Box>
 
           <Box role="radiogroup" aria-label="گزینه‌ها" sx={{ display: 'grid', gap: '8px' }}>
@@ -122,7 +123,7 @@ export function LessonStageCard({
                     '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
                   }}
                 >
-                  {opt}
+                  <MarkdownText component="span" variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{opt}</MarkdownText>
                 </Box>
               )
             })}
@@ -164,9 +165,9 @@ export function LessonStageCard({
             </Typography>
           )}
           {helpMessage && (
-            <Typography sx={{ fontSize: 12, color: tokens.tealDark, backgroundColor: tokens.aquaPale, p: '10px', borderRadius: '10px' }}>
+            <MarkdownText variant="compact" color={tokens.tealDark} sx={{ fontSize: 12, backgroundColor: tokens.aquaPale, p: '10px', borderRadius: '10px' }}>
               {helpMessage}
-            </Typography>
+            </MarkdownText>
           )}
         </Box>
       )}

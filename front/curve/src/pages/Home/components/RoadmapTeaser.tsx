@@ -6,6 +6,7 @@ import { ProgressTrack } from '../../../shared/components/ProgressTrack'
 import { Chip } from '../../../shared/components/Chip'
 import { pct } from '../../../utils/format'
 import type { Roadmap as RoadmapCardData } from '../../../shared/types/roadmap'
+import { MarkdownText } from '../../../shared/components/MarkdownText'
 
 /**
  * Home roadmaps teaser — shows the first active roadmap as a tappable card.
@@ -49,9 +50,9 @@ export function RoadmapTeaser({ items }: { items: RoadmapCardData[] }) {
           <AppIcon name="book" sx={{ '& svg': { width: 18, height: 18 } }} />
         </Box>
         <Box sx={{ minWidth: 0 }}>
-          <Typography component="h3" sx={{ m: 0, fontSize: 14, fontWeight: 700 }}>
+          <MarkdownText component="h3" variant="inline" sx={{ m: 0, fontSize: 14, fontWeight: 700 }}>
             {first.title}
-          </Typography>
+          </MarkdownText>
           <Typography component="small" sx={{ display: 'block', color: tokens.muted, fontSize: 10, mt: '1px' }}>
             {first.source}
           </Typography>

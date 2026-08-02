@@ -7,6 +7,7 @@ import { Chip } from '../../../shared/components/Chip'
 import { xp } from '../../../utils/format'
 import { toFa } from '../../../utils/faDigits'
 import type { RoadStep as RoadStepData } from '../../../shared/types/roadmap'
+import { MarkdownText } from '../../../shared/components/MarkdownText'
 
 export interface RoadStepProps {
   step: RoadStepData
@@ -102,12 +103,12 @@ export function RoadStep({ step, index }: RoadStepProps) {
             <Typography component="small" sx={{ color: tokens.muted, fontSize: 10 }}>
               مرحله {toFa(step.n)}
             </Typography>
-            <Typography component="h3" sx={{ m: '2px 0 1px', fontSize: 15, opacity: locked ? 0.6 : 1 }}>
+            <MarkdownText component="h3" variant="inline" sx={{ m: '2px 0 1px', fontSize: 15, fontWeight: 700, opacity: locked ? 0.6 : 1 }}>
               {step.title}
-            </Typography>
-            <Typography component="p" sx={{ m: 0, color: tokens.muted, fontSize: 11 }}>
+            </MarkdownText>
+            <MarkdownText variant="compact" color={tokens.muted} sx={{ m: 0, fontSize: 11 }}>
               {step.meta}
-            </Typography>
+            </MarkdownText>
           </Box>
           <Box
             className={`ta-road-state ta-road-state--${step.state}`}

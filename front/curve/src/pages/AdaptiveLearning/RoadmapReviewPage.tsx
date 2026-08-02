@@ -18,6 +18,7 @@ import { mapNodesToPreviewRows, totalMinutesLabel } from '../../shared/api/adapt
 import { clearGenerationKey, getOrCreateGenerationKey } from '../../utils/storage'
 import { GenerationStatus } from './components/GenerationStatus'
 import type { GenerationJobResponse, RoadmapVersionResponse } from '../../shared/types/adaptiveLearning'
+import { MarkdownText } from '../../shared/components/MarkdownText'
 
 type Phase = 'loading' | 'generating' | 'ready' | 'error'
 
@@ -159,7 +160,7 @@ export function RoadmapReviewPage() {
                   {row.order}
                 </Box>
                 <Box>
-                  <Typography sx={{ fontSize: 13, fontWeight: 700 }}>{row.title}</Typography>
+                  <MarkdownText variant="compact" sx={{ fontSize: 13, fontWeight: 700 }}>{row.title}</MarkdownText>
                   <Typography sx={{ fontSize: 11, color: tokens.muted, mt: '2px' }}>
                     {row.typeLabel} · {row.minutesLabel}
                     {row.prerequisiteCount > 0 ? ` · ${row.prerequisiteCount} پیش‌نیاز` : ''}

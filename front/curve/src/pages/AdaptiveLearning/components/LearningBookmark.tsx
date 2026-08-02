@@ -1,6 +1,7 @@
-import { Box, Typography } from '@mui/material'
+import { Box } from '@mui/material'
 import { tokens } from '../../../theme/tokens'
 import type { LearningNodeState } from '../../../shared/types/adaptiveLearning'
+import { MarkdownText } from '../../../shared/components/MarkdownText'
 
 export type { LearningNodeState }
 
@@ -54,9 +55,20 @@ export function LearningBookmark({ state, label, remedial, compact }: Props) {
       >
         {meta.icon}
       </Box>
-      <Typography sx={{ fontSize: compact ? 11 : 12, fontWeight: 700, color: tokens.fg, minWidth: 0 }} noWrap>
+      <MarkdownText
+        component="span"
+        variant="inline"
+        sx={{
+          fontSize: compact ? 11 : 12,
+          fontWeight: 700,
+          minWidth: 0,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}
+      >
         {label}
-      </Typography>
+      </MarkdownText>
       {remedial && (
         <Box
           sx={{

@@ -18,6 +18,7 @@ import { errorMessage } from '../../shared/api/client'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { subjectIcon } from '../../shared/subjectIcon'
 import { RoadStep } from './components/RoadStep'
+import { MarkdownText } from '../../shared/components/MarkdownText'
 
 /** Roadmap detail — real backend roadmap: hero, AI insight, node timeline. */
 export function RoadmapDetailPage() {
@@ -74,7 +75,11 @@ export function RoadmapDetailPage() {
 
   return (
     <Box className="ta-stagger">
-      <BackHeader title={rm.roadmap_title || rm.user_request} subtitle={subtitle || undefined} onBack={() => nav(-1)} />
+      <BackHeader
+        title={<MarkdownText component="span" variant="inline" sx={{ fontSize: 20, fontWeight: 800 }}>{rm.roadmap_title || rm.user_request}</MarkdownText>}
+        subtitle={subtitle || undefined}
+        onBack={() => nav(-1)}
+      />
 
       {/* Goal hero */}
       <Card className="ta-goal-hero" p="16px" sx={{ display: 'grid', gridTemplateColumns: '52px 1fr', gap: '13px', alignItems: 'start', mb: '14px' }}>
@@ -86,13 +91,13 @@ export function RoadmapDetailPage() {
               {rm.detected_subject}
             </Box>
           )}
-          <Typography component="h2" sx={{ m: '0 0 6px', fontSize: 16, letterSpacing: '-0.02em' }}>
+          <MarkdownText component="h2" variant="inline" sx={{ m: '0 0 6px', fontSize: 16, fontWeight: 700, letterSpacing: '-0.02em' }}>
             {rm.roadmap_title || rm.user_request}
-          </Typography>
+          </MarkdownText>
           {rm.roadmap_summary && (
-            <Typography sx={{ m: '0 0 10px', color: tokens.muted, fontSize: 12, lineHeight: 1.7 }}>
+            <MarkdownText variant="compact" color={tokens.muted} sx={{ m: '0 0 10px', fontSize: 12, lineHeight: 1.7 }}>
               {rm.roadmap_summary}
-            </Typography>
+            </MarkdownText>
           )}
           <Box sx={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
             <Chip icon="map" variant="origin">{toFa(rm.nodes.length)} مرحله</Chip>

@@ -16,6 +16,7 @@ import {
 } from '../../shared/api/adaptiveLearningApi'
 import { mapOperationsToRows, totalMinutesAfterSelection, totalMinutesLabel } from '../../shared/api/adaptiveLearningMappers'
 import type { AdaptationProposalResponse } from '../../shared/types/adaptiveLearning'
+import { MarkdownText } from '../../shared/components/MarkdownText'
 
 type Phase = 'loading' | 'ready' | 'error'
 
@@ -157,10 +158,10 @@ export function AdaptationReviewPage() {
                     sx={{ mt: '3px' }}
                   />
                   <Box>
-                    <Typography sx={{ fontSize: 12, fontWeight: 800 }}>
-                      {row.typeLabel} · {row.title}
-                    </Typography>
-                    <Typography sx={{ fontSize: 11, color: tokens.muted, mt: '2px' }}>{row.reason}</Typography>
+                    <Box sx={{ fontSize: 12, fontWeight: 800 }}>
+                      {row.typeLabel} · <MarkdownText component="span" variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{row.title}</MarkdownText>
+                    </Box>
+                    <MarkdownText variant="compact" color={tokens.muted} sx={{ fontSize: 11, mt: '2px' }}>{row.reason}</MarkdownText>
                   </Box>
                   <Typography sx={{ fontSize: 11, fontWeight: 700, color: tokens.tealDark, flex: 'none' }}>
                     {row.deltaLabel}
