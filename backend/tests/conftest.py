@@ -15,3 +15,20 @@ import os
 os.environ.setdefault("EMBED_URL", "http://test.invalid/embed")
 os.environ.setdefault("RERANK_URL", "http://test.invalid/rerank")
 os.environ.setdefault("CHAT_URL", "http://test.invalid/chat")
+
+import pytest
+
+from backend.app.config import settings
+
+
+@pytest.fixture(autouse=True)
+def _adaptive_learning_enabled_by_default():
+    """The public flag defaults to False (Task 11's rollout gate), but every
+    existing adaptive-learning test exercises the feature as if it were on —
+    only the flag-gating tests themselves flip it off, deliberately and
+    temporarily. Reset after each test so no test can leak the flag's state
+    into another."""
+    original = settings.ADAPTIVE_LEARNING_ENABLED
+    settings.ADAPTIVE_LEARNING_ENABLED = True
+    yield
+    settings.ADAPTIVE_LEARNING_ENABLED = original

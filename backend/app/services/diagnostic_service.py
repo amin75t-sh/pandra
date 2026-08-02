@@ -21,7 +21,8 @@ from backend.app.repositories.adaptive_learning_repository import AdaptiveLearni
 from backend.app.schemas.adaptive_learning import (
     DiagnosticAnswer, DiagnosticQuestionOut, DiagnosticResponse,
     DiagnosticResultResponse, EvidenceKind, SkillResult)
-from backend.app.services.mastery_service import update_mastery
+from backend.app.services.adaptive_metrics import metrics, seconds_since
+from backend.app.services.mastery_service import classify_mastery, update_mastery
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
 
 _MIN_QUESTIONS = 5
@@ -84,6 +85,10 @@ class DiagnosticService:
             self.repo.save_mastery_state(session.id, skill_id, updated)
             self.repo.add_mastery_evidence(session.id, skill_id, EvidenceKind.DIAGNOSTIC,
                                            result_percent)
+            if classify_mastery(updated) == "mastered":
+                metrics.emit("mastery_reached", session_id=session.id, topic_id=session.topic_id,
+                             skill_id=skill_id, score=updated.score, confidence=updated.confidence,
+                             duration_seconds=seconds_since(session.created_at))
             skills.append(SkillResult(skill_id=skill_id, score=updated.score,
                                       confidence=updated.confidence))
 
@@ -92,6 +97,9 @@ class DiagnosticService:
         attempt.status = "submitted"
         attempt.submitted_at = _now()
         self.repo.save_diagnostic_attempt(attempt)
+        metrics.emit("diagnostic_completed", session_id=session.id, diagnostic_id=attempt.id,
+                     num_questions=len(attempt.questions),
+                     duration_seconds=seconds_since(attempt.created_at))
         updated_session = self.repo.set_status(session, "roadmap_generating")
         return DiagnosticResultResponse(id=attempt.id, skills=skills,
                                         status=updated_session.status)

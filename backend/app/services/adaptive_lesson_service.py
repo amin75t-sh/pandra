@@ -27,7 +27,8 @@ from backend.app.models.adaptive_learning import (
 from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
 from backend.app.schemas.adaptive_learning import EvidenceKind
 from backend.app.schemas.roadmaps import LessonOutput
-from backend.app.services.mastery_service import update_mastery
+from backend.app.services.adaptive_metrics import metrics, seconds_since
+from backend.app.services.mastery_service import classify_mastery, update_mastery
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
 from backend.app.validation import (
     sanitize_lesson_grounding, sanitize_quiz_grounding,
@@ -213,8 +214,17 @@ class AdaptiveLessonService:
             self.repo.save_mastery_state(session_id, skill_id, updated)
             self.repo.add_mastery_evidence(session_id, skill_id, EvidenceKind.MICRO_CHECK,
                                            result_percent)
+            if classify_mastery(updated) == "mastered":
+                self._emit_mastery_reached(session_id, skill_id, updated)
         return MasteryEvidenceInfo(kind=EvidenceKind.MICRO_CHECK.value,
                                    result_percent=result_percent)
+
+    def _emit_mastery_reached(self, session_id: str, skill_id: str, state) -> None:
+        session = self.repo.db.get(LearningSession, session_id)
+        duration = seconds_since(session.created_at) if session else None
+        metrics.emit("mastery_reached", session_id=session_id,
+                     topic_id=session.topic_id if session else None, skill_id=skill_id,
+                     score=state.score, confidence=state.confidence, duration_seconds=duration)
 
     def _session_id_for_node(self, node: AdaptiveRoadmapNode) -> str:
         # AdaptiveRoadmapNode -> RoadmapVersion -> LearningSession.

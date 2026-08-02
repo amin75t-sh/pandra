@@ -12,6 +12,7 @@ from backend.app.database import SessionLocal
 from backend.app.models.adaptive_learning import GenerationJob
 from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
 from backend.app.services.adaptive_lesson_service import AdaptiveLessonService
+from backend.app.services.adaptive_metrics import metrics
 from backend.app.services.adaptive_roadmap_service import AdaptiveRoadmapService
 
 log = logging.getLogger("adaptive_jobs")
@@ -67,6 +68,8 @@ def run_generation_job(job_id: str) -> None:
             job.status = "failed"
             job.error_code = "UNKNOWN_JOB_KIND"
             db.commit()
+            metrics.emit("generation_failed", job_id=job.id, session_id=job.session_id,
+                         kind=job.kind, error_code=job.error_code)
             return
         try:
             handler(db, repo, job)
@@ -80,5 +83,7 @@ def run_generation_job(job_id: str) -> None:
             job.status = "failed"
             job.error_code = "GENERATION_FAILED"
             db.commit()
+            metrics.emit("generation_failed", job_id=job.id, session_id=job.session_id,
+                         kind=job.kind, error_code=job.error_code)
     finally:
         db.close()

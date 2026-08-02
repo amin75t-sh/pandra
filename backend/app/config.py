@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Settings via environment (pydantic-settings). Reads the project .env too."""
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -46,9 +47,16 @@ class Settings(BaseSettings):
     XP_ENABLE_DAILY_CHALLENGE: bool = False # MVP: off until challenge assignment lands
 
     # ---- adaptive learning (docs/plans/adaptive-topic-learning) ----
-    ADAPTIVE_LEARNING_ENABLED: bool = False       # public feature gate (wired in Task 11)
+    ADAPTIVE_LEARNING_ENABLED: bool = False       # public feature gate — every
+                                                   # /api/adaptive-sessions, /api/generation-jobs,
+                                                   # and /api/catalog route 404s while this is off
     REDIS_URL: str = "redis://localhost:6379/0"
     ADAPTIVE_QUEUE_NAME: str = "adaptive-generation"
     GENERATION_JOB_TIMEOUT_SECONDS: int = 180
+    # kill switch: lessons/staging stay active, but adaptation-proposal generation 404s
+    ADAPTIVE_ADAPTATION_ENABLED: bool = True
+    # internal-rollout allowlist — empty means "no restriction"; non-empty rejects
+    # session creation for any topic_id not listed
+    ADAPTIVE_ALLOWED_TOPIC_IDS: list[str] = Field(default_factory=list)
 
 settings = Settings()

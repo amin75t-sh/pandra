@@ -14,9 +14,10 @@ from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.api.routes.auth import get_current_user
-from backend.app.errors import conflict, not_found
+from backend.app.errors import conflict, forbidden, not_found
 from backend.app.models.adaptive_learning import AdaptiveRoadmapNode, LearningSession, RoadmapVersion
 from backend.app.repositories.adaptive_learning_repository import (
     AdaptiveLearningRepository, VersionConflict)
@@ -30,14 +31,25 @@ from backend.app.schemas.adaptive_learning import (
 from backend.app.services.adaptation_service import AdaptationService, InvalidSelection, NoActiveRoadmap
 from backend.app.services.adaptive_learning_service import AdaptiveLearningService
 from backend.app.services.adaptive_lesson_service import AdaptiveLessonService
+from backend.app.services.adaptive_metrics import metrics
 from backend.app.services.diagnostic_service import DiagnosticService
 from backend.app.services.generation_queue import GenerationQueue
 
 log = logging.getLogger("adaptive_learning")
+
+
+def require_adaptive_learning_enabled() -> None:
+    """The public gate: every route in this module (and /api/catalog, which
+    exists only to serve this module's wizard) 404s while the feature is off,
+    so a disabled feature is indistinguishable from a not-yet-built one."""
+    if not settings.ADAPTIVE_LEARNING_ENABLED:
+        raise not_found("ADAPTIVE_LEARNING_DISABLED", "This feature is not enabled.")
+
+
 router = APIRouter(prefix="/api/adaptive-sessions", tags=["adaptive-learning"],
-                   dependencies=[Depends(get_current_user)])
+                   dependencies=[Depends(get_current_user), Depends(require_adaptive_learning_enabled)])
 jobs_router = APIRouter(prefix="/api/generation-jobs", tags=["adaptive-learning"],
-                        dependencies=[Depends(get_current_user)])
+                        dependencies=[Depends(get_current_user), Depends(require_adaptive_learning_enabled)])
 
 # terminal states: the job status endpoint/SSE stream stops polling once here
 _TERMINAL_JOB_STATUSES = ("succeeded", "failed")
@@ -89,10 +101,15 @@ def _generation_queue(request: Request, db: Session = Depends(get_db)) -> Genera
 @router.post("", response_model=SessionResponse, status_code=201)
 def create_session(req: CreateSessionRequest, db: Session = Depends(get_db),
                    user=Depends(get_current_user)):
+    if (settings.ADAPTIVE_ALLOWED_TOPIC_IDS
+            and req.topic_id not in settings.ADAPTIVE_ALLOWED_TOPIC_IDS):
+        raise forbidden("TOPIC_NOT_IN_ROLLOUT", "This topic isn't available yet.")
     svc = AdaptiveLearningService(AdaptiveLearningRepository(db))
     session = svc.create_session(user.id, req)
     log.info("adaptive_session_created id=%s user=%s topic=%s", session.id, user.id,
              session.topic_id)
+    metrics.emit("session_created", session_id=session.id, topic_id=session.topic_id,
+                 goal=session.goal, time_budget_minutes=session.time_budget_minutes)
     return _session_resp(session)
 
 
@@ -182,6 +199,8 @@ def activate_roadmap(session_id: str, req: ActivateRoadmapRequest,
     except VersionConflict as e:
         raise conflict("ROADMAP_VERSION_CONFLICT", str(e))
     log.info("adaptive_roadmap_activated session=%s version=%s", session.id, activated.version)
+    metrics.emit("roadmap_activated", session_id=session.id, version_id=activated.id,
+                 roadmap_version=activated.version, total_minutes=activated.total_minutes)
     return _roadmap_version_resp(repo, activated)
 
 
@@ -256,6 +275,9 @@ def submit_stage_attempt(session_id: str, stage_id: str, req: SubmitAttemptReque
         raise not_found("LESSON_STAGE_NOT_FOUND", "Lesson stage not found.")
     node = repo.get_owned_node(version.node_id, user.id)
     result = AdaptiveLessonService(repo).submit_attempt(stage, node, user.id, req.answer)
+    if result.next_action == "continue":
+        metrics.emit("stage_completed", session_id=session_id, stage_id=stage.id, kind=stage.kind,
+                     is_correct=result.is_correct, attempt_number=result.attempt_number)
     evidence = (MasteryEvidenceOut(kind=result.mastery_evidence.kind,
                                    result_percent=result.mastery_evidence.result_percent)
                if result.mastery_evidence else None)
@@ -276,6 +298,9 @@ def _proposal_resp(proposal) -> AdaptationProposalResponse:
             response_model=AdaptationProposalResponse)
 def generate_adaptation_proposal(session_id: str, db: Session = Depends(get_db),
                                  user=Depends(get_current_user)):
+    if not settings.ADAPTIVE_ADAPTATION_ENABLED:
+        # kill switch: lessons/staging stay reachable, only proposal generation stops
+        raise not_found("ADAPTATION_DISABLED", "Adaptation proposals aren't available right now.")
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
     try:
@@ -322,6 +347,8 @@ def apply_adaptation_proposal(session_id: str, proposal_id: str, req: ApplyPropo
         if current is None:
             raise not_found("ROADMAP_VERSION_NOT_FOUND", "No active roadmap for this session.")
         return _roadmap_version_resp(repo, current)
+    metrics.emit("adaptation_applied", session_id=session.id, proposal_id=proposal.id,
+                 operation_ids=req.operation_ids, operation_count=len(req.operation_ids))
     return _roadmap_version_resp(repo, activated)
 
 
