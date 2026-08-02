@@ -11,3 +11,4 @@ server/*.db
 server/.env
 **/*.md
 output/
+.superpowers/
