@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.api.routes.auth import get_current_user
-from backend.app.errors import conflict, forbidden, not_found
+from backend.app.errors import APIError, conflict, forbidden, not_found
 from backend.app.models.adaptive_learning import AdaptiveRoadmapNode, LearningSession, RoadmapVersion
 from backend.app.repositories.adaptive_learning_repository import (
     AdaptiveLearningRepository, VersionConflict)
@@ -34,6 +34,7 @@ from backend.app.services.adaptive_lesson_service import AdaptiveLessonService
 from backend.app.services.adaptive_metrics import metrics
 from backend.app.services.diagnostic_service import DiagnosticService
 from backend.app.services.generation_queue import GenerationQueue
+from ai.rag.roadmap_planner import PlannerOutputError
 
 log = logging.getLogger("adaptive_learning")
 
@@ -127,7 +128,14 @@ def start_diagnostic(session_id: str, db: Session = Depends(get_db),
                      user=Depends(get_current_user)):
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
-    return DiagnosticService(repo).start(session)
+    try:
+        return DiagnosticService(repo).start(session)
+    except PlannerOutputError as error:
+        raise APIError(
+            502,
+            error.error_code,
+            "پاسخ سرویس هوش مصنوعی کامل نبود. چند لحظه دیگر دوباره تلاش کن.",
+        ) from error
 
 
 @router.post("/{session_id}/diagnostic/submit", response_model=DiagnosticResultResponse)
