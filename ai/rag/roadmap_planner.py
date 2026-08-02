@@ -139,6 +139,18 @@ def _extract_json(s: str) -> dict:
     return json.loads(m.group(0) if m else s)
 
 
+class PlannerOutputError(RuntimeError):
+    """Safe classification for model output failures.
+
+    Only ``error_code`` crosses service/API boundaries. The raw model reply is
+    deliberately not stored on the exception, so it cannot leak into a job or
+    client response through generic exception formatting.
+    """
+    def __init__(self, error_code: str):
+        self.error_code = error_code
+        super().__init__(error_code)
+
+
 def _planner_payload(user_request, role, selected_book, selected_grade):
     """Assemble the (multi-book) index + glossary into the JSON payload that
     every planner phase needs. Returns the payload dict (no prompt framing).
@@ -372,14 +384,23 @@ def plan_roadmap_structure(user_request, role="student",
                 {"role": "user", "content": user}]
         with step("plan.structure.llm", log, max_tokens=STRUCT_MAX_TOKENS):
             try:
-                data = _extract_json(chat(msgs, max_tokens=STRUCT_MAX_TOKENS,
-                                          temperature=0.3, timeout=STRUCT_TIMEOUT_S))
+                raw = chat(msgs, max_tokens=STRUCT_MAX_TOKENS,
+                           temperature=0.3, timeout=STRUCT_TIMEOUT_S)
+                if not raw.strip():
+                    raise PlannerOutputError("LLM_EMPTY_RESPONSE")
+                data = _extract_json(raw)
             except RateLimitError:
                 log.warning("plan_roadmap_structure: rate-limited (429)")
                 raise
-            except json.JSONDecodeError as e:
-                log.error("plan_roadmap_structure: unparseable output: %s", e)
-                data = None
+            except PlannerOutputError as e:
+                log.error("plan_roadmap_structure: invalid model output code=%s",
+                          e.error_code)
+                raise
+            except json.JSONDecodeError:
+                error = PlannerOutputError("LLM_INVALID_JSON")
+                log.error("plan_roadmap_structure: invalid model output code=%s",
+                          error.error_code)
+                raise error
             except Exception as e:
                 log.warning("plan_roadmap_structure failed: %s: %s", type(e).__name__, e)
                 data = None

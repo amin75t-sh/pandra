@@ -30,7 +30,7 @@ from backend.app.schemas.roadmaps import (
 
 from ai.rag.roadmap_planner import (
     book_index as planner_book_index, plan_roadmap_stream,
-    plan_roadmap_structure, plan_node_detail)
+    plan_roadmap_structure, plan_node_detail, PlannerOutputError)
 
 log = logging.getLogger("roadmaps")
 router = APIRouter(prefix="/api/roadmaps", tags=["roadmaps"])
@@ -258,6 +258,9 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
         structure = plan_roadmap_structure(
             req.user_request, role=req.role,
             selected_book=req.selected_book, selected_grade=req.selected_grade)
+    except PlannerOutputError as e:
+        raise APIError(502, e.error_code,
+                       "The AI provider returned an incomplete response. Please retry.")
     except RateLimitError:
         raise rate_limited(_RATE_LIMIT_MSG)
     except (ValidationError, ValueError) as e:

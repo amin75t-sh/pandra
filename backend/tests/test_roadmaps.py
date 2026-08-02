@@ -3,6 +3,7 @@
 """Roadmap Module API tests. LLM and RAG layers are mocked (no network)."""
 import json
 import pytest
+import ai.rag.roadmap_planner as roadmap_planner
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -483,6 +484,38 @@ def test_structure_502_on_planner_error(monkeypatch):
     r = client.post("/api/roadmaps/generate/structure",
                     json={"user_request": "x", "role": "student"})
     assert r.status_code == 502 and r.json()["error"]["code"] == "LLM_PROVIDER_ERROR"
+
+
+@pytest.mark.parametrize(("reply", "code"), [
+    ("", "LLM_EMPTY_RESPONSE"),
+    ("not-json", "LLM_INVALID_JSON"),
+])
+def test_structure_planner_classifies_bad_model_output(monkeypatch, reply, code):
+    monkeypatch.setattr(roadmap_planner, "chat", lambda *args, **kwargs: reply)
+
+    with pytest.raises(RuntimeError) as error:
+        roadmap_planner.plan_roadmap_structure("مشتق")
+
+    assert getattr(error.value, "error_code", None) == code
+    assert str(error.value) == code
+
+
+@pytest.mark.parametrize(("reply", "code"), [
+    ("", "LLM_EMPTY_RESPONSE"),
+    ("not-json", "LLM_INVALID_JSON"),
+])
+def test_structure_endpoint_returns_safe_planner_output_code(monkeypatch, reply, code):
+    monkeypatch.setattr(roadmap_planner, "chat", lambda *args, **kwargs: reply)
+    monkeypatch.setattr(roadmap_routes, "plan_roadmap_structure",
+                        roadmap_planner.plan_roadmap_structure)
+
+    response = client.post("/api/roadmaps/generate/structure", json={
+        "user_request": "مشتق", "role": "student", "selected_book": "riazi_12",
+    })
+
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == code
+    assert "not-json" not in response.text
 
 
 # ---- quiz endpoints ---------------------------------------------------------
