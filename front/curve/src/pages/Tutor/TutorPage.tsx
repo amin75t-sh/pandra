@@ -11,6 +11,7 @@ import { useToast } from '../../shared/components/Toast'
 import { SubjectTabs } from './components/SubjectTabs'
 import { TypingDots } from './components/TypingDots'
 import { RoadmapSuggestionCard } from './components/RoadmapSuggestionCard'
+import { TutorSourcesSheet } from './components/TutorSourcesSheet'
 import {
   fetchSubjects,
   createSession,
@@ -18,10 +19,11 @@ import {
   streamSessionMessage,
 } from '../../shared/api/tutorApi'
 import { errorMessage } from '../../shared/api/client'
-import type { SubjectInfo, ChatMessage } from '../../shared/api/tutorApi'
+import type { SubjectInfo, ChatMessage, EvidenceSource } from '../../shared/api/tutorApi'
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { getChatDraft, saveChatDraft } from '../../utils/storage'
+import { toFa } from '../../utils/faDigits'
 
 /** Chat message plus a transient UI-only 'streaming' flag (not part of the API). */
 type UiMsg = ChatMessage & { streaming?: boolean }
@@ -49,6 +51,8 @@ export function TutorPage() {
   const [draft, setDraft] = useState('')
   const [loadingSession, setLoadingSession] = useState(false)
   const [sending, setSending] = useState(false)
+  const [activeSources, setActiveSources] = useState<EvidenceSource[]>([])
+  const [sourcesOpen, setSourcesOpen] = useState(false)
   const areaRef = useRef<HTMLDivElement | null>(null)
   const connection = useOnlineStatus()
   const offline = connection !== 'online'
@@ -83,6 +87,11 @@ export function TutorPage() {
     },
     [sessionId],
   )
+
+  const closeSources = useCallback(() => {
+    setSourcesOpen(false)
+    setActiveSources([])
+  }, [])
 
   // auto-scroll to the newest message
   useEffect(() => {
@@ -131,6 +140,8 @@ export function TutorPage() {
   const selectSubject = useCallback(
     async (subject: string) => {
       if (loadingSession) return
+      setSourcesOpen(false)
+      setActiveSources([])
       setSelectedSubject(subject)
       setLoadingSession(true)
       try {
@@ -302,6 +313,39 @@ export function TutorPage() {
                     </Typography>
                   )}
                 </Box>
+                {m.author === 'ai' && m.evidence?.sources?.length ? (
+                  <Box sx={{ alignSelf: 'flex-end', mt: '-6px', maxWidth: '86%' }}>
+                    <Box
+                      component="button"
+                      type="button"
+                      aria-label={`نمایش ${toFa(m.evidence.sources.length)} مرجع این پاسخ`}
+                      onClick={() => {
+                        setActiveSources(m.evidence?.sources ?? [])
+                        setSourcesOpen(true)
+                      }}
+                      sx={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        px: '10px',
+                        py: '7px',
+                        border: `1px solid ${tokens.border}`,
+                        borderRadius: '999px',
+                        bgcolor: '#fff',
+                        color: tokens.tealDark,
+                        fontFamily: 'inherit',
+                        fontSize: 11.5,
+                        fontWeight: 750,
+                        cursor: 'pointer',
+                        '&:hover': { borderColor: 'rgba(15,118,110,0.42)', bgcolor: tokens.aquaPale },
+                        '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
+                      }}
+                    >
+                      <AppIcon name="book" sx={{ '& svg': { width: 15, height: 15 } }} />
+                      مراجع ({toFa(m.evidence.sources.length)})
+                    </Box>
+                  </Box>
+                ) : null}
                 {m.author === 'ai' && !m.streaming && m.next_actions?.length ? (
                   <Box
                     className="ta-message-actions"
@@ -400,6 +444,12 @@ export function TutorPage() {
           </>
         )}
       </Box>
+
+      <TutorSourcesSheet
+        open={sourcesOpen}
+        sources={activeSources}
+        onClose={closeSources}
+      />
 
       {/* Composer — only enabled once a subject/session is active */}
       <Box
