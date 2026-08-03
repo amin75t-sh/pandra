@@ -128,6 +128,10 @@ class RoadmapRagContextSnapshot(Base):
     filters_used: Mapped[dict] = mapped_column(JSON, default=dict)
     chunk_refs: Mapped[list] = mapped_column(JSON, default=list)   # ids+meta+score
     scores: Mapped[list] = mapped_column(JSON, default=list)
+    anchor_chunk_ids: Mapped[list] = mapped_column(JSON, default=list)
+    appended_chunk_ids: Mapped[list] = mapped_column(JSON, default=list)
+    score_provenance: Mapped[list] = mapped_column(JSON, default=list)
+    coverage_version: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 

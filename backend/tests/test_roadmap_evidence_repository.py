@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from backend.app.database import Base
-from backend.app.models.roadmaps import Roadmap, RoadmapCoverageSnapshot, RoadmapNode
+from backend.app.models.roadmaps import (
+    Roadmap,
+    RoadmapCoverageSnapshot,
+    RoadmapItemLesson,
+    RoadmapNode,
+    RoadmapRagContextSnapshot,
+)
 from backend.app.repositories.roadmap_repository import RoadmapRepository
 from backend.app.schemas.roadmap_coverage import CoverageManifest, EvidenceGroup, SourceAnchor
 
@@ -190,3 +196,29 @@ def test_unknown_evidence_group_is_rejected_before_commit():
             RoadmapRepository(db).create_evidence_roadmap(
                 req=_request(), structure=_structure(nodes), manifest=_manifest())
         assert db.scalar(select(func.count()).select_from(Roadmap)) == 0
+
+
+def test_lesson_and_rag_snapshot_roll_back_together():
+    engine = _engine()
+    with Session(engine) as db:
+        repository = RoadmapRepository(db)
+        roadmap = repository.create_evidence_roadmap(
+            req=_request(), structure=_structure(), manifest=_manifest())
+        node = roadmap.nodes[0]
+        lesson = {
+            "title": "بنزن", "student_level": "beginner", "short_intro": "",
+            "lesson_steps": [], "sources": [], "evidence_map": [],
+            "context_status": "sufficient", "grounding_status": "fully_grounded",
+        }
+        invalid_context = {
+            "retrieval_status": "sufficient", "retrieval_method": None,
+            "queries_used": ["بنزن"], "filters_used": {}, "chunks": [],
+        }
+
+        with pytest.raises(Exception):
+            repository.save_lesson_with_snapshot(
+                roadmap_id=roadmap.id, node_id=node.id, lesson=lesson,
+                rag_context=invalid_context, store_text=False)
+
+        assert db.scalar(select(func.count()).select_from(RoadmapItemLesson)) == 0
+        assert db.scalar(select(func.count()).select_from(RoadmapRagContextSnapshot)) == 0

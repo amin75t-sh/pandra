@@ -11,15 +11,19 @@ from backend.app.config import settings
 from backend.app.models.roadmaps import Roadmap, RoadmapNode
 from backend.app.repositories.roadmap_repository import RoadmapRepository
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+from backend.app.services.anchored_lesson_context_service import AnchoredLessonContextService
+from backend.app.errors import APIError
 from backend.app.schemas.roadmaps import LessonOutput
 from backend.app.validation import (
     validate_sources_against_rag_context, validate_evidence_map_against_rag_context,
     validate_no_fake_page_numbers, sanitize_lesson_grounding)
 
 class RoadmapLessonService:
-    def __init__(self, repo: RoadmapRepository, rag: Optional[RoadmapRagContextService] = None):
+    def __init__(self, repo: RoadmapRepository, rag: Optional[RoadmapRagContextService] = None,
+                 anchored: Optional[AnchoredLessonContextService] = None):
         self.repo = repo
         self.rag = rag or RoadmapRagContextService()
+        self.anchored = anchored or AnchoredLessonContextService(repo, secondary_rag=self.rag)
 
     def _node_to_item(self, node: RoadmapNode) -> dict:
         return {
@@ -35,14 +39,17 @@ class RoadmapLessonService:
             "completion_check": node.completion_check,
         }
 
-    def build_rag_context(self, node: RoadmapNode, top_k: Optional[int] = None) -> dict:
+    def build_rag_context(self, roadmap: Roadmap, node: RoadmapNode,
+                          top_k: Optional[int] = None) -> dict:
+        if getattr(node, "coverage_version", 0) == 1:
+            return self.anchored.build(roadmap.id, node, top_k=top_k)
         return self.rag.retrieve(node.rag_task or {},
                                  content_types=node.content_types_to_retrieve,
                                  top_k=top_k)
 
     def generate_for_node(self, roadmap: Roadmap, node: RoadmapNode,
                           extra_instruction: Optional[str] = None) -> dict:
-        rag_context = self.build_rag_context(node)
+        rag_context = self.build_rag_context(roadmap, node)
         item = self._node_to_item(node)
         payload = {
             "option": "generate_roadmap_item_lesson",
@@ -59,6 +66,11 @@ class RoadmapLessonService:
             payload["extra_user_instruction"] = extra_instruction
 
         lesson = generate_lesson(payload)
+        if (getattr(node, "coverage_version", 0) == 1
+                and lesson.get("grounding_status") == "not_enough_rag_context"):
+            raise APIError(
+                502, "LESSON_GENERATION_FAILED",
+                "مدل با وجود منابع کتابی معتبر نتوانست درس این مرحله را تولید کند.")
         # defense-in-depth grounding: strip any non-retrieved ids, pin item id
         lesson = sanitize_lesson_grounding(lesson, rag_context, node.node_key)
         # hard validations (raise -> router maps to 502)
@@ -67,10 +79,9 @@ class RoadmapLessonService:
         validate_no_fake_page_numbers(lesson, rag_context)
         LessonOutput.model_validate(lesson)   # strict schema
 
-        saved = self.repo.save_lesson(
+        saved, _snapshot = self.repo.save_lesson_with_snapshot(
             roadmap_id=roadmap.id, node_id=node.id, lesson=lesson,
+            rag_context=rag_context,
+            store_text=settings.ROADMAP_STORE_RAG_TEXT_SNAPSHOT,
             existing=self.repo.get_lesson(roadmap.id, node.id))
-        self.repo.save_snapshot(
-            roadmap_id=roadmap.id, node_id=node.id, lesson_id=saved.id,
-            rag_context=rag_context, store_text=settings.ROADMAP_STORE_RAG_TEXT_SNAPSHOT)
         return {"saved": saved, "lesson": lesson, "rag_context": rag_context}

@@ -289,6 +289,15 @@ class RoadmapRepository:
     def save_lesson(self, *, roadmap_id: str, node_id: str, lesson: dict,
                     existing: Optional[RoadmapItemLesson] = None) -> RoadmapItemLesson:
         target = existing or RoadmapItemLesson(roadmap_id=roadmap_id, roadmap_node_id=node_id)
+        self._populate_lesson(target, lesson)
+        if existing is None:
+            self.db.add(target)
+        self.db.commit()
+        self.db.refresh(target)
+        return target
+
+    @staticmethod
+    def _populate_lesson(target: RoadmapItemLesson, lesson: dict) -> None:
         target.title = lesson.get("title", "")
         target.student_level = lesson.get("student_level", "beginner")
         target.short_intro = lesson.get("short_intro", "")
@@ -305,11 +314,6 @@ class RoadmapRepository:
         target.rag_context_request = lesson.get("rag_context_request")
         target.suggested_retrieval_queries = lesson.get("suggested_retrieval_queries", [])
         target.raw_llm_output = lesson
-        if existing is None:
-            self.db.add(target)
-        self.db.commit()
-        self.db.refresh(target)
-        return target
 
     # ---- quizzes ------------------------------------------------------------
     def get_quiz(self, roadmap_id: str, node_id: str) -> Optional[RoadmapItemQuiz]:
@@ -336,24 +340,66 @@ class RoadmapRepository:
     # ---- rag context snapshot ----------------------------------------------
     def save_snapshot(self, *, roadmap_id: str, node_id: str, lesson_id: Optional[str],
                       rag_context: dict, store_text: bool) -> RoadmapRagContextSnapshot:
+        snap = self._new_snapshot(
+            roadmap_id=roadmap_id, node_id=node_id, lesson_id=lesson_id,
+            rag_context=rag_context, store_text=store_text)
+        self.db.add(snap)
+        self.db.commit()
+        self.db.refresh(snap)
+        return snap
+
+    @staticmethod
+    def _new_snapshot(*, roadmap_id: str, node_id: str, lesson_id: Optional[str],
+                      rag_context: dict, store_text: bool) -> RoadmapRagContextSnapshot:
         refs = []
         for c in rag_context.get("chunks", []):
             ref = {"chunk_id": c.get("chunk_id"), "page_start": c.get("page_start"),
                    "page_end": c.get("page_end"), "chapter": c.get("chapter"),
-                   "type": c.get("type"), "score": c.get("score")}
+                   "type": c.get("type"), "score": c.get("score"),
+                   "anchored": bool(c.get("anchored")),
+                   "score_provenance": c.get("score_provenance") or {}}
             if store_text:
                 ref["text"] = c.get("text")
             refs.append(ref)
-        snap = RoadmapRagContextSnapshot(
+        chunks = rag_context.get("chunks", [])
+        anchor_ids = list(rag_context.get("anchor_chunk_ids") or [
+            c.get("chunk_id") for c in chunks if c.get("anchored")])
+        return RoadmapRagContextSnapshot(
             lesson_id=lesson_id, roadmap_id=roadmap_id, roadmap_node_id=node_id,
             retrieval_status=rag_context.get("retrieval_status", "insufficient"),
             retrieval_method=rag_context.get("retrieval_method", ""),
             queries_used=rag_context.get("queries_used", []),
             filters_used=rag_context.get("filters_used", {}),
             chunk_refs=refs,
-            scores=[c.get("score") for c in rag_context.get("chunks", [])],
+            scores=[c.get("score") for c in chunks],
+            anchor_chunk_ids=anchor_ids,
+            appended_chunk_ids=[c.get("chunk_id") for c in chunks
+                                if c.get("chunk_id") not in set(anchor_ids)],
+            score_provenance=[c.get("score_provenance") or {} for c in chunks],
+            coverage_version=int(rag_context.get("coverage_version") or 0),
         )
-        self.db.add(snap)
-        self.db.commit()
-        self.db.refresh(snap)
-        return snap
+
+    def save_lesson_with_snapshot(
+        self, *, roadmap_id: str, node_id: str, lesson: dict,
+        rag_context: dict, store_text: bool,
+        existing: Optional[RoadmapItemLesson] = None,
+    ) -> tuple[RoadmapItemLesson, RoadmapRagContextSnapshot]:
+        """Save lesson and its exact retrieval provenance in one transaction."""
+        target = existing or RoadmapItemLesson(
+            roadmap_id=roadmap_id, roadmap_node_id=node_id)
+        self._populate_lesson(target, lesson)
+        try:
+            if existing is None:
+                self.db.add(target)
+            self.db.flush()
+            snapshot = self._new_snapshot(
+                roadmap_id=roadmap_id, node_id=node_id, lesson_id=target.id,
+                rag_context=rag_context, store_text=store_text)
+            self.db.add(snapshot)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        self.db.refresh(target)
+        self.db.refresh(snapshot)
+        return target, snapshot
