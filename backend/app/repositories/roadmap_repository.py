@@ -96,7 +96,7 @@ class RoadmapRepository:
                         "detail_status",
                         "pending" if structure.get("type") == "roadmap_structure" else "ready",
                     ),
-                    canonical_topic=groups[0].canonical_topic,
+                    canonical_topic=node.get("canonical_topic") or groups[0].canonical_topic,
                     evidence_group_ids=group_ids,
                     source_chunk_ids=chunk_ids,
                     source_scope=source_scope,

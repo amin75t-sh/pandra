@@ -47,6 +47,7 @@ class RoadmapNodeOut(BaseModel):
     content_types_to_retrieve: List[ContentType] = []
     rag_task: RagTask
     completion_check: str = ""
+    evidence_group_ids: List[str] = []
 
 class RoadmapPlannerOutput(BaseModel):
     type: Literal["learning_roadmap"]

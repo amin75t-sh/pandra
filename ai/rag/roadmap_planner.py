@@ -15,7 +15,7 @@ Usage:
   python3 roadmap_planner.py --role student "استوکیومتری رو یاد بگیرم"
 """
 import re, json, sys
-from ai.rag.clients import chat, RateLimitError
+from ai.rag.clients import chat, chat_stream, RateLimitError
 from ai.common.logging import get_logger, step
 import ai.ingest.pipeline as TB
 
@@ -151,12 +151,48 @@ class PlannerOutputError(RuntimeError):
         super().__init__(error_code)
 
 
-def _planner_payload(user_request, role, selected_book, selected_grade):
+def _compact_coverage_manifest(coverage_manifest):
+    if not coverage_manifest:
+        return None
+    anchors = {anchor["chunk_id"]: anchor for anchor in coverage_manifest.get("anchors", [])}
+    groups = []
+    for group in coverage_manifest.get("evidence_groups", []):
+        excerpts = []
+        for chunk_id in group.get("chunk_ids", [])[:3]:
+            text = str((anchors.get(chunk_id) or {}).get("text") or "")
+            if text:
+                excerpts.append({"chunk_id": chunk_id, "excerpt": text[:500]})
+        groups.append({
+            "id": group.get("id"),
+            "canonical_topic": group.get("canonical_topic"),
+            "book": group.get("book"),
+            "grade": group.get("grade"),
+            "chapter": group.get("chapter"),
+            "coverage_status": group.get("coverage_status"),
+            "excerpts": excerpts,
+        })
+    return {
+        "version": coverage_manifest.get("version", 1),
+        "subject": coverage_manifest.get("subject"),
+        "requested_topic": coverage_manifest.get("requested_topic"),
+        "evidence_groups": groups,
+    }
+
+
+def _planner_payload(user_request, role, selected_book, selected_grade,
+                     coverage_manifest=None):
     """Assemble the (multi-book) index + glossary into the JSON payload that
     every planner phase needs. Returns the payload dict (no prompt framing).
 
     Shared by the blocking, streaming, and structure planners so they all
     ground on identical book/glossary truth."""
+    compact_manifest = _compact_coverage_manifest(coverage_manifest)
+    if compact_manifest is not None:
+        return {
+            "user_request": user_request,
+            "role": role,
+            "coverage_manifest": compact_manifest,
+        }
     with step("plan.book_index", log):
         idx = book_index(selected_book=selected_book, selected_grade=selected_grade,
                          user_request=user_request)
@@ -175,11 +211,29 @@ def _planner_payload(user_request, role, selected_book, selected_grade):
     }
 
 
-def _build_planner_messages(user_request, role, selected_book, selected_grade):
+EVIDENCE_RULES = """
+
+حالت شواهد قطعی فعال است:
+- فقط از evidence_groups موجود در coverage_manifest گره بساز.
+- هر گره باید evidence_group_ids غیرخالی و فقط شامل IDهای همان manifest داشته باشد.
+- filters، کتاب، پایه یا فصل تازه اختراع نکن؛ scope نهایی را سرور از شواهد می‌سازد.
+- برای رسیدن به تعداد ثابت، پیش‌نیاز، تمرین، مرور یا واکنش جدید اضافه نکن.
+- اگر پوشش کتاب کم است، نقشهٔ کوتاه خروجی درست است.
+"""
+
+
+def _build_planner_messages(user_request, role, selected_book, selected_grade,
+                            coverage_manifest=None):
     """Full (single-phase) planner messages: SYS prompt + SCHEMA_HINT + payload."""
-    payload = _planner_payload(user_request, role, selected_book, selected_grade)
-    user = SCHEMA_HINT + "\n\nورودی:\n" + json.dumps(payload, ensure_ascii=False)
-    return [{"role": "system", "content": SYS}, {"role": "user", "content": user}]
+    payload = _planner_payload(user_request, role, selected_book, selected_grade,
+                               coverage_manifest=coverage_manifest)
+    hint = SCHEMA_HINT
+    system = SYS
+    if coverage_manifest is not None:
+        hint += '\nدر هر nodes[] فیلد "evidence_group_ids":["evg_..."] الزامی است.'
+        system += EVIDENCE_RULES
+    user = hint + "\n\nورودی:\n" + json.dumps(payload, ensure_ascii=False)
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
 def _finalize_node(node, order):
@@ -260,10 +314,12 @@ def _scan_completed_nodes(buffer, already_emitted):
 
 
 def plan_roadmap(user_request: str, role="student",
-                 selected_book=None, selected_grade=None) -> dict:
+                 selected_book=None, selected_grade=None,
+                 coverage_manifest=None) -> dict:
     data = None
     with step("plan_roadmap", log, role=role, request=user_request[:80]):
-        msgs = _build_planner_messages(user_request, role, selected_book, selected_grade)
+        msgs = _build_planner_messages(user_request, role, selected_book, selected_grade,
+                                       coverage_manifest=coverage_manifest)
 
         # section 3: the LLM roadmap generation (one retry, only on transient
         # failures — a parse failure means the output was bad and regenerating
@@ -365,12 +421,20 @@ STRUCT_SCHEMA_HINT = """خروجی دقیقاً این ساختار را داش�
 "filters":{"subject":"...","book":"...","grade":"...","chapter":"...","lesson":"...","topic":"..."}}],
 "next_action_label":"..."}"""
 
+EVIDENCE_STRUCT_SCHEMA_HINT = """خروجی دقیقاً این ساختار را داشته باشد:
+{"type":"roadmap_structure","user_request":"...","detected_subject":"...",
+"detected_scope":{"chapter":null,"lesson":null,"topic":"..."},
+"roadmap_title":"...","roadmap_summary":"...","level":"beginner|intermediate|exam_review",
+"nodes":[{"order":1,"header":"...","estimated_difficulty":"easy|medium|hard",
+"evidence_group_ids":["evg_..."]}],"next_action_label":"..."}"""
+
 STRUCT_MAX_TOKENS = int(_os.environ.get("ROADMAP_STRUCTURE_MAX_TOKENS", "1500"))
 STRUCT_TIMEOUT_S  = int(_os.environ.get("ROADMAP_STRUCTURE_TIMEOUT_S", "60"))
 
 
 def plan_roadmap_structure(user_request, role="student",
-                           selected_book=None, selected_grade=None) -> dict:
+                           selected_book=None, selected_grade=None,
+                           coverage_manifest=None) -> dict:
     """Phase 1: emit the roadmap skeleton fast (headers + filters, no detail).
 
     Returns the same top-level shape as plan_roadmap, but each node carries
@@ -378,9 +442,15 @@ def plan_roadmap_structure(user_request, role="student",
     detail_status="pending" so the caller/UI knows detail must be hydrated."""
     data = None
     with step("plan_roadmap_structure", log, role=role, request=user_request[:80]):
-        payload = _planner_payload(user_request, role, selected_book, selected_grade)
-        user = STRUCT_SCHEMA_HINT + "\n\nورودی:\n" + json.dumps(payload, ensure_ascii=False)
-        msgs = [{"role": "system", "content": STRUCT_SYS},
+        payload = _planner_payload(user_request, role, selected_book, selected_grade,
+                                   coverage_manifest=coverage_manifest)
+        hint = STRUCT_SCHEMA_HINT
+        system = STRUCT_SYS
+        if coverage_manifest is not None:
+            hint = EVIDENCE_STRUCT_SCHEMA_HINT
+            system += EVIDENCE_RULES
+        user = hint + "\n\nورودی:\n" + json.dumps(payload, ensure_ascii=False)
+        msgs = [{"role": "system", "content": system},
                 {"role": "user", "content": user}]
         with step("plan.structure.llm", log, max_tokens=STRUCT_MAX_TOKENS):
             try:
@@ -509,7 +579,8 @@ def plan_node_detail(node, user_request="") -> dict:
 
 
 def plan_roadmap_stream(user_request: str, role="student",
-                        selected_book=None, selected_grade=None):
+                        selected_book=None, selected_grade=None,
+                        coverage_manifest=None):
     """Stream a roadmap: yield a 'header' event, then one 'node' event per
     completed roadmap node as the model produces them.
 
@@ -528,7 +599,8 @@ def plan_roadmap_stream(user_request: str, role="student",
     error event. Retry of a partially-streamed response would confuse the UI.
     """
     with step("plan_roadmap_stream", log, role=role, request=user_request[:80]):
-        msgs = _build_planner_messages(user_request, role, selected_book, selected_grade)
+        msgs = _build_planner_messages(user_request, role, selected_book, selected_grade,
+                                       coverage_manifest=coverage_manifest)
         buffer = ""
         emitted = 0
         header_sent = False

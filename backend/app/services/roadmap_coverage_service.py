@@ -194,9 +194,10 @@ class RoadmapCoverageService:
 
             first = rows[0][0]
             group_id = "evg_" + _stable_hash([*key, sorted(group_chunk_ids)])[:20]
+            canonical_topic = str(first.get("section_title") or "").strip() or requested_topic
             evidence_groups.append(EvidenceGroup(
                 id=group_id,
-                canonical_topic=requested_topic,
+                canonical_topic=canonical_topic,
                 book_id=key[0],
                 book=str(first.get("book") or ""),
                 grade=str(first.get("grade")) if first.get("grade") is not None else None,
