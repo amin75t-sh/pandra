@@ -59,6 +59,11 @@ RERANK_DISABLED = os.environ.get("RERANK_DISABLED", "").strip().lower() in {"1",
 CHAT_REASONING_EFFORT = os.environ.get("CHAT_REASONING_EFFORT")
 EMBED_DIM = 1024
 
+
+def reranker_available() -> bool:
+    """Return whether the reranker is enabled in this process."""
+    return not RERANK_DISABLED
+
 # Transient upstream failures (self-hosted embed/rerank/chat services 500/502/503
 # under load) are retried with backoff. 429 stays distinct (RateLimitError) and
 # 4xx client errors are NOT retried — they won't fix themselves.

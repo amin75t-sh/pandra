@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     ROADMAP_RAG_TEACH_K: int = 12         # chapter-pinned teaching set: feed a fuller chapter slice
     ROADMAP_RAG_SCORE_THRESHOLD: float = 0.30  # keep every chunk at/above this rerank score
     ROADMAP_STORE_RAG_TEXT_SNAPSHOT: bool = False
-    ROADMAP_ENABLE_RERANKER: bool = True
+    ROADMAP_ENABLE_RERANKER: bool = False
     ROADMAP_ENABLE_BM25: bool = False
 
     # ---- Level & XP system (spec §16: these must be configurable, not baked into

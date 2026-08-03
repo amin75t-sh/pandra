@@ -54,6 +54,20 @@ class ChromaStore:
     def count(self) -> int:
         return self.col.count()
 
+    def get_payloads(self, ids: Optional[List[str]] = None,
+                     where: Optional[Dict] = None) -> List[Dict]:
+        """Return stored chunks in the same payload shape exposed by query()."""
+        res = self.col.get(ids=ids, where=where,
+                           include=["documents", "metadatas"])
+        out = []
+        for cid, doc, meta in zip(res.get("ids", []), res.get("documents", []),
+                                  res.get("metadatas", [])):
+            payload = dict(meta or {})
+            payload["id"] = cid
+            payload["normalized_text"] = doc or ""
+            out.append(payload)
+        return out
+
     def existing_ids(self, ids: List[str]) -> set:
         """Return the subset of `ids` already present in the collection."""
         found = set()

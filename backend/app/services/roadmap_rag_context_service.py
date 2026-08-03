@@ -5,11 +5,11 @@ RAG Context Layer: run retrieval for a roadmap node and return a normalized
 rag_context package. The LLM never retrieves; this service does, then the result
 is handed to the stateless lesson generator.
 
-Uses the project's existing retrieval stack: BGE-M3 embeddings (vector store) +
-bge-reranker. BM25 is optional and disabled by default (no index in this project).
+Uses the project's existing BGE-M3 vector store. The reranker and BM25 are
+optional; roadmap retrieval keeps the real dense score when they are disabled.
 """
 from typing import Dict, Any, List, Optional
-from ai.rag.clients import embed_texts, rerank
+from ai.rag.clients import embed_texts, rerank, reranker_available
 from ai.index.vector_store import get_store, COLLECTION
 from ai.config import get_collection_for_subject
 from ai.config.books import get_book_meta
@@ -120,8 +120,9 @@ class RoadmapRagContextService:
         # broadening target keeps the subject (so we never bleed into other subjects)
         subject_where = self._build_where(subject=subject)
 
+        use_reranker = settings.ROADMAP_ENABLE_RERANKER and reranker_available()
         method = "vector(bge-m3)"
-        if settings.ROADMAP_ENABLE_RERANKER:
+        if use_reranker:
             method += "+rerank(bge-reranker)"
         if settings.ROADMAP_ENABLE_BM25:
             method += "+bm25"
@@ -138,7 +139,7 @@ class RoadmapRagContextService:
             cands = list(pool.values())
             if not cands:
                 return []
-            if settings.ROADMAP_ENABLE_RERANKER:
+            if use_reranker:
                 docs = [c["payload"]["normalized_text"] for c in cands]
                 scored = [(cands[r["index"]], float(r["score"])) for r in rerank(rerank_q, docs)]
             else:

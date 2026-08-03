@@ -156,8 +156,14 @@ def _make_chunk(cid, book, grade, chapter, text, subject="شیمی"):
             "chapter": chapter, "lesson": "", "section_title": text[:10],
             "page_start": 1, "page_end": 1, "type": "concept", "text": text}
 
+
+def _enable_test_reranker(monkeypatch):
+    monkeypatch.setattr(rag_mod.settings, "ROADMAP_ENABLE_RERANKER", True)
+    monkeypatch.setattr(rag_mod, "reranker_available", lambda: True)
+
 @pytest.fixture
 def fake_embed_rerank(monkeypatch):
+    _enable_test_reranker(monkeypatch)
     monkeypatch.setattr(rag_mod, "embed_texts", lambda texts, batch=32: [[0.0]] * len(texts))
     # default: high score so no broadening; score irrelevant of content
     def rk(query, docs):
@@ -201,6 +207,7 @@ def test_concept_wide_mode_searches_across_books(fake_embed_rerank):
         assert c["book"] and c["grade"]
 
 def test_strict_weak_broadens_to_subject(monkeypatch):
+    _enable_test_reranker(monkeypatch)
     monkeypatch.setattr(rag_mod, "embed_texts", lambda texts, batch=32: [[0.0]] * len(texts))
     # book ۳ weak (<0.5), book ۱ strong -> broadening should flip to concept_wide
     def rk(query, docs):
@@ -229,6 +236,7 @@ def test_pinned_chapter_trusted_despite_low_scores(monkeypatch):
     chunks, but the vague query 'مفهوم هندسه' scored them ~0.15 (< 0.30), so the
     node came back insufficient and refused to teach a chapter that is in the book.
     """
+    _enable_test_reranker(monkeypatch)
     monkeypatch.setattr(rag_mod, "embed_texts", lambda texts, batch=32: [[0.0]] * len(texts))
     # every doc reranks low (below the 0.30 threshold): vague query vs specific content
     monkeypatch.setattr(rag_mod, "rerank",
@@ -261,6 +269,7 @@ def test_strict_tangential_passing_broadens_when_subject_clearly_better(monkeypa
     Regression for جرم مولی/جرم اتمی: a grade-11 شیمی۲ roadmap pinned شیمی۲, whose
     mole-adjacent chunks scored >= 0.5, so the grade-10 شیمی۱ content was never found.
     """
+    _enable_test_reranker(monkeypatch)
     monkeypatch.setattr(rag_mod, "embed_texts", lambda texts, batch=32: [[0.0]] * len(texts))
     def rk(query, docs):
         # grade-10 REAL content reranks highest; grade-11 tangential chunks still
