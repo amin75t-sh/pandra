@@ -12,6 +12,7 @@ import {
   mapListItemToCard,
   mapNodeToStep,
   lessonGroundingNotice,
+  roadmapRebuildAction,
   LEVEL_LABEL,
 } from '../src/shared/api/roadmapMappers.ts'
 import {
@@ -126,6 +127,27 @@ check('fully grounded -> no notice', () => {
     grounding_status: 'fully_grounded',
   })
   assert.equal(notice, null)
+})
+
+check('legacy roadmap requests an explicit rebuild', () => {
+  assert.deepEqual(
+    roadmapRebuildAction({ needs_rebuild: true, replacement_roadmap_id: null }),
+    { kind: 'rebuild' },
+  )
+})
+
+check('completed replacement redirects before another rebuild', () => {
+  assert.deepEqual(
+    roadmapRebuildAction({ needs_rebuild: true, replacement_roadmap_id: 'new-id' }),
+    { kind: 'redirect', roadmapId: 'new-id' },
+  )
+})
+
+check('evidence roadmap needs no migration action', () => {
+  assert.deepEqual(
+    roadmapRebuildAction({ needs_rebuild: false, replacement_roadmap_id: null }),
+    { kind: 'none' },
+  )
 })
 
 // ---- adaptive learning: catalog -> wizard options ---------------------------

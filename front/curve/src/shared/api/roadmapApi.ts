@@ -46,6 +46,8 @@ export interface RoadmapListItem {
   selected_book: string | null
   selected_grade: string | null
   created_at: string
+  needs_rebuild?: boolean
+  replacement_roadmap_id?: string | null
 }
 
 export interface RoadmapNode {
@@ -61,6 +63,13 @@ export interface RoadmapNode {
   rag_task: RagTask | null
   completion_check: string
   detail_status: string // "ready" | "pending"
+  canonical_topic?: string
+  evidence_group_ids?: string[]
+  source_chunk_ids?: string[]
+  source_scope?: Record<string, unknown>
+  coverage_score?: number
+  coverage_status?: string | null
+  coverage_version?: number
 }
 
 export interface Roadmap {
@@ -76,6 +85,8 @@ export interface Roadmap {
   level: string
   nodes: RoadmapNode[]
   next_action_label: string | null
+  needs_rebuild: boolean
+  replacement_roadmap_id: string | null
 }
 
 export interface RoadmapStructureNode {
@@ -86,6 +97,13 @@ export interface RoadmapStructureNode {
   estimated_difficulty: 'easy' | 'medium' | 'hard'
   filters: RagFilters
   detail_status: string
+  canonical_topic?: string
+  evidence_group_ids?: string[]
+  source_chunk_ids?: string[]
+  source_scope?: Record<string, unknown>
+  coverage_score?: number
+  coverage_status?: string | null
+  coverage_version?: number
 }
 
 export interface RoadmapStructure {
@@ -101,6 +119,14 @@ export interface RoadmapStructure {
   level: string
   nodes: RoadmapStructureNode[]
   next_action_label: string | null
+  needs_rebuild: boolean
+  replacement_roadmap_id: string | null
+}
+
+export interface RoadmapRebuildResponse {
+  legacy_roadmap_id: string
+  replacement_roadmap_id: string
+  status: 'completed'
 }
 
 // ---- lesson -----------------------------------------------------------------
@@ -173,6 +199,13 @@ export const listRoadmaps = () =>
 /** GET /api/roadmaps/{id} — full roadmap with nodes. */
 export const getRoadmap = (roadmapId: string) =>
   apiFetch<Roadmap>(`/api/roadmaps/${roadmapId}`, { headers: authHeader() })
+
+/** POST /api/roadmaps/{id}/rebuild — create/read an evidence-backed replacement. */
+export const rebuildRoadmap = (roadmapId: string) =>
+  apiFetch<RoadmapRebuildResponse>(`/api/roadmaps/${roadmapId}/rebuild`, {
+    method: 'POST',
+    headers: authHeader(),
+  })
 
 /** POST /api/roadmaps/generate/structure — fast structure-first creation. */
 export const generateRoadmapStructure = (body: GenerateRoadmapRequest) =>

@@ -3,6 +3,7 @@
 """Storage layer for roadmaps, nodes, lessons, and RAG context snapshots."""
 from typing import Optional, List
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.models.roadmaps import (
     Roadmap, RoadmapNode, RoadmapItemLesson, RoadmapItemQuiz,
@@ -231,6 +232,39 @@ class RoadmapRepository:
         stmt = select(RoadmapReplacement).where(
             RoadmapReplacement.legacy_roadmap_id == legacy_roadmap_id)
         return self.db.scalars(stmt).first()
+
+    def claim_rebuild(self, legacy_roadmap_id: str) -> tuple[RoadmapReplacement, bool]:
+        replacement = self.get_replacement(legacy_roadmap_id)
+        if replacement is not None:
+            if replacement.status in {"pending", "completed"}:
+                return replacement, False
+            replacement.status = "pending"
+            replacement.error_code = None
+            self.db.commit()
+            self.db.refresh(replacement)
+            return replacement, True
+        replacement = RoadmapReplacement(
+            legacy_roadmap_id=legacy_roadmap_id, status="pending")
+        try:
+            self.db.add(replacement)
+            self.db.commit()
+            self.db.refresh(replacement)
+            return replacement, True
+        except IntegrityError:
+            self.db.rollback()
+            raced = self.get_replacement(legacy_roadmap_id)
+            if raced is None:
+                raise
+            return raced, False
+
+    def mark_rebuild_failed(self, legacy_roadmap_id: str, error_code: str) -> None:
+        replacement = self.get_replacement(legacy_roadmap_id)
+        if replacement is None:
+            return
+        replacement.status = "failed"
+        replacement.error_code = error_code
+        replacement.replacement_roadmap_id = None
+        self.db.commit()
 
     def roadmap_needs_rebuild(self, roadmap: Roadmap) -> bool:
         if not roadmap.nodes:

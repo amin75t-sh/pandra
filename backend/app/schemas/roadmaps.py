@@ -230,6 +230,12 @@ class RoadmapListItem(BaseModel):
     needs_rebuild: bool = False
     replacement_roadmap_id: Optional[str] = None
 
+
+class RoadmapRebuildResponse(BaseModel):
+    legacy_roadmap_id: str
+    replacement_roadmap_id: str
+    status: Literal["completed"] = "completed"
+
 class LessonResponse(LessonOutput):
     lesson_id: str
 

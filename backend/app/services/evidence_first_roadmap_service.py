@@ -138,7 +138,8 @@ class EvidenceFirstRoadmapService:
         validated["detected_scope"] = scope
         return validated
 
-    def create(self, request, mode: Literal["structure", "full"] = "structure"):
+    def create(self, request, mode: Literal["structure", "full"] = "structure",
+               replacement=None):
         manifest = self._discover(request)
         planner = self.structure_planner if mode == "structure" else self.full_planner
         planned = planner(
@@ -152,7 +153,8 @@ class EvidenceFirstRoadmapService:
             raise ValueError(f"planner_failed: {planned['error']}")
         validated = self.validate_structure(planned, manifest)
         return self.repository.create_evidence_roadmap(
-            req=request, structure=validated, manifest=manifest)
+            req=request, structure=validated, manifest=manifest,
+            replacement=replacement)
 
     def create_stream(self, request):
         """Hold raw node events until the final output is validated and saved."""

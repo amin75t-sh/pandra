@@ -14,6 +14,21 @@ export const LEVEL_LABEL: Record<string, string> = {
   exam_review: 'مرور امتحان',
 }
 
+export type RoadmapRebuildAction =
+  | { kind: 'redirect'; roadmapId: string }
+  | { kind: 'rebuild' }
+  | { kind: 'none' }
+
+export function roadmapRebuildAction(
+  roadmap: Pick<RoadmapListItem, 'needs_rebuild' | 'replacement_roadmap_id'>,
+): RoadmapRebuildAction {
+  if (roadmap.replacement_roadmap_id) {
+    return { kind: 'redirect', roadmapId: roadmap.replacement_roadmap_id }
+  }
+  if (roadmap.needs_rebuild) return { kind: 'rebuild' }
+  return { kind: 'none' }
+}
+
 /** A backend list item -> the library card shape. The backend has no progress
  * model yet, so progress is 0 and the state is always 'active' (all roadmaps are
  * AI-generated from a request, hence `fromChat`). */

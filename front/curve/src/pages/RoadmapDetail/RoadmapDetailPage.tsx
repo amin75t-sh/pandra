@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate, useParams } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
@@ -11,9 +11,9 @@ import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { SectionTitle } from '../../shared/components/SectionTitle'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { toFa } from '../../utils/faDigits'
-import { getRoadmap } from '../../shared/api/roadmapApi'
+import { getRoadmap, rebuildRoadmap } from '../../shared/api/roadmapApi'
 import type { Roadmap } from '../../shared/api/roadmapApi'
-import { mapNodeToStep, LEVEL_LABEL } from '../../shared/api/roadmapMappers'
+import { mapNodeToStep, roadmapRebuildAction, LEVEL_LABEL } from '../../shared/api/roadmapMappers'
 import { errorMessage } from '../../shared/api/client'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { subjectIcon } from '../../shared/subjectIcon'
@@ -26,6 +26,7 @@ export function RoadmapDetailPage() {
   const { id } = useParams()
   const [rm, setRm] = useState<Roadmap | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const rebuildStartedFor = useRef<string | null>(null)
 
   useDocumentTitle(rm ? rm.roadmap_title || rm.user_request : null)
 
@@ -34,11 +35,25 @@ export function RoadmapDetailPage() {
     setError(null)
     setRm(null)
     try {
-      setRm(await getRoadmap(id))
+      const loaded = await getRoadmap(id)
+      const action = roadmapRebuildAction(loaded)
+      if (action.kind === 'redirect') {
+        nav(`/app/roadmap/${action.roadmapId}`, { replace: true })
+        return
+      }
+      if (action.kind === 'rebuild') {
+        if (rebuildStartedFor.current === id) return
+        rebuildStartedFor.current = id
+        const replacement = await rebuildRoadmap(id)
+        nav(`/app/roadmap/${replacement.replacement_roadmap_id}`, { replace: true })
+        return
+      }
+      setRm(loaded)
     } catch (e: unknown) {
+      rebuildStartedFor.current = null
       setError(errorMessage(e, 'بارگذاری نقشه ناموفق بود.'))
     }
-  }, [id])
+  }, [id, nav])
 
   useEffect(() => {
     void load()

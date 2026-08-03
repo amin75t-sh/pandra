@@ -28,7 +28,7 @@ from backend.app.schemas.roadmaps import (
     GenerateRoadmapRequest, GenerateLessonRequest, RagContextPreviewRequest,
     RoadmapResponse, RoadmapNodeResponse, RoadmapListItem, LessonResponse,
     RagContextResponse, DetectedScope, RoadmapStructureResponse,
-    RoadmapStructureNodeOut, QuizOutput)
+    RoadmapStructureNodeOut, RoadmapRebuildResponse, QuizOutput)
 
 from ai.rag.roadmap_planner import (
     book_index as planner_book_index, plan_roadmap_stream,
@@ -375,6 +375,65 @@ def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get
     saved = repo.hydrate_node_detail(node, detail)
     log.info("node_detail_hydrated roadmap=%s node=%s", roadmap_id, node_id)
     return _node_resp(saved)
+
+
+# ---- 1e. rebuild a legacy roadmap as a new evidence-backed version ---------
+@router.post("/{roadmap_id}/rebuild", response_model=RoadmapRebuildResponse)
+def rebuild_roadmap(roadmap_id: str, db: Session = Depends(get_db),
+                    user=Depends(get_current_user)):
+    repo = RoadmapRepository(db)
+    legacy = repo.get_owned_roadmap(roadmap_id, user.id)
+    if legacy is None:
+        raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
+    if not repo.roadmap_needs_rebuild(legacy):
+        return RoadmapRebuildResponse(
+            legacy_roadmap_id=legacy.id,
+            replacement_roadmap_id=legacy.id,
+        )
+
+    existing = repo.get_replacement(legacy.id)
+    if existing is not None and existing.status == "completed" and existing.replacement_roadmap_id:
+        return RoadmapRebuildResponse(
+            legacy_roadmap_id=legacy.id,
+            replacement_roadmap_id=existing.replacement_roadmap_id,
+        )
+    if existing is not None and existing.status == "pending":
+        raise APIError(
+            409, "ROADMAP_REBUILD_IN_PROGRESS",
+            "بازسازی این نقشهٔ راه هم‌اکنون در حال انجام است.")
+
+    replacement, acquired = repo.claim_rebuild(legacy.id)
+    if replacement.status == "completed" and replacement.replacement_roadmap_id:
+        return RoadmapRebuildResponse(
+            legacy_roadmap_id=legacy.id,
+            replacement_roadmap_id=replacement.replacement_roadmap_id,
+        )
+    if not acquired or replacement.status != "pending":
+        raise APIError(409, "ROADMAP_REBUILD_IN_PROGRESS",
+                       "بازسازی این نقشهٔ راه قابل شروع نیست.")
+
+    request = GenerateRoadmapRequest(
+        user_request=legacy.user_request,
+        role=legacy.role,
+        selected_book=legacy.selected_book,
+        selected_grade=legacy.selected_grade,
+        session_id=legacy.session_id,
+        metadata={"subject": legacy.detected_subject} if legacy.detected_subject else {},
+    )
+    request.user_id = user.id
+    try:
+        rebuilt = _evidence_service(db).create(
+            request, mode="structure", replacement=replacement)
+    except APIError as exc:
+        repo.mark_rebuild_failed(legacy.id, exc.code)
+        raise
+    except Exception as exc:
+        repo.mark_rebuild_failed(legacy.id, type(exc).__name__)
+        raise llm_error(f"roadmap rebuild failed: {exc}")
+    return RoadmapRebuildResponse(
+        legacy_roadmap_id=legacy.id,
+        replacement_roadmap_id=rebuilt.id,
+    )
 
 # ---- 2. get roadmap ---------------------------------------------------------
 @router.get("/{roadmap_id}", response_model=RoadmapResponse)
