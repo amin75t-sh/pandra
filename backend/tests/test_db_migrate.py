@@ -58,3 +58,32 @@ def test_sync_is_idempotent_and_skips_absent_tables():
     after = {c["name"] for c in inspect(eng).get_columns("tutor_messages")}
     assert before == after
     assert "roadmap_nodes" not in inspect(eng).get_table_names()
+
+
+def test_existing_roadmap_database_gains_evidence_columns_and_tables():
+    eng = _mem_engine()
+    with eng.begin() as c:
+        c.execute(text(
+            "CREATE TABLE roadmaps (id VARCHAR PRIMARY KEY, user_request TEXT)"))
+        c.execute(text(
+            "CREATE TABLE roadmap_nodes ("
+            " id VARCHAR PRIMARY KEY, roadmap_id VARCHAR, node_key VARCHAR,"
+            " \"order\" INTEGER, header TEXT)"))
+
+    # create_all creates the new evidence tables but leaves the old node table
+    # untouched; the additive sync must then supply its missing columns.
+    backend.app.models.roadmaps.Base.metadata.create_all(eng)
+    _sync_missing_columns(eng)
+
+    tables = set(inspect(eng).get_table_names())
+    assert {"roadmap_coverage_snapshots", "roadmap_replacements"} <= tables
+    node_columns = {c["name"] for c in inspect(eng).get_columns("roadmap_nodes")}
+    assert {
+        "canonical_topic",
+        "evidence_group_ids",
+        "source_chunk_ids",
+        "source_scope",
+        "coverage_score",
+        "coverage_status",
+        "coverage_version",
+    } <= node_columns

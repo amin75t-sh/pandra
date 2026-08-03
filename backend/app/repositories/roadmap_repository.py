@@ -6,13 +6,117 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from backend.app.models.roadmaps import (
     Roadmap, RoadmapNode, RoadmapItemLesson, RoadmapItemQuiz,
-    RoadmapRagContextSnapshot)
+    RoadmapRagContextSnapshot, RoadmapCoverageSnapshot, RoadmapReplacement)
+from backend.app.schemas.roadmap_coverage import CoverageManifest
 
 class RoadmapRepository:
     def __init__(self, db: Session):
         self.db = db
 
     # ---- roadmap + nodes ----------------------------------------------------
+    def create_evidence_roadmap(self, *, req, structure: dict,
+                                manifest: CoverageManifest,
+                                replacement: Optional[RoadmapReplacement] = None) -> Roadmap:
+        """Persist one validated roadmap and its immutable evidence in one commit."""
+        groups_by_id = {group.id: group for group in manifest.evidence_groups}
+        anchors_by_id = {anchor.chunk_id: anchor for anchor in manifest.anchors}
+        resolved_nodes = []
+        for node in structure.get("nodes", []):
+            group_ids = list(dict.fromkeys(node.get("evidence_group_ids") or []))
+            unknown = [group_id for group_id in group_ids if group_id not in groups_by_id]
+            if unknown:
+                raise ValueError(f"unknown evidence group: {unknown[0]}")
+            if not group_ids:
+                raise ValueError("roadmap node has no evidence group")
+            groups = [groups_by_id[group_id] for group_id in group_ids]
+            chunk_ids = []
+            for group in groups:
+                for chunk_id in group.chunk_ids:
+                    if chunk_id not in anchors_by_id:
+                        raise ValueError(f"evidence group references unknown chunk: {chunk_id}")
+                    if chunk_id not in chunk_ids:
+                        chunk_ids.append(chunk_id)
+            anchors = [anchors_by_id[chunk_id] for chunk_id in chunk_ids]
+            scope = {
+                "subject": manifest.subject,
+                "book_ids": sorted({anchor.book_id for anchor in anchors}),
+                "books": sorted({anchor.book for anchor in anchors}),
+                "grades": sorted({anchor.grade for anchor in anchors if anchor.grade}),
+                "chapters": sorted({anchor.chapter for anchor in anchors if anchor.chapter}),
+            }
+            resolved_nodes.append((node, group_ids, groups, chunk_ids, scope))
+
+        scope = structure.get("detected_scope") or {}
+        roadmap = Roadmap(
+            user_id=getattr(req, "user_id", None),
+            session_id=getattr(req, "session_id", None),
+            user_request=req.user_request,
+            role=getattr(req, "role", "student"),
+            selected_book=getattr(req, "selected_book", None),
+            selected_grade=getattr(req, "selected_grade", None),
+            detected_subject=structure.get("detected_subject") or manifest.subject,
+            detected_book=structure.get("detected_book"),
+            detected_grade=structure.get("detected_grade"),
+            detected_chapter=scope.get("chapter"),
+            detected_lesson=scope.get("lesson"),
+            detected_topic=scope.get("topic") or manifest.requested_topic,
+            roadmap_title=structure.get("roadmap_title", ""),
+            roadmap_summary=structure.get("roadmap_summary", ""),
+            level=structure.get("level", "beginner"),
+            next_action_label=structure.get("next_action_label"),
+            raw_llm_output=structure,
+        )
+        try:
+            self.db.add(roadmap)
+            self.db.flush()
+            self.db.add(RoadmapCoverageSnapshot(
+                roadmap_id=roadmap.id,
+                subject=manifest.subject,
+                requested_topic=manifest.requested_topic,
+                manifest_json=manifest.model_dump(mode="json"),
+                retrieval_method=manifest.retrieval_method,
+                coverage_version=manifest.version,
+            ))
+            for node, group_ids, groups, chunk_ids, source_scope in resolved_nodes:
+                filters = {"subject": manifest.subject}
+                rag_task = node.get("rag_task") or {"filters": filters}
+                self.db.add(RoadmapNode(
+                    roadmap_id=roadmap.id,
+                    node_key=str(node.get("id") or f"node_{node.get('order')}"),
+                    order=int(node.get("order", 0)),
+                    header=node.get("header", ""),
+                    description=node.get("description", ""),
+                    learning_goal=node.get("learning_goal", ""),
+                    prerequisites=node.get("prerequisites", []),
+                    estimated_difficulty=node.get("estimated_difficulty", "medium"),
+                    content_types_to_retrieve=node.get("content_types_to_retrieve", []),
+                    rag_task=rag_task,
+                    completion_check=node.get("completion_check", ""),
+                    detail_status=node.get(
+                        "detail_status",
+                        "pending" if structure.get("type") == "roadmap_structure" else "ready",
+                    ),
+                    canonical_topic=groups[0].canonical_topic,
+                    evidence_group_ids=group_ids,
+                    source_chunk_ids=chunk_ids,
+                    source_scope=source_scope,
+                    coverage_score=min(group.coverage_score for group in groups),
+                    coverage_status=(
+                        "partial" if any(group.coverage_status == "partial" for group in groups)
+                        else "supported"
+                    ),
+                    coverage_version=manifest.version,
+                ))
+            if replacement is not None:
+                replacement.replacement_roadmap_id = roadmap.id
+                replacement.status = "completed"
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        self.db.refresh(roadmap)
+        return roadmap
+
     def create_roadmap(self, *, req, planner: dict) -> Roadmap:
         scope = planner.get("detected_scope") or {}
         rm = Roadmap(
@@ -117,6 +221,24 @@ class RoadmapRepository:
 
     def get_roadmap(self, roadmap_id: str) -> Optional[Roadmap]:
         return self.db.get(Roadmap, roadmap_id)
+
+    def get_coverage_snapshot(self, roadmap_id: str) -> Optional[RoadmapCoverageSnapshot]:
+        stmt = select(RoadmapCoverageSnapshot).where(
+            RoadmapCoverageSnapshot.roadmap_id == roadmap_id)
+        return self.db.scalars(stmt).first()
+
+    def get_replacement(self, legacy_roadmap_id: str) -> Optional[RoadmapReplacement]:
+        stmt = select(RoadmapReplacement).where(
+            RoadmapReplacement.legacy_roadmap_id == legacy_roadmap_id)
+        return self.db.scalars(stmt).first()
+
+    def roadmap_needs_rebuild(self, roadmap: Roadmap) -> bool:
+        if not roadmap.nodes:
+            return False
+        return self.get_coverage_snapshot(roadmap.id) is None or any(
+            node.coverage_version != 1 or not node.source_chunk_ids
+            for node in roadmap.nodes
+        )
 
     def get_owned_roadmap(self, roadmap_id: str, user_id: str) -> Optional[Roadmap]:
         stmt = select(Roadmap).where(Roadmap.id == roadmap_id, Roadmap.user_id == user_id)

@@ -155,6 +155,13 @@ class RoadmapNodeResponse(BaseModel):
     rag_task: Optional[RagTask] = None     # None for detail_status='pending' nodes
     completion_check: str = ""
     detail_status: str = "ready"           # two-phase: "ready" or "pending"
+    canonical_topic: str = ""
+    evidence_group_ids: List[str] = []
+    source_chunk_ids: List[str] = []
+    source_scope: Dict[str, Any] = {}
+    coverage_score: float = 0.0
+    coverage_status: Optional[str] = None
+    coverage_version: int = 0
 
 # Structure-phase node (Phase 3 two-phase planner): lean, detail_status=pending.
 # The detail fields (description/learning_goal/rag_task/completion_check) are
@@ -167,6 +174,13 @@ class RoadmapStructureNodeOut(BaseModel):
     estimated_difficulty: Difficulty = "medium"
     filters: RagFilters = RagFilters()
     detail_status: str = "pending"
+    canonical_topic: str = ""
+    evidence_group_ids: List[str] = []
+    source_chunk_ids: List[str] = []
+    source_scope: Dict[str, Any] = {}
+    coverage_score: float = 0.0
+    coverage_status: Optional[str] = None
+    coverage_version: int = 0
 
 
 class RoadmapStructureResponse(BaseModel):
@@ -185,6 +199,8 @@ class RoadmapStructureResponse(BaseModel):
     level: str
     nodes: List[RoadmapStructureNodeOut]
     next_action_label: Optional[str] = None
+    needs_rebuild: bool = False
+    replacement_roadmap_id: Optional[str] = None
 
 class RoadmapResponse(BaseModel):
     roadmap_id: str
@@ -199,6 +215,8 @@ class RoadmapResponse(BaseModel):
     level: str
     nodes: List[RoadmapNodeResponse]
     next_action_label: Optional[str] = None
+    needs_rebuild: bool = False
+    replacement_roadmap_id: Optional[str] = None
 
 class RoadmapListItem(BaseModel):
     roadmap_id: str
@@ -208,6 +226,8 @@ class RoadmapListItem(BaseModel):
     selected_book: Optional[str] = None
     selected_grade: Optional[str] = None
     created_at: str
+    needs_rebuild: bool = False
+    replacement_roadmap_id: Optional[str] = None
 
 class LessonResponse(LessonOutput):
     lesson_id: str

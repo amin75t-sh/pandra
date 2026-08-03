@@ -4,7 +4,7 @@
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import String, Integer, Text, JSON, DateTime, ForeignKey
+from sqlalchemy import String, Integer, Float, Text, JSON, DateTime, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.database import Base
 
@@ -60,6 +60,14 @@ class RoadmapNode(Base):
     # this), "pending" = structure-only node whose detail must be hydrated on
     # click via /items/{node_id}/detail.
     detail_status: Mapped[str] = mapped_column(String(16), default="ready")
+    canonical_topic: Mapped[str] = mapped_column(Text, default="")
+    evidence_group_ids: Mapped[list] = mapped_column(JSON, default=list)
+    source_chunk_ids: Mapped[list] = mapped_column(JSON, default=list)
+    source_scope: Mapped[dict] = mapped_column(JSON, default=dict)
+    coverage_score: Mapped[float] = mapped_column(Float, default=0.0)
+    coverage_status: Mapped[Optional[str]] = mapped_column(
+        String(20), nullable=True, index=True)
+    coverage_version: Mapped[int] = mapped_column(Integer, default=0, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
@@ -121,3 +129,29 @@ class RoadmapRagContextSnapshot(Base):
     chunk_refs: Mapped[list] = mapped_column(JSON, default=list)   # ids+meta+score
     scores: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class RoadmapCoverageSnapshot(Base):
+    __tablename__ = "roadmap_coverage_snapshots"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    roadmap_id: Mapped[str] = mapped_column(
+        ForeignKey("roadmaps.id", ondelete="CASCADE"), unique=True, index=True)
+    subject: Mapped[str] = mapped_column(String(80), index=True)
+    requested_topic: Mapped[str] = mapped_column(Text)
+    manifest_json: Mapped[dict] = mapped_column(JSON)
+    retrieval_method: Mapped[str] = mapped_column(String(80))
+    coverage_version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class RoadmapReplacement(Base):
+    __tablename__ = "roadmap_replacements"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    legacy_roadmap_id: Mapped[str] = mapped_column(
+        ForeignKey("roadmaps.id", ondelete="CASCADE"), unique=True, index=True)
+    replacement_roadmap_id: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("roadmaps.id", ondelete="SET NULL"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    error_code: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
