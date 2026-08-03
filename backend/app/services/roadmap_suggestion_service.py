@@ -4,20 +4,15 @@
 
 State machine (see spec §4):
     pending -> accepted -> created    (terminal, success)
-                       \-> failed   (retryable: failed -> accepted)
+                       -> failed   (retryable: failed -> accepted)
     pending -> declined              (terminal)
 
 `accept()` flips pending->accepted and kicks off the background build; the route
 passes the build fn to FastAPI BackgroundTasks. The build fn opens its OWN db
 session (the request session is closed by the time the background task runs) and
-calls the existing two-phase planner + roadmap repository directly, mirroring the
-/generate/structure route.
+calls the same evidence-first roadmap service used by /generate/structure.
 """
 import logging
-from urllib.error import URLError
-
-from pydantic import ValidationError
-
 from backend.app.errors import APIError, not_found, conflict
 from backend.app.models.notification import Notification
 from backend.app.models.tutor import TutorMessage
@@ -25,9 +20,7 @@ from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.schemas.roadmaps import GenerateRoadmapRequest
 from backend.app.repositories.roadmap_repository import RoadmapRepository
 from backend.app.database import SessionLocal
-from ai.config import get_subject_record
-from ai.rag.roadmap_planner import plan_roadmap_structure
-from ai.rag.clients import RateLimitError
+from backend.app.services.evidence_first_roadmap_service import EvidenceFirstRoadmapService
 
 log = logging.getLogger("roadmap_suggestion")
 
@@ -69,30 +62,12 @@ class RoadmapSuggestionService:
         """Runs AFTER the response is sent. Opens its own session, calls the
         two-phase planner, persists the roadmap, links it back to the message,
         and creates a Notification. On any failure, marks status='failed'."""
-        try:
-            structure = plan_roadmap_structure(
-                title, role="student",
-                **self._subject_scope(subject))
-        except (RateLimitError, URLError, ValidationError, ValueError,
-                TypeError, Exception) as e:        # noqa: BLE001
-            log.exception("roadmap_suggestion: planner failed for message %s", message_id)
-            self._finalize_failure(message_id, user_id)
-            return
-
-        if structure.get("error") or not structure.get("nodes"):
-            log.error("roadmap_suggestion: planner returned error/empty for %s: %s",
-                      message_id, structure.get("error"))
-            self._finalize_failure(message_id, user_id)
-            return
-
-        # persist in its own session
         db = SessionLocal()
+        failed = False
         try:
-            req = GenerateRoadmapRequest(user_request=title, role="student",
-                                         **self._subject_scope(subject))
-            req.user_id = user_id
-            rm = RoadmapRepository(db).create_roadmap_from_structure(
-                req=req, structure=structure)
+            req = self._roadmap_request(title=title, subject=subject, user_id=user_id)
+            rm = EvidenceFirstRoadmapService(
+                repository=RoadmapRepository(db)).create(req, mode="structure")
             repo = TutorRepository(db)
             repo.set_roadmap_suggestion_status(
                 message_id, "created", linked_roadmap_id=rm.id)
@@ -103,12 +78,14 @@ class RoadmapSuggestionService:
             db.commit()
             log.info("roadmap_suggestion: created roadmap %s for message %s",
                      rm.id, message_id)
-        except Exception as e:  # noqa: BLE001
-            log.exception("roadmap_suggestion: persist failed for message %s", message_id)
+        except Exception:  # noqa: BLE001
+            log.exception("roadmap_suggestion: evidence build failed for message %s", message_id)
             db.rollback()
-            self._finalize_failure(message_id, user_id)
+            failed = True
         finally:
             db.close()
+        if failed:
+            self._finalize_failure(message_id, user_id)
 
     # ---- helpers -----------------------------------------------------------
     def _owned_message(self, message_id: str, user_id: str) -> TutorMessage:
@@ -127,21 +104,16 @@ class RoadmapSuggestionService:
         return m
 
     @staticmethod
-    def _subject_scope(subject: str) -> dict:
-        """Resolve a chat subject (Persian label or english id) to the planner's
-        selected_book/selected_grade. We pick the first configured book of this
-        subject (order = authority, since BOOKS_META is ordered primary-first).
-        If nothing resolves, return {} so the planner auto-detects from the title
-        (current behaviour)."""
-        rec = get_subject_record(subject)
-        if not rec:
-            return {}
-        from ai.config.books import get_books_meta
-        for b in get_books_meta():
-            if b.get("subject") == rec["subject"]:
-                return {"selected_book": b.get("book"),
-                        "selected_grade": str(b.get("grade"))}
-        return {}
+    def _roadmap_request(title: str, subject: str,
+                         user_id: str) -> GenerateRoadmapRequest:
+        """Keep tutor subject scope without silently selecting its first book."""
+        request = GenerateRoadmapRequest(
+            user_request=title,
+            role="student",
+            metadata={"subject": subject},
+        )
+        request.user_id = user_id
+        return request
 
     def _finalize_failure(self, message_id: str, user_id: str) -> None:
         """Mark a background build as failed, in its own session."""

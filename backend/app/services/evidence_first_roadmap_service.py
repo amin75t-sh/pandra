@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import re
 from typing import Literal
 
@@ -26,6 +27,7 @@ _TITLE_STOPWORDS = {"از", "به", "در", "را", "و", "یا", "یک", "بر�
 _SAFE_TITLE_WORDS = {
     "چیست", "تعریف", "کاربرد", "کاربردهای", "آشنایی", "شناخت", "بررسی", "مرور", "مقدمه",
 }
+log = logging.getLogger("evidence_first_roadmap")
 
 
 def _tokens(value: object) -> set[str]:
@@ -70,12 +72,17 @@ class EvidenceFirstRoadmapService:
                        "درس مربوط به این موضوع مشخص نشد.")
 
     def _discover(self, request) -> CoverageManifest:
-        return self.coverage.discover(
+        manifest = self.coverage.discover(
             user_request=request.user_request,
             subject=self._resolve_subject(request),
             selected_book_id=getattr(request, "selected_book", None),
             selected_grade=getattr(request, "selected_grade", None),
         )
+        log.info(
+            "roadmap_coverage_discovered subject=%s anchors=%d groups=%d",
+            manifest.subject, len(manifest.anchors), len(manifest.evidence_groups),
+        )
+        return manifest
 
     @staticmethod
     def validate_structure(planned: dict, manifest: CoverageManifest) -> dict:
@@ -115,6 +122,11 @@ class EvidenceFirstRoadmapService:
         for order, node in enumerate(accepted, 1):
             node["order"] = order
             node.setdefault("id", f"node_{order}")
+
+        log.info(
+            "roadmap_nodes_validated accepted=%d rejected=%d",
+            len(accepted), max(0, len(planned.get("nodes", [])) - len(accepted)),
+        )
 
         validated = copy.deepcopy(planned)
         validated["nodes"] = accepted

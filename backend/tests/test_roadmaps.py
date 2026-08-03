@@ -158,6 +158,7 @@ def _mocks(monkeypatch):
     app.dependency_overrides[get_db] = _override_db
     _AUTH.clear()  # force a fresh login (own phone/token) per test
     CALLS.update(planner=0, lesson=0, retrieve=0, quiz=0)
+    monkeypatch.setattr(roadmap_routes.settings, "ROADMAP_EVIDENCE_FIRST_ENABLED", False)
     monkeypatch.setattr(planner_mod, "plan_roadmap", fake_roadmap)
     monkeypatch.setattr(lesson_mod, "generate_lesson", fake_generate_lesson)
     monkeypatch.setattr(quiz_mod, "generate_quiz", fake_generate_quiz)

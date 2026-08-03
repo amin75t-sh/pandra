@@ -22,6 +22,8 @@ from backend.app.services.roadmap_planner_service import roadmap_planner_service
 from backend.app.services.roadmap_lesson_service import RoadmapLessonService
 from backend.app.services.quiz_service import RoadmapQuizService
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+from backend.app.services.evidence_first_roadmap_service import EvidenceFirstRoadmapService
+from backend.app.config import settings
 from backend.app.schemas.roadmaps import (
     GenerateRoadmapRequest, GenerateLessonRequest, RagContextPreviewRequest,
     RoadmapResponse, RoadmapNodeResponse, RoadmapListItem, LessonResponse,
@@ -53,7 +55,14 @@ def _node_resp(node) -> RoadmapNodeResponse:
         estimated_difficulty=node.estimated_difficulty,
         content_types_to_retrieve=node.content_types_to_retrieve or [],
         rag_task=rag_task, completion_check=node.completion_check or "",
-        detail_status=status)
+        detail_status=status,
+        canonical_topic=getattr(node, "canonical_topic", "") or "",
+        evidence_group_ids=getattr(node, "evidence_group_ids", None) or [],
+        source_chunk_ids=getattr(node, "source_chunk_ids", None) or [],
+        source_scope=getattr(node, "source_scope", None) or {},
+        coverage_score=getattr(node, "coverage_score", 0.0) or 0.0,
+        coverage_status=getattr(node, "coverage_status", None),
+        coverage_version=getattr(node, "coverage_version", 0) or 0)
 
 
 def _structure_node_resp(node) -> RoadmapStructureNodeOut:
@@ -66,10 +75,31 @@ def _structure_node_resp(node) -> RoadmapStructureNodeOut:
         id=node.id, node_key=node.node_key, order=node.order, header=node.header,
         estimated_difficulty=node.estimated_difficulty,
         filters=filters,
-        detail_status=getattr(node, "detail_status", "pending") or "pending")
+        detail_status=getattr(node, "detail_status", "pending") or "pending",
+        canonical_topic=getattr(node, "canonical_topic", "") or "",
+        evidence_group_ids=getattr(node, "evidence_group_ids", None) or [],
+        source_chunk_ids=getattr(node, "source_chunk_ids", None) or [],
+        source_scope=getattr(node, "source_scope", None) or {},
+        coverage_score=getattr(node, "coverage_score", 0.0) or 0.0,
+        coverage_status=getattr(node, "coverage_status", None),
+        coverage_version=getattr(node, "coverage_version", 0) or 0)
 
 
-def _structure_resp(rm) -> RoadmapStructureResponse:
+def _replacement_fields(repo, rm):
+    if repo is None:
+        return {"needs_rebuild": False, "replacement_roadmap_id": None}
+    replacement = repo.get_replacement(rm.id)
+    replacement_id = (
+        replacement.replacement_roadmap_id
+        if replacement is not None and replacement.status == "completed" else None
+    )
+    return {
+        "needs_rebuild": repo.roadmap_needs_rebuild(rm),
+        "replacement_roadmap_id": replacement_id,
+    }
+
+
+def _structure_resp(rm, repo=None) -> RoadmapStructureResponse:
     return RoadmapStructureResponse(
         roadmap_id=rm.id, user_request=rm.user_request,
         detected_subject=rm.detected_subject, detected_book=rm.detected_book,
@@ -78,9 +108,10 @@ def _structure_resp(rm) -> RoadmapStructureResponse:
                                      lesson=rm.detected_lesson, topic=rm.detected_topic),
         roadmap_title=rm.roadmap_title, roadmap_summary=rm.roadmap_summary,
         level=rm.level, next_action_label=rm.next_action_label,
-        nodes=[_structure_node_resp(n) for n in rm.nodes])
+        nodes=[_structure_node_resp(n) for n in rm.nodes],
+        **_replacement_fields(repo, rm))
 
-def _roadmap_resp(rm) -> RoadmapResponse:
+def _roadmap_resp(rm, repo=None) -> RoadmapResponse:
     return RoadmapResponse(
         roadmap_id=rm.id, user_request=rm.user_request,
         detected_subject=rm.detected_subject, detected_book=rm.detected_book,
@@ -89,7 +120,12 @@ def _roadmap_resp(rm) -> RoadmapResponse:
                                      lesson=rm.detected_lesson, topic=rm.detected_topic),
         roadmap_title=rm.roadmap_title, roadmap_summary=rm.roadmap_summary,
         level=rm.level, next_action_label=rm.next_action_label,
-        nodes=[_node_resp(n) for n in rm.nodes])
+        nodes=[_node_resp(n) for n in rm.nodes],
+        **_replacement_fields(repo, rm))
+
+
+def _evidence_service(db: Session) -> EvidenceFirstRoadmapService:
+    return EvidenceFirstRoadmapService(repository=RoadmapRepository(db))
 
 def _lesson_resp(saved) -> LessonResponse:
     return LessonResponse(
@@ -166,16 +202,21 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
         req.user_id = user.id          # associate with the authenticated user
     repo = RoadmapRepository(db)
     try:
-        planner = roadmap_planner_service.generate(req)
+        if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
+            rm = _evidence_service(db).create(req, mode="full")
+        else:
+            planner = roadmap_planner_service.generate(req)
+            rm = repo.create_roadmap(req=req, planner=planner)
+    except APIError:
+        raise
     except RateLimitError:
         raise rate_limited(_RATE_LIMIT_MSG)
     except (ValidationError, ValueError) as e:
         raise llm_error(f"invalid roadmap from planner: {e}")
     except URLError as e:
         raise llm_error(f"planner provider unreachable: {e}")
-    rm = repo.create_roadmap(req=req, planner=planner)
     log.info("roadmap_created id=%s nodes=%d", rm.id, len(rm.nodes))
-    return _roadmap_resp(rm)
+    return _roadmap_resp(rm, repo)
 
 
 # ---- 1b. generate roadmap (streaming) ---------------------------------------
@@ -198,6 +239,28 @@ def _sse(event: str, payload: dict) -> str:
 
 def _stream_roadmap(req: GenerateRoadmapRequest, db: Session):
     """Generator: yield SSE lines for a streamed roadmap generation."""
+    if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
+        try:
+            for ev in _evidence_service(db).create_stream(req):
+                event_type = ev.get("event")
+                if event_type == "header":
+                    yield _sse("header", {k: v for k, v in ev.items() if k != "event"})
+                elif event_type == "node":
+                    yield _sse("node", {"order": ev["order"], "node": ev["node"]})
+                elif event_type == "done":
+                    yield _sse("done", {
+                        "roadmap_id": ev["roadmap_id"],
+                        "total": ev["total"],
+                        "roadmap": ev.get("final") or {},
+                    })
+                elif event_type == "error":
+                    yield _sse("error", {"message": ev.get("message", "unknown")})
+        except APIError as exc:
+            yield _sse("error", {"code": exc.code, "message": exc.message})
+        except Exception as exc:
+            log.exception("evidence-first roadmap stream failed")
+            yield _sse("error", {"message": f"{type(exc).__name__}: {exc}"})
+        return
     final_payload = None
     try:
         for ev in plan_roadmap_stream(
@@ -254,10 +317,19 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
                                user=Depends(get_optional_user)):
     if user is not None:
         req.user_id = user.id
+    repo = RoadmapRepository(db)
     try:
-        structure = plan_roadmap_structure(
-            req.user_request, role=req.role,
-            selected_book=req.selected_book, selected_grade=req.selected_grade)
+        if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
+            rm = _evidence_service(db).create(req, mode="structure")
+        else:
+            structure = plan_roadmap_structure(
+                req.user_request, role=req.role,
+                selected_book=req.selected_book, selected_grade=req.selected_grade)
+            if structure.get("error"):
+                raise llm_error(f"invalid structure from planner: {structure['error']}")
+            rm = repo.create_roadmap_from_structure(req=req, structure=structure)
+    except APIError:
+        raise
     except PlannerOutputError as e:
         raise APIError(502, e.error_code,
                        "The AI provider returned an incomplete response. Please retry.")
@@ -267,11 +339,8 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
         raise llm_error(f"invalid structure from planner: {e}")
     except URLError as e:
         raise llm_error(f"planner provider unreachable: {e}")
-    if structure.get("error"):
-        raise llm_error(f"invalid structure from planner: {structure['error']}")
-    rm = RoadmapRepository(db).create_roadmap_from_structure(req=req, structure=structure)
     log.info("roadmap_structure_created id=%s nodes=%d (pending detail)", rm.id, len(rm.nodes))
-    return _structure_resp(rm)
+    return _structure_resp(rm, repo)
 
 
 # ---- 1d. two-phase: hydrate one node's detail on click ----------------------
@@ -311,14 +380,15 @@ def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get
 @router.get("/{roadmap_id}", response_model=RoadmapResponse)
 def get_roadmap(roadmap_id: str, db: Session = Depends(get_db),
                 user=Depends(get_optional_user)):
-    rm = RoadmapRepository(db).get_roadmap(roadmap_id)
+    repo = RoadmapRepository(db)
+    rm = repo.get_roadmap(roadmap_id)
     if not rm:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
     # ownership: an authenticated user may only open their own roadmaps. Roadmaps
     # with no owner (unauthenticated/legacy dev data) stay readable by anyone.
     if user is not None and rm.user_id and rm.user_id != user.id:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
-    return _roadmap_resp(rm)
+    return _roadmap_resp(rm, repo)
 
 # ---- 3. list roadmaps -------------------------------------------------------
 @router.get("", response_model=list[RoadmapListItem])
@@ -331,13 +401,15 @@ def list_roadmaps(session_id: str | None = None, user_id: str | None = None,
     # explicit query-param filtering they had before.
     if user is not None:
         user_id = user.id
-    rows = RoadmapRepository(db).list_roadmaps(
+    repo = RoadmapRepository(db)
+    rows = repo.list_roadmaps(
         session_id=session_id, user_id=user_id, selected_book=selected_book,
         selected_grade=selected_grade, limit=limit, offset=offset)
     return [RoadmapListItem(roadmap_id=r.id, roadmap_title=r.roadmap_title, level=r.level,
                             user_request=r.user_request, selected_book=r.selected_book,
                             selected_grade=r.selected_grade,
-                            created_at=r.created_at.isoformat()) for r in rows]
+                            created_at=r.created_at.isoformat(),
+                            **_replacement_fields(repo, r)) for r in rows]
 
 # ---- 4. generate lesson for clicked item -----------------------------------
 @router.post("/{roadmap_id}/items/{node_id}/lesson", response_model=LessonResponse)

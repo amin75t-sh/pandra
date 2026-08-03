@@ -45,7 +45,6 @@ def _setup(monkeypatch):
     monkeypatch.setattr(
         rss_mod.RoadmapSuggestionService, "_build_roadmap",
         lambda self, mid, uid, title, subject: _fake_build(mid, uid, title))
-    monkeypatch.setattr(rss_mod, "plan_roadmap_structure", _fake_plan)
     yield
     app.dependency_overrides.clear()
 
@@ -77,6 +76,16 @@ def _fake_build(mid, uid, title):
         db.commit()
     finally:
         db.close()
+
+
+def test_tutor_roadmap_request_keeps_subject_without_implicit_book_pin():
+    request = rss_mod.RoadmapSuggestionService._roadmap_request(
+        title="موازنهٔ معادله‌ها", subject="شیمی", user_id="user-1")
+
+    assert request.metadata["subject"] == "شیمی"
+    assert request.selected_book is None
+    assert request.selected_grade is None
+    assert request.user_id == "user-1"
 
 
 def _login(phone="09123456789"):
