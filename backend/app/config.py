@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     ROADMAP_STORE_RAG_TEXT_SNAPSHOT: bool = False
     ROADMAP_ENABLE_RERANKER: bool = False
     ROADMAP_ENABLE_BM25: bool = False
+    ROADMAP_EVIDENCE_FIRST_ENABLED: bool = True
+    ROADMAP_COVERAGE_DENSE_TOP_K: int = 40
+    ROADMAP_COVERAGE_DENSE_MIN_SCORE: float = 0.45
+    ROADMAP_COVERAGE_LEXICAL_MIN_SCORE: float = 0.20
+    ROADMAP_COVERAGE_MAX_ANCHORS: int = 30
 
     # ---- Level & XP system (spec §16: these must be configurable, not baked into
     # the client). The level curve + per-event XP table live in xp_config.py; the
