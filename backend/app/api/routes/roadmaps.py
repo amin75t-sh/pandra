@@ -458,6 +458,25 @@ def get_roadmap(roadmap_id: str, db: Session = Depends(get_db),
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
     return _roadmap_resp(rm, repo)
 
+# ---- 2b. delete roadmap -----------------------------------------------------
+@router.delete("/{roadmap_id}", status_code=204)
+def delete_roadmap(roadmap_id: str, db: Session = Depends(get_db),
+                   user=Depends(get_current_user)):
+    """Delete one of the caller's own roadmaps, with its nodes/lessons/quizzes.
+
+    Deliberately stricter than ``get_roadmap``: that one accepts an optional user
+    and lets ownerless (legacy/dev) roadmaps be read by anyone, which must never
+    become a licence to delete them. Someone else's roadmap 404s rather than
+    403s, matching how ownership is reported everywhere else in this module.
+    """
+    repo = RoadmapRepository(db)
+    rm = repo.get_owned_roadmap(roadmap_id, user.id)
+    if not rm:
+        raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
+    repo.delete_roadmap(rm)
+    log.info("roadmap_deleted id=%s user=%s", roadmap_id, user.id)
+    return None
+
 # ---- 3. list roadmaps -------------------------------------------------------
 @router.get("", response_model=list[RoadmapListItem])
 def list_roadmaps(session_id: str | None = None, user_id: str | None = None,

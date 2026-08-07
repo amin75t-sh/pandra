@@ -200,6 +200,14 @@ export const listRoadmaps = () =>
 export const getRoadmap = (roadmapId: string) =>
   apiFetch<Roadmap>(`/api/roadmaps/${roadmapId}`, { headers: authHeader() })
 
+/** DELETE /api/roadmaps/{id} — remove one of the current user's own roadmaps
+ * (with its nodes, lessons and quizzes). 204, so there is no response body. */
+export const deleteRoadmap = (roadmapId: string) =>
+  apiFetch<void>(`/api/roadmaps/${roadmapId}`, {
+    method: 'DELETE',
+    headers: authHeader(),
+  })
+
 /** POST /api/roadmaps/{id}/rebuild — create/read an evidence-backed replacement. */
 export const rebuildRoadmap = (roadmapId: string) =>
   apiFetch<RoadmapRebuildResponse>(`/api/roadmaps/${roadmapId}/rebuild`, {

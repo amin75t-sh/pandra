@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from backend.app.models.roadmaps import (
     Roadmap, RoadmapNode, RoadmapItemLesson, RoadmapItemQuiz,
     RoadmapRagContextSnapshot, RoadmapCoverageSnapshot, RoadmapReplacement)
+from backend.app.models.tutor import TutorMessage
 from backend.app.schemas.roadmap_coverage import CoverageManifest
 
 class RoadmapRepository:
@@ -277,6 +278,32 @@ class RoadmapRepository:
     def get_owned_roadmap(self, roadmap_id: str, user_id: str) -> Optional[Roadmap]:
         stmt = select(Roadmap).where(Roadmap.id == roadmap_id, Roadmap.user_id == user_id)
         return self.db.scalars(stmt).first()
+
+    def delete_roadmap(self, roadmap: Roadmap) -> None:
+        """Delete a roadmap and everything hanging off it.
+
+        The child tables declare ``ondelete="CASCADE"``, but SQLite only honours
+        that with ``PRAGMA foreign_keys=ON``, which this app never sets — so the
+        rows are removed explicitly here rather than left orphaned. Deliberately
+        NOT deleted: ``quiz_results`` rows, which are the learner's own history
+        (XP, the «دقت آزمون» profile stat) and outlive the roadmap they came from.
+        """
+        roadmap_id = roadmap.id
+        for model in (RoadmapRagContextSnapshot, RoadmapCoverageSnapshot,
+                      RoadmapItemQuiz, RoadmapItemLesson, RoadmapNode):
+            self.db.query(model).filter(model.roadmap_id == roadmap_id).delete(
+                synchronize_session=False)
+        # rebuild bookkeeping points at the roadmap from either side
+        self.db.query(RoadmapReplacement).filter(
+            (RoadmapReplacement.legacy_roadmap_id == roadmap_id)
+            | (RoadmapReplacement.replacement_roadmap_id == roadmap_id)
+        ).delete(synchronize_session=False)
+        # a tutor suggestion card must stop offering «مشاهده» for a dead roadmap
+        self.db.query(TutorMessage).filter(
+            TutorMessage.linked_roadmap_id == roadmap_id
+        ).update({TutorMessage.linked_roadmap_id: None}, synchronize_session=False)
+        self.db.delete(roadmap)
+        self.db.commit()
 
     def get_node(self, roadmap_id: str, node_id: str) -> Optional[RoadmapNode]:
         node = self.db.get(RoadmapNode, node_id)

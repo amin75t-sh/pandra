@@ -39,6 +39,12 @@ export function RoadmapPage() {
     void load()
   }, [load])
 
+  // Drop the row locally instead of refetching: the delete already succeeded,
+  // and a reload would blank the whole list behind a spinner.
+  const handleDeleted = useCallback((roadmapId: string) => {
+    setItems((prev) => (prev ?? []).filter((r) => r.roadmap_id !== roadmapId))
+  }, [])
+
   const cards = useMemo(() => (items ?? []).map(mapListItemToCard), [items])
   const visible = useMemo(
     () => (filter === 'all' ? cards : cards.filter((r) => r.state === filter)),
@@ -128,7 +134,7 @@ export function RoadmapPage() {
       {items !== null && !error && visible.length > 0 && (
         <Box className="ta-lib-list" sx={{ display: 'grid', gap: '10px' }}>
           {visible.map((r) => (
-            <RoadmapCard key={r.id} roadmap={r} />
+            <RoadmapCard key={r.id} roadmap={r} onDeleted={handleDeleted} />
           ))}
         </Box>
       )}

@@ -73,7 +73,9 @@ def reranker_available() -> bool:
 # under load) are retried with backoff. 429 stays distinct (RateLimitError) and
 # 4xx client errors are NOT retried — they won't fix themselves.
 _RETRY_STATUS = {500, 502, 503, 504}
-_MAX_ATTEMPTS = 4
+# Overridable so a test suite whose dummy URLs resolve to a host that RESETS the
+# connection (rather than refusing it) doesn't pay four backoffs per call.
+_MAX_ATTEMPTS = int(os.environ.get("RAG_HTTP_MAX_ATTEMPTS", "4"))
 
 def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
     hdrs = {"Content-Type": "application/json"}

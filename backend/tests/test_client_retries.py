@@ -33,6 +33,9 @@ class _Resp:
 @pytest.fixture(autouse=True)
 def _no_backoff(monkeypatch):
     monkeypatch.setattr(clients.time, "sleep", lambda s: None)
+    # conftest pins RAG_HTTP_MAX_ATTEMPTS=1 so a test that escapes its mock fails
+    # fast; these tests are about the retry loop itself, so restore the default.
+    monkeypatch.setattr(clients, "_MAX_ATTEMPTS", 4)
     yield
 
 

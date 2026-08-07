@@ -15,6 +15,10 @@ import os
 os.environ.setdefault("EMBED_URL", "http://test.invalid/embed")
 os.environ.setdefault("RERANK_URL", "http://test.invalid/rerank")
 os.environ.setdefault("CHAT_URL", "http://test.invalid/chat")
+# A test that slips past its mock and really calls one of the URLs above must
+# fail fast: on some networks test.invalid resolves and RESETS the connection,
+# which is retryable, so the default 4 attempts add ~13s of backoff per call.
+os.environ.setdefault("RAG_HTTP_MAX_ATTEMPTS", "1")
 
 import pytest
 

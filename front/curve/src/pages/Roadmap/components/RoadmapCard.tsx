@@ -1,24 +1,54 @@
-import { Box, Typography } from '@mui/material'
+import { useState } from 'react'
+import { Box, Dialog, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../../theme/tokens'
 import { AppIcon } from '../../../shared/icons/AppIcon'
 import { ProgressTrack } from '../../../shared/components/ProgressTrack'
 import { Chip } from '../../../shared/components/Chip'
+import { IconButton } from '../../../shared/components/IconButton'
+import { DangerButton, SecondaryButton } from '../../../shared/components/Buttons'
 import { pct } from '../../../utils/format'
 import type { Roadmap } from '../../../shared/types/roadmap'
 import { MarkdownText } from '../../../shared/components/MarkdownText'
+import { deleteRoadmap } from '../../../shared/api/roadmapApi'
+import { errorMessage } from '../../../shared/api/client'
 
 export interface RoadmapCardProps {
   roadmap: Roadmap
+  /** Called after a successful delete so the library can drop the row. */
+  onDeleted?: (roadmapId: string) => void
 }
 
-/** Library card — badge, title, progress %, bar, and origin/status chips. */
-export function RoadmapCard({ roadmap }: RoadmapCardProps) {
+/** Library card — badge, title, progress %, bar, and origin/status chips.
+ *
+ * The card itself is a <button>, so the delete control is a SIBLING overlaid on
+ * it rather than a child: nesting a button inside a button is invalid HTML and
+ * browsers drop the inner one. */
+export function RoadmapCard({ roadmap, onDeleted }: RoadmapCardProps) {
   const nav = useNavigate()
   const done = roadmap.state === 'done'
   const fill = done ? tokens.success1 : tokens.teal
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const remove = async () => {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await deleteRoadmap(roadmap.id)
+      setConfirming(false)
+      onDeleted?.(roadmap.id)
+    } catch (e: unknown) {
+      setError(errorMessage(e, 'حذف نقشه ناموفق بود.'))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
+    <Box sx={{ position: 'relative' }}>
     <Box
       component="button"
       type="button"
@@ -69,7 +99,8 @@ export function RoadmapCard({ roadmap }: RoadmapCardProps) {
 
       <ProgressTrack value={roadmap.progress} color={fill} my="10px" />
 
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+      {/* padding-inline-end keeps chips clear of the overlaid delete button */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', paddingInlineEnd: '44px' }}>
         {roadmap.fromChat && (
           <Chip icon="chat" variant="origin">از گفتگو</Chip>
         )}
@@ -81,6 +112,49 @@ export function RoadmapCard({ roadmap }: RoadmapCardProps) {
         )}
         {done && <Chip icon="medal" variant="reward">نشان طلایی</Chip>}
       </Box>
+    </Box>
+
+      <IconButton
+        icon="trash"
+        variant="plain"
+        aria-label={`حذف نقشهٔ ${roadmap.title}`}
+        onClick={() => setConfirming(true)}
+        sx={{
+          position: 'absolute',
+          bottom: 4,
+          insetInlineEnd: 4,
+          width: 40,
+          height: 40,
+          color: tokens.muted,
+          '&:hover': { color: tokens.error1 },
+        }}
+      />
+
+      <Dialog
+        open={confirming}
+        onClose={() => (busy ? undefined : setConfirming(false))}
+        slotProps={{ paper: { sx: { borderRadius: '22px', p: '24px 20px', maxWidth: 320, textAlign: 'center', bgcolor: tokens.bg } } }}
+      >
+        <Typography component="h2" sx={{ m: 0, fontSize: 17, fontWeight: 800 }}>
+          این نقشه حذف شود؟
+        </Typography>
+        <Typography sx={{ mt: '8px', mb: '18px', fontSize: 13, color: tokens.muted, lineHeight: 1.9 }}>
+          «{roadmap.title}» با همهٔ درس‌ها و آزمون‌هایش پاک می‌شود و برگشت‌پذیر نیست.
+        </Typography>
+        {error && (
+          <Typography role="alert" sx={{ mb: '12px', fontSize: 12, color: tokens.error1 }}>
+            {error}
+          </Typography>
+        )}
+        <Box sx={{ display: 'grid', gap: '8px' }}>
+          <DangerButton disabled={busy} onClick={() => void remove()}>
+            {busy ? 'در حال حذف…' : 'حذف نقشه'}
+          </DangerButton>
+          <SecondaryButton disabled={busy} onClick={() => setConfirming(false)}>
+            انصراف
+          </SecondaryButton>
+        </Box>
+      </Dialog>
     </Box>
   )
 }
