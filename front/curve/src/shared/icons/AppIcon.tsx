@@ -108,7 +108,7 @@ const ICONS: Record<IconName, React.ReactElement> = {
     </svg>
   ),
   lock: (
-    <svg viewBox="0 0 24 24" strokeWidth={1.8} strokeLinecap="round">
+    <svg viewBox="0 0 24 24" strokeWidth={1.8} {...STROKE_DEFAULTS}>
       <rect x="5" y="10" width="14" height="11" rx="3" />
       <path d="M8 10V7a4 4 0 0 1 8 0v3" />
     </svg>
@@ -125,7 +125,7 @@ const ICONS: Record<IconName, React.ReactElement> = {
     </svg>
   ),
   target: (
-    <svg viewBox="0 0 24 24" strokeWidth={1.7} strokeLinecap="round">
+    <svg viewBox="0 0 24 24" strokeWidth={1.7} {...STROKE_DEFAULTS}>
       <circle cx="12" cy="12" r="9" />
       <circle cx="12" cy="12" r="5" />
       <circle cx="12" cy="12" r="1.5" />
@@ -148,7 +148,7 @@ const ICONS: Record<IconName, React.ReactElement> = {
     </svg>
   ),
   settings: (
-    <svg viewBox="0 0 24 24" strokeWidth={1.7} strokeLinecap="round">
+    <svg viewBox="0 0 24 24" strokeWidth={1.7} {...STROKE_DEFAULTS}>
       <circle cx="12" cy="12" r="3" />
       <path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.4 1A8 8 0 0 0 15 6l-.3-2.6h-4L10.4 6A8 8 0 0 0 8.6 7L6.2 6.1l-2 3.4L6.2 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.4-1A8 8 0 0 0 10 18l.4 2.6h4L15 18a8 8 0 0 0 1.6-1l2.4 1 2-3.4-2-1.5a7 7 0 0 0 0-1z" />
     </svg>
@@ -167,7 +167,7 @@ const ICONS: Record<IconName, React.ReactElement> = {
     </svg>
   ),
   bolt: (
-    <svg viewBox="0 0 24 24" strokeWidth={1.8} strokeLinejoin="round">
+    <svg viewBox="0 0 24 24" strokeWidth={1.8} {...STROKE_DEFAULTS}>
       <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
     </svg>
   ),
@@ -178,12 +178,12 @@ const ICONS: Record<IconName, React.ReactElement> = {
     </svg>
   ),
   chart: (
-    <svg viewBox="0 0 24 24" strokeWidth={1.7} strokeLinecap="round">
+    <svg viewBox="0 0 24 24" strokeWidth={1.7} {...STROKE_DEFAULTS}>
       <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
     </svg>
   ),
   calendar: (
-    <svg viewBox="0 0 24 24" strokeWidth={1.7} strokeLinecap="round">
+    <svg viewBox="0 0 24 24" strokeWidth={1.7} {...STROKE_DEFAULTS}>
       <rect x="3" y="5" width="18" height="16" rx="3" />
       <path d="M7 2v6M17 2v6M3 10h18" />
     </svg>
@@ -206,7 +206,7 @@ const ICONS: Record<IconName, React.ReactElement> = {
     </svg>
   ),
   plus: (
-    <svg viewBox="0 0 24 24" strokeWidth={2.2} strokeLinecap="round">
+    <svg viewBox="0 0 24 24" strokeWidth={2.2} {...STROKE_DEFAULTS}>
       <path d="M12 5v14M5 12h14" />
     </svg>
   ),
@@ -222,7 +222,7 @@ const ICONS: Record<IconName, React.ReactElement> = {
     </svg>
   ),
   globe: (
-    <svg viewBox="0 0 24 24" strokeWidth={1.7} strokeLinecap="round">
+    <svg viewBox="0 0 24 24" strokeWidth={1.7} {...STROKE_DEFAULTS}>
       <circle cx="12" cy="12" r="9" />
       <path d="M3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z" />
     </svg>

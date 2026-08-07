@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
-import { IconButton } from '../../shared/components/IconButton'
+import { BackHeader } from '../../shared/components/AppHeader'
 import { PrimaryButton } from '../../shared/components/Buttons'
 import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { MarkdownText } from '../../shared/components/MarkdownText'
@@ -155,9 +155,9 @@ export function QuizPage() {
 
   const borderFor: Record<AnswerState, string> = {
     idle: tokens.border,
-    selected: '#0f766e',
-    correct: '#16a34a',
-    incorrect: '#dc2626',
+    selected: tokens.teal,
+    correct: tokens.success1,
+    incorrect: tokens.error1,
   }
   const bgFor: Record<AnswerState, string> = {
     idle: '#ffffff',
@@ -170,11 +170,7 @@ export function QuizPage() {
   if (phase === 'loading') {
     return (
       <Box className="ta-quiz-shell" sx={{ minHeight: '70dvh', pb: '180px' }}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: '48px 1fr 48px', alignItems: 'center', mb: '24px' }}>
-          <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
-          <Typography sx={{ textAlign: 'center', fontSize: 14, fontWeight: 700 }}>آزمون این مرحله</Typography>
-          <Box />
-        </Box>
+        <BackHeader title="آزمون این مرحله" onBack={() => nav(-1)} />
         <GeneratingLoader
           title="در حال ساخت آزمون از روی کتاب"
           subtitle="از روی درس این مرحله چند پرسش می‌سازم؛ چند لحظه صبر کن."
@@ -187,11 +183,7 @@ export function QuizPage() {
   if (phase === 'prompt' || phase === 'empty' || phase === 'error') {
     return (
       <Box className="ta-quiz-shell" sx={{ pb: '180px' }}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: '48px 1fr 48px', alignItems: 'center', mb: '24px' }}>
-          <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
-          <Typography sx={{ textAlign: 'center', fontSize: 14, fontWeight: 700 }}>آزمون این مرحله</Typography>
-          <Box />
-        </Box>
+        <BackHeader title="آزمون این مرحله" onBack={() => nav(-1)} />
         <Box sx={{ textAlign: 'center', mt: '48px', px: 2 }}>
           {phase === 'prompt' && (
             <>
@@ -229,11 +221,7 @@ export function QuizPage() {
   return (
     <Box className="ta-quiz-shell" sx={{ pb: '180px' }}>
       {/* Header */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: '48px 1fr 48px', gap: '8px', alignItems: 'center', mb: '16px' }}>
-        <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
-        <Typography sx={{ textAlign: 'center', fontSize: 14, fontWeight: 700 }}>آزمون این مرحله</Typography>
-        <Box />
-      </Box>
+      <BackHeader title="آزمون این مرحله" onBack={() => nav(-1)} />
 
       {/* Progress (dots + counter) */}
       <Box sx={{ mb: '18px' }}>
@@ -247,7 +235,7 @@ export function QuizPage() {
                   width: 24,
                   height: 5,
                   borderRadius: '99px',
-                  backgroundColor: state === 'done' ? '#16a34a' : state === 'current' ? '#0f766e' : tokens.border,
+                  backgroundColor: state === 'done' ? tokens.success1 : state === 'current' ? tokens.teal : tokens.border,
                   transform: state === 'current' ? 'scaleY(1.3)' : undefined,
                   transition: 'background .25s ease, transform .25s ease',
                 }}
@@ -263,7 +251,7 @@ export function QuizPage() {
           }}
         >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: 13, fontWeight: 700 }}>
-            <Box sx={{ width: 20, height: 20, borderRadius: '6px', display: 'grid', placeItems: 'center', backgroundColor: 'rgba(22,163,74,0.15)', color: '#16a34a' }}>
+            <Box sx={{ width: 20, height: 20, borderRadius: '6px', display: 'grid', placeItems: 'center', backgroundColor: 'rgba(22,163,74,0.15)', color: tokens.success1 }}>
               <AppIcon name="check" sx={{ '& svg': { width: 13, height: 13 } }} />
             </Box>
             {toFa(correctSoFar)}
@@ -285,7 +273,7 @@ export function QuizPage() {
           aria-hidden="true"
           sx={{ position: 'absolute', top: '-40px', insetInlineEnd: '-40px', width: 100, height: 100, borderRadius: '50%', backgroundColor: 'rgba(45,212,191,0.12)' }}
         />
-        <Box sx={{ display: 'inline-block', px: '12px', py: '5px', borderRadius: '99px', backgroundColor: tokens.aquaSoft, color: '#0b5f59', fontSize: 11, fontWeight: 700, mb: '12px' }}>
+        <Box sx={{ display: 'inline-block', px: '12px', py: '5px', borderRadius: '99px', backgroundColor: tokens.aquaSoft, color: tokens.tealDark, fontSize: 11, fontWeight: 700, mb: '12px' }}>
           سؤال {toFa(i + 1)}
         </Box>
         <MarkdownText component="h1" variant="heading" sx={{ m: 0, fontSize: 17, fontWeight: 800, lineHeight: 1.6, position: 'relative', zIndex: 1 }}>
@@ -317,14 +305,14 @@ export function QuizPage() {
                 dir="ltr"
                 sx={{
                   width: 32, height: 32, borderRadius: '10px', display: 'grid', placeItems: 'center',
-                  backgroundColor: st === 'selected' ? '#0f766e' : st === 'correct' ? '#16a34a' : st === 'incorrect' ? '#dc2626' : tokens.aquaPale,
+                  backgroundColor: st === 'selected' ? tokens.teal : st === 'correct' ? tokens.success1 : st === 'incorrect' ? tokens.error1 : tokens.aquaPale,
                   color: st === 'idle' ? tokens.muted : '#ffffff', fontSize: 14, fontWeight: 800, transition: 'all .2s ease',
                 }}
               >
                 {LETTERS[k]}
               </Box>
               <MarkdownText component="span" variant="inline" color="inherit" sx={{ fontSize: 15 }}>{opt}</MarkdownText>
-              <Box sx={{ color: st === 'correct' ? '#16a34a' : '#0b5f59', opacity: st === 'selected' || st === 'correct' ? 1 : 0, transition: 'opacity .2s ease' }}>
+              <Box sx={{ color: st === 'correct' ? tokens.success1 : tokens.tealDark, opacity: st === 'selected' || st === 'correct' ? 1 : 0, transition: 'opacity .2s ease' }}>
                 <AppIcon name="check" sx={{ '& svg': { width: 20, height: 20 } }} />
               </Box>
             </Box>
@@ -343,7 +331,7 @@ export function QuizPage() {
           }}
         >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', mb: q.explanation ? '8px' : 0 }}>
-            <Box sx={{ width: 28, height: 28, borderRadius: '50%', display: 'grid', placeItems: 'center', backgroundColor: isCorrect ? 'rgba(22,163,74,0.15)' : 'rgba(220,38,38,0.15)', color: isCorrect ? '#16a34a' : '#dc2626' }}>
+            <Box sx={{ width: 28, height: 28, borderRadius: '50%', display: 'grid', placeItems: 'center', backgroundColor: isCorrect ? 'rgba(22,163,74,0.15)' : 'rgba(220,38,38,0.15)', color: isCorrect ? tokens.success1 : tokens.error1 }}>
               <AppIcon name={isCorrect ? 'correct' : 'target'} sx={{ '& svg': { width: 16, height: 16 } }} />
             </Box>
             <Typography sx={{ fontSize: 13, fontWeight: 700 }}>

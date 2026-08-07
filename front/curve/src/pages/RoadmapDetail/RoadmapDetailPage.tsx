@@ -91,7 +91,7 @@ export function RoadmapDetailPage() {
   return (
     <Box className="ta-stagger">
       <BackHeader
-        title={<MarkdownText component="span" variant="inline" sx={{ fontSize: 20, fontWeight: 800 }}>{rm.roadmap_title || rm.user_request}</MarkdownText>}
+        title={<MarkdownText component="span" variant="inline" color="#ffffff" sx={{ fontSize: 17, fontWeight: 800 }}>{rm.roadmap_title || rm.user_request}</MarkdownText>}
         subtitle={subtitle || undefined}
         onBack={() => nav(-1)}
       />
@@ -101,7 +101,7 @@ export function RoadmapDetailPage() {
         <RobotAvatar size={52} radius={16} />
         <Box sx={{ minWidth: 0 }}>
           {rm.detected_subject && (
-            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#0b5f59', fontSize: 11, fontWeight: 700, mb: '4px' }}>
+            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: tokens.tealDark, fontSize: 11, fontWeight: 700, mb: '4px' }}>
               <AppIcon name={subjectIcon(rm.detected_subject)} sx={{ '& svg': { width: 13, height: 13 } }} />
               {rm.detected_subject}
             </Box>
@@ -152,7 +152,7 @@ export function RoadmapDetailPage() {
             bottom: '30px',
             insetInlineStart: '13px',
             width: '2px',
-            background: 'linear-gradient(#0f766e 0 22%, rgba(15,118,110,0.30))',
+            background: `linear-gradient(${tokens.teal} 0 22%, rgba(77,134,120,0.30))`,
             borderRadius: '2px',
           },
         }}

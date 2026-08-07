@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom'
 import { cn } from '../../utils/cn'
 import type { IconName } from '../icons/AppIcon'
 import { AppIcon } from '../icons/AppIcon'
+import { tokens } from '../../theme/tokens'
 
 export type NavKey = 'home' | 'roadmap' | 'tutor' | 'focus' | 'profile'
 
@@ -29,8 +30,9 @@ const TABS: Tab[] = [
 ]
 
 /**
- * Fixed 5-tab navigation — deep-teal bar pinned to the bottom of the device
- * column. Built on <NavLink>, so each tab is a real link: focusable in tab
+ * Fixed 5-tab navigation — light bar pinned to the bottom of the device
+ * column; the active tab renders as a solid dark-green floating pill (icon
+ * only). Built on <NavLink>, so each tab is a real link: focusable in tab
  * order, activatable with Enter, and openable in a new tab. The `subtle`
  * variant (quiz) shows the bar without a highlighted tab.
  */
@@ -51,9 +53,11 @@ export function BottomNav({ active, subtle }: BottomNavProps) {
         display: 'grid',
         gridTemplateColumns: 'repeat(5, 1fr)',
         alignItems: 'center',
-        border: '1px solid #0b5f59',
+        px: '6px',
+        border: `1px solid ${tokens.neutral4}`,
         borderRadius: '24px',
-        backgroundColor: '#0b5f59',
+        backgroundColor: '#ffffff',
+        boxShadow: '0 6px 20px rgba(20, 58, 52, 0.10)',
       }}
     >
       {TABS.map((tab) => {
@@ -78,20 +82,26 @@ export function BottomNav({ active, subtle }: BottomNavProps) {
               justifyContent: 'center',
               fontSize: 9,
               fontWeight: isActive ? 800 : 600,
-              color: isActive ? '#ffffff' : 'rgba(255,255,255,0.66)',
+              color: isActive ? '#ffffff' : tokens.muted,
               cursor: 'pointer',
               textDecoration: 'none',
               borderRadius: '18px',
+              transition: 'background-color .15s ease, color .15s ease',
+              ...(isActive && {
+                backgroundColor: tokens.tealDark,
+                minHeight: 54,
+                py: '10px',
+              }),
               // Keyboard users need to see where they are; mouse users don't get
               // a ring. `focus-visible` gives each group what it needs.
               '&:focus-visible': {
-                outline: '2px solid #ffffff',
+                outline: `2px solid ${tokens.tealDark}`,
                 outlineOffset: '-3px',
               },
             }}
           >
             <AppIcon name={tab.icon} sx={{ '& svg': { width: 20, height: 20 } }} />
-            <span>{tab.label}</span>
+            {!isActive && <span>{tab.label}</span>}
           </Box>
         )
       })}

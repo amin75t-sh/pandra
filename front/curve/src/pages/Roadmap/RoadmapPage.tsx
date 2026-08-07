@@ -89,7 +89,7 @@ export function RoadmapPage() {
         </Box>
         <Box
           aria-hidden="true"
-          sx={{ width: 26, height: 26, display: 'grid', placeItems: 'center', borderRadius: '50%', backgroundColor: '#0b5f59', color: '#ffffff' }}
+          sx={{ width: 26, height: 26, display: 'grid', placeItems: 'center', borderRadius: '50%', backgroundColor: tokens.tealDark, color: '#ffffff' }}
         >
           <AppIcon name="plus" sx={{ '& svg': { width: 14, height: 14 } }} />
         </Box>

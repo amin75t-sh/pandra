@@ -35,7 +35,7 @@ export function SectionTitle({ title, meta, actionLabel, onAction }: SectionTitl
           sx={{
             minWidth: 0,
             p: 0,
-            color: '#0b5f59',
+            color: tokens.tealDark,
             fontSize: 11,
             fontWeight: 700,
             textTransform: 'none',

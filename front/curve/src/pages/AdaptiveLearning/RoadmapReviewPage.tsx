@@ -171,7 +171,7 @@ export function RoadmapReviewPage() {
           </Box>
 
           {error && (
-            <Typography role="alert" sx={{ fontSize: 12, color: '#dc2626', textAlign: 'center' }}>
+            <Typography role="alert" sx={{ fontSize: 12, color: tokens.error1, textAlign: 'center' }}>
               {error}
             </Typography>
           )}

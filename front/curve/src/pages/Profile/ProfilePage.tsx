@@ -87,7 +87,7 @@ export function ProfilePage() {
                 display: 'grid',
                 placeItems: 'center',
                 backgroundColor: tokens.aquaSoft,
-                color: '#0b5f59',
+                color: tokens.tealDark,
                 fontSize: 22,
                 fontWeight: 800,
               }}
@@ -147,7 +147,7 @@ export function ProfilePage() {
             className="ta-stat-cell"
             sx={{ p: '12px 6px', border: `1px solid ${tokens.border}`, borderRadius: '12px', backgroundColor: '#ffffff', textAlign: 'center' }}
           >
-            <AppIcon name={s.icon as IconName} sx={{ display: 'flex', justifyContent: 'center', mb: '5px', color: '#0b5f59', '& svg': { width: 17, height: 17 } }} />
+            <AppIcon name={s.icon as IconName} sx={{ display: 'flex', justifyContent: 'center', mb: '5px', color: tokens.tealDark, '& svg': { width: 17, height: 17 } }} />
             <Typography component="strong" sx={{ display: 'block', fontSize: 15, fontWeight: 800 }}>
               {toFa(s.value)}
             </Typography>
@@ -192,7 +192,7 @@ export function ProfilePage() {
               >
                 <Box
                   className="ta-activity-icon"
-                  sx={{ width: 36, height: 36, borderRadius: '12px', display: 'grid', placeItems: 'center', color: '#0b5f59', backgroundColor: tokens.aquaPale }}
+                  sx={{ width: 36, height: 36, borderRadius: '12px', display: 'grid', placeItems: 'center', color: tokens.tealDark, backgroundColor: tokens.aquaPale }}
                 >
                   <AppIcon name={a.icon as IconName} sx={{ '& svg': { width: 18, height: 18 } }} />
                 </Box>
@@ -204,7 +204,7 @@ export function ProfilePage() {
                     {relativeFa(a.createdAt)}
                   </Typography>
                 </Box>
-                <Typography dir="ltr" sx={{ color: '#16a34a', fontSize: 11, fontWeight: 800 }}>
+                <Typography dir="ltr" sx={{ color: tokens.success1, fontSize: 11, fontWeight: 800 }}>
                   {`+${toFa(a.xp)} XP`}
                 </Typography>
               </Box>
@@ -244,12 +244,12 @@ export function ProfilePage() {
           p: '13px',
           border: 0,
           background: 'transparent',
-          color: '#dc2626',
+          color: tokens.error1,
           fontFamily: 'inherit',
           fontSize: 13,
           fontWeight: 700,
           cursor: 'pointer',
-          '&:focus-visible': { outline: '2px solid #dc2626', outlineOffset: 2, borderRadius: '8px' },
+          '&:focus-visible': { outline: `2px solid ${tokens.error1}`, outlineOffset: 2, borderRadius: '8px' },
         }}
       >
         خروج از حساب

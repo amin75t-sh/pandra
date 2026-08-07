@@ -1,4 +1,5 @@
 import { Box } from '@mui/material'
+import { tokens } from '../../../theme/tokens'
 
 /** Three-dot 'typing' indicator shown in an AI bubble before the first token. */
 export function TypingDots() {
@@ -11,7 +12,7 @@ export function TypingDots() {
             width: 7,
             height: 7,
             borderRadius: '50%',
-            backgroundColor: '#0f766e',
+            backgroundColor: tokens.teal,
             animation: 'ta-typing 1s infinite ease-in-out',
             animationDelay: `${i * 0.15}s`,
             '@keyframes ta-typing': {

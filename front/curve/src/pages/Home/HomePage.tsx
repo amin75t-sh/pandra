@@ -1,10 +1,11 @@
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
-import { IconButton } from '../../shared/components/IconButton'
 import { SectionTitle } from '../../shared/components/SectionTitle'
 import { PrimaryButton } from '../../shared/components/Buttons'
 import { AppIcon } from '../../shared/icons/AppIcon'
+import { HomeHeader } from './components/HomeHeader'
+import { HeroCarousel } from './components/HeroCarousel'
 import { QuickTileGrid } from './components/QuickTileGrid'
 import { PlanList } from './components/PlanList'
 import { RoadmapTeaser } from './components/RoadmapTeaser'
@@ -13,6 +14,7 @@ import { todayFa } from '../../utils/faDate'
 import { toFa } from '../../utils/faDigits'
 import { homeProgressSummary } from '../../shared/api/roadmapMappers'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+import heroBanner from '../../assets/mascot/hero-panda-banner.webp'
 
 export function HomePage() {
   const nav = useNavigate()
@@ -28,17 +30,11 @@ export function HomePage() {
 
   return (
     <Box className="ta-stagger">
-      <Box component="header" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, mb: 1 }}>
-        <Box>
-          <Typography component="h1" sx={{ m: 0, fontSize: 22, fontWeight: 800, letterSpacing: '-0.03em' }}>
-            سلام 👋
-          </Typography>
-          <Typography sx={{ m: '4px 0 0', color: tokens.navySoft, fontSize: 12, fontWeight: 500 }}>
-            {todayFa()}
-          </Typography>
-        </Box>
-        <IconButton icon="bell" aria-label="اعلان‌ها" onClick={() => nav('/notifications')} />
-      </Box>
+      <HomeHeader />
+      <HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} />
+      <Typography sx={{ m: '2px 2px 12px', color: tokens.muted, fontSize: 11, fontWeight: 500 }}>
+        {todayFa()}
+      </Typography>
 
       {home.status === 'loading' && (
         <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '40px' }}>در حال بارگذاری…</Typography>
@@ -65,7 +61,7 @@ export function HomePage() {
 
       {home.status === 'ready' && (
         <>
-          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '7px', px: '12px', py: '8px', mb: '14px', borderRadius: '12px', backgroundColor: tokens.aquaSoft, color: '#0b5f59', fontSize: 12, fontWeight: 700 }}>
+          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '7px', px: '12px', py: '8px', mb: '14px', borderRadius: '12px', backgroundColor: tokens.aquaSoft, color: tokens.tealDark, fontSize: 12, fontWeight: 700 }}>
             <AppIcon name="map" sx={{ '& svg': { width: 15, height: 15 } }} />
             {homeProgressSummary(home.roadmapCount, home.totalSteps)}
           </Box>
@@ -80,7 +76,7 @@ export function HomePage() {
           )}
 
           <Box sx={{ mb: 1 }}>
-            <SectionTitle title="نقشه‌های راه" actionLabel="همه" onAction={() => nav('/app/roadmap')} />
+            <SectionTitle title="نقشه راه" meta={`${toFa(home.totalSteps)} مرحله`} />
             <RoadmapTeaser items={home.teaser} />
           </Box>
 

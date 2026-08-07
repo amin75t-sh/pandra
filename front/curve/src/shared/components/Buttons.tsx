@@ -63,7 +63,7 @@ export function DangerButton(props: ButtonProps) {
         borderRadius: '16px',
         fontWeight: 800,
         gap: '9px',
-        color: '#dc2626',
+        color: tokens.error1,
         bgcolor: tokens.dangerSoft,
         border: `1px solid rgba(220, 38, 38, 0.18)`,
         '&:hover': { bgcolor: tokens.dangerSoft },

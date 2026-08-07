@@ -73,7 +73,7 @@ export function ScopeSelector({ value, onChange }: Props) {
                   py: '3px',
                   borderRadius: '99px',
                   backgroundColor: tokens.amberSoft,
-                  color: '#92400e',
+                  color: tokens.amberText,
                   flex: 'none',
                 }}
               >

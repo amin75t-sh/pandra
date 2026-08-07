@@ -60,12 +60,12 @@ export function ResultPage() {
           sx={{
             width: 190, height: 190, m: '0 auto 14px', borderRadius: '50%',
             display: 'grid', placeItems: 'center', position: 'relative',
-            background: `conic-gradient(#0f766e 0 ${score}%, ${tokens.aquaSoft} ${score}% 100%)`,
+            background: `conic-gradient(${tokens.teal} 0 ${score}%, ${tokens.aquaSoft} ${score}% 100%)`,
           }}
         >
           <Box aria-hidden="true" sx={{ position: 'absolute', inset: '13px', borderRadius: '50%', backgroundColor: tokens.bg }} />
           <Box sx={{ position: 'relative', zIndex: 1, textAlign: 'center' }}>
-            <Typography component="strong" dir="ltr" sx={{ display: 'block', fontSize: 38, lineHeight: 1, color: '#0b5f59' }}>
+            <Typography component="strong" dir="ltr" sx={{ display: 'block', fontSize: 38, lineHeight: 1, color: tokens.tealDark }}>
               {toFa(score)}٪
             </Typography>
             <Typography component="span" sx={{ color: tokens.muted, fontSize: 11 }}>دقت شما</Typography>
@@ -80,7 +80,7 @@ export function ResultPage() {
       <Card p="14px" sx={{ mb: weaknesses.length || strengths.length ? '12px' : 0, display: 'grid', gridTemplateColumns: '46px 1fr', gap: '10px', alignItems: 'center' }}>
         <RobotAvatar size={46} radius={15} />
         <Box>
-          <Typography component="h2" sx={{ m: 0, color: '#0b5f59', fontSize: 12 }}>همدرس</Typography>
+          <Typography component="h2" sx={{ m: 0, color: tokens.tealDark, fontSize: 12 }}>همدرس</Typography>
           <Typography sx={{ m: '2px 0 0', fontSize: 12, lineHeight: 1.8 }}>{message}</Typography>
         </Box>
       </Card>
@@ -95,7 +95,7 @@ export function ResultPage() {
             {weaknesses.map((w) => (
               <Box
                 key={w}
-                sx={{ px: '10px', py: '5px', borderRadius: '99px', backgroundColor: tokens.coralPale, color: '#e11d48', fontSize: 11, fontWeight: 600 }}
+                sx={{ px: '10px', py: '5px', borderRadius: '99px', backgroundColor: tokens.coralPale, color: tokens.error1, fontSize: 11, fontWeight: 600 }}
               >
                 {w}
               </Box>
@@ -112,7 +112,7 @@ export function ResultPage() {
             {strengths.map((s) => (
               <Box
                 key={s}
-                sx={{ px: '10px', py: '5px', borderRadius: '99px', backgroundColor: tokens.aquaSoft, color: '#0b5f59', fontSize: 11, fontWeight: 600 }}
+                sx={{ px: '10px', py: '5px', borderRadius: '99px', backgroundColor: tokens.aquaSoft, color: tokens.tealDark, fontSize: 11, fontWeight: 600 }}
               >
                 {s}
               </Box>

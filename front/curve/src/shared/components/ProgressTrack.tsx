@@ -15,7 +15,7 @@ export interface ProgressTrackProps {
  * The fill is anchored at inline-start, so it grows from the right in RTL.
  * Animated via the `grow` keyframe in `animations.css`.
  */
-export function ProgressTrack({ value, color = '#0f766e', my = 0 }: ProgressTrackProps) {
+export function ProgressTrack({ value, color = tokens.teal, my = 0 }: ProgressTrackProps) {
   const clamped = Math.max(0, Math.min(100, value))
   return (
     <Box

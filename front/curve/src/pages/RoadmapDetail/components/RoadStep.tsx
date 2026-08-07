@@ -52,9 +52,9 @@ export function RoadStep({ step, index }: RoadStepProps) {
           fontSize: 12,
           fontWeight: 800,
           color: step.state === 'done' ? '#fff' : step.state === 'active' ? '#fff' : tokens.muted,
-          backgroundColor: step.state === 'done' ? '#16a34a' : step.state === 'active' ? '#0f766e' : '#ffffff',
+          backgroundColor: step.state === 'done' ? tokens.success1 : step.state === 'active' ? tokens.teal : '#ffffff',
           border: '2px solid',
-          borderColor: step.state === 'done' ? '#16a34a' : step.state === 'active' ? '#0f766e' : tokens.border,
+          borderColor: step.state === 'done' ? tokens.success1 : step.state === 'active' ? tokens.teal : tokens.border,
         }}
       >
         {typeof marker === 'number' ? (
@@ -122,9 +122,9 @@ export function RoadStep({ step, index }: RoadStepProps) {
               whiteSpace: 'nowrap',
               color:
                 step.state === 'done'
-                  ? '#16a34a'
+                  ? tokens.success1
                   : step.state === 'active'
-                    ? '#0b5f59'
+                    ? tokens.tealDark
                     : tokens.muted,
               backgroundColor:
                 step.state === 'done'
@@ -141,7 +141,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
         {step.progress ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', alignItems: 'center' }}>
             <ProgressTrack value={step.progress} />
-            <Typography sx={{ fontSize: 10, fontWeight: 700, color: '#0b5f59' }}>{toFa(step.progress)}٪</Typography>
+            <Typography sx={{ fontSize: 10, fontWeight: 700, color: tokens.tealDark }}>{toFa(step.progress)}٪</Typography>
           </Box>
         ) : null}
 

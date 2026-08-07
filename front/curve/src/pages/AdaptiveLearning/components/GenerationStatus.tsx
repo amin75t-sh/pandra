@@ -28,7 +28,7 @@ export function GenerationStatus({ job, onRetry }: Props) {
       }}
     >
       {!failed && <CircularProgress size={32} sx={{ color: tokens.teal }} />}
-      <Typography sx={{ fontSize: 13, fontWeight: 700, color: failed ? '#dc2626' : tokens.fg }}>
+      <Typography sx={{ fontSize: 13, fontWeight: 700, color: failed ? tokens.error1 : tokens.fg }}>
         {job ? jobStatusMessage(job) : 'در حال آماده‌سازی…'}
       </Typography>
       {failed && onRetry && (

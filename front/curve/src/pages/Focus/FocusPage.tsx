@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Typography, CircularProgress } from '@mui/material'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
-import { IconButton } from '../../shared/components/IconButton'
+import { BackHeader } from '../../shared/components/AppHeader'
 import { PrimaryButton, SecondaryButton, DangerButton } from '../../shared/components/Buttons'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
@@ -164,20 +164,9 @@ export function FocusPage() {
   if (!session) {
     return (
       <Box className="ta-focus-shell" sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 118px)' }}>
-        <Box component="header" sx={{ display: 'flex', alignItems: 'center', minHeight: 48, mb: 1 }}>
-          <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
-        </Box>
+        <BackHeader title="جلسهٔ تمرکز" subtitle="موضوع و مدت را انتخاب کن و شروع کن." onBack={() => nav(-1)} />
 
-        <Box sx={{ textAlign: 'center', mt: '10px' }}>
-          <Typography component="h1" sx={{ m: 0, fontSize: 21, fontWeight: 800 }}>
-            جلسهٔ تمرکز
-          </Typography>
-          <Typography sx={{ m: '6px 0 0', color: tokens.muted, fontSize: 13 }}>
-            موضوع و مدت را انتخاب کن و شروع کن.
-          </Typography>
-        </Box>
-
-        <Box sx={{ mt: '28px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <Box sx={{ mt: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <Box
             component="input"
             aria-label="موضوع جلسه"
@@ -221,7 +210,7 @@ export function FocusPage() {
                     border: `1px solid ${active ? tokens.teal : tokens.border}`,
                     borderRadius: '14px',
                     backgroundColor: active ? tokens.aquaSoft : '#ffffff',
-                    color: active ? '#0b5f59' : tokens.fg,
+                    color: active ? tokens.tealDark : tokens.fg,
                     fontFamily: 'inherit',
                     fontSize: 13,
                     fontWeight: active ? 800 : 600,
@@ -257,22 +246,7 @@ export function FocusPage() {
       className="ta-focus-shell"
       sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 118px)', textAlign: 'center' }}
     >
-      <Box
-        component="header"
-        sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, mb: 1 }}
-      >
-        <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
-        <Box sx={{ width: 48 }} />
-      </Box>
-
-      <Box className="ta-focus-topic" sx={{ mt: '5px' }}>
-        <Typography component="h1" sx={{ m: 0, fontSize: 21, fontWeight: 800 }}>
-          {session.topic}
-        </Typography>
-        {session.goal && (
-          <Typography sx={{ m: '6px 0 0', color: tokens.muted }}>{session.goal}</Typography>
-        )}
-      </Box>
+      <BackHeader title={session.topic} subtitle={session.goal ?? undefined} onBack={() => nav(-1)} />
 
       {/* Conic countdown ring */}
       <Box
@@ -285,7 +259,7 @@ export function FocusPage() {
           display: 'grid',
           placeItems: 'center',
           position: 'relative',
-          background: `conic-gradient(#0f766e 0 ${ringPct}%, ${tokens.aquaSoft} ${ringPct}% 100%)`,
+          background: `conic-gradient(${tokens.teal} 0 ${ringPct}%, ${tokens.aquaSoft} ${ringPct}% 100%)`,
         }}
       >
         <Box

@@ -120,7 +120,7 @@ export function AdaptationReviewPage() {
       {phase === 'ready' && proposal && (
         <Box sx={{ display: 'grid', gap: '14px' }}>
           {staleNotice && (
-            <Typography role="alert" sx={{ fontSize: 12, color: '#dc2626', textAlign: 'center' }}>
+            <Typography role="alert" sx={{ fontSize: 12, color: tokens.error1, textAlign: 'center' }}>
               این مسیر جای دیگری تغییر کرده بود؛ نسخهٔ تازه را بارگذاری کردیم.
             </Typography>
           )}
@@ -179,7 +179,7 @@ export function AdaptationReviewPage() {
           )}
 
           {error && (
-            <Typography role="alert" sx={{ fontSize: 12, color: '#dc2626', textAlign: 'center' }}>
+            <Typography role="alert" sx={{ fontSize: 12, color: tokens.error1, textAlign: 'center' }}>
               {error}
             </Typography>
           )}

@@ -194,6 +194,15 @@ def debug_book_index(selected_book: str | None = None, selected_grade: str | Non
         "sample_entries": entries[:10],
     }
 
+
+@router.get("/debug/runtime")
+def debug_roadmap_runtime():
+    """Safe runtime switches used by deployment smoke tests (no secrets)."""
+    return {
+        "evidence_first_enabled": settings.ROADMAP_EVIDENCE_FIRST_ENABLED,
+        "reranker_enabled": settings.ROADMAP_ENABLE_RERANKER,
+    }
+
 # ---- 1. generate roadmap ----------------------------------------------------
 @router.post("/generate", response_model=RoadmapResponse)
 def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),

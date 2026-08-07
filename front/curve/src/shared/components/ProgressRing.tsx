@@ -27,7 +27,7 @@ export function ProgressRing({
   size = 84,
   stroke = 8,
   trackColor = tokens.aquaSoft,
-  color = '#0f766e',
+  color = tokens.teal,
   children,
 }: ProgressRingProps) {
   const clamped = Math.max(0, Math.min(100, value))

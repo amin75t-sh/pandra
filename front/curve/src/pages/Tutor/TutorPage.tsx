@@ -3,7 +3,6 @@ import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { IconButton } from '../../shared/components/IconButton'
-import { RobotAvatar } from '../../shared/components/RobotAvatar'
 import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { MarkdownText } from '../../shared/components/MarkdownText'
 import { AppIcon } from '../../shared/icons/AppIcon'
@@ -24,15 +23,25 @@ import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { getChatDraft, saveChatDraft } from '../../utils/storage'
 import { toFa } from '../../utils/faDigits'
+import { todayFa, timeFa } from '../../utils/faDate'
+import pandaChatHeader from '../../assets/mascot/panda-chat-header.webp'
+import pandaAvatar from '../../assets/mascot/panda-avatar.webp'
 
-/** Chat message plus a transient UI-only 'streaming' flag (not part of the API). */
-type UiMsg = ChatMessage & { streaming?: boolean }
+/**
+ * Chat message plus transient UI-only fields (not part of the API):
+ * `streaming` while an AI reply is in flight, `sentAt` — the real client
+ * wall-clock moment this message was created *in this session* (set at send
+ * time / stream completion). Messages loaded from history have no `sentAt`
+ * since the backend doesn't return per-message timestamps — we don't fabricate
+ * a time for those, so only live-session messages show a clock.
+ */
+type UiMsg = ChatMessage & { streaming?: boolean; sentAt?: string }
 
 /** How the connection badge reads for each real connection state. */
 const STATUS_META = {
-  online: { label: 'آنلاین', color: '#16a34a' },
-  offline: { label: 'آفلاین', color: '#dc2626' },
-  unreachable: { label: 'در دسترس نیست', color: '#d97706' },
+  online: { label: 'آنلاین', color: tokens.success1 },
+  offline: { label: 'آفلاین', color: tokens.error1 },
+  unreachable: { label: 'در دسترس نیست', color: tokens.amberText },
 } as const
 
 /**
@@ -171,7 +180,7 @@ export function TutorPage() {
     }
     // optimistic user bubble + a streaming AI placeholder (tracked by streamId)
     const streamId = `s-${Date.now()}`
-    const userMsg: UiMsg = { author: 'user', text: clean }
+    const userMsg: UiMsg = { author: 'user', text: clean, sentAt: new Date().toISOString() }
     const aiMsg: UiMsg = { author: 'ai', text: '', streaming: true, session_id: streamId }
     setMessages((prev) => [...prev, userMsg, aiMsg])
     // Only drop the saved draft once the message is genuinely in flight; the
@@ -188,6 +197,7 @@ export function TutorPage() {
             ...ai,
             session_id: ai.session_id ?? m.session_id,
             streaming: false,
+            sentAt: new Date().toISOString(),
             suggested_roadmap: ai.suggested_roadmap
               ? {
                   ...ai.suggested_roadmap,
@@ -208,9 +218,9 @@ export function TutorPage() {
   }
 
   const quickActions = [
-    { icon: 'book' as const, label: 'توضیح ساده', prompt: 'خیلی ساده توضیح بده' },
-    { icon: 'flask' as const, label: 'مثال حل‌شده', prompt: 'یک مثال حل‌شده نشانم بده' },
-    { icon: 'target' as const, label: 'آزمون کوتاه', href: '/app/quiz' as const },
+    { label: 'مثال‌های بیشتر', prompt: 'مثال‌های بیشتری بزن' },
+    { label: 'آسون‌تر توضیح بده', prompt: 'آسون‌تر توضیح بده' },
+    { label: 'نمونه سوال بده', prompt: 'یک نمونه سؤال از این مبحث بده' },
   ]
 
   return (
@@ -222,10 +232,18 @@ export function TutorPage() {
       >
         <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
-          <RobotAvatar size={42} radius={14} />
+          <Box
+            component="img"
+            src={pandaChatHeader}
+            alt=""
+            sx={{
+              width: 44, height: 44, borderRadius: '14px', objectFit: 'cover',
+              backgroundColor: tokens.aquaSoft, border: `1px solid ${tokens.border}`,
+            }}
+          />
           <Box>
             <Typography component="h1" sx={{ m: 0, fontSize: 18, fontWeight: 800 }}>
-              همدرس
+              پاندرا بات
             </Typography>
             <Box
               component="span"
@@ -245,7 +263,7 @@ export function TutorPage() {
                 },
               }}
             >
-              {STATUS_META[connection].label}
+              {STATUS_META[connection].label} - معلم هوشمندت برای هر درس
             </Box>
           </Box>
         </Box>
@@ -275,7 +293,7 @@ export function TutorPage() {
             }}
           >
             <Box sx={{ mb: '10px' }}>
-              <AppIcon name="book" sx={{ color: '#0b5f59', '& svg': { width: 34, height: 34 } }} />
+              <AppIcon name="book" sx={{ color: tokens.tealDark, '& svg': { width: 34, height: 34 } }} />
             </Box>
             برای شروع، یک درس را از بالا انتخاب کن.
           </Box>
@@ -283,6 +301,11 @@ export function TutorPage() {
           <GeneratingLoader title="در حال باز کردن گفتگو" subtitle="گفتگوی این درس را آماده می‌کنم…" lines={2} />
         ) : (
           <>
+            {messages.length > 0 && (
+              <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 10.5, mb: '2px' }}>
+                {todayFa()}
+              </Typography>
+            )}
             {messages.map((m, i) => (
               <Fragment key={i}>
                 <Box
@@ -294,13 +317,20 @@ export function TutorPage() {
                     fontSize: 13,
                     animation: 'ta-rise .35s ease both',
                     alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
-                    backgroundColor: m.author === 'ai' ? '#ffffff' : '#0f766e',
+                    backgroundColor: m.author === 'ai' ? tokens.neutral3 : tokens.teal,
                     color: m.author === 'ai' ? tokens.fg : '#ffffff',
-                    border: m.author === 'ai' ? `1px solid ${tokens.border}` : 'none',
                     borderTopRightRadius: m.author === 'ai' ? '7px' : undefined,
                     borderBottomLeftRadius: m.author === 'user' ? '7px' : undefined,
                   }}
                 >
+                  {m.author === 'ai' && (
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', mb: '8px', pb: '7px', borderBottom: `1px solid ${tokens.border}` }}>
+                      <Box component="img" src={pandaAvatar} alt="" sx={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'cover' }} />
+                      <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: tokens.tealDark }}>
+                        پاندرابات
+                      </Typography>
+                    </Box>
+                  )}
                   {m.author === 'ai' && m.streaming && !m.text ? (
                     <TypingDots />
                   ) : m.author === 'ai' ? (
@@ -313,6 +343,16 @@ export function TutorPage() {
                     </Typography>
                   )}
                 </Box>
+                {m.sentAt && (
+                  <Typography
+                    sx={{
+                      alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
+                      color: tokens.muted, fontSize: 10, mt: '-8px',
+                    }}
+                  >
+                    {timeFa(m.sentAt)}
+                  </Typography>
+                )}
                 {m.author === 'ai' && m.evidence?.sources?.length ? (
                   <Box sx={{ alignSelf: 'flex-end', mt: '-6px', maxWidth: '86%' }}>
                     <Box
@@ -372,7 +412,7 @@ export function TutorPage() {
                           border: '1px solid rgba(15,118,110,0.3)',
                           borderRadius: '999px',
                           backgroundColor: '#fff',
-                          color: '#0f766e',
+                          color: tokens.teal,
                           fontSize: 11.5,
                           fontWeight: 700,
                           cursor: sending || offline ? 'not-allowed' : 'pointer',
@@ -410,34 +450,30 @@ export function TutorPage() {
             ))}
 
             {/* Quick actions — only once a subject is chosen */}
-            <Box className="ta-quick-actions" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '7px' }}>
+            <Box className="ta-quick-actions" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '7px' }}>
               {quickActions.map((qa) => (
                 <Box
                   key={qa.label}
                   component="button"
                   type="button"
-                  onClick={() => (qa.href ? nav(qa.href) : send(qa.prompt))}
+                  disabled={sending || offline}
+                  onClick={() => send(qa.prompt)}
                   className="ta-quick-action"
                   sx={{
-                    minHeight: 82,
-                    p: '10px 7px',
-                    border: '1px solid rgba(15,118,110,0.18)',
-                    borderRadius: '16px',
+                    px: '13px',
+                    py: '9px',
+                    border: `1px solid ${tokens.border}`,
+                    borderRadius: '99px',
                     backgroundColor: '#ffffff',
-                    color: tokens.fg,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                    gap: '7px',
-                    fontSize: 10,
+                    color: tokens.tealDark,
+                    fontSize: 11.5,
                     fontWeight: 700,
-                    cursor: 'pointer',
+                    cursor: sending || offline ? 'not-allowed' : 'pointer',
+                    opacity: sending || offline ? 0.55 : 1,
                     boxShadow: 'none',
                   }}
                 >
-                  <AppIcon name={qa.icon} sx={{ color: '#0b5f59', '& svg': { width: 22, height: 22 } }} />
-                  <span>{qa.label}</span>
+                  {qa.label}
                 </Box>
               ))}
             </Box>
@@ -493,8 +529,8 @@ export function TutorPage() {
             minWidth: 0,
             height: 50,
             border: `1px solid ${tokens.border}`,
-            borderRadius: '17px',
-            px: '15px',
+            borderRadius: '25px',
+            px: '17px',
             color: tokens.fg,
             backgroundColor: 'rgba(255,255,255,0.94)',
             boxShadow: 'none',
@@ -512,15 +548,15 @@ export function TutorPage() {
             width: 50,
             height: 50,
             border: 0,
-            borderRadius: '17px',
+            borderRadius: '50%',
             display: 'grid',
             placeItems: 'center',
             color: '#ffffff',
-            backgroundColor: '#0f766e',
+            backgroundColor: tokens.teal,
             cursor: sessionId && !sending && !offline ? 'pointer' : 'not-allowed',
             boxShadow: 'none',
             opacity: sending || offline ? 0.7 : 1,
-            '&:focus-visible': { outline: '2px solid #0f766e', outlineOffset: 2 },
+            '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
           }}
         >
           <AppIcon name="send" sx={{ transform: 'scaleX(-1)', '& svg': { width: 21, height: 21 } }} />

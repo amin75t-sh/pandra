@@ -158,7 +158,7 @@ export function TutorSourcesSheet({ open, sources, onClose }: TutorSourcesSheetP
                   sx={{
                     p: '11px 12px',
                     borderRadius: '11px',
-                    bgcolor: '#f8fbfa',
+                    bgcolor: tokens.aquaPale,
                     borderInlineStart: `3px solid ${tokens.teal}`,
                     color: tokens.navySoft,
                     fontSize: 12,

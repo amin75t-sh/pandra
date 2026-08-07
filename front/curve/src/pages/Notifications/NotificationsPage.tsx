@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import type { IconName } from '../../shared/icons/AppIcon'
-import { IconButton } from '../../shared/components/IconButton'
 import { ErrorState } from '../../shared/components/ErrorState'
 import { useToast } from '../../shared/components/Toast'
 import { useAsync } from '../../shared/hooks/useAsync'
@@ -24,8 +23,8 @@ import { relativeFa } from '../../utils/faDate'
  */
 const KIND_META: Record<string, { icon: IconName; fg: string; bg: string }> = {
   review: { icon: 'book', fg: tokens.tealDark, bg: tokens.aquaSoft },
-  streak: { icon: 'flame', fg: '#b45309', bg: tokens.amberSoft },
-  quiz: { icon: 'target', fg: '#e11d48', bg: tokens.coralSoft },
+  streak: { icon: 'flame', fg: tokens.amberText, bg: tokens.amberSoft },
+  quiz: { icon: 'target', fg: tokens.error1, bg: tokens.coralSoft },
   roadmap: { icon: 'map', fg: tokens.tealDark, bg: tokens.aquaSoft },
   roadmap_ready: { icon: 'map', fg: tokens.tealDark, bg: tokens.aquaSoft },
 }
@@ -128,14 +127,30 @@ export function NotificationsPage() {
         {/* Header */}
         <Box
           component="header"
-          sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 48, mb: '14px' }}
+          sx={{
+            display: 'flex', alignItems: 'center', gap: '10px',
+            borderRadius: `${tokens.radiusLg}px`, backgroundColor: tokens.primary1,
+            px: '14px', py: '12px', mb: '14px',
+          }}
         >
-          <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav('/app/home')} />
-          <Box sx={{ flex: 1 }}>
-            <Typography component="h1" sx={{ m: 0, fontSize: 20, fontWeight: 800, letterSpacing: '-0.02em' }}>
+          <Box
+            component="button"
+            type="button"
+            aria-label="بازگشت"
+            onClick={() => nav('/app/home')}
+            sx={{
+              flex: 'none', width: 36, height: 36, display: 'grid', placeItems: 'center',
+              borderRadius: '12px', border: 0, backgroundColor: 'rgba(255,255,255,0.12)', color: '#ffffff',
+              cursor: 'pointer', '&:active': { backgroundColor: 'rgba(255,255,255,0.2)' },
+            }}
+          >
+            <AppIcon name="back" sx={{ '& svg': { width: 16, height: 16 } }} />
+          </Box>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography component="h1" sx={{ m: 0, fontSize: 17, fontWeight: 800, letterSpacing: '-0.02em', color: '#ffffff' }}>
               اعلان‌ها
             </Typography>
-            <Typography sx={{ mt: '1px', color: tokens.muted, fontSize: 12 }}>
+            <Typography sx={{ mt: '2px', color: 'rgba(255,255,255,0.72)', fontSize: 11.5 }}>
               {unread > 0 ? `${toFa(unread)} اعلان خوانده‌نشده` : 'همه‌چیز به‌روز است'}
             </Typography>
           </Box>
@@ -145,18 +160,19 @@ export function NotificationsPage() {
               type="button"
               onClick={markAllRead}
               sx={{
-                border: `1px solid ${tokens.coralBorder}`,
+                flex: 'none',
+                border: 0,
                 borderRadius: '99px',
                 px: '11px',
-                py: '6px',
+                py: '7px',
                 fontSize: 11,
                 fontWeight: 700,
-                color: '#e11d48',
-                backgroundColor: tokens.coralPale,
+                color: tokens.tealDark,
+                backgroundColor: '#ffffff',
                 cursor: 'pointer',
                 fontFamily: 'inherit',
                 whiteSpace: 'nowrap',
-                '&:focus-visible': { outline: `2px solid ${tokens.coral}`, outlineOffset: 2 },
+                '&:focus-visible': { outline: '2px solid #ffffff', outlineOffset: 2 },
               }}
             >
               خواندن همه

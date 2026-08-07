@@ -27,7 +27,7 @@ export function RobotAvatar({ size = 52, radius = 18 }: RobotAvatarProps) {
         placeItems: 'center',
         backgroundColor: tokens.aquaSoft,
         border: `1px solid rgba(15, 118, 110, 0.15)`,
-        color: '#0b5f59',
+        color: tokens.tealDark,
       }}
     >
       <AppIcon name="robot" sx={{ '& svg': { width: size * 0.65, height: size * 0.65 } }} />

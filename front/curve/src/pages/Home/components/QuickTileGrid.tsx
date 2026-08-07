@@ -1,29 +1,29 @@
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../../theme/tokens'
-import { cn } from '../../../utils/cn'
 import { AppIcon } from '../../../shared/icons/AppIcon'
-import type { IconName } from '../../../shared/icons/AppIcon'
+import pandaQuiz from '../../../assets/mascot/panda-quiz.webp'
+import pandaReading from '../../../assets/mascot/panda-reading.webp'
 
 interface Tile {
-  icon: IconName
+  image: string
   title: string
   sub: string
+  cta: string
   href: string
-  accent?: boolean
-  wide?: boolean
 }
 
 /**
- * Home quick-actions grid — two equal tiles (continue / quiz) plus a wide
- * "ask AI" tile spanning both columns. Matches `.tile-grid` / `.tile`.
+ * Home quick-actions grid — two image-card tiles (continue studying / take
+ * the stage quiz). The third "ask the tutor" tile was dropped: HomeHeader's
+ * persistent پاندرابات pill now covers that entry point, so this avoids a
+ * duplicate CTA to the same destination.
  */
 export function QuickTileGrid({ continueTo, quizTo }: { continueTo: string | null; quizTo: string | null }) {
   const nav = useNavigate()
   const tiles: Tile[] = [
-    { icon: 'focus', title: 'ادامهٔ مطالعه', sub: 'ادامهٔ نقشهٔ راه فعال', href: continueTo ?? '/app/roadmap', accent: true },
-    { icon: 'target', title: 'آزمون این مرحله', sub: 'سنجش از روی کتاب', href: quizTo ?? '/app/roadmap' },
-    { icon: 'chat', title: 'از همدرس بپرس', sub: 'سؤال درسی بپرس یا نقشهٔ راه بساز', href: '/app/tutor', wide: true },
+    { image: pandaReading, title: 'ادامهٔ مطالعه', sub: 'ادامهٔ نقشهٔ راه فعال', cta: 'ادامه', href: continueTo ?? '/app/roadmap' },
+    { image: pandaQuiz, title: 'آزمون این مرحله', sub: 'خودت رو بسنج!', cta: 'شروع', href: quizTo ?? '/app/roadmap' },
   ]
 
   return (
@@ -34,36 +34,59 @@ export function QuickTileGrid({ continueTo, quizTo }: { continueTo: string | nul
           component="button"
           type="button"
           onClick={() => nav(t.href)}
-          className={cn('ta-tile', t.wide && 'ta-tile--wide', t.accent && 'ta-tile--accent')}
+          className="ta-tile"
           sx={{
-            gridColumn: t.wide ? '1 / -1' : undefined,
-            minHeight: t.wide ? undefined : 92,
-            p: '12px',
-            border: '1px solid',
-            borderColor: t.accent ? 'rgba(15, 118, 110, 0.30)' : tokens.border,
-            borderRadius: '12px',
-            backgroundColor: t.accent ? tokens.aquaPale : '#ffffff',
-            display: 'flex',
-            flexDirection: t.wide ? 'row' : 'column',
-            justifyContent: t.wide ? 'center' : 'space-between',
-            alignItems: t.wide ? 'center' : 'flex-start',
-            gap: t.wide ? '10px' : 0,
+            position: 'relative',
+            minHeight: 150,
+            p: 0,
+            border: 0,
+            borderRadius: `${tokens.radius}px`,
+            overflow: 'hidden',
             cursor: 'pointer',
-            color: '#0b5f59',
             textAlign: 'start',
             boxShadow: 'none',
-            transition: 'background .15s ease',
-            '&:active': { backgroundColor: tokens.aquaPale },
+            backgroundColor: tokens.neutral8,
+            '&:active': { opacity: 0.92 },
           }}
         >
-          <AppIcon name={t.icon} sx={{ '& svg': { width: 20, height: 20 } }} />
-          <Box sx={{ flex: t.wide ? 1 : undefined }}>
-            <Typography component="strong" sx={{ display: 'block', fontSize: 14, fontWeight: 700, color: tokens.fg }}>
+          <Box
+            component="img"
+            src={t.image}
+            alt=""
+            sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+          <Box
+            sx={{
+              position: 'absolute',
+              inset: 0,
+              background: 'linear-gradient(180deg, rgba(20,58,52,0) 35%, rgba(20,58,52,0.85) 100%)',
+            }}
+          />
+          <Box sx={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', p: '10px' }}>
+            <Typography component="strong" sx={{ display: 'block', fontSize: 13, fontWeight: 800, color: '#ffffff' }}>
               {t.title}
             </Typography>
-            <Typography component="small" sx={{ display: 'block', color: tokens.muted, fontSize: 10, mt: '2px' }}>
+            <Typography component="small" sx={{ display: 'block', color: 'rgba(255,255,255,0.82)', fontSize: 10, mt: '2px', mb: '8px' }}>
               {t.sub}
             </Typography>
+            <Box
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '2px',
+                alignSelf: 'flex-start',
+                borderRadius: '99px',
+                backgroundColor: 'rgba(255,255,255,0.94)',
+                color: tokens.tealDark,
+                fontSize: 11,
+                fontWeight: 700,
+                px: '10px',
+                py: '5px',
+              }}
+            >
+              {t.cta}
+              <AppIcon name="chevron" sx={{ '& svg': { width: 13, height: 13 } }} />
+            </Box>
           </Box>
         </Box>
       ))}

@@ -28,19 +28,19 @@ const PALETTE: Record<ChipVariant, { bg: string; color: string; border: string }
   // coral — the 10% attention accent ("today ready", live)
   live: {
     bg: tokens.coralSoft,
-    color: '#e11d48',
+    color: tokens.error1,
     border: tokens.coralBorder,
   },
   // amber — the 20% energy tone (XP / streaks)
   xp: {
     bg: tokens.amberSoft,
-    color: '#b45309',
+    color: tokens.amberText,
     border: tokens.amberBorder,
   },
   // amber — rewards / badges
   reward: {
     bg: tokens.amberSoft,
-    color: '#b45309',
+    color: tokens.amberText,
     border: tokens.amberBorder,
   },
 }
@@ -62,7 +62,7 @@ export function Chip({ icon, children, variant = 'default' }: ChipProps) {
         gap: '4px',
         py: 0.5,
         px: 1,
-        borderRadius: '8px',
+        borderRadius: '99px',
         border: `1px solid ${tone.border}`,
         backgroundColor: tone.bg,
         color: tone.color,

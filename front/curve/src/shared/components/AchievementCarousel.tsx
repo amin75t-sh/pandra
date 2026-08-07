@@ -68,7 +68,7 @@ export function AchievementCarousel({ achievements }: Props) {
     border: `1px solid ${tokens.border}`,
     borderRadius: '50%',
     backgroundColor: '#ffffff',
-    color: '#0b5f59',
+    color: tokens.tealDark,
     cursor: 'pointer',
     fontSize: 13,
     lineHeight: 1,
@@ -145,7 +145,7 @@ export function AchievementCarousel({ achievements }: Props) {
                 placeItems: 'center',
                 borderRadius: '50%',
                 backgroundColor: b.earned ? tokens.aquaSoft : tokens.border,
-                color: b.earned ? '#0b5f59' : tokens.muted,
+                color: b.earned ? tokens.tealDark : tokens.muted,
               }}
             >
               <AppIcon name={b.icon as IconName} sx={{ '& svg': { width: 16, height: 16 } }} />

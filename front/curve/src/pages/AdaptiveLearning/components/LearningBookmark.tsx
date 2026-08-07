@@ -79,7 +79,7 @@ export function LearningBookmark({ state, label, remedial, compact }: Props) {
             py: '2px',
             borderRadius: '99px',
             backgroundColor: tokens.learningReviewSoft,
-            color: '#9f1239',
+            color: tokens.error1,
           }}
         >
           جبرانی

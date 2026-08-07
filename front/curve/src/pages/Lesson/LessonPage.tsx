@@ -173,7 +173,7 @@ export function LessonPage() {
     <Box className="ta-stagger" sx={{ pb: '8px' }}>
       <BackHeader
         title={lesson.title
-          ? <MarkdownText component="span" variant="inline" sx={{ fontSize: 20, fontWeight: 800 }}>{lesson.title}</MarkdownText>
+          ? <MarkdownText component="span" variant="inline" color="#ffffff" sx={{ fontSize: 17, fontWeight: 800 }}>{lesson.title}</MarkdownText>
           : 'درس'}
         onBack={() => nav(-1)}
       />
@@ -207,7 +207,7 @@ export function LessonPage() {
             alignItems: 'start',
           }}
         >
-          <AppIcon name="target" sx={{ color: insufficient ? '#e11d48' : '#b45309', '& svg': { width: 18, height: 18 } }} />
+          <AppIcon name="target" sx={{ color: insufficient ? tokens.error1 : tokens.amberText, '& svg': { width: 18, height: 18 } }} />
           <Typography sx={{ fontSize: 12, lineHeight: 1.8, color: tokens.fg }}>{notice}</Typography>
         </Card>
       )}
@@ -265,7 +265,7 @@ export function LessonPage() {
       {fb && (
         <Section icon="bolt" title="فرمول کلیدی">
           <Card p="14px" sx={{ backgroundColor: tokens.amberPale, borderColor: tokens.amberBorder }}>
-            <KeyValueList data={fb} accent="#b45309" monoValues />
+            <KeyValueList data={fb} accent={tokens.amberText} monoValues />
           </Card>
         </Section>
       )}
@@ -412,7 +412,7 @@ function Label({ children }: { children: ReactNode }) {
 function Chip({ children, tone, icon }: { children: ReactNode; tone: 'teal' | 'neutral'; icon?: IconName }) {
   const teal = tone === 'teal'
   return (
-    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', px: '9px', height: 24, borderRadius: '99px', fontSize: 10.5, fontWeight: 700, backgroundColor: teal ? tokens.aquaSoft : '#eef4f3', color: teal ? tokens.tealDark : tokens.navySoft }}>
+    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', px: '9px', height: 24, borderRadius: '99px', fontSize: 10.5, fontWeight: 700, backgroundColor: teal ? tokens.aquaSoft : tokens.aquaPale, color: teal ? tokens.tealDark : tokens.navySoft }}>
       {icon && <AppIcon name={icon} sx={{ color: 'inherit', '& svg': { width: 12, height: 12 } }} />}
       {children}
     </Box>
@@ -503,7 +503,7 @@ function QuickCheck({ data }: { data: Record<string, unknown> }) {
               fontSize: 11,
               fontWeight: 700,
               backgroundColor: picked === correctIdx ? tokens.aquaSoft : tokens.coralSoft,
-              color: picked === correctIdx ? tokens.tealDark : '#be2b47',
+              color: picked === correctIdx ? tokens.tealDark : tokens.error1,
             }}
           >
             {picked === correctIdx ? 'آفرین! درست بود' : 'پاسخ درست را ببین'}

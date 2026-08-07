@@ -9,6 +9,7 @@ import {
 import { useToast } from '../../../shared/components/Toast'
 import { errorMessage } from '../../../shared/api/client'
 import { MarkdownText } from '../../../shared/components/MarkdownText'
+import { tokens } from '../../../theme/tokens'
 
 interface Props {
   sessionId: string
@@ -132,7 +133,7 @@ function TealButton({ children, onClick, disabled }: {
   return (
     <Box component="button" type="button" onClick={onClick} disabled={disabled} sx={{
       flex: 1, height: 36, border: 0, borderRadius: '11px', color: '#fff',
-      backgroundColor: '#0f766e', fontWeight: 700, fontSize: 12,
+      backgroundColor: tokens.teal, fontWeight: 700, fontSize: 12,
       cursor: disabled ? 'wait' : 'pointer', opacity: disabled ? 0.7 : 1,
     }}>{children}</Box>
   )
@@ -145,7 +146,7 @@ function OutlineButton({ children, onClick, disabled }: {
     <Box component="button" type="button" onClick={onClick} disabled={disabled} sx={{
       flex: 1, height: 36, borderRadius: '11px',
       border: '1px solid rgba(15,118,110,0.3)', backgroundColor: '#fff',
-      color: '#0f766e', fontWeight: 700, fontSize: 12,
+      color: tokens.teal, fontWeight: 700, fontSize: 12,
       cursor: disabled ? 'wait' : 'pointer',
     }}>{children}</Box>
   )

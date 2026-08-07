@@ -160,7 +160,7 @@ export function LessonStageCard({
           </Box>
 
           {wrongBanner && (
-            <Typography role="alert" sx={{ fontSize: 12, color: '#dc2626', fontWeight: 700 }}>
+            <Typography role="alert" sx={{ fontSize: 12, color: tokens.error1, fontWeight: 700 }}>
               پاسخ درست نبود. دوباره تلاش کن.
             </Typography>
           )}

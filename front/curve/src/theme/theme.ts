@@ -4,25 +4,25 @@ import { tokens } from './tokens'
 const HEADING_FONT = '"Estedad Variable", "Vazirmatn Variable", "Vazirmatn", Tahoma, system-ui, sans-serif'
 
 /**
- * "Calm Teal" theme — mirrors `desin/app-ta/styles.css`. Deep-teal primary,
- * mist canvas, white surfaces; elevation removed at the component level
- * (flat borders separate surfaces instead of shadows). RTL + Vazirmatn.
+ * "Ham-Zajr" theme — deep-green primary, navy secondary, mist canvas, white
+ * surfaces; elevation removed at the component level (flat borders separate
+ * surfaces instead of shadows). RTL + Vazirmatn.
  */
 export const theme = createTheme({
   direction: 'rtl',
   palette: {
     mode: 'light',
     primary: {
-      main: '#0f766e',
-      light: '#2dd4bf',
-      dark: '#0b5f59',
+      main: tokens.primary2,
+      light: tokens.primary3,
+      dark: tokens.primary1,
       contrastText: '#ffffff',
     },
-    secondary: { main: tokens.amber, dark: '#d97706', contrastText: '#ffffff' },
-    success: { main: '#16a34a', contrastText: '#ffffff' },
-    warning: { main: tokens.amber, contrastText: '#ffffff' },
-    error: { main: tokens.coral, dark: '#dc2626', contrastText: '#ffffff' },
-    info: { main: '#0f766e', contrastText: '#ffffff' },
+    secondary: { main: tokens.secondary2, light: tokens.secondary3, dark: tokens.secondary1, contrastText: '#ffffff' },
+    success: { main: tokens.success1, light: tokens.success2, contrastText: '#ffffff' },
+    warning: { main: tokens.warning1, light: tokens.warning2, contrastText: tokens.neutral8 },
+    error: { main: tokens.error1, light: tokens.error2, contrastText: '#ffffff' },
+    info: { main: tokens.secondary2, contrastText: '#ffffff' },
     text: {
       primary: tokens.fg,
       secondary: tokens.muted,

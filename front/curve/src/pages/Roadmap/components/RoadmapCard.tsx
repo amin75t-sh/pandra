@@ -16,7 +16,7 @@ export interface RoadmapCardProps {
 export function RoadmapCard({ roadmap }: RoadmapCardProps) {
   const nav = useNavigate()
   const done = roadmap.state === 'done'
-  const fill = done ? '#16a34a' : '#0f766e'
+  const fill = done ? tokens.success1 : tokens.teal
 
   return (
     <Box
@@ -47,7 +47,7 @@ export function RoadmapCard({ roadmap }: RoadmapCardProps) {
             placeItems: 'center',
             borderRadius: '11px',
             backgroundColor: done ? 'rgba(22,163,74,0.14)' : tokens.aquaSoft,
-            color: done ? '#16a34a' : '#0b5f59',
+            color: done ? tokens.success1 : tokens.tealDark,
           }}
         >
           <AppIcon name={done ? 'medal' : 'book'} sx={{ '& svg': { width: 18, height: 18 } }} />
@@ -61,7 +61,7 @@ export function RoadmapCard({ roadmap }: RoadmapCardProps) {
           </Typography>
         </Box>
         <Typography
-          sx={{ fontSize: 13, fontWeight: 800, color: done ? '#16a34a' : '#0b5f59', fontVariantNumeric: 'tabular-nums' }}
+          sx={{ fontSize: 13, fontWeight: 800, color: done ? tokens.success1 : tokens.tealDark, fontVariantNumeric: 'tabular-nums' }}
         >
           {pct(roadmap.progress)}
         </Typography>

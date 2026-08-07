@@ -279,7 +279,7 @@ export function LearningSessionPage() {
       )}
 
       {error && phase !== 'error' && (
-        <Typography role="alert" sx={{ fontSize: 12, color: '#dc2626', textAlign: 'center', mt: '10px' }}>
+        <Typography role="alert" sx={{ fontSize: 12, color: tokens.error1, textAlign: 'center', mt: '10px' }}>
           {error}
         </Typography>
       )}
