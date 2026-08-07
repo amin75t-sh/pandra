@@ -11,7 +11,7 @@ Auth is optional per service: when the *_API_KEY is set it is sent as
 Uses only the std lib (urllib) so there are no deps.
 """
 import os, json, time, itertools, urllib.request, urllib.error
-from typing import List, Dict
+from typing import List, Dict, Optional
 from ai.common.logging import get_logger, LOG_BODY
 from ai.config.paths import ENV_FILE
 
@@ -127,8 +127,68 @@ def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
     # Some OpenAI-compatible gateways append an SSE terminator ("data: [DONE]")
     # even to non-streaming responses, so json.loads(raw) would raise "Extra
     # data". raw_decode parses just the leading JSON object and ignores the rest.
-    obj, _ = json.JSONDecoder().raw_decode(raw.lstrip())
+    body = raw.lstrip()
+    if body.startswith("data:"):
+        # ...and some routes (the gateway's ag/gemini-* ones) answer a
+        # non-streaming request with SSE frames anyway. The body then starts with
+        # "data:", raw_decode fails on character 0, and every chat() caller —
+        # lesson, quiz, normalizer, subject router — sees a JSONDecodeError on a
+        # perfectly good HTTP 200. Fold the frames back into the plain response
+        # shape those callers expect.
+        assembled = _completion_from_sse(body)
+        if assembled is not None:
+            log.info("HTTP req #%d: SSE body folded into a completion object", rid)
+            return assembled
+    obj, _ = json.JSONDecoder().raw_decode(body)
     return obj
+
+
+def _completion_from_sse(body: str) -> Optional[dict]:
+    """Rebuild a chat.completion object from `data:` frames, or None if the body
+    holds no usable frame (so the caller can raise the original parse error).
+
+    Accepts both streaming deltas (``choices[].delta.content``) and whole
+    messages (``choices[].message.content``), since a gateway that streams
+    unasked may send either.
+    """
+    parts, finish, usage, ident, model, seen = [], None, None, None, None, False
+    for line in body.splitlines():
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        payload = line[len("data:"):].strip()
+        if not payload or payload == "[DONE]":
+            continue
+        try:
+            frame = json.loads(payload)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(frame, dict):
+            continue
+        seen = True
+        ident = ident or frame.get("id")
+        model = model or frame.get("model")
+        usage = frame.get("usage") or usage
+        for choice in frame.get("choices") or []:
+            piece = ((choice.get("delta") or {}).get("content")
+                     or (choice.get("message") or {}).get("content"))
+            if piece:
+                parts.append(piece)
+            if choice.get("finish_reason"):
+                finish = choice["finish_reason"]
+    if not seen:
+        return None
+    content = "".join(parts)
+    if not content:
+        # Gemini-class routes spend most of the budget on hidden reasoning; an
+        # empty join means the answer never arrived, which is worth saying out
+        # loud rather than handing the caller an empty string to choke on.
+        log.warning("SSE body carried no content (%d frames, finish_reason=%s)",
+                    body.count("data:"), finish)
+    return {"id": ident, "object": "chat.completion", "model": model,
+            "choices": [{"index": 0, "finish_reason": finish,
+                         "message": {"role": "assistant", "content": content}}],
+            "usage": usage or {}}
 
 def embed_texts(texts: List[str], batch: int = 32) -> List[List[float]]:
     """BGE-M3 dense embeddings. Batched to keep requests small. Speaks either the
