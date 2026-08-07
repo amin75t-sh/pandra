@@ -28,9 +28,12 @@ class FakeStore:
 
 
 def _chunk(cid, subject, text, score=0.9):
+    # padded past retrieve.MIN_CHUNK_CHARS: retrieval drops crumb-sized chunks
+    # (TOC pages, figure labels), and real chunks run ~665 chars at the median
+    body = text if len(text) >= 160 else text + " توضیح تکمیلی کتاب درسی." * 8
     return {"payload": {"id": cid, "subject": subject, "book": "شیمی ۳",
                         "grade": "12", "chapter": "1", "page_start": 13,
-                        "normalized_text": text},
+                        "type": "main_text", "normalized_text": body},
             "score": score}
 
 

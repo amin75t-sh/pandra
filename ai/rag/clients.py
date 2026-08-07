@@ -107,7 +107,10 @@ def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
                 time.sleep(0.5 * 2 ** (attempt - 1))   # 0.5s, 1s, 2s backoff
                 continue
             raise
-        except (urllib.error.URLError, TimeoutError) as e:
+        # ConnectionError covers http.client.RemoteDisconnected (a ConnectionResetError),
+        # which urlopen raises unwrapped when a gateway drops the socket mid-request —
+        # it is not a URLError, so it used to escape the retry loop and kill the run.
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             dt = (time.perf_counter() - t0) * 1000
             log.error("HTTP req #%d ERROR (%.0f ms) attempt %d/%d %s :: %s: %s",
                       rid, dt, attempt, _MAX_ATTEMPTS, url, type(e).__name__, e)

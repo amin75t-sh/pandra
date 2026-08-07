@@ -12,6 +12,7 @@ Usage:
   python3 rag_query.py --raw "..."     # skip query normalization
 """
 import os, sys
+from collections import Counter
 from ai.rag.clients import embed_texts, rerank, chat, chat_stream
 from ai.index.vector_store import get_store
 from ai.rag.query_normalizer import normalize_query
@@ -19,34 +20,221 @@ from ai.common.logging import get_logger, step
 
 log = get_logger("ai.rag.retrieve")
 
-def retrieve_multi(queries, store, rerank_query, n_dense=15, k=5, where=None):
+# ---- chunk-quality gate ----------------------------------------------------
+# The index holds table-of-contents pages, figure captions and stray OCR crumbs
+# ("a", "π5", "106"). They embed close to the topic word yet teach nothing, and
+# each one burns a top-K slot. Anything shorter than this is dropped before
+# ranking — EXCEPT types that are legitimately short (below).
+MIN_CHUNK_CHARS = int(os.environ.get("RAG_MIN_CHUNK_CHARS", "120"))
+# Persian poetry is short by nature: a 120-char floor would drop every one of the
+# 138 short `literature` chunks in farsi_books, i.e. the actual subject matter.
+SHORT_OK_TYPES = {"literature"}
+# For a calculation question a bare equation IS the answer, so short equation and
+# formula chunks stay; for conceptual questions they remain gated as crumbs.
+CALC_SHORT_OK_TYPES = {"equation", "formula"}
+# Formula/figure chunks ARE the answer for a calculation question but are poor
+# prose for a conceptual one, so they take a small ranking penalty there instead
+# of being dropped — 27 of the 46 chunks in ریاضی۲ فصل۴ are `formula`, so hard
+# filtering them would gut the chapter.
+SUPPORT_TYPES = {"formula", "sidebar"}
+SUPPORT_PENALTY = float(os.environ.get("RAG_SUPPORT_PENALTY", "0.03"))
+FORMULA_QUESTION_TYPES = {"calculation"}
+# Chapters that exist as metadata but hold no teachable chapter content.
+_NON_CHAPTERS = {None, "", "unknown", "front_matter", "back_matter"}
+# Topic mode: chunks from the chapter the student named rank above equally
+# similar chunks from elsewhere, so the chapter — not the noise around it —
+# fills the answer budget.
+CHAPTER_BONUS = float(os.environ.get("RAG_CHAPTER_BONUS", "0.05"))
+_FA_FOLD = str.maketrans({"ي": "ی", "ك": "ک", "ۀ": "ه", "ة": "ه", "‌": " "})
+
+
+def _fold(text):
+    """Normalize Persian text for literal comparison (ی/ي, ک/ك, ZWNJ)."""
+    return " ".join(str(text or "").translate(_FA_FOLD).split()).strip()
+
+
+def _text(candidate):
+    return (candidate["payload"].get("normalized_text") or "").strip()
+
+
+def _key(candidate):
+    return candidate["payload"].get("id") or _text(candidate)[:40]
+
+
+def _dense_union(query_vectors, store, n_dense, where):
+    """Dense top-N per query vector, unioned and deduped by chunk id.
+
+    A chunk several queries find keeps its BEST similarity; plain assignment kept
+    whichever query happened to run last, which decoupled a chunk's score from
+    its real relevance.
+    """
+    pool = {}
+    for qv in query_vectors:
+        for c in store.query(qv, k=n_dense, where=where):
+            prev = pool.get(_key(c))
+            if prev is None or (c.get("score") or 0) > (prev.get("score") or 0):
+                pool[_key(c)] = c
+    return pool
+
+
+def _chapter_of(candidate):
+    p = candidate["payload"]
+    return (p.get("grade"), str(p.get("chapter")))
+
+
+def _ranking_score(candidate, question_type=None, boost_chapters=()):
+    """Similarity, minus a penalty for support-only types, plus the topic bonus."""
+    score = candidate.get("score") or 0
+    if (candidate["payload"].get("type") in SUPPORT_TYPES
+            and question_type not in FORMULA_QUESTION_TYPES):
+        score -= SUPPORT_PENALTY
+    if boost_chapters and _chapter_of(candidate) in boost_chapters:
+        score += CHAPTER_BONUS
+    return score
+
+
+def _long_enough(candidate, question_type=None):
+    """Whether a chunk carries enough text to teach from, by its type."""
+    ctype = candidate["payload"].get("type")
+    if ctype in SHORT_OK_TYPES:
+        return True
+    if question_type in FORMULA_QUESTION_TYPES and ctype in CALC_SHORT_OK_TYPES:
+        return True
+    return len(_text(candidate)) >= MIN_CHUNK_CHARS
+
+
+def _rank(pool, rerank_query, k, question_type=None, boost_chapters=()):
+    """Drop low-value chunks, order by similarity, then rerank down to top-K."""
+    usable = [c for c in pool.values() if _long_enough(c, question_type)]
+    dropped = len(pool) - len(usable)
+    if dropped:
+        log.info("retrieve: dropped %d chunk(s) under %d chars", dropped, MIN_CHUNK_CHARS)
+    # Order the union by similarity, not by which query found it first. When the
+    # reranker is on it re-sorts anyway; when RERANK_DISABLED it passes candidates
+    # through untouched, so this ordering IS the top-K.
+    candidates = sorted(usable,
+                        key=lambda c: _ranking_score(c, question_type, boost_chapters),
+                        reverse=True)
+    log.info("retrieve: %d unique candidates after dense union", len(candidates))
+    if not candidates:
+        return []
+    docs = [c["payload"]["normalized_text"] for c in candidates]
+    with step("retrieve.rerank", log, docs=len(docs), k=k):
+        ranked = rerank(rerank_query, docs)
+        hits = []
+        for r in ranked[:k]:
+            hit = dict(candidates[r["index"]])
+            hit["rerank_score"] = r.get("score")
+            hits.append(hit)
+    log.info("retrieve: %d hits after rerank (top-%d)", len(hits), k)
+    return hits
+
+
+def _teachable(candidate):
+    return str(candidate["payload"].get("chapter")) not in {str(v) for v in _NON_CHAPTERS}
+
+
+def _named_chapters(pool, topic, limit=2):
+    """Chapters whose TITLE the student literally named, best-scoring first.
+
+    «مثلثات» IS a chapter title, and that is a far stronger signal than dense
+    similarity: the bare word embeds closest to the geometry chapter (triangles),
+    so majority-vote on similarity expands into هندسه and buries the trigonometry
+    the student asked for. The same topic can span books (ریاضی۲ فصل۴ and
+    ریاضی۳ فصل۲ are both «مثلثات»), so more than one chapter may match.
+    """
+    topic = _fold(topic)
+    if not topic:
+        return []
+    best = {}
+    for c in pool.values():
+        if not _teachable(c):
+            continue
+        title = _fold(c["payload"].get("chapter_title"))
+        if not title:
+            continue
+        if title in topic or topic in title:
+            key = _chapter_of(c)
+            best[key] = max(best.get(key, 0), c.get("score") or 0)
+    return [key for key, _ in sorted(best.items(), key=lambda kv: kv[1],
+                                     reverse=True)][:limit]
+
+
+def _dominant_chapter(pool, look_at=8, min_share=0.5):
+    """The (grade, chapter) most of the best hits agree on, or None.
+
+    Fallback for a topic ask that doesn't name a chapter title. The bar is
+    deliberately high: expanding the wrong chapter floods the answer with
+    off-topic material.
+    """
+    top = sorted(pool.values(), key=lambda c: c.get("score") or 0,
+                 reverse=True)[:look_at]
+    counts = Counter(_chapter_of(c) for c in top if _teachable(c))
+    if not counts:
+        return None
+    (grade, chapter), n = counts.most_common(1)[0]
+    if n < 2 or n / len(top) < min_share:
+        return None
+    return grade, chapter
+
+
+def _with_chapter(where, grade, chapter):
+    """Narrow an existing metadata filter to one chapter (Chroma needs $and)."""
+    clauses = [c for c in (where, {"grade": str(grade)} if grade else None) if c]
+    clauses.append({"chapter": str(chapter)})
+    return clauses[0] if len(clauses) == 1 else {"$and": clauses}
+
+
+def retrieve_multi(queries, store, rerank_query, n_dense=15, k=5, where=None,
+                   question_type=None):
     """Embed several (normalized/expanded) queries, union the candidates, then
     rerank the union once against the user's corrected question."""
     with step("retrieve", log, queries=len(queries), n_dense=n_dense, k=k):
-        # section 1: embed the (normalized/expanded) queries
         with step("retrieve.embed", log, queries=len(queries)):
             query_vectors = embed_texts(queries)
-        # section 2: dense top-N search per query, unioned + deduped
         with step("retrieve.dense_search", log, n_dense=n_dense):
-            pool = {}                               # id -> candidate (dedup)
-            for qv in query_vectors:
-                for c in store.query(qv, k=n_dense, where=where):
-                    pool[c["payload"].get("id") or c["payload"]["normalized_text"][:40]] = c
-            candidates = list(pool.values())
-        log.info("retrieve: %d unique candidates after dense union", len(candidates))
-        if not candidates:
-            return []
-        docs = [c["payload"]["normalized_text"] for c in candidates]
-        # section 3: rerank the union once against the user's question -> top-K
-        with step("retrieve.rerank", log, docs=len(docs), k=k):
-            ranked = rerank(rerank_query, docs)
-            hits = []
-            for r in ranked[:k]:
-                hit = dict(candidates[r["index"]])
-                hit["rerank_score"] = r.get("score")
-                hits.append(hit)
-        log.info("retrieve: %d hits after rerank (top-%d)", len(hits), k)
-        return hits
+            pool = _dense_union(query_vectors, store, n_dense, where)
+        return _rank(pool, rerank_query, k, question_type)
+
+
+def retrieve_topic(queries, store, rerank_query, n_dense=40, k=12, where=None,
+                   question_type=None):
+    """Retrieval for a whole-topic ask («مثلثات») rather than a point question.
+
+    A topic is a chapter, not a sentence: «مثلثات» must also return سینوس/کسینوس/
+    رادیان even though the student never typed those words. Plain similarity
+    cannot do that — chapter metadata can. So we run the normal dense pass, work
+    out which chapter(s) the ask is about, and run a SECOND pass scoped to each
+    (reusing the same query vectors, so no extra embedding cost). Chunks from
+    those chapters then rank with a small bonus, so the chapter fills the answer
+    budget instead of the noise that merely looks similar.
+    """
+    with step("retrieve.topic", log, queries=len(queries), n_dense=n_dense, k=k):
+        with step("retrieve.embed", log, queries=len(queries)):
+            query_vectors = embed_texts(queries)
+        with step("retrieve.dense_search", log, n_dense=n_dense):
+            pool = _dense_union(query_vectors, store, n_dense, where)
+        targets = _named_chapters(pool, rerank_query)
+        how = "named"
+        if not targets:
+            found = _dominant_chapter(pool)
+            targets = [found] if found else []
+            how = "dominant"
+        if not targets:
+            log.info("retrieve.topic: no chapter identified -> plain retrieval")
+            return _rank(pool, rerank_query, k, question_type)
+        log.info("retrieve.topic: expanding %d %s chapter(s): %s",
+                 len(targets), how, targets)
+        for grade, chapter in targets:
+            with step("retrieve.chapter_expand", log, chapter=chapter, grade=grade):
+                extra = _dense_union(query_vectors, store, n_dense,
+                                     _with_chapter(where, grade, chapter))
+            for key, c in extra.items():
+                prev = pool.get(key)
+                if prev is None or (c.get("score") or 0) > (prev.get("score") or 0):
+                    pool[key] = c
+        log.info("retrieve.topic: pool %d after chapter expansion", len(pool))
+        return _rank(pool, rerank_query, k, question_type, boost_chapters=set(targets))
 
 def retrieve(query, store, n_dense=20, k=5, where=None):
     return retrieve_multi([query], store, query, n_dense, k, where)

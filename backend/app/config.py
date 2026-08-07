@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     ROADMAP_QUIZ_MAX_TOKENS: int = 4000     # per-node quiz budget (a handful of MCQs)
     ROADMAP_QUIZ_NUM_QUESTIONS: int = 5     # target question count per node quiz
 
+    # tutor retrieval. A point question ("سینوس ۳۰ درجه چند است؟") is answered
+    # from a handful of chunks; a whole-topic ask ("مثلثات") is a chapter, so the
+    # router's question_type=broad_learning switches to the wider topic budget.
+    TUTOR_RAG_TOP_K: int = 5
+    TUTOR_RAG_N_DENSE: int = 20
+    TUTOR_RAG_TOPIC_TOP_K: int = 12       # ~12 chunks ≈ what the answer budget fits
+    TUTOR_RAG_TOPIC_N_DENSE: int = 40
+
     # retrieval
     ROADMAP_RAG_TOP_K: int = 8            # default cap when caller doesn't specify
     ROADMAP_RAG_MAX_TOP_K: int = 20       # absolute cap (cost/context guard)

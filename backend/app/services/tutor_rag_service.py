@@ -20,10 +20,11 @@ import re
 from typing import Dict, Any, List, Optional
 
 from ai.rag.query_normalizer import normalize_query
-from ai.rag.retrieve import (retrieve_multi, answer, answer_stream,
+from ai.rag.retrieve import (retrieve_multi, retrieve_topic, answer, answer_stream,
                              answer_direct, answer_direct_stream)
 from ai.index.vector_store import get_store, COLLECTION
 from ai.config import get_collection_for_subject
+from backend.app.config import settings
 
 
 _SOURCE_REF_RE = re.compile(r"\[منبع\s*([0-9۰-۹]+)\]")
@@ -65,10 +66,59 @@ def _roadmap_ack_message(topic: str) -> str:
 class TutorRagService:
     """Subject-scoped, textbook-grounded answering for the tutor chat."""
 
-    def __init__(self, store=None, top_k: int = 5, n_dense: int = 20):
+    # Question types that ask for a whole topic rather than one fact. The intent
+    # router already labels them (question_type/answer_depth); retrieval used to
+    # ignore that and answer «مثلثات» from the same 5 chunks as a point question.
+    TOPIC_QUESTION_TYPES = {"broad_learning"}
+    TOPIC_DEPTHS = {"deep"}
+    # A calculation or a follow-up is narrow by nature, whatever it looks like.
+    POINT_QUESTION_TYPES = {"calculation", "followup"}
+    # The router labels «مثلثات را توضیح بده» broad_learning but the bare word
+    # «مثلثات» only conceptual — yet a bare topic name is the *most* topic-shaped
+    # ask there is. A short message with no interrogative marker is one.
+    MAX_TOPIC_WORDS = 3
+    QUESTION_MARKERS = ("?", "؟", "چیست", "چیه", "چرا", "چگونه", "چطور", "کدام",
+                        "آیا", "چند", "حساب", "محاسبه", "حل ")
+
+    def __init__(self, store=None, top_k: Optional[int] = None,
+                 n_dense: Optional[int] = None, topic_top_k: Optional[int] = None,
+                 topic_n_dense: Optional[int] = None):
         self._store = store          # injected store (tests) always wins
-        self.top_k = top_k
-        self.n_dense = n_dense
+        self.top_k = top_k if top_k is not None else settings.TUTOR_RAG_TOP_K
+        self.n_dense = n_dense if n_dense is not None else settings.TUTOR_RAG_N_DENSE
+        self.topic_top_k = (topic_top_k if topic_top_k is not None
+                            else settings.TUTOR_RAG_TOPIC_TOP_K)
+        self.topic_n_dense = (topic_n_dense if topic_n_dense is not None
+                              else settings.TUTOR_RAG_TOPIC_N_DENSE)
+
+    def _is_topic_ask(self, plan: Optional[Dict], text: str = "") -> bool:
+        """Whether this asks for a whole topic (a chapter) or a single fact."""
+        plan = plan or {}
+        question_type = plan.get("question_type")
+        if question_type in self.POINT_QUESTION_TYPES:
+            return False
+        if (question_type in self.TOPIC_QUESTION_TYPES
+                or plan.get("answer_depth") in self.TOPIC_DEPTHS):
+            return True
+        text = (text or "").strip()
+        if not text or len(text.split()) > self.MAX_TOPIC_WORDS:
+            return False
+        return not any(marker in text for marker in self.QUESTION_MARKERS)
+
+    def _retrieve(self, subject: str, queries: List[str], rerank_q: str,
+                  plan: Optional[Dict], text: str = "") -> List[Dict]:
+        """Retrieve within THIS subject's collection (never cross-subject), with
+        the budget and strategy the router's plan calls for."""
+        store = self._store_for(subject)
+        where = {"subject": subject}
+        question_type = (plan or {}).get("question_type")
+        if self._is_topic_ask(plan, text):
+            return retrieve_topic(queries, store, rerank_query=rerank_q,
+                                  n_dense=self.topic_n_dense, k=self.topic_top_k,
+                                  where=where, question_type=question_type)
+        return retrieve_multi(queries, store, rerank_query=rerank_q,
+                              n_dense=self.n_dense, k=self.top_k, where=where,
+                              question_type=question_type)
 
     def _store_for(self, subject: Optional[str]):
         """Resolve the vector store for a subject's collection. Each subject
@@ -92,10 +142,7 @@ class TutorRagService:
         rerank_q = nq.get("corrected_query") or text
 
         # 2) retrieve within THIS subject's collection (never cross-subject)
-        store = self._store_for(subject)
-        where = {"subject": subject}
-        hits = retrieve_multi(queries, store, rerank_query=rerank_q,
-                              n_dense=self.n_dense, k=self.top_k, where=where)
+        hits = self._retrieve(subject, queries, rerank_q, plan, text)
 
         # 3) no usable context -> honest Persian fallback, never fabricate
         if not hits:
@@ -127,9 +174,7 @@ class TutorRagService:
         nq = normalize_query(text, subject=subject)
         queries = (nq.get("retrieval_queries") or [text])[:5]
         rerank_q = nq.get("corrected_query") or text
-        store = self._store_for(subject)
-        hits = retrieve_multi(queries, store, rerank_query=rerank_q,
-                              n_dense=self.n_dense, k=self.top_k, where={"subject": subject})
+        hits = self._retrieve(subject, queries, rerank_q, plan, text)
         if not hits:
             meta = {"grounding_status": "insufficient", "sources": [],
                     "evidence": {"sources": []},
