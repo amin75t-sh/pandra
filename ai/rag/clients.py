@@ -2,10 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 Thin clients for the self-hosted RAG services declared in .env:
-  EMBED_URL   BGE-M3 dense embeddings (1024-dim)
-  RERANK_URL  bge-reranker-base
-  CHAT_URL    OpenAI-compatible chat (Qwen3.5-35B)
-No API key required. Uses only the std lib (urllib) so there are no deps.
+  EMBED_URL   BGE-M3 dense embeddings (1024-dim)  [auth: EMBED_API_KEY]
+  RERANK_URL  bge-reranker-base                   [no auth]
+  CHAT_URL    OpenAI-compatible chat              [auth: CHAT_API_KEY]
+Auth is optional per service: when the *_API_KEY is set it is sent as
+`Authorization: Bearer <key>`, otherwise the request goes out unauthenticated
+(self-hosted services that don't check tokens keep working untouched).
+Uses only the std lib (urllib) so there are no deps.
 """
 import os, json, time, itertools, urllib.request, urllib.error
 from typing import List, Dict
@@ -40,7 +43,9 @@ EMBED_URL = os.environ["EMBED_URL"]
 RERANK_URL = os.environ["RERANK_URL"]
 CHAT_URL = os.environ["CHAT_URL"]
 MODEL_NAME = os.environ.get("MODEL_NAME")
-OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
+# Bearer token for CHAT_URL. OPENROUTER_API_KEY is the legacy name (still honored
+# so existing ai/.env files keep working); CHAT_API_KEY wins when both are set.
+CHAT_API_KEY = os.environ.get("CHAT_API_KEY") or os.environ.get("OPENROUTER_API_KEY")
 # Embedding provider shape. Default "raw" = the self-hosted BGE-M3 service
 # ({"embedding_type","sentences_1"} -> {"embeddings_1"}). Set EMBED_FORMAT=openai
 # to talk to an OpenAI-compatible /v1/embeddings gateway (e.g. ArvanCloud):
@@ -165,8 +170,8 @@ def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
     if CHAT_REASONING_EFFORT:
         payload["reasoning_effort"] = CHAT_REASONING_EFFORT
     headers = {}
-    if OPENROUTER_API_KEY:
-        headers["Authorization"] = f"Bearer {OPENROUTER_API_KEY}"
+    if CHAT_API_KEY:
+        headers["Authorization"] = f"Bearer {CHAT_API_KEY}"
     log.info("chat: model=%s msgs=%d max_tokens=%d temp=%s timeout=%s",
              MODEL_NAME or "default", len(messages), max_tokens, temperature, timeout)
     resp = _post(CHAT_URL, payload, headers=headers, timeout=timeout)
@@ -198,8 +203,8 @@ def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float 
     if CHAT_REASONING_EFFORT:
         payload["reasoning_effort"] = CHAT_REASONING_EFFORT
     hdrs = {"Content-Type": "application/json"}
-    if OPENROUTER_API_KEY:
-        hdrs["Authorization"] = f"Bearer {OPENROUTER_API_KEY}"
+    if CHAT_API_KEY:
+        hdrs["Authorization"] = f"Bearer {CHAT_API_KEY}"
     body = json.dumps(payload).encode("utf-8")
     rid = next(_req_seq)
     log.info("HTTP req #%d POST(stream) %s (%d bytes)", rid, CHAT_URL, len(body))

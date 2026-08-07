@@ -27,7 +27,7 @@ import base64, io, json, os, re, sys, time, urllib.request, urllib.error
 import pypdfium2 as pdfium
 
 from ai.config import OUTPUT_DIR, get_book_meta, book_pdf_path
-from ai.rag.clients import CHAT_URL, OPENROUTER_API_KEY
+from ai.rag.clients import CHAT_URL, CHAT_API_KEY
 
 OCR_MODEL = os.environ.get("OCR_MODEL", "ag/gemini-3-flash")
 BOOKS_OUT = os.path.join(OUTPUT_DIR, "books")
@@ -55,8 +55,8 @@ def _ocr_image_png(b64: str, max_tokens=3500, timeout=180, attempts=4) -> str:
                    {"type": "image_url",
                     "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}]}]}
     hdrs = {"Content-Type": "application/json"}
-    if OPENROUTER_API_KEY:
-        hdrs["Authorization"] = f"Bearer {OPENROUTER_API_KEY}"
+    if CHAT_API_KEY:
+        hdrs["Authorization"] = f"Bearer {CHAT_API_KEY}"
     body = json.dumps(payload).encode()
     for attempt in range(1, attempts + 1):
         try:
