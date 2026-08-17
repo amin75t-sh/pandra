@@ -23,10 +23,10 @@ export function SectionTitle({ title, meta, actionLabel, onAction }: SectionTitl
         display: 'flex',
         alignItems: 'baseline',
         justifyContent: 'space-between',
-        m: '0 2px 10px',
+        m: '0 2px 8px',
       }}
     >
-      <Typography component="h2" sx={{ m: 0, fontSize: 15, fontWeight: 700, letterSpacing: '-0.02em' }}>
+      <Typography component="h2" sx={{ m: 0, fontSize: 15, lineHeight: 1.6, fontWeight: 850 }}>
         {title}
       </Typography>
       {actionLabel ? (
@@ -46,7 +46,7 @@ export function SectionTitle({ title, meta, actionLabel, onAction }: SectionTitl
         </Button>
       ) : (
         meta && (
-          <Typography component="span" sx={{ color: tokens.muted, fontSize: 11 }}>
+          <Typography component="span" sx={{ color: tokens.muted, fontSize: 10.5, whiteSpace: 'nowrap' }}>
             {meta}
           </Typography>
         )

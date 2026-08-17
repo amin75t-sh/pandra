@@ -9,6 +9,8 @@
     "lint": "oxlint",
     "test:rtl": "node scripts/rtl-audit.mjs",
     "test:api": "node scripts/api-mapping-check.ts",
+    "make-app-icon": "node scripts/make-app-icon.mjs",
+    "assetlinks": "node scripts/assetlinks.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -34,7 +36,9 @@
     "@types/stylis": "^4.2.7",
     "@vitejs/plugin-react": "^6.0.3",
     "oxlint": "^1.71.0",
+    "sharp": "^0.35.3",
     "typescript": "~6.0.2",
-    "vite": "^8.1.1"
+    "vite": "^8.1.1",
+    "vite-plugin-pwa": "^1.3.0"
   }
 }

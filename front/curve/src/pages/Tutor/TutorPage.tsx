@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
-import { tokens } from '../../theme/tokens'
+import { tokens, iconSize } from '../../theme/tokens'
 import { IconButton } from '../../shared/components/IconButton'
 import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { MarkdownText } from '../../shared/components/MarkdownText'
@@ -224,11 +224,24 @@ export function TutorPage() {
   ]
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 44px - 76px)' }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 40px)' }}>
       {/* Teacher identity header */}
       <Box
         className="ta-teacher-header"
-        sx={{ display: 'grid', gridTemplateColumns: '48px 1fr 48px', gap: '10px', alignItems: 'center', mb: '14px' }}
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: '40px 1fr 40px',
+          gap: '8px',
+          alignItems: 'center',
+          mx: '-16px',
+          mt: '-20px',
+          mb: '16px',
+          px: '16px',
+          py: '12px',
+          minHeight: 72,
+          bgcolor: tokens.surface,
+          borderBottom: `1px solid ${tokens.border}`,
+        }}
       >
         <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
@@ -237,12 +250,12 @@ export function TutorPage() {
             src={pandaChatHeader}
             alt=""
             sx={{
-              width: 44, height: 44, borderRadius: '14px', objectFit: 'cover',
-              backgroundColor: tokens.aquaSoft, border: `1px solid ${tokens.border}`,
+              width: 44, height: 44, borderRadius: '50%', objectFit: 'cover',
+              backgroundColor: tokens.aquaSoft, border: `2px solid ${tokens.accentSoft}`,
             }}
           />
           <Box>
-            <Typography component="h1" sx={{ m: 0, fontSize: 18, fontWeight: 800 }}>
+            <Typography component="h1" sx={{ m: 0, fontSize: 16, fontWeight: 900 }}>
               پاندرا بات
             </Typography>
             <Box
@@ -278,7 +291,7 @@ export function TutorPage() {
         ref={areaRef}
         className="ta-chat-area"
         aria-live="polite"
-        sx={{ display: 'flex', flexDirection: 'column', gap: '12px', pb: '132px', overflowY: 'auto' }}
+        sx={{ display: 'flex', flex: 1, flexDirection: 'column', gap: '12px', pb: '104px', overflowY: 'auto' }}
       >
         {!selectedSubject ? (
           <Box
@@ -302,7 +315,7 @@ export function TutorPage() {
         ) : (
           <>
             {messages.length > 0 && (
-              <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 10.5, mb: '2px' }}>
+              <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 11.5, mb: '2px' }}>
                 {todayFa()}
               </Typography>
             )}
@@ -316,16 +329,17 @@ export function TutorPage() {
                     borderRadius: '19px',
                     fontSize: 13,
                     animation: 'ta-rise .35s ease both',
-                    alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
-                    backgroundColor: m.author === 'ai' ? tokens.neutral3 : tokens.teal,
-                    color: m.author === 'ai' ? tokens.fg : '#ffffff',
-                    borderTopRightRadius: m.author === 'ai' ? '7px' : undefined,
-                    borderBottomLeftRadius: m.author === 'user' ? '7px' : undefined,
+                    alignSelf: m.author === 'ai' ? 'flex-start' : 'flex-end',
+                    backgroundColor: m.author === 'ai' ? tokens.surface : tokens.primary2,
+                    color: m.author === 'ai' ? tokens.fg : tokens.accentOn,
+                    border: m.author === 'ai' ? `1px solid ${tokens.border}` : 'none',
+                    borderStartStartRadius: m.author === 'ai' ? '6px' : undefined,
+                    borderEndEndRadius: m.author === 'user' ? '6px' : undefined,
                   }}
                 >
                   {m.author === 'ai' && (
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', mb: '8px', pb: '7px', borderBottom: `1px solid ${tokens.border}` }}>
-                      <Box component="img" src={pandaAvatar} alt="" sx={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'cover' }} />
+                      <Box component="img" src={pandaAvatar} alt="" sx={{ width: iconSize.sm, height: iconSize.sm, borderRadius: '50%', objectFit: 'cover' }} />
                       <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: tokens.tealDark }}>
                         پاندرابات
                       </Typography>
@@ -346,15 +360,15 @@ export function TutorPage() {
                 {m.sentAt && (
                   <Typography
                     sx={{
-                      alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
-                      color: tokens.muted, fontSize: 10, mt: '-8px',
+                      alignSelf: m.author === 'ai' ? 'flex-start' : 'flex-end',
+                      color: tokens.muted, fontSize: 11, mt: '-8px',
                     }}
                   >
                     {timeFa(m.sentAt)}
                   </Typography>
                 )}
                 {m.author === 'ai' && m.evidence?.sources?.length ? (
-                  <Box sx={{ alignSelf: 'flex-end', mt: '-6px', maxWidth: '86%' }}>
+                  <Box sx={{ alignSelf: 'flex-start', mt: '-6px', maxWidth: '86%' }}>
                     <Box
                       component="button"
                       type="button"
@@ -371,13 +385,13 @@ export function TutorPage() {
                         py: '7px',
                         border: `1px solid ${tokens.border}`,
                         borderRadius: '999px',
-                        bgcolor: '#fff',
+                        bgcolor: tokens.surface,
                         color: tokens.tealDark,
                         fontFamily: 'inherit',
                         fontSize: 11.5,
                         fontWeight: 750,
                         cursor: 'pointer',
-                        '&:hover': { borderColor: 'rgba(15,118,110,0.42)', bgcolor: tokens.aquaPale },
+                        '&:hover': { borderColor: tokens.primaryLow, bgcolor: tokens.aquaPale },
                         '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
                       }}
                     >
@@ -390,10 +404,10 @@ export function TutorPage() {
                   <Box
                     className="ta-message-actions"
                     sx={{
-                      alignSelf: 'flex-end',
+                      alignSelf: 'flex-start',
                       display: 'flex',
                       flexWrap: 'wrap',
-                      justifyContent: 'flex-end',
+                      justifyContent: 'flex-start',
                       gap: '7px',
                       mt: '-5px',
                       maxWidth: '86%',
@@ -409,9 +423,9 @@ export function TutorPage() {
                         sx={{
                           px: '11px',
                           py: '7px',
-                          border: '1px solid rgba(15,118,110,0.3)',
+                          border: `1px solid ${tokens.primaryLow}`,
                           borderRadius: '999px',
-                          backgroundColor: '#fff',
+                          backgroundColor: tokens.surface,
                           color: tokens.teal,
                           fontSize: 11.5,
                           fontWeight: 700,
@@ -450,7 +464,7 @@ export function TutorPage() {
             ))}
 
             {/* Quick actions — only once a subject is chosen */}
-            <Box className="ta-quick-actions" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '7px' }}>
+            <Box className="ta-quick-actions" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-start', gap: '7px' }}>
               {quickActions.map((qa) => (
                 <Box
                   key={qa.label}
@@ -464,7 +478,7 @@ export function TutorPage() {
                     py: '9px',
                     border: `1px solid ${tokens.border}`,
                     borderRadius: '99px',
-                    backgroundColor: '#ffffff',
+                    backgroundColor: tokens.surface,
                     color: tokens.tealDark,
                     fontSize: 11.5,
                     fontWeight: 700,
@@ -499,8 +513,8 @@ export function TutorPage() {
           position: 'fixed',
           insetInlineStart: '50%',
           transform: 'translateX(-50%)',
-          bottom: '90px',
-          width: 'min(100% - 24px, 406px)',
+          bottom: '16px',
+          width: 'min(calc(100% - 32px), 328px)',
           display: 'grid',
           gridTemplateColumns: '1fr 48px',
           gap: '8px',
@@ -516,7 +530,7 @@ export function TutorPage() {
             offline
               ? 'اتصال قطع است — متن ذخیره می‌شود'
               : sessionId
-                ? 'پیام خود را بنویسید...'
+                ? 'اینجا بنویس...'
                 : 'ابتدا یک درس انتخاب کنید'
           }
           autoComplete="off"
@@ -532,7 +546,7 @@ export function TutorPage() {
             borderRadius: '25px',
             px: '17px',
             color: tokens.fg,
-            backgroundColor: 'rgba(255,255,255,0.94)',
+            backgroundColor: tokens.surface,
             boxShadow: 'none',
             fontFamily: 'inherit',
             fontSize: 14,
@@ -551,7 +565,7 @@ export function TutorPage() {
             borderRadius: '50%',
             display: 'grid',
             placeItems: 'center',
-            color: '#ffffff',
+            color: tokens.accentOn,
             backgroundColor: tokens.teal,
             cursor: sessionId && !sending && !offline ? 'pointer' : 'not-allowed',
             boxShadow: 'none',

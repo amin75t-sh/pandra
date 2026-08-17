@@ -40,7 +40,7 @@ export function IconButton({ icon, variant = 'default', onClick, sx, ...aria }: 
         cursor: 'pointer',
         borderRadius: '16px',
         border: plain ? '1px solid transparent' : `1px solid ${tokens.border}`,
-        backgroundColor: plain ? 'transparent' : 'rgba(255,255,255,0.86)',
+        backgroundColor: plain ? 'transparent' : tokens.surface,
         boxShadow: 'none',
         color: 'inherit',
         '&:active': { transform: 'scale(0.97)' },

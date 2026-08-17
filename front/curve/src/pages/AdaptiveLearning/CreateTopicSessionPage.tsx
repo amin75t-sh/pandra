@@ -191,7 +191,7 @@ export function CreateTopicSessionPage() {
                 fontSize: 14,
                 color: tokens.fg,
                 outline: 'none',
-                backgroundColor: '#ffffff',
+                backgroundColor: tokens.surface,
                 boxSizing: 'border-box',
               }}
             />
@@ -267,7 +267,7 @@ const selectSx = {
   fontFamily: 'inherit',
   fontSize: 13,
   color: tokens.fg,
-  backgroundColor: '#ffffff',
+  backgroundColor: tokens.surface,
   boxSizing: 'border-box' as const,
 }
 
@@ -299,7 +299,7 @@ function Chip({
         border: '1px solid',
         borderColor: active ? tokens.teal : tokens.border,
         borderRadius: '12px',
-        backgroundColor: active ? tokens.aquaPale : '#ffffff',
+        backgroundColor: active ? tokens.aquaPale : tokens.surface,
         color: active ? tokens.tealDark : tokens.fg,
         fontFamily: 'inherit',
         fontSize: 12,

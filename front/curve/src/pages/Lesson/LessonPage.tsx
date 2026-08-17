@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate, useParams } from 'react-router-dom'
-import { tokens } from '../../theme/tokens'
+import { tokens, iconSize } from '../../theme/tokens'
 import { BackHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
 import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
@@ -173,7 +173,7 @@ export function LessonPage() {
     <Box className="ta-stagger" sx={{ pb: '8px' }}>
       <BackHeader
         title={lesson.title
-          ? <MarkdownText component="span" variant="inline" color="#ffffff" sx={{ fontSize: 17, fontWeight: 800 }}>{lesson.title}</MarkdownText>
+          ? <MarkdownText component="span" variant="inline" color={tokens.accentOn} sx={{ fontSize: 17, fontWeight: 800 }}>{lesson.title}</MarkdownText>
           : 'درس'}
         onBack={() => nav(-1)}
       />
@@ -207,7 +207,7 @@ export function LessonPage() {
             alignItems: 'start',
           }}
         >
-          <AppIcon name="target" sx={{ color: insufficient ? tokens.error1 : tokens.amberText, '& svg': { width: 18, height: 18 } }} />
+          <AppIcon name="target" sx={{ color: insufficient ? tokens.error1 : tokens.amberText, '& svg': { width: iconSize.sm, height: iconSize.sm } }} />
           <Typography sx={{ fontSize: 12, lineHeight: 1.8, color: tokens.fg }}>{notice}</Typography>
         </Card>
       )}
@@ -245,7 +245,7 @@ export function LessonPage() {
             {lesson.lesson_steps.map((step) => (
               <Card key={step.step_number} p="14px">
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: '9px', mb: '7px' }}>
-                  <Box sx={{ flexShrink: 0, width: 26, height: 26, borderRadius: '9px', display: 'grid', placeItems: 'center', backgroundColor: tokens.teal, color: '#fff', fontSize: 12.5, fontWeight: 800 }}>
+                  <Box sx={{ flexShrink: 0, width: 26, height: 26, borderRadius: '9px', display: 'grid', placeItems: 'center', backgroundColor: tokens.teal, color: tokens.surface, fontSize: 12.5, fontWeight: 800 }}>
                     {toFa(step.step_number)}
                   </Box>
                   <MarkdownText component="h3" variant="inline" sx={{ m: 0, fontSize: 14, fontWeight: 800 }}>
@@ -295,8 +295,8 @@ export function LessonPage() {
             )}
             {pick(we, 'final_answer', 'answer') && (
               <Box sx={{ p: '12px 14px', backgroundColor: tokens.teal }}>
-                <Typography sx={{ fontSize: 10.5, color: 'rgba(255,255,255,0.8)', mb: '3px', fontWeight: 700 }}>پاسخ نهایی</Typography>
-                <MarkdownText variant="inline" color="#fff" sx={{ fontSize: 15, fontWeight: 800, fontFamily: 'ui-monospace, monospace', textAlign: 'end' }}>
+                <Typography sx={{ fontSize: 11.5, color: 'rgba(255,255,255,0.8)', mb: '3px', fontWeight: 700 }}>پاسخ نهایی</Typography>
+                <MarkdownText variant="inline" color={tokens.accentOn} sx={{ fontSize: 15, fontWeight: 800, fontFamily: 'ui-monospace, monospace', textAlign: 'end' }}>
                   {pick(we, 'final_answer', 'answer')}
                 </MarkdownText>
               </Box>
@@ -341,7 +341,7 @@ export function LessonPage() {
         <Section icon="book" title="منابع" meta={`${toFa(lesson.sources.length)} منبع`}>
           <Box sx={{ display: 'grid', gap: '7px' }}>
             {lesson.sources.map((s, i) => (
-              <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: '8px', p: '9px 11px', borderRadius: '12px', border: `1px solid ${tokens.border}`, backgroundColor: '#fff' }}>
+              <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: '8px', p: '9px 11px', borderRadius: '12px', border: `1px solid ${tokens.border}`, backgroundColor: tokens.surface }}>
                 <AppIcon name="book" sx={{ color: tokens.tealDark, '& svg': { width: 15, height: 15 } }} />
                 <Typography sx={{ fontSize: 11.5, color: tokens.navySoft }}>{sourceLabel(s)}</Typography>
               </Box>
@@ -354,7 +354,7 @@ export function LessonPage() {
       <Box sx={{ display: 'grid', gap: '10px', mt: '20px' }}>
         {nextNodeId && (
           <PrimaryButton
-            startIcon={<AppIcon name="focus" sx={{ '& svg': { width: 18, height: 18 } }} />}
+            startIcon={<AppIcon name="focus" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />}
             onClick={() => nav(`/app/roadmap/${id}/lesson/${nextNodeId}`)}
           >
             {lesson.next_action?.label
@@ -363,19 +363,19 @@ export function LessonPage() {
           </PrimaryButton>
         )}
         <PrimaryButton
-          startIcon={<AppIcon name="check" sx={{ '& svg': { width: 18, height: 18 } }} />}
+          startIcon={<AppIcon name="check" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />}
           disabled={completed}
           onClick={() => void markComplete()}
         >
           {completed ? 'این درس را کامل کردی' : 'درس را کامل کردم'}
         </PrimaryButton>
         <SecondaryButton
-          startIcon={<AppIcon name="target" sx={{ '& svg': { width: 18, height: 18 } }} />}
+          startIcon={<AppIcon name="target" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />}
           onClick={() => nav(`/app/quiz?roadmap=${id}&node=${nodeId}`)}
         >
           آزمون این مرحله
         </SecondaryButton>
-        <SecondaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: 18, height: 18 } }} />} onClick={() => nav('/app/tutor')}>
+        <SecondaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />} onClick={() => nav('/app/tutor')}>
           پرسش از همدرس
         </SecondaryButton>
       </Box>
@@ -403,7 +403,7 @@ function Section({ icon, title, meta, children }: { icon: IconName; title: strin
 
 function Label({ children }: { children: ReactNode }) {
   return (
-    <Typography sx={{ fontSize: 10.5, fontWeight: 700, color: tokens.muted, mb: '5px', letterSpacing: '0.02em' }}>
+    <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: tokens.muted, mb: '5px', letterSpacing: '0.02em' }}>
       {children}
     </Typography>
   )
@@ -412,7 +412,7 @@ function Label({ children }: { children: ReactNode }) {
 function Chip({ children, tone, icon }: { children: ReactNode; tone: 'teal' | 'neutral'; icon?: IconName }) {
   const teal = tone === 'teal'
   return (
-    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', px: '9px', height: 24, borderRadius: '99px', fontSize: 10.5, fontWeight: 700, backgroundColor: teal ? tokens.aquaSoft : tokens.aquaPale, color: teal ? tokens.tealDark : tokens.navySoft }}>
+    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', px: '9px', height: 24, borderRadius: '99px', fontSize: 11.5, fontWeight: 700, backgroundColor: teal ? tokens.aquaSoft : tokens.aquaPale, color: teal ? tokens.tealDark : tokens.navySoft }}>
       {icon && <AppIcon name={icon} sx={{ color: 'inherit', '& svg': { width: 12, height: 12 } }} />}
       {children}
     </Box>
@@ -452,7 +452,7 @@ function QuickCheck({ data }: { data: Record<string, unknown> }) {
           const isPicked = i === picked
           // after answering: correct -> teal, wrongly-picked -> coral, rest -> muted
           const show = answered && (isCorrect || isPicked)
-          const bg = !answered ? '#fff' : isCorrect ? tokens.aquaPale : isPicked ? tokens.coralPale : '#fff'
+          const bg = !answered ? tokens.surface : isCorrect ? tokens.aquaPale : isPicked ? tokens.coralPale : tokens.surface
           const bd = !answered ? tokens.border : isCorrect ? tokens.teal : isPicked ? tokens.coral : tokens.border
           return (
             <Box
@@ -540,7 +540,7 @@ function KeyValueList({ data, accent, monoValues }: { data: Record<string, unkno
     <Box sx={{ display: 'grid', gap: '9px' }}>
       {rows.map(([k, v]) => (
         <Box key={k}>
-          <Typography sx={{ fontSize: 10.5, fontWeight: 700, color: accent, mb: '2px' }}>{FIELD_LABEL[k] ?? k}</Typography>
+          <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: accent, mb: '2px' }}>{FIELD_LABEL[k] ?? k}</Typography>
           <MarkdownText sx={{ fontSize: 13.5, lineHeight: 1.9, fontFamily: monoValues ? 'ui-monospace, monospace' : 'inherit', textAlign: monoValues ? 'end' : 'start' }}>
             {String(v)}
           </MarkdownText>

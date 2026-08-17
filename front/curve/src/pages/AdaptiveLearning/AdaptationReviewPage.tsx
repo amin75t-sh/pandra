@@ -146,7 +146,7 @@ export function AdaptationReviewPage() {
                     p: '13px',
                     borderRadius: '14px',
                     border: `1px solid ${checked ? tokens.teal : tokens.border}`,
-                    backgroundColor: checked ? tokens.aquaPale : '#ffffff',
+                    backgroundColor: checked ? tokens.aquaPale : tokens.surface,
                     cursor: 'pointer',
                   }}
                 >

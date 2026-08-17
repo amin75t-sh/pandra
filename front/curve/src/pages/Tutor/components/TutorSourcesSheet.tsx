@@ -76,7 +76,7 @@ export function TutorSourcesSheet({ open, sources, onClose }: TutorSourcesSheetP
               height: 34,
               border: `1px solid ${tokens.border}`,
               borderRadius: '11px',
-              bgcolor: '#fff',
+              bgcolor: tokens.surface,
               color: tokens.navySoft,
               fontSize: 22,
               lineHeight: 1,
@@ -111,10 +111,10 @@ export function TutorSourcesSheet({ open, sources, onClose }: TutorSourcesSheetP
               elevation={0}
               sx={{
                 mb: '8px',
-                border: `1px solid ${expanded === index ? 'rgba(15,118,110,0.38)' : tokens.border}`,
+                border: `1px solid ${expanded === index ? tokens.primaryLow : tokens.border}`,
                 borderRadius: '14px !important',
                 overflow: 'hidden',
-                bgcolor: '#fff',
+                bgcolor: tokens.surface,
                 '&::before': { display: 'none' },
               }}
             >
@@ -136,7 +136,7 @@ export function TutorSourcesSheet({ open, sources, onClose }: TutorSourcesSheetP
                       منبع {toFa(index + 1)}{source.book ? ` · ${source.book}` : ''}
                     </Typography>
                     {summary ? (
-                      <Typography noWrap sx={{ mt: '2px', fontSize: 10.5, color: tokens.muted }}>
+                      <Typography noWrap sx={{ mt: '2px', fontSize: 11.5, color: tokens.muted }}>
                         {summary}
                       </Typography>
                     ) : null}
@@ -147,7 +147,7 @@ export function TutorSourcesSheet({ open, sources, onClose }: TutorSourcesSheetP
                 {metadata.length > 0 ? (
                   <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '5px', mb: '10px' }}>
                     {metadata.map((item, metadataIndex) => (
-                      <Box key={`${item}-${metadataIndex}`} component="span" sx={{ px: '8px', py: '4px', borderRadius: '8px', bgcolor: tokens.aquaPale, color: tokens.navySoft, fontSize: 10.5 }}>
+                      <Box key={`${item}-${metadataIndex}`} component="span" sx={{ px: '8px', py: '4px', borderRadius: '8px', bgcolor: tokens.aquaPale, color: tokens.navySoft, fontSize: 11.5 }}>
                         {item}
                       </Box>
                     ))}

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Box, Switch, Typography } from '@mui/material'
-import { tokens } from '../../../theme/tokens'
+import { tokens, iconSize } from '../../../theme/tokens'
 import { Card } from '../../../shared/components/Card'
 import { AppIcon } from '../../../shared/icons/AppIcon'
 import type { IconName } from '../../../shared/icons/AppIcon'
@@ -76,13 +76,13 @@ export function SettingsList({ settings, onChange }: Props) {
   } as const
 
   const icon = (name: IconName) => (
-    <AppIcon name={name} sx={{ color: tokens.tealDark, '& svg': { width: 18, height: 18 } }} />
+    <AppIcon name={name} sx={{ color: tokens.tealDark, '& svg': { width: iconSize.sm, height: iconSize.sm } }} />
   )
 
   const valueSx = { color: tokens.muted, fontSize: 11, fontWeight: 500 } as const
 
   return (
-    <Card className="ta-settings-list" p={0} surface="#ffffff" sx={{ overflow: 'hidden', borderRadius: '18px' }}>
+    <Card className="ta-settings-list" p={0} surface={tokens.surface} sx={{ overflow: 'hidden', borderRadius: '18px' }}>
       {/* Daily goal — cycles through the preset steps */}
       <Box component="button" type="button" onClick={cycleGoal} disabled={saving} sx={buttonRowSx}>
         {icon('target')}

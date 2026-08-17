@@ -105,8 +105,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           borderRadius: '14px',
           px: 1.75,
           py: 1.25,
-          backgroundColor: tokens.fg,
-          color: '#ffffff',
+          backgroundColor: tokens.surfaceInverse,
+          color: tokens.onSurfaceInverse,
           fontSize: 11,
           transition: 'opacity .25s ease, transform .25s ease',
         }}
@@ -125,14 +125,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               borderRadius: '9px',
               px: '10px',
               py: '5px',
-              backgroundColor: 'rgba(255,255,255,0.16)',
-              color: '#ffffff',
+              backgroundColor: tokens.inverseScrim,
+              color: tokens.onSurfaceInverse,
               fontFamily: 'inherit',
               fontSize: 11,
               fontWeight: 700,
               cursor: 'pointer',
-              '&:hover': { backgroundColor: 'rgba(255,255,255,0.26)' },
-              '&:focus-visible': { outline: '2px solid #ffffff', outlineOffset: 2 },
+              '&:hover': { backgroundColor: tokens.inverseScrimHover },
+              '&:focus-visible': { outline: `2px solid ${tokens.onSurfaceInverse}`, outlineOffset: 2 },
             }}
           >
             {toast.action.label}

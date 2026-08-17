@@ -21,7 +21,7 @@ export interface CardProps {
  * Flat surface — 1px border, no elevation. The design's "native flat layer":
  * surfaces are separated by tone and border, never shadow.
  */
-export function Card({ children, className, p = 2, surface = '#ffffff', sx }: CardProps) {
+export function Card({ children, className, p = 2, surface = tokens.surface, sx }: CardProps) {
   return (
     <Box
       className={cn('ta-card', className)}

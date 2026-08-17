@@ -1,7 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+// Vazirmatn only: the Figma type variables resolve to it for every role, so the
+// Estedad heading face was dropped along with its three woff2 subsets.
 import '@fontsource-variable/vazirmatn'
-import '@fontsource-variable/estedad'
 import './index.css'
 import './theme/animations.css'
 import App from './App'

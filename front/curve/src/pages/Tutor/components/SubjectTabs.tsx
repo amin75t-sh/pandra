@@ -34,8 +34,8 @@ export function SubjectTabs({ subjects, value, onChange }: SubjectTabsProps) {
       aria-label="انتخاب درس"
       sx={{
         display: 'flex',
-        gap: '6px',
-        mb: '12px',
+        gap: '8px',
+        mb: '16px',
         overflowX: 'auto',
         scrollbarWidth: 'none',
         '&::-webkit-scrollbar': { display: 'none' },
@@ -61,13 +61,14 @@ export function SubjectTabs({ subjects, value, onChange }: SubjectTabsProps) {
             className={cn('ta-subject-filter', active && 'active')}
             sx={{
               flex: 'none',
+              minWidth: 76,
               px: '16px',
-              py: '9px',
+              py: '8px',
               border: '1px solid',
               borderColor: active ? tokens.tealDark : 'transparent',
-              borderRadius: '99px',
-              backgroundColor: active ? tokens.tealDark : tokens.aquaSoft,
-              color: active ? '#ffffff' : disabled ? tokens.muted : tokens.tealDark,
+              borderRadius: '12px',
+              backgroundColor: active ? tokens.tealDark : tokens.surface,
+              color: active ? tokens.accentOn : disabled ? tokens.muted : tokens.tealDark,
               fontSize: 14,
               fontWeight: 700,
               cursor: disabled ? 'not-allowed' : 'pointer',

@@ -1,4 +1,8 @@
-/* Minimal base — MUI CssBaseline handles the reset; the app is RTL + Vazirmatn. */
+/* Minimal base — MUI CssBaseline handles the reset; the app is RTL + Vazirmatn.
+   Colours come from the `--ta-*` variables (see theme/ThemeVars.tsx) rather than
+   literals, so the page ground follows the scheme instead of pinning itself to
+   the light one. The fallbacks are the light values, used only for the instant
+   before the variables are registered. */
 html,
 body,
 #root {
@@ -8,6 +12,6 @@ body,
 
 body {
   font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif;
-  background: #F9F9F9;
-  color: #232B2A;
+  background: var(--ta-bg, #f9f9f9);
+  color: var(--ta-fg, #232b2a);
 }

@@ -77,7 +77,7 @@ export function RoadmapPage() {
           alignItems: 'center',
           textAlign: 'start',
           cursor: 'pointer',
-          border: '1px dashed rgba(15,118,110,0.45)',
+          border: `1px dashed ${tokens.primaryLow}`,
           borderRadius: '18px',
           backgroundColor: tokens.aquaPale,
           boxShadow: 'none',
@@ -89,13 +89,13 @@ export function RoadmapPage() {
           <Typography component="strong" sx={{ display: 'block', fontSize: 13 }}>
             نقشهٔ راه جدید بساز
           </Typography>
-          <Typography component="small" sx={{ color: tokens.muted, fontSize: 10 }}>
+          <Typography component="small" sx={{ color: tokens.muted, fontSize: 11 }}>
             اسم درس یا فصل کتاب را بنویس تا مسیرش را بسازم
           </Typography>
         </Box>
         <Box
           aria-hidden="true"
-          sx={{ width: 26, height: 26, display: 'grid', placeItems: 'center', borderRadius: '50%', backgroundColor: tokens.tealDark, color: '#ffffff' }}
+          sx={{ width: 26, height: 26, display: 'grid', placeItems: 'center', borderRadius: '50%', backgroundColor: tokens.tealDark, color: tokens.surface }}
         >
           <AppIcon name="plus" sx={{ '& svg': { width: 14, height: 14 } }} />
         </Box>

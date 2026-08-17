@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Box, Dialog, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
-import { tokens } from '../../../theme/tokens'
+import { tokens, iconSize } from '../../../theme/tokens'
 import { AppIcon } from '../../../shared/icons/AppIcon'
 import { ProgressTrack } from '../../../shared/components/ProgressTrack'
 import { Chip } from '../../../shared/components/Chip'
@@ -60,7 +60,7 @@ export function RoadmapCard({ roadmap, onDeleted }: RoadmapCardProps) {
         p: '13px',
         borderRadius: '18px',
         border: `1px solid ${tokens.border}`,
-        backgroundColor: '#ffffff',
+        backgroundColor: tokens.surface,
         cursor: 'pointer',
         textAlign: 'start',
         boxShadow: 'none',
@@ -76,17 +76,17 @@ export function RoadmapCard({ roadmap, onDeleted }: RoadmapCardProps) {
             display: 'grid',
             placeItems: 'center',
             borderRadius: '11px',
-            backgroundColor: done ? 'rgba(22,163,74,0.14)' : tokens.aquaSoft,
+            backgroundColor: done ? tokens.successSoft : tokens.aquaSoft,
             color: done ? tokens.success1 : tokens.tealDark,
           }}
         >
-          <AppIcon name={done ? 'medal' : 'book'} sx={{ '& svg': { width: 18, height: 18 } }} />
+          <AppIcon name={done ? 'medal' : 'book'} sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />
         </Box>
         <Box sx={{ minWidth: 0 }}>
           <MarkdownText component="h3" variant="inline" sx={{ m: 0, fontSize: 14, fontWeight: 700 }}>
             {roadmap.title}
           </MarkdownText>
-          <Typography component="small" sx={{ display: 'block', color: tokens.muted, fontSize: 10, mt: '1px' }}>
+          <Typography component="small" sx={{ display: 'block', color: tokens.muted, fontSize: 11, mt: '1px' }}>
             {roadmap.source}
           </Typography>
         </Box>

@@ -69,7 +69,6 @@ export function MarkdownText({
             borderRadius: '5px',
             backgroundColor: tokens.aquaPale,
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-            direction: 'ltr',
             unicodeBidi: 'isolate',
           },
           '& pre': {
@@ -78,7 +77,6 @@ export function MarkdownText({
             overflowX: 'auto',
             borderRadius: '10px',
             backgroundColor: tokens.aquaPale,
-            direction: 'ltr',
             textAlign: 'start',
             '& code': { p: 0, backgroundColor: 'transparent' },
           },
@@ -105,6 +103,8 @@ export function MarkdownText({
               {linkChildren}
             </a>
           ),
+          code: ({ children: codeChildren, ...props }) => <code {...props} dir="ltr">{codeChildren}</code>,
+          pre: ({ children: preChildren, ...props }) => <pre {...props} dir="ltr">{preChildren}</pre>,
         }}
       >
         {children}

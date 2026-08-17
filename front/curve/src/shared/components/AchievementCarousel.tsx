@@ -67,7 +67,7 @@ export function AchievementCarousel({ achievements }: Props) {
     placeItems: 'center',
     border: `1px solid ${tokens.border}`,
     borderRadius: '50%',
-    backgroundColor: '#ffffff',
+    backgroundColor: tokens.surface,
     color: tokens.tealDark,
     cursor: 'pointer',
     fontSize: 13,
@@ -130,7 +130,7 @@ export function AchievementCarousel({ achievements }: Props) {
               p: '11px 6px',
               border: `1px solid ${tokens.border}`,
               borderRadius: '12px',
-              backgroundColor: '#ffffff',
+              backgroundColor: tokens.surface,
               textAlign: 'center',
               scrollSnapAlign: 'start',
               opacity: b.earned ? 1 : 0.42,
@@ -150,7 +150,7 @@ export function AchievementCarousel({ achievements }: Props) {
             >
               <AppIcon name={b.icon as IconName} sx={{ '& svg': { width: 16, height: 16 } }} />
             </Box>
-            <Typography component="small" sx={{ display: 'block', fontSize: 9, fontWeight: 600, lineHeight: 1.3 }}>
+            <Typography component="small" sx={{ display: 'block', fontSize: 11, fontWeight: 600, lineHeight: 1.3 }}>
               {b.label}
             </Typography>
           </Box>

@@ -21,7 +21,10 @@ const RoadmapDetailPage = lazy(() => import('../pages/RoadmapDetail/RoadmapDetai
 const LessonPage = lazy(() => import('../pages/Lesson/LessonPage').then((m) => ({ default: m.LessonPage })))
 const TutorPage = lazy(() => import('../pages/Tutor/TutorPage').then((m) => ({ default: m.TutorPage })))
 const FocusPage = lazy(() => import('../pages/Focus/FocusPage').then((m) => ({ default: m.FocusPage })))
+const CompetitionPage = lazy(() => import('../pages/Competition/CompetitionPage').then((m) => ({ default: m.CompetitionPage })))
 const ProfilePage = lazy(() => import('../pages/Profile/ProfilePage').then((m) => ({ default: m.ProfilePage })))
+const PersonalizationPage = lazy(() => import('../pages/Profile/PersonalizationPage').then((m) => ({ default: m.PersonalizationPage })))
+const SettingsPage = lazy(() => import('../pages/Profile/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const QuizPage = lazy(() => import('../pages/Quiz/QuizPage').then((m) => ({ default: m.QuizPage })))
 const ResultPage = lazy(() => import('../pages/Result/ResultPage').then((m) => ({ default: m.ResultPage })))
 const ProgressPage = lazy(() => import('../pages/Progress/ProgressPage').then((m) => ({ default: m.ProgressPage })))
@@ -99,7 +102,7 @@ export const router = createBrowserRouter([
         children: [{ path: '/app/learn/:id', element: suspended(<LearningSessionPage />) }],
       },
       {
-        element: <AppLayout nav="tutor" pb="150px" />,
+        element: <AppLayout noNav pb="100px" />,
         children: [{ path: '/app/tutor', element: suspended(<TutorPage />) }],
       },
       {
@@ -107,11 +110,20 @@ export const router = createBrowserRouter([
         children: [{ path: '/app/focus', element: suspended(<FocusPage />) }],
       },
       {
+        element: <AppLayout />,
+        children: [{ path: '/app/competition', element: suspended(<CompetitionPage />) }],
+      },
+      {
         element: <AppLayout nav="profile" />,
         children: [
           { path: '/app/profile', element: suspended(<ProfilePage />) },
+          { path: '/app/profile/settings', element: suspended(<SettingsPage />) },
           { path: '/app/progress', element: suspended(<ProgressPage />) },
         ],
+      },
+      {
+        element: <AppLayout noNav />,
+        children: [{ path: '/app/profile/personalize', element: suspended(<PersonalizationPage />) }],
       },
       // Quiz uses the subtle nav variant (no highlighted tab).
       {

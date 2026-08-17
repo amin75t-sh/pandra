@@ -1,6 +1,6 @@
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
-import { tokens } from '../../theme/tokens'
+import { tokens, iconSize } from '../../theme/tokens'
 import { SectionTitle } from '../../shared/components/SectionTitle'
 import { PrimaryButton } from '../../shared/components/Buttons'
 import { AppIcon } from '../../shared/icons/AppIcon'
@@ -32,7 +32,7 @@ export function HomePage() {
     <Box className="ta-stagger">
       <HomeHeader />
       <HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} />
-      <Typography sx={{ m: '2px 2px 12px', color: tokens.muted, fontSize: 11, fontWeight: 500 }}>
+      <Typography sx={{ m: '0 2px 12px', color: tokens.muted, fontSize: 10.5, lineHeight: 1.6, fontWeight: 500 }}>
         {todayFa()}
       </Typography>
 
@@ -53,7 +53,7 @@ export function HomePage() {
           <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px' }}>
             با همدرس صحبت کن تا اولین نقشهٔ راه یادگیری‌ات را از روی کتاب بسازد.
           </Typography>
-          <PrimaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: 18, height: 18 } }} />} onClick={() => nav('/app/tutor')}>
+          <PrimaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />} onClick={() => nav('/app/tutor')}>
             ساخت اولین نقشه
           </PrimaryButton>
         </Box>
@@ -61,7 +61,7 @@ export function HomePage() {
 
       {home.status === 'ready' && (
         <>
-          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '7px', px: '12px', py: '8px', mb: '14px', borderRadius: '12px', backgroundColor: tokens.aquaSoft, color: tokens.tealDark, fontSize: 12, fontWeight: 700 }}>
+          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '7px', minHeight: 36, px: '12px', mb: '14px', borderRadius: '12px', backgroundColor: tokens.aquaSoft, color: tokens.tealDark, fontSize: 11.5, fontWeight: 750 }}>
             <AppIcon name="map" sx={{ '& svg': { width: 15, height: 15 } }} />
             {homeProgressSummary(home.roadmapCount, home.totalSteps)}
           </Box>
@@ -69,13 +69,13 @@ export function HomePage() {
           <QuickTileGrid continueTo={continueTo} quizTo={quizTo} />
 
           {home.active && home.plan.length > 0 && (
-            <Box sx={{ mb: 1 }}>
+            <Box sx={{ mb: '16px' }}>
               <SectionTitle title="برنامهٔ امروز" meta={`${toFa(home.plan.length)} مرحله`} />
               <PlanList items={home.plan} roadmapId={home.active.roadmapId} />
             </Box>
           )}
 
-          <Box sx={{ mb: 1 }}>
+          <Box sx={{ mb: '12px' }}>
             <SectionTitle title="نقشه راه" meta={`${toFa(home.totalSteps)} مرحله`} />
             <RoadmapTeaser items={home.teaser} />
           </Box>

@@ -23,11 +23,11 @@ export function RoadmapTeaser({ items }: { items: RoadmapCardData[] }) {
       className="ta-lib-card"
       sx={{ display: 'block', width: '100%', p: 0, border: 0, background: 'none', cursor: 'pointer', textAlign: 'start' }}
     >
-      <Card p="14px" sx={{ borderRadius: '18px', '&:active': { backgroundColor: tokens.aquaPale } }}>
-        <MarkdownText component="h3" variant="inline" sx={{ m: 0, fontSize: 14, fontWeight: 700 }}>
+      <Card p="16px 14px" sx={{ minHeight: 84, borderRadius: '18px', '&:active': { backgroundColor: tokens.aquaPale } }}>
+        <MarkdownText component="h3" variant="inline" sx={{ m: 0, fontSize: 13, lineHeight: 1.7, fontWeight: 750, '& p': { m: 0 } }}>
           {first.title}
         </MarkdownText>
-        <ProgressTrack value={first.progress} my="10px" />
+        <ProgressTrack value={first.progress} my="12px 0" />
       </Card>
     </Box>
   )

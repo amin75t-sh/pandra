@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url))
 const extensions = new Set(['.ts', '.tsx', '.css'])
 const allowlist = new Set([
-  'theme/theme.ts:12:sx-direction',
+  'theme/theme.ts:69:sx-direction',
   // Element.scrollBy({ left }) is the native ScrollToOptions key, not a CSS
   // physical inset — there is no logical equivalent in the Web API.
   'shared/components/AchievementCarousel.tsx:59:physical-inset',

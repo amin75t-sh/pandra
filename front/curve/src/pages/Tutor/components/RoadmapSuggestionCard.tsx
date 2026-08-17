@@ -110,9 +110,9 @@ export function RoadmapSuggestionCard({
 const textStyle = { m: 0, fontSize: 12.5 } as const
 
 const toneStyles = {
-  ask:      { border: '1px dashed rgba(15,118,110,0.5)', backgroundColor: 'rgba(15,118,110,0.06)' },
-  building: { border: '1px solid rgba(15,118,110,0.3)',  backgroundColor: 'rgba(15,118,110,0.04)' },
-  ok:       { border: '1px solid rgba(34,139,87,0.45)',   backgroundColor: 'rgba(34,139,87,0.06)' },
+  ask:      { border: `1px dashed ${tokens.primaryLow}`, backgroundColor: tokens.primaryLow },
+  building: { border: `1px solid ${tokens.primaryLow}`,  backgroundColor: tokens.primaryLow },
+  ok:       { border: `1px solid ${tokens.successSoft}`,   backgroundColor: tokens.successSoft },
   warn:     { border: '1px solid rgba(180,83,9,0.45)',    backgroundColor: 'rgba(180,83,9,0.06)' },
 } as const
 
@@ -132,7 +132,7 @@ function TealButton({ children, onClick, disabled }: {
 }) {
   return (
     <Box component="button" type="button" onClick={onClick} disabled={disabled} sx={{
-      flex: 1, height: 36, border: 0, borderRadius: '11px', color: '#fff',
+      flex: 1, height: 36, border: 0, borderRadius: '11px', color: tokens.accentOn,
       backgroundColor: tokens.teal, fontWeight: 700, fontSize: 12,
       cursor: disabled ? 'wait' : 'pointer', opacity: disabled ? 0.7 : 1,
     }}>{children}</Box>
@@ -145,7 +145,7 @@ function OutlineButton({ children, onClick, disabled }: {
   return (
     <Box component="button" type="button" onClick={onClick} disabled={disabled} sx={{
       flex: 1, height: 36, borderRadius: '11px',
-      border: '1px solid rgba(15,118,110,0.3)', backgroundColor: '#fff',
+      border: `1px solid ${tokens.primaryLow}`, backgroundColor: tokens.surface,
       color: tokens.teal, fontWeight: 700, fontSize: 12,
       cursor: disabled ? 'wait' : 'pointer',
     }}>{children}</Box>

@@ -51,8 +51,8 @@ export function RoadStep({ step, index }: RoadStepProps) {
           placeItems: 'center',
           fontSize: 12,
           fontWeight: 800,
-          color: step.state === 'done' ? '#fff' : step.state === 'active' ? '#fff' : tokens.muted,
-          backgroundColor: step.state === 'done' ? tokens.success1 : step.state === 'active' ? tokens.teal : '#ffffff',
+          color: step.state === 'done' ? tokens.accentOn : step.state === 'active' ? tokens.accentOn : tokens.muted,
+          backgroundColor: step.state === 'done' ? tokens.success1 : step.state === 'active' ? tokens.teal : tokens.surface,
           border: '2px solid',
           borderColor: step.state === 'done' ? tokens.success1 : step.state === 'active' ? tokens.teal : tokens.border,
         }}
@@ -73,8 +73,8 @@ export function RoadStep({ step, index }: RoadStepProps) {
           gap: '10px',
           borderRadius: '18px',
           border: '1px solid',
-          borderColor: step.state === 'active' ? 'rgba(15,118,110,0.45)' : tokens.border,
-          backgroundColor: locked ? 'rgba(255,255,255,0.70)' : '#ffffff',
+          borderColor: step.state === 'active' ? tokens.primaryLow : tokens.border,
+          backgroundColor: locked ? tokens.surfaceSunk : tokens.surface,
           boxShadow: 'none',
         }}
       >
@@ -85,9 +85,9 @@ export function RoadStep({ step, index }: RoadStepProps) {
               position: 'absolute',
               top: '-9px',
               insetInlineEnd: '14px',
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: 800,
-              color: '#ffffff',
+              color: tokens.accentOn,
               backgroundColor: tokens.coral,
               px: '10px',
               py: '3px',
@@ -100,7 +100,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
 
         <Box sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', alignItems: 'start' }}>
           <Box>
-            <Typography component="small" sx={{ color: tokens.muted, fontSize: 10 }}>
+            <Typography component="small" sx={{ color: tokens.muted, fontSize: 11 }}>
               مرحله {toFa(step.n)}
             </Typography>
             <MarkdownText component="h3" variant="inline" sx={{ m: '2px 0 1px', fontSize: 15, fontWeight: 700, opacity: locked ? 0.6 : 1 }}>
@@ -114,7 +114,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
             className={`ta-road-state ta-road-state--${step.state}`}
             sx={{
               alignSelf: 'start',
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: 600,
               borderRadius: '99px',
               px: '10px',
@@ -128,7 +128,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
                     : tokens.muted,
               backgroundColor:
                 step.state === 'done'
-                  ? 'rgba(22,163,74,0.12)'
+                  ? tokens.successSoft
                   : step.state === 'active'
                     ? tokens.aquaSoft
                     : tokens.aquaPale,
@@ -141,7 +141,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
         {step.progress ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', alignItems: 'center' }}>
             <ProgressTrack value={step.progress} />
-            <Typography sx={{ fontSize: 10, fontWeight: 700, color: tokens.tealDark }}>{toFa(step.progress)}٪</Typography>
+            <Typography sx={{ fontSize: 11, fontWeight: 700, color: tokens.tealDark }}>{toFa(step.progress)}٪</Typography>
           </Box>
         ) : null}
 

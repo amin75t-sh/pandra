@@ -29,7 +29,7 @@ export function ErrorState({ message, onRetry, hint }: Props) {
         p: '28px 18px',
         border: `1px dashed ${tokens.border}`,
         borderRadius: '16px',
-        backgroundColor: '#ffffff',
+        backgroundColor: tokens.surface,
       }}
     >
       <Typography sx={{ fontSize: 13, fontWeight: 700 }}>{message}</Typography>

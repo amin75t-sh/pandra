@@ -113,7 +113,7 @@ export function DiagnosticPage() {
 
       {!loading && !error && question && (
         <Box sx={{ display: 'grid', gap: '18px' }}>
-          <Box sx={{ p: '18px', borderRadius: '16px', border: `1px solid ${tokens.border}`, backgroundColor: '#ffffff' }}>
+          <Box sx={{ p: '18px', borderRadius: '16px', border: `1px solid ${tokens.border}`, backgroundColor: tokens.surface }}>
             <MarkdownText sx={{ fontSize: 15, fontWeight: 700, lineHeight: 1.9 }}>{question.prompt}</MarkdownText>
           </Box>
 
@@ -161,7 +161,7 @@ const optionButtonSx = {
   p: '14px',
   border: `1px solid ${tokens.border}`,
   borderRadius: '14px',
-  backgroundColor: '#ffffff',
+  backgroundColor: tokens.surface,
   color: tokens.fg,
   fontFamily: 'inherit',
   fontSize: 13,

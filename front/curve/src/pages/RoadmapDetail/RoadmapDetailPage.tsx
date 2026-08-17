@@ -91,7 +91,7 @@ export function RoadmapDetailPage() {
   return (
     <Box className="ta-stagger">
       <BackHeader
-        title={<MarkdownText component="span" variant="inline" color="#ffffff" sx={{ fontSize: 17, fontWeight: 800 }}>{rm.roadmap_title || rm.user_request}</MarkdownText>}
+        title={<MarkdownText component="span" variant="inline" color={tokens.accentOn} sx={{ fontSize: 17, fontWeight: 800 }}>{rm.roadmap_title || rm.user_request}</MarkdownText>}
         subtitle={subtitle || undefined}
         onBack={() => nav(-1)}
       />
@@ -152,7 +152,7 @@ export function RoadmapDetailPage() {
             bottom: '30px',
             insetInlineStart: '13px',
             width: '2px',
-            background: `linear-gradient(${tokens.teal} 0 22%, rgba(77,134,120,0.30))`,
+            background: `linear-gradient(${tokens.teal} 0 22%, ${tokens.primaryLow})`,
             borderRadius: '2px',
           },
         }}

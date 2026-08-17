@@ -50,7 +50,7 @@ export function ScopeSelector({ value, onChange }: Props) {
               p: '14px',
               borderRadius: tokens.radiusSm + 'px',
               border: `1px solid ${active ? tokens.teal : tokens.border}`,
-              backgroundColor: active ? tokens.aquaPale : '#ffffff',
+              backgroundColor: active ? tokens.aquaPale : tokens.surface,
               color: opt.enabled ? tokens.fg : tokens.muted,
               cursor: opt.enabled ? 'pointer' : 'not-allowed',
               opacity: opt.enabled ? 1 : 0.65,
@@ -67,7 +67,7 @@ export function ScopeSelector({ value, onChange }: Props) {
             {!opt.enabled && (
               <Box
                 sx={{
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: 700,
                   px: '8px',
                   py: '3px',
@@ -88,7 +88,7 @@ export function ScopeSelector({ value, onChange }: Props) {
                   height: 20,
                   borderRadius: '50%',
                   backgroundColor: tokens.teal,
-                  color: '#ffffff',
+                  color: tokens.accentOn,
                   display: 'grid',
                   placeItems: 'center',
                   fontSize: 12,

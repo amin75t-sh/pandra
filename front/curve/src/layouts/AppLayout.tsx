@@ -4,7 +4,6 @@ import { Outlet } from 'react-router-dom'
 import { tokens } from '../theme/tokens'
 import { BottomNav } from '../shared/components/BottomNav'
 import type { NavKey } from '../shared/components/BottomNav'
-import { LevelProgressChip } from '../shared/components/LevelProgressChip'
 
 export interface AppLayoutProps {
   /** Which bottom-nav tab is active. Omit for the subtle variant. */
@@ -15,7 +14,7 @@ export interface AppLayoutProps {
   noNav?: boolean
   /** Extra bottom padding to clear fixed composers/footers (quiz, tutor). */
   pb?: number | string
-  /** Center content max width — defaults to the design's 430px device column. */
+  /** Center content max width — the Figma mobile canvas is 360px. */
   children?: ReactNode
 }
 
@@ -37,7 +36,7 @@ export function AppLayout({ nav, subtle, noNav, pb }: AppLayoutProps) {
       <Box
         sx={{
           width: '100%',
-          maxWidth: 430,
+          maxWidth: 360,
           minHeight: '100dvh',
           position: 'relative',
           bgcolor: tokens.bg,
@@ -51,15 +50,14 @@ export function AppLayout({ nav, subtle, noNav, pb }: AppLayoutProps) {
           className="ta-app-shell"
           sx={{
             flex: 1,
-            px: '18px',
+            px: '16px',
             pt: '20px',
-            pb: pb ?? (noNav ? '24px' : '104px'),
+            // The nav is 64px and sits flush on the bottom edge (Figma 47:797),
+            // so 88px clears it with a comfortable margin. It was 104px when the
+            // bar was 76px tall and floated 10px off the edge.
+            pb: pb ?? (noNav ? '24px' : '88px'),
           }}
         >
-          {/* Always-available level/XP chip (renders only when signed in). */}
-          <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: '10px' }}>
-            <LevelProgressChip />
-          </Box>
           <Outlet />
         </Box>
         {!noNav && <BottomNav active={nav} subtle={subtle} />}

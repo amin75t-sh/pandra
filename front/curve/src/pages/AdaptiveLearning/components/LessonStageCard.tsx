@@ -52,10 +52,10 @@ export function LessonStageCard({
 
   return (
     <Box sx={{ display: 'grid', gap: '14px' }}>
-      <Typography sx={{ fontSize: 10, fontWeight: 700, color: tokens.muted }}>{stageKindLabel(stage.kind)}</Typography>
+      <Typography sx={{ fontSize: 11, fontWeight: 700, color: tokens.muted }}>{stageKindLabel(stage.kind)}</Typography>
 
       {(header || explanation) && (
-        <Box sx={{ p: '18px', borderRadius: '16px', border: `1px solid ${tokens.border}`, backgroundColor: '#ffffff' }}>
+        <Box sx={{ p: '18px', borderRadius: '16px', border: `1px solid ${tokens.border}`, backgroundColor: tokens.surface }}>
           {header && <MarkdownText component="h2" variant="inline" sx={{ fontSize: 15, fontWeight: 800, mb: explanation ? '8px' : 0 }}>{header}</MarkdownText>}
           {explanation && <MarkdownText sx={{ fontSize: 13, lineHeight: 2 }}>{explanation}</MarkdownText>}
         </Box>
@@ -94,7 +94,7 @@ export function LessonStageCard({
 
       {isQuestion && prompt && (
         <Box sx={{ display: 'grid', gap: '10px' }}>
-          <Box sx={{ p: '18px', borderRadius: '16px', border: `1px solid ${tokens.border}`, backgroundColor: '#ffffff' }}>
+          <Box sx={{ p: '18px', borderRadius: '16px', border: `1px solid ${tokens.border}`, backgroundColor: tokens.surface }}>
             <MarkdownText sx={{ fontSize: 14, fontWeight: 700, lineHeight: 1.9 }}>{prompt}</MarkdownText>
           </Box>
 
@@ -115,7 +115,7 @@ export function LessonStageCard({
                     p: '13px',
                     border: `1px solid ${active ? tokens.teal : tokens.border}`,
                     borderRadius: '14px',
-                    backgroundColor: active ? tokens.aquaPale : '#ffffff',
+                    backgroundColor: active ? tokens.aquaPale : tokens.surface,
                     color: tokens.fg,
                     fontFamily: 'inherit',
                     fontSize: 13,
@@ -139,7 +139,7 @@ export function LessonStageCard({
                 p: '13px',
                 border: `1px dashed ${dontKnowSelected ? tokens.teal : tokens.border}`,
                 borderRadius: '14px',
-                backgroundColor: dontKnowSelected ? tokens.aquaPale : '#ffffff',
+                backgroundColor: dontKnowSelected ? tokens.aquaPale : tokens.surface,
                 color: tokens.muted,
                 fontFamily: 'inherit',
                 fontSize: 13,
@@ -219,7 +219,7 @@ const secondarySx = {
   py: '8px',
   borderRadius: '10px',
   border: `1px solid ${tokens.border}`,
-  backgroundColor: '#ffffff',
+  backgroundColor: tokens.surface,
   color: tokens.navySoft,
   cursor: 'pointer',
   fontFamily: 'inherit',

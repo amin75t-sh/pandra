@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react'
 import { Box, Typography } from '@mui/material'
+import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import type { IconName } from '../icons/AppIcon'
 import { AppIcon } from '../icons/AppIcon'
+import pandaAvatar from '../../assets/mascot/panda-avatar.webp'
+import pandaCoin from '../../assets/panda-coin.png'
 
 export interface AppHeaderProps {
   title: ReactNode
@@ -27,17 +30,17 @@ function HeaderIconButton({ icon, label, onClick }: { icon: IconName; label: str
       onClick={onClick}
       sx={{
         flex: 'none',
-        width: 36, height: 36,
+        width: 32, height: 32,
         display: 'grid', placeItems: 'center',
-        borderRadius: '12px',
+        borderRadius: '10px',
         border: 0,
-        backgroundColor: 'rgba(255,255,255,0.12)',
-        color: '#ffffff',
+        backgroundColor: 'transparent',
+        color: tokens.accentOn,
         cursor: 'pointer',
-        '&:active': { backgroundColor: 'rgba(255,255,255,0.2)' },
+        '&:active': { backgroundColor: 'rgba(255,255,255,0.12)' },
       }}
     >
-      <AppIcon name={icon} sx={{ '& svg': { width: 16, height: 16 } }} />
+      <AppIcon name={icon} sx={{ '& svg': { width: 20, height: 20 } }} />
     </Box>
   )
 }
@@ -56,35 +59,72 @@ export function AppHeader({
   onAction,
   compact,
 }: AppHeaderProps) {
+  const nav = useNavigate()
+
   return (
     <Box
       component="header"
       className="ta-screen-header"
       sx={{
-        display: 'flex',
+        display: 'grid',
+        gridTemplateColumns: '96px minmax(0, 1fr) 96px',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '10px',
-        borderRadius: `${tokens.radiusLg}px`,
-        backgroundColor: tokens.primary1,
-        px: '14px',
-        py: '12px',
-        mb: compact ? 1 : 1.75,
+        gap: '4px',
+        height: 48,
+        mx: '-16px',
+        mt: '-20px',
+        borderEndStartRadius: `${tokens.radiusXs}px`,
+        borderEndEndRadius: `${tokens.radiusXs}px`,
+        backgroundColor: tokens.primary2,
+        px: '16px',
+        mb: compact ? '12px' : '16px',
       }}
     >
+      <Box
+        component="button"
+        type="button"
+        onClick={() => nav('/app/tutor')}
+        sx={{
+          justifySelf: 'end',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '5px',
+          height: 32,
+          px: '5px',
+          border: '1px solid rgba(255,255,255,0.28)',
+          borderRadius: '8px',
+          bgcolor: 'transparent',
+          color: tokens.accentOn,
+          fontFamily: 'inherit',
+          fontSize: 11,
+          cursor: 'pointer',
+        }}
+      >
+        پاندرابات
+        <Box component="img" src={pandaAvatar} alt="" sx={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover' }} />
+      </Box>
+
       {leading ?? (
-        <Box sx={{ minWidth: 0 }}>
-          <Typography component="h1" className="ta-header-title" sx={{ m: 0, fontSize: 17, fontWeight: 800, letterSpacing: '-0.02em', color: '#ffffff' }}>
+        <Box sx={{ minWidth: 0, textAlign: 'center' }}>
+          <Typography component="h1" className="ta-header-title" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.accentOn, whiteSpace: 'nowrap' }}>
             {title}
           </Typography>
           {subtitle && (
-            <Typography className="ta-header-subtitle" sx={{ mt: '2px', color: 'rgba(255,255,255,0.72)', fontSize: 11.5 }}>
+            <Typography className="ta-header-subtitle" sx={{ mt: '2px', color: 'rgba(255,255,255,0.72)', fontSize: 10.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {subtitle}
             </Typography>
           )}
         </Box>
       )}
-      {actionIcon && <HeaderIconButton icon={actionIcon} label={actionLabel ?? ''} onClick={onAction} />}
+
+      <Box dir="ltr" sx={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'flex-start' }}>
+        <HeaderIconButton icon="bell" label="اعلان‌ها" onClick={() => nav('/notifications')} />
+        {actionIcon ? (
+          <HeaderIconButton icon={actionIcon} label={actionLabel ?? ''} onClick={onAction} />
+        ) : (
+          <Box component="img" src={pandaCoin} alt="سکه‌های پاندرابات" sx={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover', flex: 'none' }} />
+        )}
+      </Box>
     </Box>
   )
 }
@@ -105,23 +145,27 @@ export function BackHeader({ title, subtitle, onBack }: BackHeaderProps) {
       component="header"
       className="ta-screen-header ta-screen-header--back"
       sx={{
-        display: 'flex',
+        display: 'grid',
+        gridTemplateColumns: '40px 1fr 40px',
         alignItems: 'center',
-        gap: '10px',
-        borderRadius: `${tokens.radiusLg}px`,
-        backgroundColor: tokens.primary1,
-        px: '14px',
-        py: '12px',
-        mb: 1.75,
+        height: 48,
+        mx: '-16px',
+        mt: '-20px',
+        mb: '16px',
+        px: '12px',
+        borderEndStartRadius: `${tokens.radiusXs}px`,
+        borderEndEndRadius: `${tokens.radiusXs}px`,
+        backgroundColor: tokens.primary2,
       }}
     >
       <HeaderIconButton icon="back" label="بازگشت" onClick={onBack} />
-      <Box sx={{ minWidth: 0 }}>
-        <Typography component="h1" sx={{ m: 0, fontSize: 17, fontWeight: 800, letterSpacing: '-0.02em', color: '#ffffff' }}>
+      <Box sx={{ minWidth: 0, textAlign: 'center' }}>
+        <Typography component="h1" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.accentOn }}>
           {title}
         </Typography>
-        {subtitle && <Typography sx={{ mt: '2px', color: 'rgba(255,255,255,0.72)', fontSize: 11.5 }}>{subtitle}</Typography>}
+        {subtitle && <Typography sx={{ mt: '1px', color: 'rgba(255,255,255,0.72)', fontSize: 10 }}>{subtitle}</Typography>}
       </Box>
+      <Box />
     </Box>
   )
 }

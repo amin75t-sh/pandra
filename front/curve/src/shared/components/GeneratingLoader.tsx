@@ -63,7 +63,7 @@ export function GeneratingLoader({ title, subtitle, lines = 3 }: GeneratingLoade
               width: BAR_WIDTHS[i % BAR_WIDTHS.length],
               borderRadius: '99px',
               backgroundColor: tokens.aquaSoft,
-              backgroundImage: `linear-gradient(90deg, ${tokens.aquaSoft} 0%, ${tokens.aquaPale} 25%, #ffffff 45%, ${tokens.aquaPale} 65%, ${tokens.aquaSoft} 90%)`,
+              backgroundImage: `linear-gradient(90deg, ${tokens.aquaSoft} 0%, ${tokens.aquaPale} 25%, ${tokens.surface} 45%, ${tokens.aquaPale} 65%, ${tokens.aquaSoft} 90%)`,
               backgroundSize: '200% 100%',
               animation: 'ta-shimmer 1.5s linear infinite',
               animationDelay: `${i * 0.16}s`,

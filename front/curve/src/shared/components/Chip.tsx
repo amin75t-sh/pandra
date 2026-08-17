@@ -66,7 +66,7 @@ export function Chip({ icon, children, variant = 'default' }: ChipProps) {
         border: `1px solid ${tone.border}`,
         backgroundColor: tone.bg,
         color: tone.color,
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: 600,
         whiteSpace: 'nowrap',
       }}

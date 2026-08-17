@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Box, Typography, CircularProgress } from '@mui/material'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Box, Typography } from '@mui/material'
+import { useLocation } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
-import { BackHeader } from '../../shared/components/AppHeader'
+import { AppHeader } from '../../shared/components/AppHeader'
 import { PrimaryButton, SecondaryButton, DangerButton } from '../../shared/components/Buttons'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
-import { useRovingTabs } from '../../shared/hooks/useRovingTabs'
 import { useUserProgress } from '../../shared/context/ProgressProvider'
 import { errorMessage } from '../../shared/api/client'
 import {
@@ -16,9 +15,9 @@ import {
 import type { FocusSession, FocusStatus } from '../../shared/api/accountApi'
 import { mmss } from '../../utils/format'
 import { toFa } from '../../utils/faDigits'
+import pandaReading from '../../assets/mascot/panda-reading.webp'
+import { FocusStartSheet, FocusStopSheet } from './components/FocusTimerSheets'
 
-/** Session lengths the student can pick before starting. */
-const LENGTH_CHOICES = [15, 25, 45]
 const DEFAULT_MINUTES = 25
 /** How often a running session checkpoints its elapsed time to the backend. */
 const CHECKPOINT_MS = 15_000
@@ -32,7 +31,6 @@ const CHECKPOINT_MS = 15_000
  * a session to zero awards XP exactly once, server-side.
  */
 export function FocusPage() {
-  const nav = useNavigate()
   const loc = useLocation()
   const toast = useToast()
   const { applyAward } = useUserProgress()
@@ -47,6 +45,8 @@ export function FocusPage() {
   const [topic, setTopic] = useState(launch.topic ?? '')
   const [running, setRunning] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [startSheetOpen, setStartSheetOpen] = useState(false)
+  const [stopConfirmOpen, setStopConfirmOpen] = useState(false)
   const [todaySeconds, setTodaySeconds] = useState<number | null>(null)
   const tickRef = useRef<number | undefined>(undefined)
   // Read by the unmount cleanup, which must not re-run on every tick.
@@ -56,13 +56,6 @@ export function FocusPage() {
 
   const elapsed = session ? session.plannedSeconds - seconds : 0
   liveRef.current = { session, elapsed }
-
-  function chooseMinutes(i: number) {
-    const m = LENGTH_CHOICES[i]
-    setMinutes(m)
-    setSeconds(m * 60)
-  }
-  const lengthRadios = useRovingTabs(LENGTH_CHOICES.length, chooseMinutes)
 
   // Today's total, for the footer note.
   useEffect(() => {
@@ -120,17 +113,20 @@ export function FocusPage() {
     })()
   }, [seconds, running, session, patch, toast, applyAward])
 
-  async function begin() {
+  async function begin(selectedMinutes: number) {
     if (busy) return
     const cleanTopic = topic.trim() || 'مطالعهٔ آزاد'
+    setMinutes(selectedMinutes)
+    setSeconds(selectedMinutes * 60)
     setBusy(true)
     try {
-      const created = await startFocusSession(cleanTopic, launch.goal ?? null, minutes * 60)
+      const created = await startFocusSession(cleanTopic, launch.goal ?? null, selectedMinutes * 60)
       setSession(created)
       setSeconds(created.plannedSeconds)
       setRunning(true)
+      setStartSheetOpen(false)
     } catch (e) {
-      toast.showRetry(errorMessage(e, 'شروع جلسه ناموفق بود.'), () => void begin())
+      toast.showRetry(errorMessage(e, 'شروع جلسه ناموفق بود.'), () => void begin(selectedMinutes))
     } finally {
       setBusy(false)
     }
@@ -164,7 +160,9 @@ export function FocusPage() {
   if (!session) {
     return (
       <Box className="ta-focus-shell" sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 118px)' }}>
-        <BackHeader title="جلسهٔ تمرکز" subtitle="موضوع و مدت را انتخاب کن و شروع کن." onBack={() => nav(-1)} />
+        <AppHeader title="تایمر" />
+
+        <Box component="img" src={pandaReading} alt="پاندا در حال مطالعه" sx={{ width: '100%', height: 220, objectFit: 'contain', mt: '8px', mb: '-24px' }} />
 
         <Box sx={{ mt: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <Box
@@ -178,7 +176,7 @@ export function FocusPage() {
               border: `1px solid ${tokens.border}`,
               borderRadius: '15px',
               px: '15px',
-              backgroundColor: '#ffffff',
+              backgroundColor: tokens.surface,
               color: tokens.fg,
               fontFamily: 'inherit',
               fontSize: 14,
@@ -187,45 +185,8 @@ export function FocusPage() {
             }}
           />
 
-          <Box
-            ref={lengthRadios.containerRef}
-            role="radiogroup"
-            aria-label="مدت جلسه"
-            sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}
-          >
-            {LENGTH_CHOICES.map((m, i) => {
-              const active = m === minutes
-              return (
-                <Box
-                  key={m}
-                  component="button"
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  tabIndex={active ? 0 : -1}
-                  onKeyDown={(e) => lengthRadios.onKeyDown(e, i)}
-                  onClick={() => chooseMinutes(i)}
-                  sx={{
-                    minHeight: 48,
-                    border: `1px solid ${active ? tokens.teal : tokens.border}`,
-                    borderRadius: '14px',
-                    backgroundColor: active ? tokens.aquaSoft : '#ffffff',
-                    color: active ? tokens.tealDark : tokens.fg,
-                    fontFamily: 'inherit',
-                    fontSize: 13,
-                    fontWeight: active ? 800 : 600,
-                    cursor: 'pointer',
-                    '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
-                  }}
-                >
-                  {toFa(m)} دقیقه
-                </Box>
-              )
-            })}
-          </Box>
-
-          <PrimaryButton onClick={begin} disabled={busy}>
-            {busy ? <CircularProgress size={22} color="inherit" /> : 'شروع جلسه'}
+          <PrimaryButton onClick={() => setStartSheetOpen(true)} disabled={busy}>
+            شروع تایمر
           </PrimaryButton>
         </Box>
 
@@ -234,40 +195,41 @@ export function FocusPage() {
             امروز {toFa(Math.round(todaySeconds / 60))} دقیقه تمرکز داشتی.
           </Typography>
         )}
+
+        <FocusStartSheet
+          open={startSheetOpen}
+          busy={busy}
+          onClose={() => { if (!busy) setStartSheetOpen(false) }}
+          onChooseMinutes={(selectedMinutes) => void begin(selectedMinutes)}
+        />
       </Box>
     )
   }
 
   // ---- live session ----------------------------------------------------------
-  const ringPct = Math.max(0, Math.min(100, (seconds / session.plannedSeconds) * 100))
-
   return (
     <Box
       className="ta-focus-shell"
       sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 118px)', textAlign: 'center' }}
     >
-      <BackHeader title={session.topic} subtitle={session.goal ?? undefined} onBack={() => nav(-1)} />
+      <AppHeader title="تایمر" />
 
-      {/* Conic countdown ring */}
+      <Box component="img" src={pandaReading} alt="پاندا در حال مطالعه" sx={{ width: '100%', height: 230, objectFit: 'contain', mt: '6px', mb: '-6px' }} />
+
+      {/* The Figma timer is a quiet typographic readout, not a dashboard dial. */}
       <Box
         className="ta-focus-ring"
         sx={{
-          width: 'min(73vw, 270px)',
-          aspectRatio: '1',
-          m: '42px auto 26px',
-          borderRadius: '50%',
+          width: '100%',
+          m: '0 auto 22px',
           display: 'grid',
           placeItems: 'center',
           position: 'relative',
-          background: `conic-gradient(${tokens.teal} 0 ${ringPct}%, ${tokens.aquaSoft} ${ringPct}% 100%)`,
+          background: 'transparent',
         }}
       >
-        <Box
-          aria-hidden="true"
-          sx={{ position: 'absolute', inset: '10px', borderRadius: '50%', backgroundColor: '#ffffff' }}
-        />
         <Box className="ta-focus-time" sx={{ position: 'relative', zIndex: 2 }}>
-          <Typography component="strong" dir="ltr" role="timer" aria-live="off" sx={{ display: 'block', fontSize: 44, lineHeight: 1, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums' }}>
+          <Typography component="strong" dir="ltr" role="timer" aria-live="off" sx={{ display: 'block', fontSize: 46, lineHeight: 1, fontWeight: 500, letterSpacing: '0.08em', fontVariantNumeric: 'tabular-nums', color: tokens.primary1 }}>
             {mmss(seconds)}
           </Typography>
           <Typography sx={{ display: 'block', mt: '10px', color: done ? tokens.teal : tokens.muted, fontSize: 13, fontWeight: done ? 800 : 400 }}>
@@ -292,14 +254,14 @@ export function FocusPage() {
             onClick={toggle}
             disabled={busy}
           >
-            {running ? 'توقف' : 'ادامه'}
+            {running ? 'مکث' : 'ادامه'}
           </SecondaryButton>
           <DangerButton
             startIcon={<AppIcon name="stop" sx={{ '& svg': { width: 19, height: 19 } }} />}
-            onClick={stop}
+            onClick={() => setStopConfirmOpen(true)}
             disabled={busy}
           >
-            پایان
+            توقف
           </DangerButton>
         </Box>
       )}
@@ -307,6 +269,13 @@ export function FocusPage() {
       <Typography className="ta-focus-note" sx={{ m: 'auto 20px 3px', p: '12px 14px', borderRadius: '15px', backgroundColor: tokens.aquaPale, color: tokens.muted, fontSize: 11 }}>
         با کامل کردن این جلسه، روند پیوسته امروزت حفظ می‌شود.
       </Typography>
+
+      <FocusStopSheet
+        open={stopConfirmOpen}
+        busy={busy}
+        onConfirm={() => { setStopConfirmOpen(false); void stop() }}
+        onContinue={() => { if (!busy) setStopConfirmOpen(false) }}
+      />
     </Box>
   )
 }

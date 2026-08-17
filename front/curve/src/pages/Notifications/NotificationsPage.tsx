@@ -140,14 +140,14 @@ export function NotificationsPage() {
             onClick={() => nav('/app/home')}
             sx={{
               flex: 'none', width: 36, height: 36, display: 'grid', placeItems: 'center',
-              borderRadius: '12px', border: 0, backgroundColor: 'rgba(255,255,255,0.12)', color: '#ffffff',
+              borderRadius: '12px', border: 0, backgroundColor: 'rgba(255,255,255,0.12)', color: tokens.surface,
               cursor: 'pointer', '&:active': { backgroundColor: 'rgba(255,255,255,0.2)' },
             }}
           >
             <AppIcon name="back" sx={{ '& svg': { width: 16, height: 16 } }} />
           </Box>
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography component="h1" sx={{ m: 0, fontSize: 17, fontWeight: 800, letterSpacing: '-0.02em', color: '#ffffff' }}>
+            <Typography component="h1" sx={{ m: 0, fontSize: 17, fontWeight: 800, letterSpacing: '-0.02em', color: tokens.accentOn }}>
               اعلان‌ها
             </Typography>
             <Typography sx={{ mt: '2px', color: 'rgba(255,255,255,0.72)', fontSize: 11.5 }}>
@@ -168,11 +168,11 @@ export function NotificationsPage() {
                 fontSize: 11,
                 fontWeight: 700,
                 color: tokens.tealDark,
-                backgroundColor: '#ffffff',
+                backgroundColor: tokens.surface,
                 cursor: 'pointer',
                 fontFamily: 'inherit',
                 whiteSpace: 'nowrap',
-                '&:focus-visible': { outline: '2px solid #ffffff', outlineOffset: 2 },
+                '&:focus-visible': { outline: `2px solid ${tokens.accentOn}`, outlineOffset: 2 },
               }}
             >
               خواندن همه
@@ -202,7 +202,7 @@ export function NotificationsPage() {
                     gridTemplateColumns: '44px 1fr auto',
                     gap: '12px',
                     alignItems: 'start',
-                    backgroundColor: '#ffffff',
+                    backgroundColor: tokens.surface,
                     border: `1px solid ${n.read ? tokens.border : tokens.coralBorder}`,
                     borderRadius: '18px',
                     transition: 'opacity .2s ease, transform .2s ease',
@@ -247,7 +247,7 @@ export function NotificationsPage() {
                           <Box aria-label="خوانده‌نشده" sx={{ width: 7, height: 7, borderRadius: '50%', backgroundColor: tokens.coral }} />
                         )}
                       </Typography>
-                      <Typography component="span" sx={{ color: tokens.muted, fontSize: 10, whiteSpace: 'nowrap' }}>
+                      <Typography component="span" sx={{ color: tokens.muted, fontSize: 11, whiteSpace: 'nowrap' }}>
                         {relativeFa(n.createdAt)}
                       </Typography>
                     </Box>

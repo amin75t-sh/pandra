@@ -1,11 +1,11 @@
 import { Box } from '@mui/material'
 import { NavLink } from 'react-router-dom'
 import { cn } from '../../utils/cn'
-import type { IconName } from '../icons/AppIcon'
-import { AppIcon } from '../icons/AppIcon'
-import { tokens } from '../../theme/tokens'
+import { NavIcon } from './NavIcon'
+import type { NavIconName } from './NavIcon'
+import { space, tokens } from '../../theme/tokens'
 
-export type NavKey = 'home' | 'roadmap' | 'tutor' | 'focus' | 'profile'
+export type NavKey = 'home' | 'roadmap' | 'focus' | 'chat' | 'profile'
 
 export interface BottomNavProps {
   /** Highlight the matching tab. Omit for the subtle (non-highlighted) variant. */
@@ -17,24 +17,34 @@ export interface BottomNavProps {
 interface Tab {
   key: NavKey
   label: string
-  icon: IconName
+  icon: NavIconName
   href: string
 }
 
 const TABS: Tab[] = [
   { key: 'home', label: 'خانه', icon: 'home', href: '/app/home' },
-  { key: 'roadmap', label: 'نقشه راه', icon: 'map', href: '/app/roadmap' },
-  { key: 'tutor', label: 'همدرس', icon: 'robot', href: '/app/tutor' },
+  { key: 'roadmap', label: 'نقشه راه', icon: 'roadmap', href: '/app/roadmap' },
   { key: 'focus', label: 'تمرکز', icon: 'focus', href: '/app/focus' },
+  { key: 'chat', label: 'چت', icon: 'chat', href: '/app/tutor' },
   { key: 'profile', label: 'پروفایل', icon: 'profile', href: '/app/profile' },
 ]
 
 /**
- * Fixed 5-tab navigation — light bar pinned to the bottom of the device
- * column; the active tab renders as a solid dark-green floating pill (icon
- * only). Built on <NavLink>, so each tab is a real link: focusable in tab
- * order, activatable with Enter, and openable in a new tab. The `subtle`
- * variant (quiz) shows the bar without a highlighted tab.
+ * Fixed 5-tab navigation, matching the Figma `Navigation` component
+ * (node 47:797, variant `Thme=Light`) measurement for measurement.
+ *
+ * The bar is attached to the bottom edge — 64px tall, Nutral/3 ground, top
+ * corners rounded 16px, no border and no shadow. It is not a floating pill.
+ *
+ * The active tab is a 56x56 Primery/2 square with a 4px Nutral/2 ring, radius
+ * 20px, holding a 24px icon and **no label**. Because 56 + 12px bottom padding
+ * exceeds the 64px bar, it deliberately protrudes above the top edge; the ring
+ * is what reads as a cutout against the page. Inactive tabs are a 24px icon over
+ * an 11px Vazirmatn Regular label in Nutral/7.
+ *
+ * Built on <NavLink>, so each tab is a real link: focusable in tab order,
+ * activatable with Enter, openable in a new tab. The `subtle` variant (quiz)
+ * shows the bar without a highlighted tab.
  */
 export function BottomNav({ active, subtle }: BottomNavProps) {
   return (
@@ -45,19 +55,22 @@ export function BottomNav({ active, subtle }: BottomNavProps) {
       sx={{
         position: 'fixed',
         insetInlineStart: '50%',
-        bottom: '10px',
+        bottom: 0,
         transform: 'translateX(-50%)',
-        width: 'min(100% - 20px, 410px)',
-        height: 76,
+        width: 'min(100%, 360px)',
+        height: 64,
         zIndex: 20,
-        display: 'grid',
-        gridTemplateColumns: 'repeat(5, 1fr)',
-        alignItems: 'center',
-        px: '6px',
-        border: `1px solid ${tokens.neutral4}`,
-        borderRadius: '24px',
-        backgroundColor: '#ffffff',
-        boxShadow: '0 6px 20px rgba(20, 58, 52, 0.10)',
+        display: 'flex',
+        justifyContent: 'space-between',
+        // Bottom-aligned so the taller active square protrudes upward.
+        alignItems: 'flex-end',
+        px: space[4],
+        pb: space[3],
+        backgroundColor: tokens.neutral3,
+        borderStartStartRadius: `${tokens.radius}px`,
+        borderStartEndRadius: `${tokens.radius}px`,
+        // The active square overhangs the top edge by design.
+        overflow: 'visible',
       }}
     >
       {TABS.map((tab) => {
@@ -73,35 +86,58 @@ export function BottomNav({ active, subtle }: BottomNavProps) {
             // correctly highlighted.
             aria-current={isActive ? 'page' : undefined}
             sx={{
-              minWidth: 0,
-              minHeight: 54,
+              // Fixed 56px per item, as in the design, rather than an even
+              // 5-column split — that is what keeps the labels centred under
+              // their icons at every column width.
+              width: 56,
+              flexShrink: 0,
               display: 'flex',
               flexDirection: 'column',
-              gap: '3px',
+              gap: space[1],
               alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 9,
-              fontWeight: isActive ? 800 : 600,
-              color: isActive ? '#ffffff' : tokens.muted,
+              justifyContent: 'flex-end',
+              // Vazirmatn Regular 11/1.6 in Nutral/7 — the design's own values.
+              fontSize: 11,
+              fontWeight: 400,
+              lineHeight: 1.6,
+              color: tokens.neutral7,
+              textAlign: 'center',
+              whiteSpace: 'nowrap',
               cursor: 'pointer',
               textDecoration: 'none',
-              borderRadius: '18px',
-              transition: 'background-color .15s ease, color .15s ease',
-              ...(isActive && {
-                backgroundColor: tokens.tealDark,
-                minHeight: 54,
-                py: '10px',
-              }),
-              // Keyboard users need to see where they are; mouse users don't get
-              // a ring. `focus-visible` gives each group what it needs.
               '&:focus-visible': {
-                outline: `2px solid ${tokens.tealDark}`,
-                outlineOffset: '-3px',
+                outline: `2px solid ${tokens.primary2}`,
+                outlineOffset: 2,
+                borderRadius: `${tokens.radiusLg}px`,
               },
             }}
           >
-            <AppIcon name={tab.icon} sx={{ '& svg': { width: 20, height: 20 } }} />
-            {!isActive && <span>{tab.label}</span>}
+            {isActive ? (
+              // 56x56 Primery/2 square with a 4px Nutral/2 ring, icon only. The
+              // ring plus the overhang is what makes it read as lifted out of
+              // the bar rather than highlighted inside it.
+              <Box
+                sx={{
+                  width: 56,
+                  height: 56,
+                  boxSizing: 'border-box',
+                  p: space[2],
+                  border: `4px solid ${tokens.neutral2}`,
+                  borderRadius: `${tokens.radiusLg}px`,
+                  backgroundColor: tokens.primary2,
+                  color: tokens.accentOn,
+                  display: 'grid',
+                  placeItems: 'center',
+                }}
+              >
+                <NavIcon name={tab.icon} active />
+              </Box>
+            ) : (
+              <>
+                <NavIcon name={tab.icon} />
+                <span>{tab.label}</span>
+              </>
+            )}
           </Box>
         )
       })}

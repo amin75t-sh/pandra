@@ -47,7 +47,7 @@ export function LearningBookmark({ state, label, remedial, compact }: Props) {
           flex: 'none',
           borderRadius: '50%',
           backgroundColor: meta.color,
-          color: '#ffffff',
+          color: tokens.accentOn,
           display: 'grid',
           placeItems: 'center',
           fontSize: compact ? 10 : 12,
@@ -73,7 +73,7 @@ export function LearningBookmark({ state, label, remedial, compact }: Props) {
         <Box
           sx={{
             flex: 'none',
-            fontSize: 10,
+            fontSize: 11,
             fontWeight: 700,
             px: '7px',
             py: '2px',

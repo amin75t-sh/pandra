@@ -140,7 +140,7 @@ export function RoadmapReviewPage() {
                   p: '12px',
                   borderRadius: '14px',
                   border: `1px solid ${tokens.border}`,
-                  backgroundColor: '#ffffff',
+                  backgroundColor: tokens.surface,
                 }}
               >
                 <Box

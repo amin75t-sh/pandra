@@ -160,9 +160,9 @@ export function QuizPage() {
     incorrect: tokens.error1,
   }
   const bgFor: Record<AnswerState, string> = {
-    idle: '#ffffff',
+    idle: tokens.surface,
     selected: tokens.aquaPale,
-    correct: 'rgba(22,163,74,0.08)',
+    correct: tokens.successSoft,
     incorrect: tokens.dangerSoft,
   }
 
@@ -246,12 +246,12 @@ export function QuizPage() {
         <Box
           sx={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            p: '10px 14px', borderRadius: '14px', backgroundColor: 'rgba(255,255,255,0.92)',
+            p: '10px 14px', borderRadius: '14px', backgroundColor: tokens.surface,
             border: `1px solid ${tokens.border}`,
           }}
         >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: 13, fontWeight: 700 }}>
-            <Box sx={{ width: 20, height: 20, borderRadius: '6px', display: 'grid', placeItems: 'center', backgroundColor: 'rgba(22,163,74,0.15)', color: tokens.success1 }}>
+            <Box sx={{ width: 20, height: 20, borderRadius: '6px', display: 'grid', placeItems: 'center', backgroundColor: tokens.successSoft, color: tokens.success1 }}>
               <AppIcon name="check" sx={{ '& svg': { width: 13, height: 13 } }} />
             </Box>
             {toFa(correctSoFar)}
@@ -266,12 +266,12 @@ export function QuizPage() {
       <Box
         sx={{
           position: 'relative', overflow: 'hidden', p: '22px 18px', textAlign: 'center',
-          mb: '16px', borderRadius: '18px', border: `1px solid ${tokens.border}`, backgroundColor: '#ffffff',
+          mb: '16px', borderRadius: '18px', border: `1px solid ${tokens.border}`, backgroundColor: tokens.surface,
         }}
       >
         <Box
           aria-hidden="true"
-          sx={{ position: 'absolute', top: '-40px', insetInlineEnd: '-40px', width: 100, height: 100, borderRadius: '50%', backgroundColor: 'rgba(45,212,191,0.12)' }}
+          sx={{ position: 'absolute', top: '-40px', insetInlineEnd: '-40px', width: 100, height: 100, borderRadius: '50%', backgroundColor: tokens.accentPale }}
         />
         <Box sx={{ display: 'inline-block', px: '12px', py: '5px', borderRadius: '99px', backgroundColor: tokens.aquaSoft, color: tokens.tealDark, fontSize: 11, fontWeight: 700, mb: '12px' }}>
           سؤال {toFa(i + 1)}
@@ -306,7 +306,7 @@ export function QuizPage() {
                 sx={{
                   width: 32, height: 32, borderRadius: '10px', display: 'grid', placeItems: 'center',
                   backgroundColor: st === 'selected' ? tokens.teal : st === 'correct' ? tokens.success1 : st === 'incorrect' ? tokens.error1 : tokens.aquaPale,
-                  color: st === 'idle' ? tokens.muted : '#ffffff', fontSize: 14, fontWeight: 800, transition: 'all .2s ease',
+                  color: st === 'idle' ? tokens.muted : tokens.accentOn, fontSize: 14, fontWeight: 800, transition: 'all .2s ease',
                 }}
               >
                 {LETTERS[k]}
@@ -325,13 +325,13 @@ export function QuizPage() {
         <Box
           role="status"
           sx={{
-            mt: '16px', p: '12px 16px', borderRadius: '16px', backgroundColor: '#ffffff',
-            border: `1px solid ${isCorrect ? 'rgba(22,163,74,0.35)' : 'rgba(220,38,38,0.35)'}`,
+            mt: '16px', p: '12px 16px', borderRadius: '16px', backgroundColor: tokens.surface,
+            border: `1px solid ${isCorrect ? tokens.successSoft : tokens.errorBorder}`,
             animation: 'ta-rise .3s ease both',
           }}
         >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', mb: q.explanation ? '8px' : 0 }}>
-            <Box sx={{ width: 28, height: 28, borderRadius: '50%', display: 'grid', placeItems: 'center', backgroundColor: isCorrect ? 'rgba(22,163,74,0.15)' : 'rgba(220,38,38,0.15)', color: isCorrect ? tokens.success1 : tokens.error1 }}>
+            <Box sx={{ width: 28, height: 28, borderRadius: '50%', display: 'grid', placeItems: 'center', backgroundColor: isCorrect ? tokens.successSoft : tokens.errorBorder, color: isCorrect ? tokens.success1 : tokens.error1 }}>
               <AppIcon name={isCorrect ? 'correct' : 'target'} sx={{ '& svg': { width: 16, height: 16 } }} />
             </Box>
             <Typography sx={{ fontSize: 13, fontWeight: 700 }}>
