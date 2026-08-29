@@ -15,18 +15,18 @@ import { SettingsList } from './components/SettingsList'
 import { ThemeSettingButton } from './components/ThemeSettingButton'
 import { tokens } from '../../theme/tokens'
 
-const links: Array<{ icon: IconName; label: string; hint?: string }> = [
-  { icon: 'profile', label: 'حساب کاربری', hint: 'اطلاعات شخصی و تحصیلی' },
-  { icon: 'bell', label: 'نوتیفیکیشن', hint: 'مدیریت یادآوری‌ها' },
-  { icon: 'chat', label: 'پشتیبانی', hint: 'گفتگو با پشتیبانی' },
-  { icon: 'shield', label: 'قوانین و حریم خصوصی' },
-  { icon: 'robot', label: 'درباره پاندرابات' },
-]
-
 export function SettingsPage() {
   const nav = useNavigate()
   const { logout } = useAuth()
   useDocumentTitle('تنظیمات')
+
+  const links: Array<{ icon: IconName; label: string; hint?: string; onClick: () => void }> = [
+    { icon: 'profile', label: 'حساب کاربری', hint: 'اطلاعات شخصی و تحصیلی', onClick: () => nav('/app/profile') },
+    { icon: 'bell', label: 'نوتیفیکیشن', hint: 'مدیریت یادآوری‌ها', onClick: () => nav('/notifications') },
+    { icon: 'chat', label: 'پشتیبانی', hint: 'گفتگو با پشتیبانی', onClick: () => nav('/app/profile/support') },
+    { icon: 'shield', label: 'قوانین و حریم خصوصی', onClick: () => nav('/app/profile/legal') },
+    { icon: 'robot', label: 'درباره پاندرابات', onClick: () => nav('/app/profile/about') },
+  ]
   const settingsRes = useAsync(useCallback(() => getSettings(), []), {
     fallbackMessage: 'دریافت تنظیمات ناموفق بود.',
   })
@@ -42,6 +42,7 @@ export function SettingsPage() {
             key={item.label}
             component="button"
             type="button"
+            onClick={item.onClick}
             sx={{
               width: '100%',
               minHeight: 58,

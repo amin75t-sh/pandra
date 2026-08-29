@@ -23,6 +23,9 @@ from backend.app import xp_config
 
 log = logging.getLogger("account")
 
+# Matches the frontend catalogue's `DEFAULT_AVATAR_ID` — the free first entry.
+DEFAULT_AVATAR_ID = "pansa-default"
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -47,6 +50,7 @@ class AccountService:
             "smartReminders": "smart_reminders",
             "language": "language",
             "shareProgress": "share_progress",
+            "avatarId": "avatar_id",
         }
         for key, column in mapping.items():
             value = patch.get(key)
@@ -61,6 +65,7 @@ class AccountService:
             "smartReminders": row.smart_reminders,
             "language": row.language,
             "shareProgress": row.share_progress,
+            "avatarId": row.avatar_id or DEFAULT_AVATAR_ID,
         }
 
     # ---- focus sessions -----------------------------------------------------
@@ -257,6 +262,8 @@ class AccountService:
         stats = self._achievement_stats(user.id)
         focus = self.focus_summary(user.id)
         achievements = self.list_achievements(user.id)
+        avatar_row = self.repo.get_or_create_settings(user.id)
+        self.repo.commit()
 
         focus_hours = focus["totalSeconds"] // 3600
         stat_cells = [
@@ -270,6 +277,7 @@ class AccountService:
             "displayName": user.display_name,
             "grade": user.grade,
             "field": user.field,
+            "avatarId": avatar_row.avatar_id or DEFAULT_AVATAR_ID,
             "totalXp": prog["totalXp"],
             "currentLevel": prog["currentLevel"],
             "levelTitle": prog["levelTitle"],

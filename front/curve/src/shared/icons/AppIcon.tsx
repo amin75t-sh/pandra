@@ -102,7 +102,7 @@ const ICONS: Record<IconName, React.ReactElement> = {
   ),
   send: (
     <svg viewBox="0 0 24 24" strokeWidth={stroke.md} {...STROKE_DEFAULTS}>
-      <path d="m22 2-7 20-4-9-9-4zM22 2 11 13" />
+      <path d="M5 12 20 5 14 12 20 19 5 12Z" />
     </svg>
   ),
   check: (

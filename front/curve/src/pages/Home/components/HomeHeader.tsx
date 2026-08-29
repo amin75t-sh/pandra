@@ -56,7 +56,7 @@ export function HomeHeader() {
           component="img"
           src={pandaAvatar}
           alt=""
-          sx={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover' }}
+          sx={{ width: 22, height: 22, objectFit: 'contain' }}
         />
       </Box>
 

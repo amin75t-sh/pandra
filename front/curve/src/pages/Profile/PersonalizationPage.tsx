@@ -1,18 +1,17 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Box, CircularProgress, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
+import { useAsync } from '../../shared/hooks/useAsync'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { useUserProgress } from '../../shared/context/ProgressProvider'
+import { errorMessage } from '../../shared/api/client'
+import { getSettings, updateSettings } from '../../shared/api/accountApi'
 import { toFa } from '../../utils/faDigits'
 import pandaCoin from '../../assets/panda-coin.png'
-import {
-  AVATAR_OPTIONS,
-  getSelectedAvatarId,
-  setSelectedAvatarId,
-} from './personalizationCatalog'
+import { AVATAR_OPTIONS, DEFAULT_AVATAR_ID } from './personalizationCatalog'
 import type { AvatarOption } from './personalizationCatalog'
 
 const DISPLAY_AVATARS = AVATAR_OPTIONS.flatMap((_, index, all) =>
@@ -31,16 +30,33 @@ export function PersonalizationPage() {
   const nav = useNavigate()
   const toast = useToast()
   const { progress, loading } = useUserProgress()
-  const [selectedId, setSelectedId] = useState(getSelectedAvatarId)
+  const settingsRes = useAsync(useCallback(() => getSettings(), []), {
+    fallbackMessage: 'دریافت آواتار ناموفق بود.',
+  })
+  const [selectedId, setSelectedId] = useState(DEFAULT_AVATAR_ID)
+  const [saving, setSaving] = useState(false)
   const totalXp = progress?.totalXp ?? 0
   useDocumentTitle('شخصی‌سازی')
 
-  function chooseAvatar(avatar: AvatarOption) {
+  useEffect(() => {
+    if (settingsRes.data) setSelectedId(settingsRes.data.avatarId)
+  }, [settingsRes.data])
+
+  async function chooseAvatar(avatar: AvatarOption) {
     const available = avatar.price === 0 || totalXp >= avatar.price || selectedId === avatar.id
-    if (!available || selectedId === avatar.id) return
-    setSelectedId(avatar.id)
-    setSelectedAvatarId(avatar.id)
-    toast.show('آواتار پروفایل انتخاب شد')
+    if (!available || selectedId === avatar.id || saving) return
+    const previous = selectedId
+    setSelectedId(avatar.id)   // optimistic
+    setSaving(true)
+    try {
+      await updateSettings({ avatarId: avatar.id })
+      toast.show('آواتار پروفایل انتخاب شد')
+    } catch (e) {
+      setSelectedId(previous)  // roll back to what the server still has
+      toast.showRetry(errorMessage(e, 'ذخیرهٔ آواتار ناموفق بود.'), () => void chooseAvatar(avatar))
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -154,7 +170,7 @@ export function PersonalizationPage() {
               type="button"
               data-avatar-id={avatar.id}
               disabled={!available}
-              onClick={() => chooseAvatar(avatar)}
+              onClick={() => void chooseAvatar(avatar)}
               aria-pressed={selected}
               aria-label={selected
                 ? `${avatar.name}، انتخاب شده`

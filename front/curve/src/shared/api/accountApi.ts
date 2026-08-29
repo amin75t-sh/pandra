@@ -15,6 +15,7 @@ export interface AppSettings {
   smartReminders: boolean
   language: string
   shareProgress: boolean
+  avatarId: string
 }
 
 // ---- focus ------------------------------------------------------------------
@@ -118,6 +119,7 @@ export interface Profile {
   displayName: string | null
   grade: string | null
   field: string | null
+  avatarId: string
   totalXp: number
   currentLevel: number
   levelTitle: string

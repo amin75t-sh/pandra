@@ -17,7 +17,7 @@ import {
   generateLesson,
 } from '../../shared/api/roadmapApi'
 import type { Lesson, LessonSource } from '../../shared/api/roadmapApi'
-import { lessonGroundingNotice } from '../../shared/api/roadmapMappers'
+import { lessonGroundingNotice, LEVEL_LABEL } from '../../shared/api/roadmapMappers'
 import { completeLessonNode } from '../../shared/api/progressApi'
 import { useUserProgress } from '../../shared/context/ProgressProvider'
 import { ApiError } from '../../shared/api/client'
@@ -173,7 +173,7 @@ export function LessonPage() {
     <Box className="ta-stagger" sx={{ pb: '8px' }}>
       <BackHeader
         title={lesson.title
-          ? <MarkdownText component="span" variant="inline" color={tokens.accentOn} sx={{ fontSize: 17, fontWeight: 800 }}>{lesson.title}</MarkdownText>
+          ? <MarkdownText component="span" variant="inline" color={tokens.accentOn} sx={{ fontSize: 14, fontWeight: 800, lineHeight: 1.45 }}>{lesson.title}</MarkdownText>
           : 'درس'}
         onBack={() => nav(-1)}
       />
@@ -185,7 +185,9 @@ export function LessonPage() {
             {subject}
           </Chip>
         )}
-        {lesson.student_level && <Chip tone="neutral">{lesson.student_level}</Chip>}
+        {lesson.student_level && (
+          <Chip tone="neutral">{LEVEL_LABEL[lesson.student_level] ?? lesson.student_level}</Chip>
+        )}
         {!insufficient && (
           <Chip tone="teal" icon="check">
             برگرفته از کتاب درسی

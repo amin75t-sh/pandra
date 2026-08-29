@@ -25,6 +25,10 @@ const CompetitionPage = lazy(() => import('../pages/Competition/CompetitionPage'
 const ProfilePage = lazy(() => import('../pages/Profile/ProfilePage').then((m) => ({ default: m.ProfilePage })))
 const PersonalizationPage = lazy(() => import('../pages/Profile/PersonalizationPage').then((m) => ({ default: m.PersonalizationPage })))
 const SettingsPage = lazy(() => import('../pages/Profile/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const AchievementsPage = lazy(() => import('../pages/Profile/AchievementsPage').then((m) => ({ default: m.AchievementsPage })))
+const SupportPage = lazy(() => import('../pages/Profile/SupportPage').then((m) => ({ default: m.SupportPage })))
+const LegalPage = lazy(() => import('../pages/Profile/LegalPage').then((m) => ({ default: m.LegalPage })))
+const AboutPage = lazy(() => import('../pages/Profile/AboutPage').then((m) => ({ default: m.AboutPage })))
 const QuizPage = lazy(() => import('../pages/Quiz/QuizPage').then((m) => ({ default: m.QuizPage })))
 const ResultPage = lazy(() => import('../pages/Result/ResultPage').then((m) => ({ default: m.ResultPage })))
 const ProgressPage = lazy(() => import('../pages/Progress/ProgressPage').then((m) => ({ default: m.ProgressPage })))
@@ -34,6 +38,8 @@ const DiagnosticPage = lazy(() => import('../pages/AdaptiveLearning/DiagnosticPa
 const RoadmapReviewPage = lazy(() => import('../pages/AdaptiveLearning/RoadmapReviewPage').then((m) => ({ default: m.RoadmapReviewPage })))
 const LearningSessionPage = lazy(() => import('../pages/AdaptiveLearning/LearningSessionPage').then((m) => ({ default: m.LearningSessionPage })))
 const AdaptationReviewPage = lazy(() => import('../pages/AdaptiveLearning/AdaptationReviewPage').then((m) => ({ default: m.AdaptationReviewPage })))
+// TEMP — visual QA only, remove before merging.
+const BubbleAlignPreview = lazy(() => import('../pages/Tutor/components/__BubbleAlignPreview').then((m) => ({ default: m.BubbleAlignPreview })))
 
 /** Centered spinner shown while a route's chunk is in flight. */
 function RouteFallback() {
@@ -123,7 +129,13 @@ export const router = createBrowserRouter([
       },
       {
         element: <AppLayout noNav />,
-        children: [{ path: '/app/profile/personalize', element: suspended(<PersonalizationPage />) }],
+        children: [
+          { path: '/app/profile/personalize', element: suspended(<PersonalizationPage />) },
+          { path: '/app/profile/achievements', element: suspended(<AchievementsPage />) },
+          { path: '/app/profile/support', element: suspended(<SupportPage />) },
+          { path: '/app/profile/legal', element: suspended(<LegalPage />) },
+          { path: '/app/profile/about', element: suspended(<AboutPage />) },
+        ],
       },
       // Quiz uses the subtle nav variant (no highlighted tab).
       {
@@ -140,5 +152,6 @@ export const router = createBrowserRouter([
       { path: '/notifications', element: suspended(<NotificationsPage />) },
     ],
   },
+  { path: '/__preview', element: suspended(<BubbleAlignPreview />) },
   { path: '*', element: <Navigate to="/app/home" replace /> },
 ])

@@ -17,6 +17,7 @@ class SettingsResponse(BaseModel):
     smartReminders: bool
     language: str
     shareProgress: bool
+    avatarId: str
 
 
 class SettingsUpdateRequest(BaseModel):
@@ -26,6 +27,9 @@ class SettingsUpdateRequest(BaseModel):
     smartReminders: Optional[bool] = None
     language: Optional[str] = Field(default=None, pattern="^(fa|en)$")
     shareProgress: Optional[bool] = None
+    # Cosmetic avatar catalogue id — format-checked, not whitelisted server-side
+    # (no XP/economy rule depends on it, unlike badges).
+    avatarId: Optional[str] = Field(default=None, pattern="^[a-z0-9-]{1,40}$")
 
 
 # ---- focus sessions ---------------------------------------------------------
@@ -154,6 +158,7 @@ class ProfileResponse(BaseModel):
     displayName: Optional[str]
     grade: Optional[str]
     field: Optional[str]
+    avatarId: str
     totalXp: int
     currentLevel: int
     levelTitle: str

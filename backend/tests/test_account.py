@@ -86,7 +86,8 @@ def test_settings_default_then_partial_update():
     h = _auth(_login())
     body = client.get("/api/app/settings", headers=h).json()
     assert body == {"dailyGoalMinutes": 60, "smartReminders": True,
-                    "language": "fa", "shareProgress": False}
+                    "language": "fa", "shareProgress": False,
+                    "avatarId": "pansa-default"}
 
     # PATCH touches only what it sends
     r = client.patch("/api/app/settings", json={"dailyGoalMinutes": 90}, headers=h)

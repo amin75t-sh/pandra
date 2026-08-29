@@ -148,7 +148,9 @@ export function BackHeader({ title, subtitle, onBack }: BackHeaderProps) {
         display: 'grid',
         gridTemplateColumns: '40px 1fr 40px',
         alignItems: 'center',
-        height: 48,
+        minHeight: 48,
+        py: '8px',
+        boxSizing: 'border-box',
         mx: '-16px',
         mt: '-20px',
         mb: '16px',
@@ -160,10 +162,28 @@ export function BackHeader({ title, subtitle, onBack }: BackHeaderProps) {
     >
       <HeaderIconButton icon="back" label="بازگشت" onClick={onBack} />
       <Box sx={{ minWidth: 0, textAlign: 'center' }}>
-        <Typography component="h1" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.accentOn }}>
+        <Typography
+          component="h1"
+          sx={{
+            m: 0,
+            fontSize: 14,
+            fontWeight: 800,
+            lineHeight: 1.45,
+            color: tokens.accentOn,
+            display: '-webkit-box',
+            WebkitBoxOrient: 'vertical',
+            WebkitLineClamp: 2,
+            overflow: 'hidden',
+            overflowWrap: 'anywhere',
+          }}
+        >
           {title}
         </Typography>
-        {subtitle && <Typography sx={{ mt: '1px', color: 'rgba(255,255,255,0.72)', fontSize: 10 }}>{subtitle}</Typography>}
+        {subtitle && (
+          <Typography sx={{ mt: '2px', color: 'rgba(255,255,255,0.72)', fontSize: 10, lineHeight: 1.4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {subtitle}
+          </Typography>
+        )}
       </Box>
       <Box />
     </Box>

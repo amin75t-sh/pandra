@@ -3,20 +3,25 @@ import { Box, CircularProgress, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { ErrorState } from '../../shared/components/ErrorState'
+import { AppIcon } from '../../shared/icons/AppIcon'
+import type { IconName } from '../../shared/icons/AppIcon'
 import { useAsync } from '../../shared/hooks/useAsync'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { getProfile } from '../../shared/api/accountApi'
+import type { Achievement } from '../../shared/api/accountApi'
 import { toFa } from '../../utils/faDigits'
-import { selectedAvatar } from './personalizationCatalog'
+import { avatarByIdOrDefault } from './personalizationCatalog'
 import profileCover from '../../assets/profile/profile-cover.webp'
-import achievement1 from '../../assets/profile/achievement-1.png'
-import achievement2 from '../../assets/profile/achievement-2.png'
-import achievement3 from '../../assets/profile/achievement-3.png'
-import achievement4 from '../../assets/profile/achievement-4.png'
 
-const achievementArt = [achievement1, achievement2, achievement3, achievement4]
-const achievementDisplay = achievementArt.map((image, index) => ({ image, index })).reverse()
 const LEVEL_SEGMENTS = 12
+const ACHIEVEMENT_PREVIEW_COUNT = 4
+
+/** Earned badges first, so the 4-slot preview favors what the learner actually has. */
+function previewAchievements(achievements: Achievement[]): Achievement[] {
+  return [...achievements]
+    .sort((a, b) => Number(b.earned) - Number(a.earned))
+    .slice(0, ACHIEVEMENT_PREVIEW_COUNT)
+}
 
 function subtitleOf(grade: string | null, field: string | null): string {
   const parts = [grade, field].filter(Boolean)
@@ -58,7 +63,8 @@ export function ProfilePage() {
       : 0
   const filledSegments = Math.round((xpProgress / 100) * LEVEL_SEGMENTS)
   const focusHours = profile.stats.find((item) => item.label === 'ساعت تمرکز')?.value ?? '۰'
-  const chosenAvatar = selectedAvatar()
+  const chosenAvatar = avatarByIdOrDefault(profile.avatarId)
+  const achievementPreview = previewAchievements(profile.achievements)
   const statCells = [
     { value: profile.totalXp, label: 'امتیاز' },
     { value: profile.currentStreakDays, label: 'روز زنجیره' },
@@ -203,23 +209,39 @@ export function ProfilePage() {
 
         <Box sx={{ minHeight: 137, boxSizing: 'border-box', mt: '20px', p: '12px', border: `1px solid ${tokens.border}`, borderRadius: '8px', bgcolor: tokens.surface }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: '20px' }}>
-            <Typography sx={{ color: tokens.neutral7, fontSize: 11.5 }}>دستاوردها</Typography>
-            <Typography sx={{ color: tokens.primary2, fontSize: 10.5, fontWeight: 600 }}>مشاهده همه</Typography>
+            <Typography sx={{ color: tokens.neutral7, fontSize: 11.5 }}>
+              دستاوردها ({toFa(profile.earnedAchievementCount)}/{toFa(profile.totalAchievementCount)})
+            </Typography>
+            <Box
+              component="button"
+              type="button"
+              onClick={() => nav('/app/profile/achievements')}
+              sx={{ p: 0, border: 0, bgcolor: 'transparent', color: tokens.primary2, fontSize: 10.5, fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer' }}
+            >
+              مشاهده همه
+            </Box>
           </Box>
           <Box sx={{ display: 'grid', direction: 'ltr', gridTemplateColumns: 'repeat(4, 1fr)', gap: '7px' }}>
-            {achievementDisplay.map(({ image, index }) => {
-              const achievement = profile.achievements[index]
-              return (
-                <Box
-                  key={image}
-                  role="img"
-                  aria-label={achievement?.label ?? `دستاورد ${toFa(index + 1)}`}
-                  sx={{ aspectRatio: '1', overflow: 'hidden', borderRadius: '7px', bgcolor: tokens.neutral3 }}
-                >
-                  <Box component="img" src={image} alt="" sx={{ width: '100%', height: '100%', display: 'block', objectFit: 'cover' }} />
-                </Box>
-              )
-            })}
+            {achievementPreview.map((achievement) => (
+              <Box
+                key={achievement.code}
+                role="img"
+                aria-label={achievement.earned ? achievement.label : `${achievement.label} — قفل`}
+                sx={{
+                  aspectRatio: '1',
+                  display: 'grid',
+                  placeItems: 'center',
+                  borderRadius: '7px',
+                  bgcolor: achievement.earned ? tokens.aquaPale : tokens.neutral3,
+                  opacity: achievement.earned ? 1 : 0.45,
+                }}
+              >
+                <AppIcon
+                  name={achievement.icon as IconName}
+                  sx={{ color: achievement.earned ? tokens.tealDark : tokens.neutral6, '& svg': { width: 26, height: 26 } }}
+                />
+              </Box>
+            ))}
           </Box>
         </Box>
       </Box>

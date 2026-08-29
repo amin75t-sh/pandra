@@ -1,7 +1,6 @@
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens, iconSize } from '../../theme/tokens'
-import { SectionTitle } from '../../shared/components/SectionTitle'
 import { PrimaryButton } from '../../shared/components/Buttons'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { HomeHeader } from './components/HomeHeader'
@@ -70,14 +69,21 @@ export function HomePage() {
 
           {home.active && home.plan.length > 0 && (
             <Box sx={{ mb: '16px' }}>
-              <SectionTitle title="برنامهٔ امروز" meta={`${toFa(home.plan.length)} مرحله`} />
-              <PlanList items={home.plan} roadmapId={home.active.roadmapId} />
+              <PlanList
+                items={home.plan}
+                roadmapId={home.active.roadmapId}
+                title="برنامهٔ امروز"
+                meta={`${toFa(home.plan.length)} مرحله`}
+              />
             </Box>
           )}
 
           <Box sx={{ mb: '12px' }}>
-            <SectionTitle title="نقشه راه" meta={`${toFa(home.totalSteps)} مرحله`} />
-            <RoadmapTeaser items={home.teaser} />
+            <RoadmapTeaser
+              items={home.teaser}
+              title="نقشه راه"
+              meta={`${toFa(home.totalSteps)} مرحله`}
+            />
           </Box>
 
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: tokens.muted, fontSize: 11 }}>

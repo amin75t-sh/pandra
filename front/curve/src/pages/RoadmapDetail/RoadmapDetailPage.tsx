@@ -91,7 +91,7 @@ export function RoadmapDetailPage() {
   return (
     <Box className="ta-stagger">
       <BackHeader
-        title={<MarkdownText component="span" variant="inline" color={tokens.accentOn} sx={{ fontSize: 17, fontWeight: 800 }}>{rm.roadmap_title || rm.user_request}</MarkdownText>}
+        title={<MarkdownText component="span" variant="inline" color={tokens.accentOn} sx={{ fontSize: 14, fontWeight: 800, lineHeight: 1.45 }}>{rm.roadmap_title || rm.user_request}</MarkdownText>}
         subtitle={subtitle || undefined}
         onBack={() => nav(-1)}
       />

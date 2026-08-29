@@ -1,61 +1,138 @@
-import { Box, Typography } from '@mui/material'
+import type { ReactNode } from 'react'
+import { Fragment } from 'react'
+import { Box, Button, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
-import { tokens } from '../../../theme/tokens'
+import { tokens, radii } from '../../../theme/tokens'
 import { Card } from '../../../shared/components/Card'
 import { AppIcon } from '../../../shared/icons/AppIcon'
-import { DIFFICULTY_LABEL } from '../../../shared/api/roadmapMappers'
 import { MarkdownText } from '../../../shared/components/MarkdownText'
+import { toFa } from '../../../utils/faDigits'
+import pandaCoin from '../../../assets/panda-coin.png'
 
-interface PlanRow { nodeId: string; header: string; difficulty: 'easy' | 'medium' | 'hard' }
+interface PlanRow { nodeId: string; header: string }
 
-export function PlanList({ items, roadmapId }: { items: PlanRow[]; roadmapId: string }) {
+/** Coins awarded per finished lesson node — flat reward, no per-node field from the API yet. */
+const LESSON_COIN_REWARD = 24
+
+function Divider() {
+  return <Box sx={{ height: '1px', flexShrink: 0, backgroundColor: tokens.border }} />
+}
+
+export function PlanList({
+  items,
+  roadmapId,
+  title,
+  meta,
+}: {
+  items: PlanRow[]
+  roadmapId: string
+  title: string
+  meta: ReactNode
+}) {
   const nav = useNavigate()
+  const openNode = (nodeId: string) => nav(`/app/roadmap/${roadmapId}/lesson/${nodeId}`)
+
   return (
-    <Card className="ta-plan-list" p="0 14px" surface={tokens.surface} sx={{ borderRadius: '18px', overflow: 'hidden' }}>
-      {items.map((item, i) => {
-        const open = () => nav(`/app/roadmap/${roadmapId}/lesson/${item.nodeId}`)
-        return (
+    <Card
+      className="ta-plan-list"
+      surface={tokens.surface}
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '12px',
+        p: '12px',
+        border: `1px solid ${tokens.border}`,
+        borderRadius: `${radii.md}px`,
+      }}
+    >
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Typography component="h2" sx={{ m: 0, fontSize: 15, lineHeight: '23px', fontWeight: 700, letterSpacing: '-0.3px', color: tokens.fg }}>
+          {title}
+        </Typography>
+        <Typography component="span" sx={{ color: tokens.accentMuted, fontSize: 11, lineHeight: '17px', whiteSpace: 'nowrap' }}>
+          {meta}
+        </Typography>
+      </Box>
+
+      <Divider />
+
+      {items.map((item, i) => (
+        <Fragment key={item.nodeId}>
           <Box
-            key={item.nodeId}
             role="button"
             tabIndex={0}
-            onClick={open}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open() } }}
+            onClick={() => openNode(item.nodeId)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNode(item.nodeId) } }}
             className="ta-plan-item"
             sx={{
-              display: 'grid',
-              gridTemplateColumns: '28px minmax(0, 1fr) 44px',
-              gap: '8px',
+              display: 'flex',
+              justifyContent: 'space-between',
               alignItems: 'center',
-              minHeight: 58,
-              py: '8px',
+              gap: '10px',
+              minHeight: 32,
               cursor: 'pointer',
               outline: 'none',
-              borderBottom: i < items.length - 1 ? `1px solid ${tokens.border}` : 'none',
-              '&:focus-visible': { boxShadow: `inset 0 0 0 2px ${tokens.teal}`, borderRadius: '10px' },
+              '&:focus-visible': { boxShadow: `inset 0 0 0 2px ${tokens.accent}`, borderRadius: '10px' },
             }}
           >
-            <Box
-              sx={{
-                width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center',
-                backgroundColor: tokens.aquaSoft, color: tokens.tealDark,
-              }}
-            >
-              <AppIcon name="chevron" sx={{ '& svg': { width: 13, height: 13 } }} />
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+              <MarkdownText
+                component="strong"
+                variant="inline"
+                color={tokens.accentStrong}
+                sx={{ minWidth: 0, fontSize: 13, lineHeight: '20px', fontWeight: 400, overflowWrap: 'anywhere', '& p': { m: 0 } }}
+              >
+                {item.header}
+              </MarkdownText>
+              <Box sx={{ width: 12, height: 12, borderRadius: '50%', backgroundColor: tokens.primary3, flex: 'none' }} />
             </Box>
-            <MarkdownText
-              component="strong"
-              variant="inline"
-              sx={{ minWidth: 0, fontSize: 12.5, lineHeight: 1.75, fontWeight: 750, overflowWrap: 'anywhere', '& p': { m: 0 } }}
-            >
-              {item.header}
-            </MarkdownText>
-            <Typography component="span" sx={{ color: tokens.muted, fontSize: 10, textAlign: 'end', whiteSpace: 'nowrap' }}>
-              {DIFFICULTY_LABEL[item.difficulty]}
-            </Typography>
+
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 'none' }}>
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '4px 8px',
+                  minHeight: 32,
+                  borderRadius: '9999px',
+                  backgroundColor: tokens.primary3,
+                }}
+              >
+                <Typography component="span" sx={{ color: tokens.accentOn, fontSize: 11, lineHeight: '20px' }}>
+                  {toFa(LESSON_COIN_REWARD)}
+                </Typography>
+                <Box component="img" src={pandaCoin} alt="" sx={{ width: 24, height: 24, borderRadius: '50%', objectFit: 'cover', flex: 'none' }} />
+              </Box>
+              <Box sx={{ width: 20, height: 20, display: 'grid', placeItems: 'center', color: tokens.accentStrong, flex: 'none' }}>
+                <AppIcon name="chevron" sx={{ '& svg': { width: 14, height: 14 } }} />
+              </Box>
+            </Box>
           </Box>
-        )
-      })}
+          {i < items.length - 1 && <Divider />}
+        </Fragment>
+      ))}
+
+      <Button
+        variant="contained"
+        disableElevation
+        fullWidth
+        onClick={() => nav(`/app/roadmap/${roadmapId}`)}
+        endIcon={<AppIcon name="chevron" sx={{ '& svg': { width: 14, height: 14, transform: 'rotate(-90deg)' } }} />}
+        sx={{
+          minHeight: 36,
+          py: '4px',
+          px: '8px',
+          gap: '4px',
+          borderRadius: '9999px',
+          fontSize: 12,
+          lineHeight: '19px',
+          fontWeight: 400,
+          textTransform: 'none',
+        }}
+      >
+        مشاهده همه دروس
+      </Button>
     </Card>
   )
 }

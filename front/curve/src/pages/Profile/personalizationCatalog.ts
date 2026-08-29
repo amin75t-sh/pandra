@@ -74,31 +74,12 @@ export const AVATAR_OPTIONS: AvatarOption[] = [
 ]
 
 export const DEFAULT_AVATAR_ID = 'pansa-default'
-const SELECTED_AVATAR_KEY = 'ta:selected-profile-avatar'
 
 export function avatarById(id: string): AvatarOption | undefined {
   return AVATAR_OPTIONS.find((avatar) => avatar.id === id)
 }
 
-export function getSelectedAvatarId(): string {
-  if (typeof window === 'undefined') return DEFAULT_AVATAR_ID
-  try {
-    const saved = window.localStorage.getItem(SELECTED_AVATAR_KEY)
-    return saved && avatarById(saved) ? saved : DEFAULT_AVATAR_ID
-  } catch {
-    return DEFAULT_AVATAR_ID
-  }
-}
-
-export function setSelectedAvatarId(id: string): void {
-  if (!avatarById(id) || typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(SELECTED_AVATAR_KEY, id)
-  } catch {
-    // Selection still works for this render when storage is unavailable.
-  }
-}
-
-export function selectedAvatar(): AvatarOption {
-  return avatarById(getSelectedAvatarId()) ?? AVATAR_OPTIONS[0]
+/** Falls back to the default avatar for an unrecognized or missing id. */
+export function avatarByIdOrDefault(id: string | null | undefined): AvatarOption {
+  return (id ? avatarById(id) : undefined) ?? AVATAR_OPTIONS[0]
 }

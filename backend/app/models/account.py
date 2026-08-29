@@ -38,6 +38,10 @@ class UserSettings(Base):
     language: Mapped[str] = mapped_column(String(8), nullable=False, default="fa")
     # Opt-in analytics/telemetry — the "حریم خصوصی" row in the settings list.
     share_progress: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Cosmetic only — nullable because the no-Alembic self-heal only ever adds
+    # nullable columns to a live table; defaulted to "pansa-default" in the
+    # service layer, not here.
+    avatar_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
 

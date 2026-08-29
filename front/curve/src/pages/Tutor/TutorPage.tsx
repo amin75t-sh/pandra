@@ -21,6 +21,9 @@ import { errorMessage } from '../../shared/api/client'
 import type { SubjectInfo, ChatMessage, EvidenceSource } from '../../shared/api/tutorApi'
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+import { useAsync } from '../../shared/hooks/useAsync'
+import { getProfile } from '../../shared/api/accountApi'
+import { avatarByIdOrDefault } from '../Profile/personalizationCatalog'
 import { getChatDraft, saveChatDraft } from '../../utils/storage'
 import { toFa } from '../../utils/faDigits'
 import { todayFa, timeFa } from '../../utils/faDate'
@@ -65,6 +68,8 @@ export function TutorPage() {
   const areaRef = useRef<HTMLDivElement | null>(null)
   const connection = useOnlineStatus()
   const offline = connection !== 'online'
+  const profileRes = useAsync(() => getProfile())
+  const composerAvatar = avatarByIdOrDefault(profileRes.data?.avatarId)
 
   useDocumentTitle('همدرس')
 
@@ -250,8 +255,8 @@ export function TutorPage() {
             src={pandaChatHeader}
             alt=""
             sx={{
-              width: 44, height: 44, borderRadius: '50%', objectFit: 'cover',
-              backgroundColor: tokens.aquaSoft, border: `2px solid ${tokens.accentSoft}`,
+              width: 48, height: 48, borderRadius: '16px', objectFit: 'cover',
+              border: `1px solid ${tokens.accent}`,
             }}
           />
           <Box>
@@ -291,7 +296,7 @@ export function TutorPage() {
         ref={areaRef}
         className="ta-chat-area"
         aria-live="polite"
-        sx={{ display: 'flex', flex: 1, flexDirection: 'column', gap: '12px', pb: '104px', overflowY: 'auto' }}
+        sx={{ display: 'flex', flex: 1, flexDirection: 'column', gap: '12px', pb: '164px', overflowY: 'auto' }}
       >
         {!selectedSubject ? (
           <Box
@@ -326,20 +331,25 @@ export function TutorPage() {
                   sx={{
                     maxWidth: '86%',
                     p: '13px 14px',
-                    borderRadius: '19px',
+                    borderRadius: '16px',
                     fontSize: 13,
                     animation: 'ta-rise .35s ease both',
-                    alignSelf: m.author === 'ai' ? 'flex-start' : 'flex-end',
-                    backgroundColor: m.author === 'ai' ? tokens.surface : tokens.primary2,
+                    // The AI is the other party — it lands on the visual left; the
+                    // student's own bubble stays on the right, mirroring the
+                    // reference chat mockup. In this RTL app that means `flex-end`
+                    // for the AI and `flex-start` for the student, not the other
+                    // way around.
+                    alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
+                    backgroundColor: m.author === 'ai' ? tokens.neutral4 : tokens.primary2,
                     color: m.author === 'ai' ? tokens.fg : tokens.accentOn,
-                    border: m.author === 'ai' ? `1px solid ${tokens.border}` : 'none',
-                    borderStartStartRadius: m.author === 'ai' ? '6px' : undefined,
-                    borderEndEndRadius: m.author === 'user' ? '6px' : undefined,
+                    border: 'none',
+                    borderEndEndRadius: m.author === 'ai' ? '4px' : undefined,
+                    borderEndStartRadius: m.author === 'user' ? '4px' : undefined,
                   }}
                 >
                   {m.author === 'ai' && (
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', mb: '8px', pb: '7px', borderBottom: `1px solid ${tokens.border}` }}>
-                      <Box component="img" src={pandaAvatar} alt="" sx={{ width: iconSize.sm, height: iconSize.sm, borderRadius: '50%', objectFit: 'cover' }} />
+                      <Box component="img" src={pandaAvatar} alt="" sx={{ width: iconSize.sm, height: iconSize.sm, objectFit: 'contain' }} />
                       <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: tokens.tealDark }}>
                         پاندرابات
                       </Typography>
@@ -360,7 +370,7 @@ export function TutorPage() {
                 {m.sentAt && (
                   <Typography
                     sx={{
-                      alignSelf: m.author === 'ai' ? 'flex-start' : 'flex-end',
+                      alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
                       color: tokens.muted, fontSize: 11, mt: '-8px',
                     }}
                   >
@@ -368,7 +378,7 @@ export function TutorPage() {
                   </Typography>
                 )}
                 {m.author === 'ai' && m.evidence?.sources?.length ? (
-                  <Box sx={{ alignSelf: 'flex-start', mt: '-6px', maxWidth: '86%' }}>
+                  <Box sx={{ alignSelf: 'flex-end', mt: '-6px', maxWidth: '86%' }}>
                     <Box
                       component="button"
                       type="button"
@@ -404,7 +414,7 @@ export function TutorPage() {
                   <Box
                     className="ta-message-actions"
                     sx={{
-                      alignSelf: 'flex-start',
+                      alignSelf: 'flex-end',
                       display: 'flex',
                       flexWrap: 'wrap',
                       justifyContent: 'flex-start',
@@ -462,35 +472,6 @@ export function TutorPage() {
                 ) : null}
               </Fragment>
             ))}
-
-            {/* Quick actions — only once a subject is chosen */}
-            <Box className="ta-quick-actions" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-start', gap: '7px' }}>
-              {quickActions.map((qa) => (
-                <Box
-                  key={qa.label}
-                  component="button"
-                  type="button"
-                  disabled={sending || offline}
-                  onClick={() => send(qa.prompt)}
-                  className="ta-quick-action"
-                  sx={{
-                    px: '13px',
-                    py: '9px',
-                    border: `1px solid ${tokens.border}`,
-                    borderRadius: '99px',
-                    backgroundColor: tokens.surface,
-                    color: tokens.tealDark,
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    cursor: sending || offline ? 'not-allowed' : 'pointer',
-                    opacity: sending || offline ? 0.55 : 1,
-                    boxShadow: 'none',
-                  }}
-                >
-                  {qa.label}
-                </Box>
-              ))}
-            </Box>
           </>
         )}
       </Box>
@@ -501,7 +482,10 @@ export function TutorPage() {
         onClose={closeSources}
       />
 
-      {/* Composer — only enabled once a subject/session is active */}
+      {/* Composer — only enabled once a subject/session is active. Quick
+          actions, the divider, and the input row are one fixed block so they
+          read as a single bar rather than the chips scrolling with the
+          conversation. */}
       <Box
         component="form"
         className="ta-chat-composer"
@@ -515,65 +499,109 @@ export function TutorPage() {
           transform: 'translateX(-50%)',
           bottom: '16px',
           width: 'min(calc(100% - 32px), 328px)',
-          display: 'grid',
-          gridTemplateColumns: '1fr 48px',
-          gap: '8px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px',
           zIndex: 25,
           opacity: sessionId ? 1 : 0.5,
           pointerEvents: sessionId ? 'auto' : 'none',
         }}
       >
-        <Box
-          component="input"
-          aria-label="پیام"
-          placeholder={
-            offline
-              ? 'اتصال قطع است — متن ذخیره می‌شود'
-              : sessionId
-                ? 'اینجا بنویس...'
-                : 'ابتدا یک درس انتخاب کنید'
-          }
-          autoComplete="off"
-          value={draft}
-          // Typing stays enabled while offline: the draft is saved, so the
-          // student can keep writing and send once the connection returns.
-          disabled={!sessionId || sending}
-          onChange={(e) => updateDraft((e.target as HTMLInputElement).value)}
-          sx={{
-            minWidth: 0,
-            height: 50,
-            border: `1px solid ${tokens.border}`,
-            borderRadius: '25px',
-            px: '17px',
-            color: tokens.fg,
-            backgroundColor: tokens.surface,
-            boxShadow: 'none',
-            fontFamily: 'inherit',
-            fontSize: 14,
-            outline: 'none',
-          }}
-        />
-        <Box
-          component="button"
-          type="submit"
-          aria-label="ارسال"
-          disabled={!sessionId || sending || offline}
-          sx={{
-            width: 50,
-            height: 50,
-            border: 0,
-            borderRadius: '50%',
-            display: 'grid',
-            placeItems: 'center',
-            color: tokens.accentOn,
-            backgroundColor: tokens.teal,
-            cursor: sessionId && !sending && !offline ? 'pointer' : 'not-allowed',
-            boxShadow: 'none',
-            opacity: sending || offline ? 0.7 : 1,
-            '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
-          }}
-        >
-          <AppIcon name="send" sx={{ transform: 'scaleX(-1)', '& svg': { width: 21, height: 21 } }} />
+        {messages.length > 0 && (
+          <Box
+            className="ta-quick-actions"
+            sx={{ display: 'flex', flexWrap: 'nowrap', overflowX: 'auto', gap: '8px', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}
+          >
+            {quickActions.map((qa) => (
+              <Box
+                key={qa.label}
+                component="button"
+                type="button"
+                disabled={sending || offline}
+                onClick={() => send(qa.prompt)}
+                className="ta-quick-action"
+                sx={{
+                  flex: 'none',
+                  px: '13px',
+                  py: '9px',
+                  border: 'none',
+                  borderRadius: '9999px',
+                  backgroundColor: tokens.neutral3,
+                  color: tokens.faint,
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  cursor: sending || offline ? 'not-allowed' : 'pointer',
+                  opacity: sending || offline ? 0.55 : 1,
+                  boxShadow: 'none',
+                }}
+              >
+                {qa.label}
+              </Box>
+            ))}
+          </Box>
+        )}
+
+        <Box sx={{ height: '1px', flexShrink: 0, backgroundColor: tokens.primaryLow }} />
+
+        <Box sx={{ display: 'grid', gridTemplateColumns: '40px 1fr 42px', gap: '8px', alignItems: 'center' }}>
+          <Box
+            component="img"
+            src={composerAvatar.image}
+            alt=""
+            sx={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', border: `1px solid ${tokens.primaryLow}` }}
+          />
+          <Box
+            component="input"
+            aria-label="پیام"
+            placeholder={
+              offline
+                ? 'اتصال قطع است — متن ذخیره می‌شود'
+                : sessionId
+                  ? 'اینجا بنویس...'
+                  : 'ابتدا یک درس انتخاب کنید'
+            }
+            autoComplete="off"
+            value={draft}
+            // Typing stays enabled while offline: the draft is saved, so the
+            // student can keep writing and send once the connection returns.
+            disabled={!sessionId || sending}
+            onChange={(e) => updateDraft((e.target as HTMLInputElement).value)}
+            sx={{
+              minWidth: 0,
+              height: 42,
+              border: `1px solid ${tokens.border}`,
+              borderRadius: '10px',
+              px: '17px',
+              color: tokens.fg,
+              backgroundColor: tokens.surface,
+              boxShadow: 'none',
+              fontFamily: 'inherit',
+              fontSize: 14,
+              outline: 'none',
+            }}
+          />
+          <Box
+            component="button"
+            type="submit"
+            aria-label="ارسال"
+            disabled={!sessionId || sending || offline}
+            sx={{
+              width: 42,
+              height: 42,
+              border: 0,
+              borderRadius: '10px',
+              display: 'grid',
+              placeItems: 'center',
+              color: tokens.accentOn,
+              backgroundColor: tokens.teal,
+              cursor: sessionId && !sending && !offline ? 'pointer' : 'not-allowed',
+              boxShadow: 'none',
+              opacity: sending || offline ? 0.7 : 1,
+              '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
+            }}
+          >
+            <AppIcon name="send" sx={{ '& svg': { width: 21, height: 21 } }} />
+          </Box>
         </Box>
       </Box>
     </Box>
