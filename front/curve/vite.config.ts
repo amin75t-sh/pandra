@@ -46,7 +46,19 @@ export default defineConfig({
         // Workbox's default patterns omit woff2 and webp, which here means the
         // Persian UI would drop to a system font and lose its mascots offline.
         globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'],
-        globIgnores: ['pwa-*.png', 'maskable-icon-*.png', 'apple-touch-icon-*.png'],
+        // coin-icon.svg and panda-white.svg are Figma exports that wrap a
+        // 1024px PNG in a 24px <svg>, so they weigh 2.3MB and 1.9MB. Nothing
+        // imports either one (the coin glyph the app actually renders is
+        // src/assets/panda-coin.png), and precaching them would push 4.2MB of
+        // unused artwork onto every first load — coin-icon.svg also trips
+        // Workbox's 2 MiB per-file ceiling and fails the build outright.
+        globIgnores: [
+          'pwa-*.png',
+          'maskable-icon-*.png',
+          'apple-touch-icon-*.png',
+          'coin-icon.svg',
+          'panda-white.svg',
+        ],
         navigateFallback: 'index.html',
         // The bundle ships with VITE_API_BASE="" so every call is same-origin
         // /api/... . Without this the navigation fallback answers those
