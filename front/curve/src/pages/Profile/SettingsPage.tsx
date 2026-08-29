@@ -60,12 +60,12 @@ export function SettingsPage() {
               cursor: 'pointer',
             }}
           >
-            <AppIcon name={item.icon} sx={{ color: tokens.primary1, '& svg': { width: 20, height: 20 } }} />
+            <AppIcon name={item.icon} sx={{ color: tokens.primary2, '& svg': { width: 20, height: 20 } }} />
             <Box>
               <Typography component="strong" sx={{ display: 'block', fontSize: 13, fontWeight: 700 }}>{item.label}</Typography>
               {item.hint && <Typography component="span" sx={{ color: tokens.faint, fontSize: 10.5 }}>{item.hint}</Typography>}
             </Box>
-            <AppIcon name="chevron" sx={{ color: tokens.faint, transform: 'rotate(180deg)', '& svg': { width: 16, height: 16 } }} />
+            <AppIcon name="chevron" sx={{ color: tokens.faint, '& svg': { width: 16, height: 16 } }} />
           </Box>
         ))}
       </Card>

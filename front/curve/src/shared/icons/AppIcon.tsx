@@ -60,8 +60,8 @@ const ICONS: Record<IconName, React.ReactElement> = {
     </svg>
   ),
   back: (
-    <svg viewBox="0 0 24 24" strokeWidth={stroke.md} {...STROKE_DEFAULTS}>
-      <path d="m9 18 6-6-6-6" />
+    <svg viewBox="0 0 20 20" strokeWidth={stroke.md} {...STROKE_DEFAULTS}>
+      <path d="M7.5 5C7.5 5 12.49999 8.68242 12.5 10C12.50001 11.3177 7.5 15 7.5 15" />
     </svg>
   ),
   home: (
@@ -203,9 +203,13 @@ const ICONS: Record<IconName, React.ReactElement> = {
       <circle cx="12" cy="14" r="4" />
     </svg>
   ),
+  // Both arrows are `public/arrow-Icons.svg`: `chevron` is its path verbatim,
+  // `back` the same path reflected about x=10 so it points right for RTL. The
+  // source file's #143A34 stroke is dropped on purpose — these render on the
+  // dark primary bar as well as on light cards, so they inherit currentColor.
   chevron: (
-    <svg viewBox="0 0 24 24" strokeWidth={2.2} {...STROKE_DEFAULTS}>
-      <path d="m14 6-6 6 6 6" />
+    <svg viewBox="0 0 20 20" strokeWidth={stroke.md} {...STROKE_DEFAULTS}>
+      <path d="M12.5 5C12.5 5 7.50001 8.68242 7.5 10C7.49999 11.3177 12.5 15 12.5 15" />
     </svg>
   ),
   plus: (

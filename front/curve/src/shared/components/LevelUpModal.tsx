@@ -21,7 +21,7 @@ export function LevelUpModal({ open, level, onClose }: LevelUpModalProps) {
       slotProps={{ paper: { sx: { borderRadius: '22px', p: '26px 22px', maxWidth: 320, textAlign: 'center', bgcolor: tokens.bg } } }}
     >
       <Box aria-hidden="true" sx={{ fontSize: 46, lineHeight: 1, mb: '10px' }}>🎉</Box>
-      <Typography component="h2" sx={{ m: 0, fontSize: 20, fontWeight: 800, color: tokens.tealDark }}>
+      <Typography component="h2" sx={{ m: 0, fontSize: 20, fontWeight: 800, color: tokens.accent }}>
         سطح جدید!
       </Typography>
       <Typography sx={{ mt: '8px', mb: '20px', fontSize: 14, color: tokens.muted }}>

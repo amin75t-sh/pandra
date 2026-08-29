@@ -79,7 +79,7 @@ export function PlanList({
               <MarkdownText
                 component="strong"
                 variant="inline"
-                color={tokens.accentStrong}
+                color={tokens.accent}
                 sx={{ minWidth: 0, fontSize: 13, lineHeight: '20px', fontWeight: 400, overflowWrap: 'anywhere', '& p': { m: 0 } }}
               >
                 {item.header}
@@ -104,7 +104,7 @@ export function PlanList({
                 </Typography>
                 <Box component="img" src={pandaCoin} alt="" sx={{ width: 24, height: 24, borderRadius: '50%', objectFit: 'cover', flex: 'none' }} />
               </Box>
-              <Box sx={{ width: 20, height: 20, display: 'grid', placeItems: 'center', color: tokens.accentStrong, flex: 'none' }}>
+              <Box sx={{ width: 20, height: 20, display: 'grid', placeItems: 'center', color: tokens.accent, flex: 'none' }}>
                 <AppIcon name="chevron" sx={{ '& svg': { width: 14, height: 14 } }} />
               </Box>
             </Box>

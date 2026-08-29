@@ -273,7 +273,7 @@ export function QuizPage() {
           aria-hidden="true"
           sx={{ position: 'absolute', top: '-40px', insetInlineEnd: '-40px', width: 100, height: 100, borderRadius: '50%', backgroundColor: tokens.accentPale }}
         />
-        <Box sx={{ display: 'inline-block', px: '12px', py: '5px', borderRadius: '99px', backgroundColor: tokens.aquaSoft, color: tokens.tealDark, fontSize: 11, fontWeight: 700, mb: '12px' }}>
+        <Box sx={{ display: 'inline-block', px: '12px', py: '5px', borderRadius: '99px', backgroundColor: tokens.aquaSoft, color: tokens.accent, fontSize: 11, fontWeight: 700, mb: '12px' }}>
           سؤال {toFa(i + 1)}
         </Box>
         <MarkdownText component="h1" variant="heading" sx={{ m: 0, fontSize: 17, fontWeight: 800, lineHeight: 1.6, position: 'relative', zIndex: 1 }}>
@@ -312,7 +312,7 @@ export function QuizPage() {
                 {LETTERS[k]}
               </Box>
               <MarkdownText component="span" variant="inline" color="inherit" sx={{ fontSize: 15 }}>{opt}</MarkdownText>
-              <Box sx={{ color: st === 'correct' ? tokens.success1 : tokens.tealDark, opacity: st === 'selected' || st === 'correct' ? 1 : 0, transition: 'opacity .2s ease' }}>
+              <Box sx={{ color: st === 'correct' ? tokens.success1 : tokens.accent, opacity: st === 'selected' || st === 'correct' ? 1 : 0, transition: 'opacity .2s ease' }}>
                 <AppIcon name="check" sx={{ '& svg': { width: 20, height: 20 } }} />
               </Box>
             </Box>

@@ -48,7 +48,7 @@ export function ThemeSettingButton() {
           '&:focus-visible': { outline: `2px solid ${tokens.primary2}`, outlineOffset: -2 },
         }}
       >
-        <AppIcon name="theme" sx={{ color: tokens.primary1, '& svg': { width: iconSize.sm, height: iconSize.sm } }} />
+        <AppIcon name="theme" sx={{ color: tokens.primary2, '& svg': { width: iconSize.sm, height: iconSize.sm } }} />
         <Box>
           <Typography component="strong" sx={{ display: 'block', fontSize: 13, fontWeight: 700 }}>
             تغییر تم
@@ -57,7 +57,7 @@ export function ThemeSettingButton() {
             روشن، تاریک یا هماهنگ با گوشی
           </Typography>
         </Box>
-        <Typography component="span" sx={{ color: tokens.primary1, fontSize: 11, fontWeight: 700 }}>
+        <Typography component="span" sx={{ color: tokens.primary2, fontSize: 11, fontWeight: 700 }}>
           {currentLabel}
         </Typography>
       </Box>

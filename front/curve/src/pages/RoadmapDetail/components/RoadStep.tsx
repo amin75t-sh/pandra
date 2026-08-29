@@ -124,7 +124,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
                 step.state === 'done'
                   ? tokens.success1
                   : step.state === 'active'
-                    ? tokens.tealDark
+                    ? tokens.accent
                     : tokens.muted,
               backgroundColor:
                 step.state === 'done'
@@ -141,7 +141,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
         {step.progress ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', alignItems: 'center' }}>
             <ProgressTrack value={step.progress} />
-            <Typography sx={{ fontSize: 11, fontWeight: 700, color: tokens.tealDark }}>{toFa(step.progress)}٪</Typography>
+            <Typography sx={{ fontSize: 11, fontWeight: 700, color: tokens.accent }}>{toFa(step.progress)}٪</Typography>
           </Box>
         ) : null}
 

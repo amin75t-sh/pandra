@@ -300,7 +300,7 @@ function Chip({
         borderColor: active ? tokens.teal : tokens.border,
         borderRadius: '12px',
         backgroundColor: active ? tokens.aquaPale : tokens.surface,
-        color: active ? tokens.tealDark : tokens.fg,
+        color: active ? tokens.accent : tokens.fg,
         fontFamily: 'inherit',
         fontSize: 12,
         fontWeight: 700,

@@ -80,7 +80,7 @@ export function MarkdownText({
             textAlign: 'start',
             '& code': { p: 0, backgroundColor: 'transparent' },
           },
-          '& a': { color: tokens.tealDark, textDecorationThickness: '1px' },
+          '& a': { color: tokens.accent, textDecorationThickness: '1px' },
           '& table': {
             width: '100%',
             my: inline ? 0 : '0.7em',

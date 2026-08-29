@@ -238,7 +238,7 @@ export function ProfilePage() {
               >
                 <AppIcon
                   name={achievement.icon as IconName}
-                  sx={{ color: achievement.earned ? tokens.tealDark : tokens.neutral6, '& svg': { width: 26, height: 26 } }}
+                  sx={{ color: achievement.earned ? tokens.accent : tokens.neutral6, '& svg': { width: 26, height: 26 } }}
                 />
               </Box>
             ))}

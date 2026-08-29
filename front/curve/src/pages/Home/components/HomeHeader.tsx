@@ -38,26 +38,28 @@ export function HomeHeader() {
         sx={{
           display: 'flex',
           alignItems: 'center',
-          gap: '6px',
-          border: '1px solid rgba(255,255,255,0.3)',
+          gap: '2px',
+          border: '1px solid white',
           borderRadius: '8px',
           backgroundColor: 'transparent',
           color: tokens.accentOn,
           height: 32,
-          px: '5px',
+          width:89,
+          px: '1.5px',
           cursor: 'pointer',
           '&:active': { backgroundColor: 'rgba(255,255,255,0.12)' },
         }}
       >
-        <Typography component="span" sx={{ fontSize: 11, fontWeight: 700 }}>
-          پاندرابات
-        </Typography>
+       
         <Box
           component="img"
           src={pandaAvatar}
           alt=""
-          sx={{ width: 22, height: 22, objectFit: 'contain' }}
+          sx={{ width: 24, height: 24, objectFit: 'contain' }}
         />
+         <Typography component="span" sx={{ fontSize: 13, fontWeight: 500 }}>
+          پاندرابات
+        </Typography>
       </Box>
 
       <Typography component="h1" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.accentOn, textAlign: 'center' }}>

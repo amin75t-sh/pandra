@@ -77,7 +77,7 @@ export function RoadmapCard({ roadmap, onDeleted }: RoadmapCardProps) {
             placeItems: 'center',
             borderRadius: '11px',
             backgroundColor: done ? tokens.successSoft : tokens.aquaSoft,
-            color: done ? tokens.success1 : tokens.tealDark,
+            color: done ? tokens.success1 : tokens.accent,
           }}
         >
           <AppIcon name={done ? 'medal' : 'book'} sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />
@@ -91,7 +91,7 @@ export function RoadmapCard({ roadmap, onDeleted }: RoadmapCardProps) {
           </Typography>
         </Box>
         <Typography
-          sx={{ fontSize: 13, fontWeight: 800, color: done ? tokens.success1 : tokens.tealDark, fontVariantNumeric: 'tabular-nums' }}
+          sx={{ fontSize: 13, fontWeight: 800, color: done ? tokens.success1 : tokens.accent, fontVariantNumeric: 'tabular-nums' }}
         >
           {pct(roadmap.progress)}
         </Typography>

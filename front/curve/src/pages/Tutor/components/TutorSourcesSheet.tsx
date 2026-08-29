@@ -119,7 +119,7 @@ export function TutorSourcesSheet({ open, sources, onClose }: TutorSourcesSheetP
               }}
             >
               <AccordionSummary
-                expandIcon={<AppIcon name="chevron" sx={{ color: tokens.tealDark, transition: 'transform .2s ease' }} />}
+                expandIcon={<AppIcon name="chevron" sx={{ color: tokens.accent, transition: 'transform .2s ease' }} />}
                 sx={{
                   minHeight: 58,
                   px: '12px',
@@ -128,7 +128,7 @@ export function TutorSourcesSheet({ open, sources, onClose }: TutorSourcesSheetP
                 }}
               >
                 <Box sx={{ display: 'grid', gridTemplateColumns: '32px minmax(0, 1fr)', gap: '9px', alignItems: 'center', width: '100%' }}>
-                  <Box sx={{ width: 32, height: 32, borderRadius: '10px', display: 'grid', placeItems: 'center', bgcolor: tokens.aquaPale, color: tokens.tealDark, fontSize: 12, fontWeight: 900 }}>
+                  <Box sx={{ width: 32, height: 32, borderRadius: '10px', display: 'grid', placeItems: 'center', bgcolor: tokens.aquaPale, color: tokens.accent, fontSize: 12, fontWeight: 900 }}>
                     {toFa(index + 1)}
                   </Box>
                   <Box sx={{ minWidth: 0 }}>

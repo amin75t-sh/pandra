@@ -150,7 +150,7 @@ export function RoadmapReviewPage() {
                     height: 24,
                     borderRadius: '50%',
                     backgroundColor: tokens.aquaPale,
-                    color: tokens.tealDark,
+                    color: tokens.accent,
                     display: 'grid',
                     placeItems: 'center',
                     fontSize: 11,

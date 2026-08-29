@@ -50,7 +50,7 @@ export function AchievementsPage() {
                 >
                   <AppIcon
                     name={achievement.icon as IconName}
-                    sx={{ color: achievement.earned ? tokens.tealDark : tokens.neutral6, '& svg': { width: 22, height: 22 } }}
+                    sx={{ color: achievement.earned ? tokens.accent : tokens.neutral6, '& svg': { width: 22, height: 22 } }}
                   />
                 </Box>
                 <Box sx={{ minWidth: 0 }}>

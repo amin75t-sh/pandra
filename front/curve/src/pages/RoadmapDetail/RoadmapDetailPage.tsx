@@ -101,7 +101,7 @@ export function RoadmapDetailPage() {
         <RobotAvatar size={52} radius={16} />
         <Box sx={{ minWidth: 0 }}>
           {rm.detected_subject && (
-            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: tokens.tealDark, fontSize: 11, fontWeight: 700, mb: '4px' }}>
+            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: tokens.accent, fontSize: 11, fontWeight: 700, mb: '4px' }}>
               <AppIcon name={subjectIcon(rm.detected_subject)} sx={{ '& svg': { width: 13, height: 13 } }} />
               {rm.detected_subject}
             </Box>

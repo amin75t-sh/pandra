@@ -76,7 +76,7 @@ export function SettingsList({ settings, onChange }: Props) {
   } as const
 
   const icon = (name: IconName) => (
-    <AppIcon name={name} sx={{ color: tokens.tealDark, '& svg': { width: iconSize.sm, height: iconSize.sm } }} />
+    <AppIcon name={name} sx={{ color: tokens.accent, '& svg': { width: iconSize.sm, height: iconSize.sm } }} />
   )
 
   const valueSx = { color: tokens.muted, fontSize: 11, fontWeight: 500 } as const

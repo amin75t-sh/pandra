@@ -163,7 +163,7 @@ export function FocusStartSheet({ open, busy, onClose, onChooseMinutes }: FocusS
                   {toFa(points)}
                 </Typography>
               </Box>
-              <AppIcon name="chevron" sx={{ width: 20, height: 20, color: tokens.primary1 }} />
+              <AppIcon name="chevron" sx={{ width: 20, height: 20, color: tokens.primary2 }} />
             </Box>
           </Box>
         ))}

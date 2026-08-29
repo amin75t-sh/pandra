@@ -229,7 +229,7 @@ export function LessonPage() {
               <Typography sx={{ fontSize: 12, fontWeight: 700, mb: '8px' }}>پیشنهاد برای جست‌وجو:</Typography>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px', mb: '12px' }}>
                 {lesson.suggested_retrieval_queries.map((q, i) => (
-                  <Box key={i} sx={{ px: '10px', py: '5px', borderRadius: '99px', fontSize: 11, backgroundColor: tokens.aquaSoft, color: tokens.tealDark }}>
+                  <Box key={i} sx={{ px: '10px', py: '5px', borderRadius: '99px', fontSize: 11, backgroundColor: tokens.aquaSoft, color: tokens.accent }}>
                     <MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{q}</MarkdownText>
                   </Box>
                 ))}
@@ -344,7 +344,7 @@ export function LessonPage() {
           <Box sx={{ display: 'grid', gap: '7px' }}>
             {lesson.sources.map((s, i) => (
               <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: '8px', p: '9px 11px', borderRadius: '12px', border: `1px solid ${tokens.border}`, backgroundColor: tokens.surface }}>
-                <AppIcon name="book" sx={{ color: tokens.tealDark, '& svg': { width: 15, height: 15 } }} />
+                <AppIcon name="book" sx={{ color: tokens.accent, '& svg': { width: 15, height: 15 } }} />
                 <Typography sx={{ fontSize: 11.5, color: tokens.navySoft }}>{sourceLabel(s)}</Typography>
               </Box>
             ))}
@@ -392,7 +392,7 @@ function Section({ icon, title, meta, children }: { icon: IconName; title: strin
   return (
     <Box sx={{ mb: '20px' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '7px', m: '0 2px 11px' }}>
-        <AppIcon name={icon} sx={{ color: tokens.tealDark, '& svg': { width: 16, height: 16 } }} />
+        <AppIcon name={icon} sx={{ color: tokens.accent, '& svg': { width: 16, height: 16 } }} />
         <Typography component="h2" sx={{ m: 0, fontSize: 15, fontWeight: 700, letterSpacing: '-0.02em', flex: 1 }}>
           {title}
         </Typography>
@@ -414,7 +414,7 @@ function Label({ children }: { children: ReactNode }) {
 function Chip({ children, tone, icon }: { children: ReactNode; tone: 'teal' | 'neutral'; icon?: IconName }) {
   const teal = tone === 'teal'
   return (
-    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', px: '9px', height: 24, borderRadius: '99px', fontSize: 11.5, fontWeight: 700, backgroundColor: teal ? tokens.aquaSoft : tokens.aquaPale, color: teal ? tokens.tealDark : tokens.navySoft }}>
+    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', px: '9px', height: 24, borderRadius: '99px', fontSize: 11.5, fontWeight: 700, backgroundColor: teal ? tokens.aquaSoft : tokens.aquaPale, color: teal ? tokens.accent : tokens.navySoft }}>
       {icon && <AppIcon name={icon} sx={{ color: 'inherit', '& svg': { width: 12, height: 12 } }} />}
       {children}
     </Box>
@@ -505,7 +505,7 @@ function QuickCheck({ data }: { data: Record<string, unknown> }) {
               fontSize: 11,
               fontWeight: 700,
               backgroundColor: picked === correctIdx ? tokens.aquaSoft : tokens.coralSoft,
-              color: picked === correctIdx ? tokens.tealDark : tokens.error1,
+              color: picked === correctIdx ? tokens.accent : tokens.error1,
             }}
           >
             {picked === correctIdx ? 'آفرین! درست بود' : 'پاسخ درست را ببین'}
@@ -519,7 +519,7 @@ function QuickCheck({ data }: { data: Record<string, unknown> }) {
             component="button"
             type="button"
             onClick={() => setPicked(null)}
-            sx={{ mt: '10px', font: 'inherit', border: 'none', background: 'none', color: tokens.tealDark, fontSize: 11.5, fontWeight: 700, cursor: 'pointer', p: 0 }}
+            sx={{ mt: '10px', font: 'inherit', border: 'none', background: 'none', color: tokens.accent, fontSize: 11.5, fontWeight: 700, cursor: 'pointer', p: 0 }}
           >
             تلاش دوباره
           </Box>

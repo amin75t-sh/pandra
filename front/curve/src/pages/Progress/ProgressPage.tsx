@@ -25,7 +25,7 @@ const EVENT_LABEL: Record<string, string> = {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <Box sx={{ flex: 1, textAlign: 'center' }}>
-      <Typography sx={{ fontSize: 20, fontWeight: 800, color: tokens.tealDark }}>{value}</Typography>
+      <Typography sx={{ fontSize: 20, fontWeight: 800, color: tokens.accent }}>{value}</Typography>
       <Typography sx={{ fontSize: 11, color: tokens.muted, mt: '2px' }}>{label}</Typography>
     </Box>
   )

@@ -22,7 +22,7 @@ const PALETTE: Record<ChipVariant, { bg: string; color: string; border: string }
   // teal — the dominant 70% brand tone (origin / "from chat")
   origin: {
     bg: tokens.aquaPale,
-    color: tokens.tealDark,
+    color: tokens.accent,
     border: 'rgba(15, 118, 110, 0.25)',
   },
   // coral — the 10% attention accent ("today ready", live)

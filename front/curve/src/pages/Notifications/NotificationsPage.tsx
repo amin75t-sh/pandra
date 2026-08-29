@@ -22,13 +22,13 @@ import { relativeFa } from '../../utils/faDate'
  * types from the backend fall back to the neutral teal treatment.
  */
 const KIND_META: Record<string, { icon: IconName; fg: string; bg: string }> = {
-  review: { icon: 'book', fg: tokens.tealDark, bg: tokens.aquaSoft },
+  review: { icon: 'book', fg: tokens.accent, bg: tokens.aquaSoft },
   streak: { icon: 'flame', fg: tokens.amberText, bg: tokens.amberSoft },
   quiz: { icon: 'target', fg: tokens.error1, bg: tokens.coralSoft },
-  roadmap: { icon: 'map', fg: tokens.tealDark, bg: tokens.aquaSoft },
-  roadmap_ready: { icon: 'map', fg: tokens.tealDark, bg: tokens.aquaSoft },
+  roadmap: { icon: 'map', fg: tokens.accent, bg: tokens.aquaSoft },
+  roadmap_ready: { icon: 'map', fg: tokens.accent, bg: tokens.aquaSoft },
 }
-const DEFAULT_META = { icon: 'bell' as IconName, fg: tokens.tealDark, bg: tokens.aquaSoft }
+const DEFAULT_META = { icon: 'bell' as IconName, fg: tokens.accent, bg: tokens.aquaSoft }
 
 /**
  * In-app alerts screen — the learner's real notifications.
@@ -167,7 +167,7 @@ export function NotificationsPage() {
                 py: '7px',
                 fontSize: 11,
                 fontWeight: 700,
-                color: tokens.tealDark,
+                color: tokens.accent,
                 backgroundColor: tokens.surface,
                 cursor: 'pointer',
                 fontFamily: 'inherit',

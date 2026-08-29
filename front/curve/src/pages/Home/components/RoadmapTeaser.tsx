@@ -52,13 +52,13 @@ export function RoadmapTeaser({
           </Typography>
         </Box>
 
-        <Box sx={{ height: '1px', flexShrink: 0, backgroundColor: tokens.border }} />
+        <Box sx={{ height: '5px', flexShrink: 0, backgroundColor: tokens.border }} />
 
         <Box>
           <MarkdownText
             component="h3"
             variant="inline"
-            color={tokens.accentStrong}
+            color={tokens.accent}
             sx={{ m: 0, fontSize: 15, lineHeight: '23px', fontWeight: 700, '& p': { m: 0 } }}
           >
             {first.title}

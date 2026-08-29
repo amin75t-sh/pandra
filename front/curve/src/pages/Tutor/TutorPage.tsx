@@ -311,7 +311,7 @@ export function TutorPage() {
             }}
           >
             <Box sx={{ mb: '10px' }}>
-              <AppIcon name="book" sx={{ color: tokens.tealDark, '& svg': { width: 34, height: 34 } }} />
+              <AppIcon name="book" sx={{ color: tokens.accent, '& svg': { width: 34, height: 34 } }} />
             </Box>
             برای شروع، یک درس را از بالا انتخاب کن.
           </Box>
@@ -350,7 +350,7 @@ export function TutorPage() {
                   {m.author === 'ai' && (
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', mb: '8px', pb: '7px', borderBottom: `1px solid ${tokens.border}` }}>
                       <Box component="img" src={pandaAvatar} alt="" sx={{ width: iconSize.sm, height: iconSize.sm, objectFit: 'contain' }} />
-                      <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: tokens.tealDark }}>
+                      <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: tokens.accent }}>
                         پاندرابات
                       </Typography>
                     </Box>
@@ -396,7 +396,7 @@ export function TutorPage() {
                         border: `1px solid ${tokens.border}`,
                         borderRadius: '999px',
                         bgcolor: tokens.surface,
-                        color: tokens.tealDark,
+                        color: tokens.accent,
                         fontFamily: 'inherit',
                         fontSize: 11.5,
                         fontWeight: 750,
@@ -494,17 +494,25 @@ export function TutorPage() {
           send(draft)
         }}
         sx={{
+          // Full-bleed to the bottom and side edges so the page ground paints
+          // the whole bar: at the old inset width, a bubble could scroll into
+          // the 16px strip beneath it and read as part of the composer.
           position: 'fixed',
-          insetInlineStart: '50%',
-          transform: 'translateX(-50%)',
-          bottom: '16px',
-          width: 'min(calc(100% - 32px), 328px)',
+          insetInlineStart: 0,
+          insetInlineEnd: 0,
+          bottom: 0,
+          backgroundColor: tokens.bg,
+          pt: '12px',
+          pb: '16px',
           display: 'flex',
           flexDirection: 'column',
+          alignItems: 'center',
           gap: '12px',
           zIndex: 25,
           opacity: sessionId ? 1 : 0.5,
           pointerEvents: sessionId ? 'auto' : 'none',
+          // The controls keep their original measure; only the paint is wider.
+          '& > *': { width: 'min(calc(100% - 32px), 328px)' },
         }}
       >
         {messages.length > 0 && (

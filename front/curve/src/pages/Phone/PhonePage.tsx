@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Box, Typography, CircularProgress } from '@mui/material'
+import { Box, IconButton, Typography, CircularProgress } from '@mui/material'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { PhoneField } from './components/PhoneField'
 import { PrimaryButton } from '../../shared/components/PrimaryButton'
-import { ScreenHeader } from '../../shared/components/ScreenHeader'
+import { AppIcon } from '../../shared/icons/AppIcon'
+import { iconSize } from '../../theme/tokens'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { requestOtp } from '../../shared/api/authApi'
@@ -47,12 +48,19 @@ export function PhonePage() {
 
   return (
     <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-      <ScreenHeader onBack={() => nav('/')} />
-      <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', p: 3, pt: 1 }}>
+      <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', p: 3 }}>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Typography variant="h1" sx={{ fontSize: 24 }}>
-            شماره موبایلت رو وارد کن
-          </Typography>
+          {/* Back sits on the title's line rather than in a bar above it. The
+              negative inline-start margin cancels IconButton's own padding so
+              the arrow optically lines up with the text below it. */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <IconButton onClick={() => nav('/')} aria-label="بازگشت" sx={{ marginInlineStart: '-8px' }}>
+              <AppIcon name="back" sx={{ '& svg': { width: iconSize.md, height: iconSize.md } }} />
+            </IconButton>
+            <Typography variant="h1" sx={{ fontSize: 24 }}>
+              شماره موبایلت رو وارد کن
+            </Typography>
+          </Box>
           <Typography sx={{ color: 'text.secondary' }}>یک کد تأیید ۵ رقمی برات می‌فرستیم.</Typography>
           <Box sx={{ height: 18 }} />
           <PhoneField

@@ -37,7 +37,7 @@ export function SupportPage() {
               borderBottom: index < CHANNELS.length - 1 ? `1px solid ${tokens.border}` : 0,
             }}
           >
-            <AppIcon name={channel.icon} sx={{ color: tokens.primary1, '& svg': { width: 20, height: 20 } }} />
+            <AppIcon name={channel.icon} sx={{ color: tokens.primary2, '& svg': { width: 20, height: 20 } }} />
             <Box>
               <Typography component="strong" sx={{ display: 'block', fontSize: 13, fontWeight: 700 }}>{channel.label}</Typography>
               <Typography component="span" dir="ltr" sx={{ display: 'block', textAlign: 'start', color: tokens.faint, fontSize: 11 }}>

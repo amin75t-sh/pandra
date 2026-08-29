@@ -9,7 +9,6 @@ import { QuickTileGrid } from './components/QuickTileGrid'
 import { PlanList } from './components/PlanList'
 import { RoadmapTeaser } from './components/RoadmapTeaser'
 import { useHomeData } from './useHomeData'
-import { todayFa } from '../../utils/faDate'
 import { toFa } from '../../utils/faDigits'
 import { homeProgressSummary } from '../../shared/api/roadmapMappers'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
@@ -31,9 +30,6 @@ export function HomePage() {
     <Box className="ta-stagger">
       <HomeHeader />
       <HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} />
-      <Typography sx={{ m: '0 2px 12px', color: tokens.muted, fontSize: 10.5, lineHeight: 1.6, fontWeight: 500 }}>
-        {todayFa()}
-      </Typography>
 
       {home.status === 'loading' && (
         <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '40px' }}>در حال بارگذاری…</Typography>
@@ -60,7 +56,7 @@ export function HomePage() {
 
       {home.status === 'ready' && (
         <>
-          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '7px', minHeight: 36, px: '12px', mb: '14px', borderRadius: '12px', backgroundColor: tokens.aquaSoft, color: tokens.tealDark, fontSize: 11.5, fontWeight: 750 }}>
+          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '7px', minHeight: 36, px: '12px', mb: '14px', borderRadius: '12px', backgroundColor: tokens.aquaSoft, color: tokens.accent, fontSize: 11.5, fontWeight: 750 }}>
             <AppIcon name="map" sx={{ '& svg': { width: 15, height: 15 } }} />
             {homeProgressSummary(home.roadmapCount, home.totalSteps)}
           </Box>

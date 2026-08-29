@@ -229,7 +229,7 @@ export function FocusPage() {
         }}
       >
         <Box className="ta-focus-time" sx={{ position: 'relative', zIndex: 2 }}>
-          <Typography component="strong" dir="ltr" role="timer" aria-live="off" sx={{ display: 'block', fontSize: 46, lineHeight: 1, fontWeight: 500, letterSpacing: '0.08em', fontVariantNumeric: 'tabular-nums', color: tokens.primary1 }}>
+          <Typography component="strong" dir="ltr" role="timer" aria-live="off" sx={{ display: 'block', fontSize: 46, lineHeight: 1, fontWeight: 500, letterSpacing: '0.08em', fontVariantNumeric: 'tabular-nums', color: tokens.primary2 }}>
             {mmss(seconds)}
           </Typography>
           <Typography sx={{ display: 'block', mt: '10px', color: done ? tokens.teal : tokens.muted, fontSize: 13, fontWeight: done ? 800 : 400 }}>

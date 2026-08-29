@@ -165,7 +165,7 @@ export function LessonStageCard({
             </Typography>
           )}
           {helpMessage && (
-            <MarkdownText variant="compact" color={tokens.tealDark} sx={{ fontSize: 12, backgroundColor: tokens.aquaPale, p: '10px', borderRadius: '10px' }}>
+            <MarkdownText variant="compact" color={tokens.accent} sx={{ fontSize: 12, backgroundColor: tokens.aquaPale, p: '10px', borderRadius: '10px' }}>
               {helpMessage}
             </MarkdownText>
           )}

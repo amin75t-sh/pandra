@@ -163,7 +163,7 @@ export function AdaptationReviewPage() {
                     </Box>
                     <MarkdownText variant="compact" color={tokens.muted} sx={{ fontSize: 11, mt: '2px' }}>{row.reason}</MarkdownText>
                   </Box>
-                  <Typography sx={{ fontSize: 11, fontWeight: 700, color: tokens.tealDark, flex: 'none' }}>
+                  <Typography sx={{ fontSize: 11, fontWeight: 700, color: tokens.accent, flex: 'none' }}>
                     {row.deltaLabel}
                   </Typography>
                 </Box>
