@@ -61,6 +61,13 @@ class TutorMessage(Base):
     roadmap_suggestion: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     roadmap_suggestion_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
     linked_roadmap_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    # quick_check state — the same shape as the roadmap_suggestion pair above.
+    # `quiz` holds the generated question (options, correct_index, explanation);
+    # `quiz_status` is asked -> answered. When the newest AI message in a session
+    # is still "asked", the student's next message is graded as an answer instead
+    # of being classified as a fresh question. Null on every other message.
+    quiz: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    quiz_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
     session: Mapped["TutorSession"] = relationship(back_populates="messages")

@@ -52,7 +52,9 @@ class TutorRepository:
                     evidence: Optional[dict] = None,
                     next_actions: Optional[list] = None,
                     roadmap_suggestion: Optional[dict] = None,
-                    roadmap_suggestion_status: Optional[str] = None) -> TutorMessage:
+                    roadmap_suggestion_status: Optional[str] = None,
+                    quiz: Optional[dict] = None,
+                    quiz_status: Optional[str] = None) -> TutorMessage:
         m = TutorMessage(
             session_id=session_id, author=author, text=text,
             grounding_status=grounding_status,
@@ -60,7 +62,8 @@ class TutorRepository:
             evidence=evidence,
             next_actions=next_actions,
             roadmap_suggestion=roadmap_suggestion,
-            roadmap_suggestion_status=roadmap_suggestion_status)
+            roadmap_suggestion_status=roadmap_suggestion_status,
+            quiz=quiz, quiz_status=quiz_status)
         self.db.add(m)
         self.db.commit()
         self.db.refresh(m)
@@ -68,6 +71,15 @@ class TutorRepository:
 
     def get_message(self, message_id: str) -> Optional[TutorMessage]:
         return self.db.get(TutorMessage, message_id)
+
+    def set_quiz_status(self, message_id: str, status: str) -> None:
+        """Advance a quiz message's state (asked -> answered). Kept here so the
+        service never touches the session directly."""
+        m = self.db.get(TutorMessage, message_id)
+        if m is None:
+            return
+        m.quiz_status = status
+        self.db.commit()
 
     def set_roadmap_suggestion_status(
         self, message_id: str, status: str,
@@ -91,7 +103,8 @@ class TutorRepository:
         roadmap suggestion (if any) from its stored JSON + status + link."""
         # local import to avoid a circular import at module load time
         from backend.app.schemas.tutor import (
-            AnswerMeta, ChatMessage, Evidence, NextAction, RoadmapSuggestion)
+            AnswerMeta, ChatMessage, Evidence, NextAction, QuizQuestion,
+            RoadmapSuggestion)
         suggested = None
         if m.roadmap_suggestion and m.roadmap_suggestion_status:
             suggested = RoadmapSuggestion(
@@ -106,9 +119,17 @@ class TutorRepository:
         answer_meta = AnswerMeta(**m.answer_meta) if m.answer_meta else None
         evidence = Evidence(**(m.evidence or {"sources": []}))
         next_actions = [NextAction(**item) for item in (m.next_actions or [])]
+        quiz = None
+        if m.quiz:
+            # tolerate rows written by an older shape: the client only needs the
+            # fields it renders, and a malformed quiz must never 500 the thread
+            quiz = QuizQuestion(**{k: v for k, v in m.quiz.items()
+                                   if k in QuizQuestion.model_fields})
+            quiz.status = m.quiz_status or quiz.status
         return ChatMessage(author=m.author, text=m.text,
                            id=m.id, session_id=m.session_id,
                            answer_meta=answer_meta,
                            evidence=evidence,
                            next_actions=next_actions,
-                           suggested_roadmap=suggested)
+                           suggested_roadmap=suggested,
+                           quiz=quiz)

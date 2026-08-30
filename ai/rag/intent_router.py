@@ -42,16 +42,26 @@ from ai.common.logging import get_logger, step
 
 log = get_logger("ai.rag.intent_router")
 
+# Persian folding for literal matching: a student types «می‌خوام» or
+# «میخوام», «سؤال» or «سوال», and the chip text itself carries ZWNJ.
+_FA_FOLD = str.maketrans({"ي": "ی", "ك": "ک", "ۀ": "ه", "ة": "ه",
+                          "\u200c": " ", "أ": "ا", "إ": "ا"})
+
+
+def _fold_marker(text):
+    return " ".join(str(text).translate(_FA_FOLD).lower().split())
+
 # Intents. Bare string literals, mirroring subject_router's convention (no Enum).
 RAG_QUESTION = "rag_question"      # substantive question -> retrieve from corpus
 FOLLOWUP = "followup"              # follow-up / chitchat / meta -> direct reply, no RAG
 ROADMAP_REQUEST = "roadmap_request"  # explicit "give me a roadmap about X" -> planner
+QUIZ_REQUEST = "quiz_request"      # "ask ME a question" -> quiz generator, never RAG
 OFF_SUBJECT = "off_subject"        # a real school question, but for ANOTHER subject
 UNRELATED = "unrelated"            # not a high-school textbook question at all
 
 QUESTION_TYPES = {
     "conceptual", "calculation", "comparison", "why_how",
-    "broad_learning", "followup", "ambiguous",
+    "broad_learning", "followup", "ambiguous", "false_premise", "quick_check",
 }
 ANSWER_DEPTHS = {"brief", "standard", "deep"}
 NEXT_ACTION_TYPES = {
@@ -133,6 +143,49 @@ def _detect_roadmap_request(message: str):
     return topic or message
 
 
+# Deterministic quiz-request detector. The quick_check / harder_question chips
+# post a FIXED Persian sentence that we author ourselves in
+# backend/app/services/tutor_service.py:_NEXT_ACTIONS — so classifying it with an
+# LLM is guessing at a string we already know. Worse, it guesses inconsistently:
+# the same message was routed to `followup` by one model and to `rag_question`
+# (which answers with a lecture instead of asking anything) by another.
+#
+# Matching is on the chip's own wording plus the close paraphrases a student
+# might type, and REQUIRES the ask-me direction — «یک سؤال از من بپرس» triggers,
+# «نقش دستوری چیست؟» (a question that merely contains «سؤال») does not.
+_QUIZ_ASK_ME = (
+    "از من بپرس", "ازم بپرس", "از من سوال", "از من سؤال", "ازم سوال", "ازم سؤال",
+    "منو امتحان کن", "من را امتحان کن", "امتحانم کن", "محکم بزن",
+    "خودم را محک بزنم", "خودم رو محک بزنم", "محک بزن",
+    "quiz me", "test me", "ask me",
+)
+# Phrasings that ask for a HARDER question. Routed down the same path with
+# difficulty=hard rather than a second branch — one path, one place to break.
+_QUIZ_HARDER = ("سخت‌تر", "سخت تر", "سختتر", "دشوارتر", "harder", "more difficult")
+
+
+# The harder_question chip says «... مطرح کن», not «از من بپرس», so a second
+# trigger is needed: a word for "question" together with a verb that means "pose
+# one". Both halves are required, which is what keeps «سؤال آزمون یعنی چی؟» (a
+# question ABOUT exams) from triggering a quiz.
+_QUIZ_NOUNS = ("سوال", "سؤال", "پرسش", "تست", "question")
+_QUIZ_POSE_VERBS = ("مطرح کن", "بپرس", "طرح کن", "بده ازم", "ask")
+
+
+def _detect_quiz_request(message: str):
+    """Return {"difficulty": ...} if `message` asks to BE asked a question, else None."""
+    low = _fold_marker(message)
+    if not low:
+        return None
+    asks_me = any(_fold_marker(m) in low for m in _QUIZ_ASK_ME)
+    poses = (any(_fold_marker(n) in low for n in _QUIZ_NOUNS)
+             and any(_fold_marker(v) in low for v in _QUIZ_POSE_VERBS))
+    if not (asks_me or poses):
+        return None
+    harder = any(_fold_marker(m) in low for m in _QUIZ_HARDER)
+    return {"difficulty": "hard" if harder else "medium"}
+
+
 def _extract_json(s: str) -> dict:
     s = s.strip()
     if "```" in s:
@@ -151,9 +204,13 @@ SYS = """تو «برنامه‌ریز هر نوبت» یک دستیار آموز
   (مثلاً وقتی درس «شیمی» است: «استوکیومتری چیه؟»، «فرمول آرنیوس رو بنویس»، «یک تمرین از فصل اسید و باز بده»).
 - intent = "followup": پیام فقط یک بازبیان، ساده‌سازی یا گفت‌وگوی کوتاه است که از متن پاسخ قبلی قابل انجام است
   (مثلاً «خیلی ساده توضیح بده»، «مرسی»، «منظورت چیه؟»). این‌ها هرگز «نامرتبط» نیستند.
-  درخواست مثال تازه، تمرین تازه، سؤال آزمون یا ادعای درسی جدید را rag_question بده و با کمک تاریخچه standalone_query مستقل بساز تا دوباره از کتاب بازیابی شود.
+  درخواست مثال تازه، تمرین تازه (همراه با راه‌حل) یا ادعای درسی جدید را rag_question بده و با کمک تاریخچه standalone_query مستقل بساز تا دوباره از کتاب بازیابی شود.
+  اما اگر دانش‌آموز می‌خواهد «از او» سؤال پرسیده شود (مثلاً «یک سؤال از من بپرس»، «منو امتحان کن»، «سؤال سخت‌تر مطرح کن»)، این rag_question نیست؛ intent را quiz_request بده.
 - intent = "roadmap_request": درخواست صریحِ یک «نقشه راه / رودمپ / برنامهٔ یادگیری» برای یک مبحث.
   در این حالت topic را برابر موضوعِ خالص (بدون واژهٔ رودمپ/نقشه راه) قرار بده.
+- intent = "quiz_request": دانش‌آموز می‌خواهد سامانه «از او» سؤال بپرسد تا خودش را بسنجد
+  (مثلاً «یک سؤال کوتاه از من بپرس»، «خودم را محک بزنم»، «یک سؤال سخت‌تر مطرح کن»).
+  اگر سؤالِ سخت‌تر خواست، difficulty را "hard" بگذار، وگرنه "medium".
 - intent = "off_subject": پیام یک پرسشِ درسیِ واقعی است، اما به‌روشنی به «درسِ دیگری» (نه درسِ انتخاب‌شده) تعلق دارد
   (مثلاً درسِ انتخاب‌شده «شیمی» است ولی دانش‌آموز دربارهٔ «قوانین نیوتن» یا «انتگرال» می‌پرسد).
   در این حالت detected_subject را برابر نام آن درسِ دیگر از فهرست بالا قرار بده.
@@ -171,9 +228,16 @@ question_type را دقیقاً یکی از این موارد انتخاب کن:
 - broad_learning: درخواست آموزش گسترده یا چندمرحله‌ای
 - followup: ادامهٔ وابسته به گفت‌وگوی قبلی
 - ambiguous: پیام درسی که دو برداشت متفاوت و مهم دارد
+- false_premise: پیام درسی که یک ادعای نادرست را به‌عنوان واقعیت بیان می‌کند
+  (مثلاً «گلستان مال امام زمانه» یا «آب در ۵۰ درجه می‌جوشد»). این را فقط وقتی بده که
+  ادعا واقعاً نادرست باشد، نه وقتی پرسش صرفاً مبهم یا بدعبارت است.
 
-answer_depth را brief فقط برای سؤال واقعاً نقطه‌ای یا درخواست صریح پاسخ کوتاه، deep برای آموزش گسترده،
-و در بقیهٔ موارد standard قرار بده.
+answer_depth را این‌طور تعیین کن:
+- brief: سؤال نقطه‌ای، درخواست صریحِ پاسخ کوتاه، یا پرسشِ کوتاه با لحن خودمانی و مبتدی
+  (مثلاً «تشبیه چیه؟»، «اسید یعنی چی؟»، «مول چیه»). لحن خودمانی («چیه»، «یعنی چی»، «چجوریه»)
+  نشانهٔ روشنِ دانش‌آموزِ مبتدی است و باید پاسخِ کوتاه و ساده بگیرد، نه پاسخِ مفصل.
+- deep: درخواست آموزش گسترده یا یادگیری یک مبحث از صفر.
+- standard: بقیهٔ موارد.
 
 برای بیشتر پاسخ‌های آموزشی حداکثر دو next_action_types مرتبط از این فهرست انتخاب کن:
 simplify, worked_example, similar_exercise, prerequisite_review, quick_check, harder_question.
@@ -194,7 +258,10 @@ simplify, worked_example, similar_exercise, prerequisite_review, quick_check, ha
 6) فقط JSON معتبر مطابق دقیقاً همین اسکیمای خروجی بده. هیچ متن یا markdown خارج از JSON نیاور."""
 
 SCHEMA_HINT = """خروجی دقیقاً این ساختار را داشته باشد:
-{"intent":"rag_question|followup|roadmap_request|off_subject|unrelated","standalone_query":"","topic":"","detected_subject":"","reason":"","question_type":"conceptual|calculation|comparison|why_how|broad_learning|followup|ambiguous","answer_depth":"brief|standard|deep","learning_signals":[],"next_action_types":[],"roadmap":{"needed":false,"explicit":false,"title":"","reason_code":"","reason":""}}"""
+{"intent":"rag_question|followup|roadmap_request|quiz_request|off_subject|unrelated","standalone_query":"","topic":"","detected_subject":"","difficulty":"","reason":"","question_type":"conceptual|calculation|comparison|why_how|broad_learning|followup|ambiguous|false_premise","answer_depth":"brief|standard|deep","false_claim":"","learning_signals":[],"next_action_types":[],"roadmap":{"needed":false,"explicit":false,"title":"","reason_code":"","reason":""}}
+
+اگر question_type برابر false_premise است، false_claim را برابر همان ادعای نادرستِ دانش‌آموز
+قرار بده (کوتاه و به زبان خودش). در غیر این صورت false_claim را خالی بگذار."""
 
 
 def _payload(message, history, subject):
@@ -212,6 +279,21 @@ def _classify_llm(message, history, subject):
     return _extract_json(chat(
         [{"role": "system", "content": SYS}, {"role": "user", "content": user}],
         max_tokens=500, temperature=0.0))
+
+
+# Casual Persian register: the clearest signal a student is a beginner asking for
+# something simple. «تشبیه چیه؟» and «تشبیه چیست؟» used to take the same path and
+# both got a five-heading document.
+_CASUAL_MARKERS = ("چیه", "چیه؟", "یعنی چی", "یعنی چیه", "چجوریه", "چطوریه",
+                   "چیکار", "چیکاره", "کیه")
+
+
+def _looks_casual(message):
+    """Whether the message reads as a short, informal beginner question."""
+    text = " ".join(str(message or "").split())
+    if len(text.split()) > 8:
+        return False
+    return any(marker in text for marker in _CASUAL_MARKERS)
 
 
 def _fallback_plan(message, reason="planner_fallback"):
@@ -234,7 +316,7 @@ def _fallback_plan(message, reason="planner_fallback"):
         "standalone_query": message,
         "reason": reason,
         "question_type": question_type,
-        "answer_depth": "standard",
+        "answer_depth": "brief" if _looks_casual(message) else "standard",
         "learning_signals": [],
         "next_action_types": actions,
         "roadmap": {"needed": False, "explicit": False, "title": "",
@@ -248,7 +330,8 @@ def _ground(data, message):
     malformed LLM output never breaks the tutor — worst case is today's
     behaviour (always retrieve on the literal message)."""
     intent = (data.get("intent") or "").strip()
-    if intent not in (RAG_QUESTION, FOLLOWUP, ROADMAP_REQUEST, OFF_SUBJECT, UNRELATED):
+    if intent not in (RAG_QUESTION, FOLLOWUP, ROADMAP_REQUEST, QUIZ_REQUEST,
+                      OFF_SUBJECT, UNRELATED):
         return _fallback_plan(message, "planner_unknown_intent_fallback")
     # Guard disabled -> the two guard verdicts collapse to a normal question, so
     # retrieval's «not found in books» stays the only backstop (legacy behaviour).
@@ -261,7 +344,10 @@ def _ground(data, message):
         question_type = "followup" if intent == FOLLOWUP else "conceptual"
     answer_depth = str(data.get("answer_depth") or "").strip()
     if answer_depth not in ANSWER_DEPTHS:
-        answer_depth = "deep" if question_type == "broad_learning" else "standard"
+        if question_type == "broad_learning":
+            answer_depth = "deep"
+        else:
+            answer_depth = "brief" if _looks_casual(message) else "standard"
     signals = [str(v).strip() for v in (data.get("learning_signals") or [])
                if str(v).strip()][:4]
     actions = []
@@ -272,7 +358,7 @@ def _ground(data, message):
     actions = actions[:2]
     if not actions and intent == RAG_QUESTION:
         actions = _fallback_plan(message)["next_action_types"]
-    if intent in (OFF_SUBJECT, UNRELATED, ROADMAP_REQUEST):
+    if intent in (OFF_SUBJECT, UNRELATED, ROADMAP_REQUEST, QUIZ_REQUEST):
         actions = []
 
     raw_roadmap = data.get("roadmap") if isinstance(data.get("roadmap"), dict) else {}
@@ -286,9 +372,17 @@ def _ground(data, message):
     if not roadmap["title"]:
         roadmap["needed"] = False
 
+    # The router's rewrite deliberately strips a false claim so retrieval isn't
+    # poisoned by it («امام زمانه» pulled the query vector onto «زمانه»). That
+    # means the answer model would never see the claim at all, so it is carried
+    # forward explicitly instead.
+    false_claim = str(data.get("false_claim") or "").strip()
+    if question_type != "false_premise":
+        false_claim = ""
     out = {
         "intent": intent, "standalone_query": standalone, "reason": reason,
         "question_type": question_type, "answer_depth": answer_depth,
+        "false_claim": false_claim,
         "learning_signals": signals, "next_action_types": actions,
         "roadmap": roadmap,
     }
@@ -302,6 +396,11 @@ def _ground(data, message):
         out["roadmap"] = {"needed": True, "explicit": True, "title": topic,
                           "reason_code": "explicit_request",
                           "reason": "کاربر صریحاً ساخت نقشهٔ راه را درخواست کرده است."}
+    elif intent == QUIZ_REQUEST:
+        out["difficulty"] = ("hard" if str(data.get("difficulty") or "").strip() == "hard"
+                             else "medium")
+        out["question_type"] = "quick_check"
+        out["answer_depth"] = "brief"
     elif intent == OFF_SUBJECT:
         # the guard message names the subject the question actually belongs to.
         out["detected_subject"] = (str(data.get("detected_subject") or "")).strip()
@@ -339,6 +438,20 @@ def classify(message: str, history: Optional[List[Dict]] = None,
             "roadmap": {"needed": True, "explicit": True, "title": topic,
                         "reason_code": "explicit_request",
                         "reason": "کاربر صریحاً ساخت نقشهٔ راه را درخواست کرده است."},
+        }
+
+    # Deterministic quiz-request shortcut. Same reasoning as the roadmap one
+    # above, and stronger: the chips send a string this repo authors, so there is
+    # nothing to infer. Runs before the LLM and regardless of history.
+    quiz = _detect_quiz_request(message)
+    if quiz is not None:
+        return {
+            "intent": QUIZ_REQUEST, "standalone_query": message,
+            "reason": "quiz_keyword", "difficulty": quiz["difficulty"],
+            "question_type": "quick_check", "answer_depth": "brief",
+            "false_claim": "", "learning_signals": [], "next_action_types": [],
+            "roadmap": {"needed": False, "explicit": False, "title": "",
+                        "reason_code": "", "reason": ""},
         }
 
     history = list(history or [])

@@ -187,7 +187,8 @@ def test_topic_ask_detection(text, plan, expected):
 def test_tutor_uses_point_budget_for_a_normal_question(monkeypatch):
     seen = {}
 
-    def fake_multi(queries, store, rerank_query, n_dense, k, where, question_type=None):
+    def fake_multi(queries, store, rerank_query, n_dense, k, where,
+                   question_type=None, collection=None):
         seen.update(mode="multi", k=k, n_dense=n_dense)
         return []
 

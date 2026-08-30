@@ -17,6 +17,8 @@ from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.schemas.tutor import SubjectInfo, ChatSession, ChatMessage
 from backend.app.services.tutor_rag_service import TutorRagService
 
+import re
+
 import ai.config as CFG
 from ai.rag.intent_router import classify as classify_intent
 
@@ -109,6 +111,123 @@ class TutorService:
         return [{"role": ("assistant" if m.author == "ai" else "user"),
                  "content": m.text} for m in rows]
 
+    # ---- quick_check ---------------------------------------------------------
+    _PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
+    _OPTION_WORDS = {"اول": 1, "یکم": 1, "دوم": 2, "سوم": 3, "چهارم": 4,
+                     "الف": 1, "ب": 2, "ج": 3, "د": 4, "یک": 1, "دو": 2,
+                     "سه": 3, "چهار": 4}
+
+    def _pending_quiz(self, session_id: str):
+        """The newest AI message still waiting for an answer, or None.
+
+        Only the LAST message counts: if the student asked something else in
+        between, the quiz is stale and their message is an ordinary question.
+        """
+        rows = self.repo.list_messages(session_id) or []
+        for m in reversed(rows):
+            if m.author != "ai":
+                continue
+            if m.quiz and m.quiz_status == "asked":
+                return m
+            return None            # the newest AI turn is not an open quiz
+        return None
+
+    @classmethod
+    def _parse_option(cls, text: str, option_count: int):
+        """Map a student's reply to a 0-based option index, or None.
+
+        Deterministic only: a digit, an ordinal word, or the option's own text.
+        Anything else returns None and the message is handled as a normal turn —
+        a student is always allowed to ask something instead of answering.
+        """
+        clean = " ".join(str(text or "").translate(cls._PERSIAN_DIGITS).split())
+        if not clean:
+            return None
+        digits = re.findall(r"\d+", clean)
+        if len(digits) == 1:
+            n = int(digits[0])
+            if 1 <= n <= option_count:
+                return n - 1
+        # Bare ordinal/letter, matched as a WHOLE TOKEN and only when the message
+        # is short enough to be an answer. Substring matching would read «نهاد»
+        # (an option's own text) as the letter «د», i.e. option 4.
+        tokens = [t.strip("()[]«».,؛:") for t in clean.split()]
+        if len(tokens) <= 3:
+            for token in tokens:
+                n = cls._OPTION_WORDS.get(token)
+                if n is not None and n <= option_count:
+                    return n - 1
+        return None
+
+    @classmethod
+    def _match_option_text(cls, text: str, options):
+        """Index of the option whose text the student typed verbatim, or None."""
+        clean = " ".join(str(text or "").split())
+        if not clean:
+            return None
+        normalized = [" ".join(str(o).split()) for o in options]
+        for i, o in enumerate(normalized):          # exact match wins outright
+            if o and clean == o:
+                return i
+        # then containment, but only when exactly ONE option matches — two
+        # candidates means the reply is ambiguous and is not a usable answer
+        loose = [i for i, o in enumerate(normalized)
+                 if o and len(clean) > 2 and (clean in o or o in clean)]
+        return loose[0] if len(loose) == 1 else None
+
+    def _resolve_quiz_answer(self, pending, text: str):
+        """The chosen option index for `text`, or None if this isn't an answer."""
+        quiz = pending.quiz or {}
+        options = quiz.get("options") or []
+        if not options:
+            return None
+        # Option TEXT is checked first, then ordinals. An option can begin with a
+        # number word — «دو اسبه آمدن» starts with «دو» ("two") — so parsing
+        # ordinals first would score a student who typed the right answer as wrong.
+        index = self._match_option_text(text, options)
+        if index is None:
+            index = self._parse_option(text, len(options))
+        return index
+
+    def _grade_pending_quiz(self, session_id: str, text: str):
+        """Grade `text` against an open quiz, or return None if it isn't an answer.
+
+        Returns the (user, ai) message pair so both callers can short-circuit.
+        Grading is a comparison, not a generation: no LLM runs on this path, and
+        the student's answer never reaches retrieval.
+        """
+        pending = self._pending_quiz(session_id)
+        if pending is None:
+            return None
+        index = self._resolve_quiz_answer(pending, text)
+        if index is None:
+            # Not an answer — the student asked something else instead, which is
+            # allowed. Close the quiz so it can't swallow a later message, and let
+            # the normal pipeline handle this one.
+            self.repo.set_quiz_status(pending.id, "skipped")
+            return None
+        quiz = dict(pending.quiz or {})
+        reply = self.rag.grade_quiz(quiz, index)
+        quiz["selected_index"] = index
+        quiz["status"] = "answered"
+        self.repo.set_quiz_status(pending.id, "answered")
+        user_row = self.repo.add_message(
+            session_id=session_id, author="user", text=text)
+        ai_row = self.repo.add_message(
+            session_id=session_id, author="ai", text=reply,
+            grounding_status="quiz_result",
+            answer_meta={"question_type": "quick_check", "depth": "brief",
+                         "grounding_status": "quiz_result"},
+            evidence={"sources": []},
+            next_actions=[
+                {"type": "quick_check", "label": "یک سؤال دیگر",
+                 "prompt": "یک سؤال کوتاه از همین موضوع از من بپرس"},
+                {"type": "harder_question", "label": "سؤال سخت‌تر",
+                 "prompt": "یک سؤال کمی سخت‌تر از همین موضوع مطرح کن"},
+            ],
+            quiz=quiz, quiz_status="answered")
+        return self._msg_out(user_row), self._msg_out(ai_row)
+
     def post_message(self, user: User, session_id: str,
                      text: str, background_tasks=None) -> Tuple[ChatMessage, ChatMessage]:
         """Classify the message's intent (follow-up vs standalone question vs
@@ -122,6 +241,12 @@ class TutorService:
         (the FastAPI BackgroundTasks handle)."""
         s = self._owned_session(user, session_id)
         clean = text.strip()
+        # An open quiz claims the next message BEFORE any classification: the
+        # student is answering, and routing «۲» or «نهاد» through retrieval is
+        # exactly the failure this feature exists to remove.
+        graded = self._grade_pending_quiz(session_id, clean)
+        if graded is not None:
+            return graded
         history = self._history_for(session_id)
         decision = classify_intent(clean, history=history, subject=s.subject)
         intent = decision["intent"]
@@ -130,7 +255,7 @@ class TutorService:
             result = self.rag.off_subject_reply(s.subject, decision.get("detected_subject"))
         elif intent == "unrelated":
             # not a textbook question at all -> say so, no retrieval.
-            result = self.rag.unrelated_reply(s.subject)
+            result = self.rag.unrelated_reply(s.subject, question=clean)
         elif intent == "followup":
             # follow-up / chitchat -> answer directly from history, no retrieval
             # (so bare «خیلی ساده توضیح بده» never hits the «not found» fallback).
@@ -141,13 +266,23 @@ class TutorService:
             # Never sent to the vector store (would find nothing -> «not found»).
             topic = decision.get("topic") or clean
             result = self.rag.roadmap_reply(s.subject, topic)
+        elif intent == "quiz_request":
+            # «ask ME a question» -> build one from the sources the last answer
+            # was grounded in. No retrieval: the student said «this topic», and
+            # that topic is what was just taught.
+            result = self.rag.quiz_reply(
+                s.subject, self._latest_evidence(session_id).get("sources") or [],
+                difficulty=decision.get("difficulty") or "medium")
         else:
             # standalone question -> RAG on the router's standalone rewrite when
             # available (turns «یک مثال بده» into «یک مثال از استوکیومتری بده»).
             query = decision.get("standalone_query") or clean
             # may raise RateLimitError / URLError -> mapped by the route
+            # `query` is the router's standalone rewrite (what retrieval needs);
+            # `original_text` is what the student actually typed, so the answer can
+            # react to a false claim the rewrite stripped out.
             result = self.rag.generate_reply(s.subject, query, history=history,
-                                             plan=decision)
+                                             plan=decision, original_text=clean)
         result = self._decorate_result(result, decision)
         if intent == "followup" and not result.get("evidence", {}).get("sources"):
             result["evidence"] = self._latest_evidence(session_id)
@@ -162,6 +297,7 @@ class TutorService:
             suggestion_status = "accepted" if intent == "roadmap_request" else "pending"
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
+        quiz = result.get("quiz")
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=result["text"],
             grounding_status=result.get("grounding_status"),
@@ -169,7 +305,8 @@ class TutorService:
             evidence=result.get("evidence"),
             next_actions=result.get("next_actions"),
             roadmap_suggestion=suggestion,
-            roadmap_suggestion_status=suggestion_status)
+            roadmap_suggestion_status=suggestion_status,
+            quiz=quiz, quiz_status="asked" if quiz else None)
         # schedule the background build only for an explicit roadmap request
         if intent == "roadmap_request" and suggestion and background_tasks is not None:
             self._schedule_roadmap_build(background_tasks, ai_row.id, user.id,
@@ -186,6 +323,17 @@ class TutorService:
         scheduled after the ack is fully streamed."""
         s = self._owned_session(user, session_id)
         clean = text.strip()
+        # An open quiz claims the next message BEFORE any classification: the
+        # student is answering, and routing «۲» or «نهاد» through retrieval is
+        # exactly the failure this feature exists to remove.
+        graded = self._grade_pending_quiz(session_id, clean)
+        if graded is not None:
+            user_out, ai_out = graded
+            yield {"event": "status", "phase": "checking"}
+            yield {"event": "token", "delta": ai_out.text}
+            yield {"event": "done", "user": user_out.model_dump(),
+                   "ai": ai_out.model_dump()}
+            return
         history = self._history_for(session_id)
         decision = classify_intent(clean, history=history, subject=s.subject)
         intent = decision["intent"]
@@ -195,7 +343,7 @@ class TutorService:
                 s.subject, decision.get("detected_subject"))
         elif intent == "unrelated":
             yield {"event": "status", "phase": "checking"}
-            meta, deltas = self.rag.unrelated_reply_stream(s.subject)
+            meta, deltas = self.rag.unrelated_reply_stream(s.subject, question=clean)
         elif intent == "followup":
             yield {"event": "status", "phase": "thinking"}
             meta, deltas = self.rag.direct_reply_stream(
@@ -204,19 +352,33 @@ class TutorService:
             yield {"event": "status", "phase": "planning"}
             topic = decision.get("topic") or clean
             meta, deltas = self.rag.roadmap_reply_stream(s.subject, topic)
+        elif intent == "quiz_request":
+            # The question is generated as one JSON object, so there is nothing to
+            # stream token by token — it is emitted as a single delta.
+            yield {"event": "status", "phase": "quizzing"}
+            meta = self.rag.quiz_reply(
+                s.subject, self._latest_evidence(session_id).get("sources") or [],
+                difficulty=decision.get("difficulty") or "medium")
+            deltas = iter([meta["text"]])
         else:
             yield {"event": "status", "phase": "searching"}
             query = decision.get("standalone_query") or clean
             meta, deltas = self.rag.generate_reply_stream(
-                s.subject, query, history=history, plan=decision)
+                s.subject, query, history=history, plan=decision,
+                original_text=clean)
         acc = []
         for d in deltas:                 # may raise RateLimitError / URLError -> route maps
             acc.append(d)
             yield {"event": "token", "delta": d}
         full = "".join(acc)
         if meta.get("grounding_status") == "grounded":
-            full = self.rag.ensure_source_references(
-                full, len(meta.get("evidence", {}).get("sources") or []))
+            n_sources = len(meta.get("evidence", {}).get("sources") or [])
+            full = self.rag.ensure_source_references(full, n_sources)
+            # Same rule as the non-streaming path: an answer that cites nothing is
+            # not grounded, and must not be presented as if it were.
+            if not self.rag.has_source_reference(full, n_sources):
+                meta["grounding_status"] = "unsupported"
+                meta.setdefault("answer_meta", {})["grounding_status"] = "unsupported"
         meta = self._decorate_result(meta, decision)
         if intent == "followup" and not meta.get("evidence", {}).get("sources"):
             meta["evidence"] = self._latest_evidence(session_id)
@@ -229,6 +391,7 @@ class TutorService:
             suggestion_status = "accepted" if intent == "roadmap_request" else "pending"
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
+        quiz = meta.get("quiz")
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=full,
             grounding_status=meta.get("grounding_status"),
@@ -236,7 +399,8 @@ class TutorService:
             evidence=meta.get("evidence"),
             next_actions=meta.get("next_actions"),
             roadmap_suggestion=suggestion,
-            roadmap_suggestion_status=suggestion_status)
+            roadmap_suggestion_status=suggestion_status,
+            quiz=quiz, quiz_status="asked" if quiz else None)
         if intent == "roadmap_request" and suggestion and background_tasks is not None:
             self._schedule_roadmap_build(background_tasks, ai_row.id, user.id,
                                          suggestion["title"], s.subject)
@@ -295,8 +459,15 @@ class TutorService:
             actions.append({"type": action_type, "label": label, "prompt": prompt})
             if len(actions) == 2:
                 break
-        if status in {"off_subject", "unrelated", "roadmap", "insufficient"}:
+        if status in {"off_subject", "unrelated", "roadmap", "insufficient",
+                      "quiz", "quiz_result", "quiz_unavailable"}:
             actions = []
+        # The ask-me chips need textbook sources to build a question from, so they
+        # are only offered on a turn that actually has some. Offering a button the
+        # backend would have to refuse is worse than not offering it.
+        if not (result.get("evidence") or {}).get("sources"):
+            actions = [a for a in actions
+                       if a["type"] not in {"quick_check", "harder_question"}]
         result["next_actions"] = actions
 
         roadmap = decision.get("roadmap") if isinstance(decision.get("roadmap"), dict) else {}

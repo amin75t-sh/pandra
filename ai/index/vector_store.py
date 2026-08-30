@@ -68,6 +68,28 @@ class ChromaStore:
             out.append(payload)
         return out
 
+    def get_embeddings(self, ids: List[str]) -> Dict[str, List[float]]:
+        """Stored vectors for `ids`, keyed by id (missing ids are omitted).
+
+        Used by MMR, which needs doc-to-doc similarity and therefore the vectors
+        themselves. Fetched for the final shortlist only — including embeddings
+        in every query() result would ship ~1024 floats per candidate per query
+        for vectors that are usually never used.
+        """
+        if not ids:
+            return {}
+        out: Dict[str, List[float]] = {}
+        B = 256
+        for i in range(0, len(ids), B):
+            res = self.col.get(ids=ids[i:i + B], include=["embeddings"])
+            embeddings = res.get("embeddings")
+            if embeddings is None:
+                continue
+            for cid, vec in zip(res.get("ids", []), embeddings):
+                if vec is not None and len(vec):
+                    out[cid] = list(vec)
+        return out
+
     def existing_ids(self, ids: List[str]) -> set:
         """Return the subset of `ids` already present in the collection."""
         found = set()

@@ -10,6 +10,7 @@ import { useToast } from '../../shared/components/Toast'
 import { SubjectTabs } from './components/SubjectTabs'
 import { TypingDots } from './components/TypingDots'
 import { RoadmapSuggestionCard } from './components/RoadmapSuggestionCard'
+import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
 import {
   fetchSubjects,
@@ -60,6 +61,11 @@ export function TutorPage() {
   const [selectedSubject, setSelectedSubject] = useState<string | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [messages, setMessages] = useState<UiMsg[]>([])
+  // Only the newest question is answerable: the backend grades the last quiz in
+  // the session and nothing else (TutorService._pending_quiz), so an older card
+  // must render read-only rather than posting an answer nobody will grade.
+  const liveQuizIndex = messages.reduce(
+    (found, m, i) => (m.quiz ? i : found), -1)
   const [draft, setDraft] = useState('')
   const [loadingSession, setLoadingSession] = useState(false)
   const [sending, setSending] = useState(false)
@@ -367,6 +373,32 @@ export function TutorPage() {
                     </Typography>
                   )}
                 </Box>
+                {m.author === 'ai' && m.quiz?.options?.length ? (
+                  <Box sx={{ alignSelf: 'flex-end', maxWidth: '86%', width: '86%', mt: '-4px' }}>
+                    <QuizCard
+                      quiz={m.quiz}
+                      live={i === liveQuizIndex}
+                      disabled={sending || offline}
+                      onAnswer={(option) => void send(option)}
+                    />
+                  </Box>
+                ) : null}
+                {m.author === 'ai'
+                  && m.answer_meta?.grounding_status === 'unsupported' ? (
+                  <Box
+                    sx={{
+                      alignSelf: 'flex-end', maxWidth: '86%', mt: '-4px',
+                      px: '11px', py: '8px',
+                      border: `1px solid ${tokens.warningBorder}`,
+                      borderRadius: '10px',
+                      bgcolor: tokens.warningPale,
+                      color: tokens.warningText,
+                      fontSize: 11.5, lineHeight: 1.8,
+                    }}
+                  >
+                    این پاسخ در متن کتاب‌های درسی پیدا نشد، پس ممکن است دقیق نباشد.
+                  </Box>
+                ) : null}
                 {m.sentAt && (
                   <Typography
                     sx={{
@@ -377,7 +409,8 @@ export function TutorPage() {
                     {timeFa(m.sentAt)}
                   </Typography>
                 )}
-                {m.author === 'ai' && m.evidence?.sources?.length ? (
+                {m.author === 'ai' && m.evidence?.sources?.length
+                  && m.answer_meta?.grounding_status !== 'unsupported' ? (
                   <Box sx={{ alignSelf: 'flex-end', mt: '-6px', maxWidth: '86%' }}>
                     <Box
                       component="button"

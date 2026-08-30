@@ -1,0 +1,246 @@
+INFO:     Started server process [88506]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:53055 - "POST /api/app/tutor/sessions HTTP/1.1" 200 OK
+20:48:48 INFO  [ai.rag.intent_router] START intent_router_llm msg=تشبیه چیه؟ history=8
+20:48:48 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=500 temp=0.0 timeout=120
+20:48:48 INFO  [ai.rag.clients] HTTP req #1 POST http://localhost:20128/v1/chat/completions (29207 bytes)
+20:49:15 INFO  [ai.rag.clients] HTTP req #1 -> 200 (27374 ms, 2370 bytes)
+20:49:15 INFO  [ai.rag.clients] HTTP req #1: SSE body folded into a completion object
+20:49:15 INFO  [ai.rag.clients] chat: done tokens prompt=5080 completion=1037 total=6117 reply_chars=416
+20:49:15 INFO  [ai.rag.intent_router] DONE  intent_router_llm (27376.6 ms)
+20:49:15 INFO  [ai.rag.query_normalizer] START normalize_query question=تشبیه چیست؟
+20:49:15 INFO  [ai.rag.query_normalizer] START normalize.deterministic
+20:49:15 INFO  [ai.rag.query_normalizer] DONE  normalize.deterministic (1.2 ms)
+20:49:15 INFO  [ai.rag.query_normalizer] START normalize.llm
+20:49:15 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=500 temp=0.0 timeout=120
+20:49:15 INFO  [ai.rag.clients] HTTP req #2 POST http://localhost:20128/v1/chat/completions (8853 bytes)
+20:49:17 INFO  [ai.rag.clients] HTTP req #2 -> 200 (1847 ms, 2009 bytes)
+20:49:17 INFO  [ai.rag.clients] HTTP req #2: SSE body folded into a completion object
+20:49:17 INFO  [ai.rag.clients] chat: done tokens prompt=3095 completion=426 total=3521 reply_chars=393
+20:49:17 INFO  [ai.rag.query_normalizer] DONE  normalize.llm (1848.8 ms)
+20:49:17 INFO  [ai.rag.query_normalizer] DONE  normalize_query (1850.3 ms)
+2026-08-30 20:49:18,436 INFO chromadb.telemetry.product.posthog Anonymized telemetry enabled. See                     https://docs.trychroma.com/telemetry for more information.
+20:49:18 INFO  [ai.rag.retrieve] START retrieve queries=5 n_dense=20 k=5
+20:49:18 INFO  [ai.rag.retrieve] START retrieve.embed queries=5
+20:49:18 INFO  [ai.rag.clients] embed: 5 texts in 1 batch(es)
+20:49:18 INFO  [ai.rag.clients] HTTP req #3 POST https://arvancloudai.ir/gateway/models/Bge-m3/7_tfXeQaH284RZ561bmXie9fuceJ6Wr4MSTh8w0YK5uOzMbdr_ktWHlI0Md3NzlwVVNubkh8OT0BqGQ3YuqzJUv7poFg0TCXJjNL_i3_J3w4tMjlHDRaKfsvsr8CsVkrFUoJoCBNZlHwy-08z2cbEXH2DyKc8lRP7XENZdc4BXYIsHDC6vEstpkGCXIqTczojg2EkMk7_41xopa7ogOONUBe-ilsM2X0syKSnBrRmqUPuw/v1/embeddings (324 bytes)
+20:49:19 INFO  [ai.rag.clients] HTTP req #3 -> 200 (786 ms, 109075 bytes)
+20:49:19 INFO  [ai.rag.retrieve] DONE  retrieve.embed (790.7 ms)
+20:49:19 INFO  [ai.rag.retrieve] START retrieve.dense_search n_dense=20
+20:49:20 INFO  [ai.rag.retrieve] DONE  retrieve.dense_search (846.1 ms)
+20:49:20 INFO  [ai.rag.retrieve] START retrieve.bm25 k=50
+20:49:20 INFO  [ai.rag.lexical] START bm25.build collection=farsi_books chunks=1469
+20:49:20 INFO  [ai.rag.lexical] DONE  bm25.build (269.0 ms)
+20:49:20 INFO  [ai.rag.lexical] bm25: indexed 1469 chunks for farsi_books (avgdl=112.7)
+20:49:20 INFO  [ai.rag.retrieve] retrieve: bm25 returned 50 candidate(s)
+20:49:20 INFO  [ai.rag.retrieve] DONE  retrieve.bm25 (271.7 ms)
+20:49:20 INFO  [ai.rag.retrieve] retrieve: fused pool = 97 candidate(s)
+20:49:20 INFO  [ai.rag.retrieve] retrieve: 97 unique candidates after dense union
+20:49:20 INFO  [ai.rag.retrieve] START retrieve.rerank docs=97 k=15
+20:49:20 INFO  [ai.rag.retrieve] START retrieve.llm_rerank docs=97
+20:49:20 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=600 temp=0.0 timeout=120
+20:49:20 INFO  [ai.rag.clients] HTTP req #4 POST http://localhost:20128/v1/chat/completions (50523 bytes)
+20:49:24 INFO  [ai.rag.clients] HTTP req #4 -> 200 (4046 ms, 2098 bytes)
+20:49:24 INFO  [ai.rag.clients] HTTP req #4: SSE body folded into a completion object
+20:49:24 INFO  [ai.rag.clients] chat: done tokens prompt=6741 completion=1896 total=8637 reply_chars=150
+20:49:24 INFO  [ai.rag.retrieve] DONE  retrieve.llm_rerank (4047.1 ms)
+20:49:24 INFO  [ai.rag.retrieve] DONE  retrieve.rerank (4047.2 ms)
+20:49:24 INFO  [ai.rag.retrieve] retrieve: 15 candidate(s) shortlisted after rerank
+20:49:24 INFO  [ai.rag.retrieve] START retrieve.mmr shortlist=15 k=5 vectors=15
+20:49:24 INFO  [ai.rag.retrieve] retrieve: mmr reordered top-5 (lambda=0.70, 10 candidate(s) deferred)
+20:49:24 INFO  [ai.rag.retrieve] DONE  retrieve.mmr (27.2 ms)
+20:49:24 INFO  [ai.rag.retrieve] retrieve: 5 hits after mmr (top-5)
+20:49:24 INFO  [ai.rag.retrieve] DONE  retrieve (5989.1 ms)
+20:49:24 INFO  [ai.rag.retrieve] answer: role=student subject=فارسی grounded on 5 hits history=8
+20:49:24 INFO  [ai.rag.retrieve] START answer.llm role=student hits=5
+20:49:24 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=10 max_tokens=2000 temp=0.2 timeout=120
+20:49:24 INFO  [ai.rag.clients] HTTP req #5 POST http://localhost:20128/v1/chat/completions (35878 bytes)
+20:49:28 INFO  [ai.rag.clients] HTTP req #5 -> 200 (3943 ms, 2840 bytes)
+20:49:28 INFO  [ai.rag.clients] HTTP req #5: SSE body folded into a completion object
+20:49:28 INFO  [ai.rag.clients] chat: done tokens prompt=5451 completion=1315 total=6766 reply_chars=291
+20:49:28 INFO  [ai.rag.retrieve] DONE  answer.llm (3944.3 ms)
+INFO:     127.0.0.1:53056 - "POST /api/app/tutor/sessions/ba371586-5526-4e83-ae21-a98513be4692/messages HTTP/1.1" 200 OK
+20:49:28 INFO  [ai.rag.intent_router] START intent_router_llm msg=همین موضوع را خیلی ساده‌تر و با یک مثال روزمره توضیح بده history=8
+20:49:28 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=500 temp=0.0 timeout=120
+20:49:28 INFO  [ai.rag.clients] HTTP req #6 POST http://localhost:20128/v1/chat/completions (26930 bytes)
+20:49:31 INFO  [ai.rag.clients] HTTP req #6 -> 200 (2817 ms, 3373 bytes)
+20:49:31 INFO  [ai.rag.clients] HTTP req #6: SSE body folded into a completion object
+20:49:31 INFO  [ai.rag.clients] chat: done tokens prompt=4770 completion=1367 total=6137 reply_chars=486
+20:49:31 INFO  [ai.rag.intent_router] DONE  intent_router_llm (2817.9 ms)
+20:49:31 INFO  [ai.rag.retrieve] answer_direct: subject=فارسی history=8
+20:49:31 INFO  [ai.rag.retrieve] START answer_direct.llm subject=فارسی history=8
+20:49:31 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=10 max_tokens=2000 temp=0.2 timeout=120
+20:49:31 INFO  [ai.rag.clients] HTTP req #7 POST http://localhost:20128/v1/chat/completions (12136 bytes)
+20:49:35 INFO  [ai.rag.clients] HTTP req #7 -> 200 (3794 ms, 3616 bytes)
+20:49:35 INFO  [ai.rag.clients] HTTP req #7: SSE body folded into a completion object
+20:49:35 INFO  [ai.rag.clients] chat: done tokens prompt=3376 completion=1596 total=4972 reply_chars=327
+20:49:35 INFO  [ai.rag.retrieve] DONE  answer_direct.llm (3795.2 ms)
+INFO:     127.0.0.1:53103 - "POST /api/app/tutor/sessions/ba371586-5526-4e83-ae21-a98513be4692/messages HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53140 - "POST /api/app/tutor/sessions HTTP/1.1" 200 OK
+20:49:52 INFO  [ai.rag.intent_router] START intent_router_llm msg=نویسنده کتاب گلستان کیست history=8
+20:49:52 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=500 temp=0.0 timeout=120
+20:49:52 INFO  [ai.rag.clients] HTTP req #8 POST http://localhost:20128/v1/chat/completions (25678 bytes)
+20:49:56 INFO  [ai.rag.clients] HTTP req #8 -> 200 (3470 ms, 2991 bytes)
+20:49:56 INFO  [ai.rag.clients] HTTP req #8: SSE body folded into a completion object
+20:49:56 INFO  [ai.rag.clients] chat: done tokens prompt=4603 completion=1245 total=5848 reply_chars=417
+20:49:56 INFO  [ai.rag.intent_router] DONE  intent_router_llm (3471.1 ms)
+20:49:56 INFO  [ai.rag.query_normalizer] START normalize_query question=نویسنده کتاب گلستان کیست؟
+20:49:56 INFO  [ai.rag.query_normalizer] START normalize.deterministic
+20:49:56 INFO  [ai.rag.query_normalizer] DONE  normalize.deterministic (1.3 ms)
+20:49:56 INFO  [ai.rag.query_normalizer] START normalize.llm
+20:49:56 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=500 temp=0.0 timeout=120
+20:49:56 INFO  [ai.rag.clients] HTTP req #9 POST http://localhost:20128/v1/chat/completions (9001 bytes)
+20:49:58 INFO  [ai.rag.clients] HTTP req #9 -> 200 (2206 ms, 2778 bytes)
+20:49:58 INFO  [ai.rag.clients] HTTP req #9: SSE body folded into a completion object
+20:49:58 INFO  [ai.rag.clients] chat: done tokens prompt=3103 completion=778 total=3881 reply_chars=454
+20:49:58 INFO  [ai.rag.query_normalizer] DONE  normalize.llm (2206.5 ms)
+20:49:58 INFO  [ai.rag.query_normalizer] DONE  normalize_query (2208.1 ms)
+20:49:58 INFO  [ai.rag.retrieve] START retrieve queries=5 n_dense=20 k=5
+20:49:58 INFO  [ai.rag.retrieve] START retrieve.embed queries=5
+20:49:58 INFO  [ai.rag.clients] embed: 5 texts in 1 batch(es)
+20:49:58 INFO  [ai.rag.clients] HTTP req #10 POST https://arvancloudai.ir/gateway/models/Bge-m3/7_tfXeQaH284RZ561bmXie9fuceJ6Wr4MSTh8w0YK5uOzMbdr_ktWHlI0Md3NzlwVVNubkh8OT0BqGQ3YuqzJUv7poFg0TCXJjNL_i3_J3w4tMjlHDRaKfsvsr8CsVkrFUoJoCBNZlHwy-08z2cbEXH2DyKc8lRP7XENZdc4BXYIsHDC6vEstpkGCXIqTczojg2EkMk7_41xopa7ogOONUBe-ilsM2X0syKSnBrRmqUPuw/v1/embeddings (545 bytes)
+20:49:58 INFO  [ai.rag.clients] HTTP req #10 -> 200 (529 ms, 108999 bytes)
+20:49:58 INFO  [ai.rag.retrieve] DONE  retrieve.embed (532.4 ms)
+20:49:58 INFO  [ai.rag.retrieve] START retrieve.dense_search n_dense=20
+20:49:59 INFO  [ai.rag.retrieve] DONE  retrieve.dense_search (83.9 ms)
+20:49:59 INFO  [ai.rag.retrieve] START retrieve.bm25 k=50
+20:49:59 INFO  [ai.rag.retrieve] retrieve: bm25 returned 50 candidate(s)
+20:49:59 INFO  [ai.rag.retrieve] DONE  retrieve.bm25 (2.0 ms)
+20:49:59 INFO  [ai.rag.retrieve] retrieve: fused pool = 99 candidate(s)
+20:49:59 INFO  [ai.rag.retrieve] retrieve: 99 unique candidates after dense union
+20:49:59 INFO  [ai.rag.retrieve] START retrieve.rerank docs=99 k=15
+20:49:59 INFO  [ai.rag.retrieve] START retrieve.llm_rerank docs=99
+20:49:59 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=600 temp=0.0 timeout=120
+20:49:59 INFO  [ai.rag.clients] HTTP req #11 POST http://localhost:20128/v1/chat/completions (45880 bytes)
+20:50:04 INFO  [ai.rag.clients] HTTP req #11 -> 200 (5071 ms, 2810 bytes)
+20:50:04 INFO  [ai.rag.clients] HTTP req #11: SSE body folded into a completion object
+20:50:04 INFO  [ai.rag.clients] chat: done tokens prompt=6218 completion=1965 total=8183 reply_chars=150
+20:50:04 INFO  [ai.rag.retrieve] DONE  retrieve.llm_rerank (5072.0 ms)
+20:50:04 INFO  [ai.rag.retrieve] DONE  retrieve.rerank (5072.2 ms)
+20:50:04 INFO  [ai.rag.retrieve] retrieve: 15 candidate(s) shortlisted after rerank
+20:50:04 INFO  [ai.rag.retrieve] START retrieve.mmr shortlist=15 k=5 vectors=15
+20:50:04 INFO  [ai.rag.retrieve] retrieve: mmr reordered top-5 (lambda=0.70, 10 candidate(s) deferred)
+20:50:04 INFO  [ai.rag.retrieve] DONE  retrieve.mmr (35.8 ms)
+20:50:04 INFO  [ai.rag.retrieve] retrieve: 5 hits after mmr (top-5)
+20:50:04 INFO  [ai.rag.retrieve] DONE  retrieve (5731.7 ms)
+20:50:04 INFO  [ai.rag.retrieve] answer: role=student subject=فارسی grounded on 5 hits history=8
+20:50:04 INFO  [ai.rag.retrieve] START answer.llm role=student hits=5
+20:50:04 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=10 max_tokens=2000 temp=0.2 timeout=120
+20:50:04 INFO  [ai.rag.clients] HTTP req #12 POST http://localhost:20128/v1/chat/completions (35848 bytes)
+20:50:07 INFO  [ai.rag.clients] HTTP req #12 -> 200 (3398 ms, 2664 bytes)
+20:50:07 INFO  [ai.rag.clients] HTTP req #12: SSE body folded into a completion object
+20:50:07 INFO  [ai.rag.clients] chat: done tokens prompt=5147 completion=1137 total=6284 reply_chars=183
+20:50:07 INFO  [ai.rag.retrieve] DONE  answer.llm (3398.4 ms)
+INFO:     127.0.0.1:53141 - "POST /api/app/tutor/sessions/ba371586-5526-4e83-ae21-a98513be4692/messages HTTP/1.1" 200 OK
+20:50:07 INFO  [ai.rag.intent_router] START intent_router_llm msg=نویسنده کتاب بینوایان کیست history=8
+20:50:07 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=500 temp=0.0 timeout=120
+20:50:07 INFO  [ai.rag.clients] HTTP req #13 POST http://localhost:20128/v1/chat/completions (25539 bytes)
+20:50:11 INFO  [ai.rag.clients] HTTP req #13 -> 200 (3402 ms, 2400 bytes)
+20:50:11 INFO  [ai.rag.clients] HTTP req #13: SSE body folded into a completion object
+20:50:11 INFO  [ai.rag.clients] chat: done tokens prompt=4590 completion=1319 total=5909 reply_chars=372
+20:50:11 INFO  [ai.rag.intent_router] DONE  intent_router_llm (3404.0 ms)
+20:50:11 INFO  [ai.rag.query_normalizer] START normalize_query question=نویسنده کتاب بینوایان کیست
+20:50:11 INFO  [ai.rag.query_normalizer] START normalize.deterministic
+20:50:11 INFO  [ai.rag.query_normalizer] DONE  normalize.deterministic (0.5 ms)
+20:50:11 INFO  [ai.rag.query_normalizer] START normalize.llm
+20:50:11 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=500 temp=0.0 timeout=120
+20:50:11 INFO  [ai.rag.clients] HTTP req #14 POST http://localhost:20128/v1/chat/completions (9013 bytes)
+20:50:12 INFO  [ai.rag.clients] HTTP req #14 -> 200 (1808 ms, 2043 bytes)
+20:50:12 INFO  [ai.rag.clients] HTTP req #14: SSE body folded into a completion object
+20:50:12 INFO  [ai.rag.clients] chat: done tokens prompt=3105 completion=900 total=4005 reply_chars=433
+20:50:12 INFO  [ai.rag.query_normalizer] DONE  normalize.llm (1809.7 ms)
+20:50:12 INFO  [ai.rag.query_normalizer] DONE  normalize_query (1811.0 ms)
+20:50:12 INFO  [ai.rag.retrieve] START retrieve queries=5 n_dense=20 k=5
+20:50:12 INFO  [ai.rag.retrieve] START retrieve.embed queries=5
+20:50:12 INFO  [ai.rag.clients] embed: 5 texts in 1 batch(es)
+20:50:12 INFO  [ai.rag.clients] HTTP req #15 POST https://arvancloudai.ir/gateway/models/Bge-m3/7_tfXeQaH284RZ561bmXie9fuceJ6Wr4MSTh8w0YK5uOzMbdr_ktWHlI0Md3NzlwVVNubkh8OT0BqGQ3YuqzJUv7poFg0TCXJjNL_i3_J3w4tMjlHDRaKfsvsr8CsVkrFUoJoCBNZlHwy-08z2cbEXH2DyKc8lRP7XENZdc4BXYIsHDC6vEstpkGCXIqTczojg2EkMk7_41xopa7ogOONUBe-ilsM2X0syKSnBrRmqUPuw/v1/embeddings (581 bytes)
+20:50:13 INFO  [ai.rag.clients] HTTP req #15 -> 200 (510 ms, 108974 bytes)
+20:50:13 INFO  [ai.rag.retrieve] DONE  retrieve.embed (513.9 ms)
+20:50:13 INFO  [ai.rag.retrieve] START retrieve.dense_search n_dense=20
+20:50:13 INFO  [ai.rag.retrieve] DONE  retrieve.dense_search (45.3 ms)
+20:50:13 INFO  [ai.rag.retrieve] START retrieve.bm25 k=50
+20:50:13 INFO  [ai.rag.retrieve] retrieve: bm25 returned 50 candidate(s)
+20:50:13 INFO  [ai.rag.retrieve] DONE  retrieve.bm25 (2.3 ms)
+20:50:13 INFO  [ai.rag.retrieve] retrieve: fused pool = 95 candidate(s)
+20:50:13 INFO  [ai.rag.retrieve] retrieve: 95 unique candidates after dense union
+20:50:13 INFO  [ai.rag.retrieve] START retrieve.rerank docs=95 k=15
+20:50:13 INFO  [ai.rag.retrieve] START retrieve.llm_rerank docs=95
+20:50:13 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=600 temp=0.0 timeout=120
+20:50:13 INFO  [ai.rag.clients] HTTP req #16 POST http://localhost:20128/v1/chat/completions (32054 bytes)
+20:50:17 INFO  [ai.rag.clients] HTTP req #16 -> 200 (4287 ms, 1450 bytes)
+20:50:17 INFO  [ai.rag.clients] HTTP req #16: SSE body folded into a completion object
+20:50:17 INFO  [ai.rag.clients] chat: done tokens prompt=5046 completion=2387 total=7433 reply_chars=150
+20:50:17 INFO  [ai.rag.retrieve] DONE  retrieve.llm_rerank (4287.9 ms)
+20:50:17 INFO  [ai.rag.retrieve] DONE  retrieve.rerank (4288.1 ms)
+20:50:17 INFO  [ai.rag.retrieve] retrieve: 15 candidate(s) shortlisted after rerank
+20:50:17 INFO  [ai.rag.retrieve] START retrieve.mmr shortlist=15 k=5 vectors=15
+20:50:17 INFO  [ai.rag.retrieve] retrieve: mmr reordered top-5 (lambda=0.70, 10 candidate(s) deferred)
+20:50:17 INFO  [ai.rag.retrieve] DONE  retrieve.mmr (35.1 ms)
+20:50:17 INFO  [ai.rag.retrieve] retrieve: 5 hits after mmr (top-5)
+20:50:17 INFO  [ai.rag.retrieve] DONE  retrieve (4892.4 ms)
+20:50:17 INFO  [ai.rag.retrieve] answer: role=student subject=فارسی grounded on 5 hits history=8
+20:50:17 INFO  [ai.rag.retrieve] START answer.llm role=student hits=5
+20:50:17 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=10 max_tokens=2000 temp=0.2 timeout=120
+20:50:17 INFO  [ai.rag.clients] HTTP req #17 POST http://localhost:20128/v1/chat/completions (22084 bytes)
+20:50:20 INFO  [ai.rag.clients] HTTP req #17 -> 200 (2485 ms, 1520 bytes)
+20:50:20 INFO  [ai.rag.clients] HTTP req #17: SSE body folded into a completion object
+20:50:20 INFO  [ai.rag.clients] chat: done tokens prompt=4140 completion=762 total=4902 reply_chars=67
+20:50:20 INFO  [ai.rag.retrieve] DONE  answer.llm (2485.9 ms)
+INFO:     127.0.0.1:53156 - "POST /api/app/tutor/sessions/ba371586-5526-4e83-ae21-a98513be4692/messages HTTP/1.1" 200 OK
+20:50:20 INFO  [ai.rag.intent_router] START intent_router_llm msg=گلستان مال امام زمانه history=8
+20:50:20 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=500 temp=0.0 timeout=120
+20:50:20 INFO  [ai.rag.clients] HTTP req #18 POST http://localhost:20128/v1/chat/completions (24520 bytes)
+20:50:22 INFO  [ai.rag.clients] HTTP req #18 -> 200 (2562 ms, 3108 bytes)
+20:50:22 INFO  [ai.rag.clients] HTTP req #18: SSE body folded into a completion object
+20:50:22 INFO  [ai.rag.clients] chat: done tokens prompt=4499 completion=1039 total=5538 reply_chars=534
+20:50:22 INFO  [ai.rag.intent_router] DONE  intent_router_llm (2570.2 ms)
+20:50:22 INFO  [ai.rag.query_normalizer] START normalize_query question=آیا کتاب گلستان اثر امام زمان است؟
+20:50:22 INFO  [ai.rag.query_normalizer] START normalize.deterministic
+20:50:22 INFO  [ai.rag.query_normalizer] DONE  normalize.deterministic (0.6 ms)
+20:50:22 INFO  [ai.rag.query_normalizer] START normalize.llm
+20:50:22 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=500 temp=0.0 timeout=120
+20:50:22 INFO  [ai.rag.clients] HTTP req #19 POST http://localhost:20128/v1/chat/completions (9079 bytes)
+20:50:24 INFO  [ai.rag.clients] HTTP req #19 -> 200 (2129 ms, 3603 bytes)
+20:50:24 INFO  [ai.rag.clients] HTTP req #19: SSE body folded into a completion object
+20:50:24 INFO  [ai.rag.clients] chat: done tokens prompt=3105 completion=856 total=3961 reply_chars=648
+20:50:24 INFO  [ai.rag.query_normalizer] DONE  normalize.llm (2130.2 ms)
+20:50:24 INFO  [ai.rag.query_normalizer] DONE  normalize_query (2131.2 ms)
+20:50:24 INFO  [ai.rag.retrieve] START retrieve queries=5 n_dense=20 k=5
+20:50:24 INFO  [ai.rag.retrieve] START retrieve.embed queries=5
+20:50:24 INFO  [ai.rag.clients] embed: 5 texts in 1 batch(es)
+20:50:24 INFO  [ai.rag.clients] HTTP req #20 POST https://arvancloudai.ir/gateway/models/Bge-m3/7_tfXeQaH284RZ561bmXie9fuceJ6Wr4MSTh8w0YK5uOzMbdr_ktWHlI0Md3NzlwVVNubkh8OT0BqGQ3YuqzJUv7poFg0TCXJjNL_i3_J3w4tMjlHDRaKfsvsr8CsVkrFUoJoCBNZlHwy-08z2cbEXH2DyKc8lRP7XENZdc4BXYIsHDC6vEstpkGCXIqTczojg2EkMk7_41xopa7ogOONUBe-ilsM2X0syKSnBrRmqUPuw/v1/embeddings (697 bytes)
+20:50:25 INFO  [ai.rag.clients] HTTP req #20 -> 200 (851 ms, 109033 bytes)
+20:50:25 INFO  [ai.rag.retrieve] DONE  retrieve.embed (852.7 ms)
+20:50:25 INFO  [ai.rag.retrieve] START retrieve.dense_search n_dense=20
+20:50:25 INFO  [ai.rag.retrieve] DONE  retrieve.dense_search (32.4 ms)
+20:50:25 INFO  [ai.rag.retrieve] START retrieve.bm25 k=50
+20:50:25 INFO  [ai.rag.retrieve] retrieve: bm25 returned 50 candidate(s)
+20:50:25 INFO  [ai.rag.retrieve] DONE  retrieve.bm25 (2.2 ms)
+20:50:25 INFO  [ai.rag.retrieve] retrieve: fused pool = 88 candidate(s)
+20:50:25 INFO  [ai.rag.retrieve] retrieve: 88 unique candidates after dense union
+20:50:25 INFO  [ai.rag.retrieve] START retrieve.rerank docs=88 k=15
+20:50:25 INFO  [ai.rag.retrieve] START retrieve.llm_rerank docs=88
+20:50:25 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=2 max_tokens=600 temp=0.0 timeout=120
+20:50:25 INFO  [ai.rag.clients] HTTP req #21 POST http://localhost:20128/v1/chat/completions (55645 bytes)
+20:50:31 INFO  [ai.rag.clients] HTTP req #21 -> 200 (5396 ms, 3759 bytes)
+20:50:31 INFO  [ai.rag.clients] HTTP req #21: SSE body folded into a completion object
+20:50:31 INFO  [ai.rag.clients] chat: done tokens prompt=6938 completion=2853 total=9791 reply_chars=150
+20:50:31 INFO  [ai.rag.retrieve] DONE  retrieve.llm_rerank (5398.5 ms)
+20:50:31 INFO  [ai.rag.retrieve] DONE  retrieve.rerank (5398.6 ms)
+20:50:31 INFO  [ai.rag.retrieve] retrieve: 15 candidate(s) shortlisted after rerank
+20:50:31 INFO  [ai.rag.retrieve] START retrieve.mmr shortlist=15 k=5 vectors=15
+20:50:31 INFO  [ai.rag.retrieve] retrieve: mmr reordered top-5 (lambda=0.70, 10 candidate(s) deferred)
+20:50:31 INFO  [ai.rag.retrieve] DONE  retrieve.mmr (31.6 ms)
+20:50:31 INFO  [ai.rag.retrieve] retrieve: 5 hits after mmr (top-5)
+20:50:31 INFO  [ai.rag.retrieve] DONE  retrieve (6325.2 ms)
+20:50:31 INFO  [ai.rag.retrieve] answer: role=student subject=فارسی grounded on 5 hits history=8
+20:50:31 INFO  [ai.rag.retrieve] START answer.llm role=student hits=5
+20:50:31 INFO  [ai.rag.clients] chat: model=ag/gemini-3.6-flash-high msgs=10 max_tokens=2000 temp=0.2 timeout=120
+20:50:31 INFO  [ai.rag.clients] HTTP req #22 POST http://localhost:20128/v1/chat/completions (29304 bytes)
+20:50:33 INFO  [ai.rag.clients] HTTP req #22 -> 200 (2477 ms, 2609 bytes)
+20:50:33 INFO  [ai.rag.clients] HTTP req #22: SSE body folded into a completion object
+20:50:33 INFO  [ai.rag.clients] chat: done tokens prompt=4641 completion=996 total=5637 reply_chars=202
+20:50:33 INFO  [ai.rag.retrieve] DONE  answer.llm (2477.4 ms)
+INFO:     127.0.0.1:53176 - "POST /api/app/tutor/sessions/ba371586-5526-4e83-ae21-a98513be4692/messages HTTP/1.1" 200 OK

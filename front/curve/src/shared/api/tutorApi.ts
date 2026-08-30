@@ -61,6 +61,23 @@ export interface NextAction {
   prompt: string
 }
 
+/** A multiple-choice question the tutor asked the student.
+ *
+ * `correct_index` and `explanation` arrive with the question so the answer can be
+ * shown instantly once the backend grades it — grading is an integer comparison,
+ * not a generation, which is why the quick-check loop costs no model call. */
+export interface QuizQuestion {
+  question: string
+  options: string[]
+  correct_index: number
+  explanation?: string
+  difficulty?: string
+  source_chunk_ids?: string[]
+  /** asked → the options are live; answered → the result is shown. */
+  status: 'asked' | 'answered' | 'skipped'
+  selected_index?: number | null
+}
+
 export interface ChatMessage {
   author: 'ai' | 'user'
   text: string
@@ -70,6 +87,7 @@ export interface ChatMessage {
   evidence?: Evidence
   next_actions?: NextAction[]
   suggested_roadmap?: RoadmapSuggestion | null
+  quiz?: QuizQuestion | null
 }
 
 /** Subjects the selector renders. */

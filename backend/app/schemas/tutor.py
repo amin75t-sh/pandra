@@ -79,6 +79,25 @@ class NextAction(BaseModel):
     prompt: str
 
 
+class QuizQuestion(BaseModel):
+    """One multiple-choice question asked of the student.
+
+    `correct_index` and `explanation` are sent to the client so the answer can be
+    graded and explained without a second round-trip — the question is already
+    answered by the time the student sees it, and the whole point of the MCQ form
+    is that grading costs nothing.
+    """
+    question: str
+    options: List[str] = Field(default_factory=list)
+    correct_index: int = 0
+    explanation: str = ""
+    difficulty: str = "medium"
+    source_chunk_ids: List[str] = Field(default_factory=list)
+    # asked -> answered. `selected_index` is filled in once the student replies.
+    status: str = "asked"
+    selected_index: Optional[int] = None
+
+
 class ChatMessage(BaseModel):
     author: Literal["ai", "user"]
     text: str
@@ -88,6 +107,7 @@ class ChatMessage(BaseModel):
     evidence: Evidence = Field(default_factory=Evidence)
     next_actions: List[NextAction] = Field(default_factory=list)
     suggested_roadmap: Optional[RoadmapSuggestion] = None
+    quiz: Optional[QuizQuestion] = None
 
 
 class MessagesResponse(BaseModel):

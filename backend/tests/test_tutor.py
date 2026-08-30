@@ -334,3 +334,40 @@ def test_message_stream_provider_error_persists_nothing(monkeypatch):
     assert "event: error" in body
     msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
     assert all(m["author"] == "ai" for m in msgs)  # only ephemeral opener; nothing persisted
+
+
+# ---- quick_check answer handling --------------------------------------------
+def test_option_text_beats_ordinal_parsing():
+    """«دو اسبه آمدن» is an OPTION that begins with «دو» ("two"). Parsing the
+    ordinal first would mark a student who typed the right answer as wrong."""
+    from backend.app.services.tutor_service import TutorService
+    svc = TutorService.__new__(TutorService)
+
+    class Msg:
+        quiz = {"options": ["دو اسبه آمدن", "شتابان رفتن", "سوارکاری", "خستگی"]}
+
+    assert svc._resolve_quiz_answer(Msg(), "دو اسبه آمدن") == 0
+    assert svc._resolve_quiz_answer(Msg(), "۲") == 1
+    assert svc._resolve_quiz_answer(Msg(), "دوم") == 1
+    assert svc._resolve_quiz_answer(Msg(), "خستگی") == 3
+
+
+def test_option_letter_is_matched_as_a_whole_token():
+    """«نهاد» contains «د», which is also the letter for option 4. Substring
+    matching would grade a correct answer as the wrong option."""
+    from backend.app.services.tutor_service import TutorService
+    assert TutorService._parse_option("نهاد", 4) is None
+    assert TutorService._parse_option("د", 4) == 3
+
+
+def test_a_real_question_is_not_treated_as_an_answer():
+    """A student may ask something else instead of answering; that message must
+    reach the normal pipeline rather than being scored."""
+    from backend.app.services.tutor_service import TutorService
+    svc = TutorService.__new__(TutorService)
+
+    class Msg:
+        quiz = {"options": ["مفعول", "نهاد", "متمم", "مضاف‌الیه"]}
+
+    assert svc._resolve_quiz_answer(Msg(), "تشبیه با استعاره چه فرقی دارد؟") is None
+    assert svc._resolve_quiz_answer(Msg(), "نمیدونم") is None

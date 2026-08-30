@@ -20,14 +20,25 @@ import re
 from typing import Dict, Any, List, Optional
 
 from ai.rag.query_normalizer import normalize_query
+from ai.rag.quiz_generator import generate_quiz
 from ai.rag.retrieve import (retrieve_multi, retrieve_topic, answer, answer_stream,
-                             answer_direct, answer_direct_stream)
+                             answer_direct, answer_direct_stream,
+                             answer_guard, answer_guard_stream)
+from ai.rag.clients import RERANK_DISABLED
 from ai.index.vector_store import get_store, COLLECTION
 from ai.config import get_collection_for_subject
 from backend.app.config import settings
+from ai.common.logging import get_logger
+
+log = get_logger("backend.tutor_rag")
 
 
-_SOURCE_REF_RE = re.compile(r"\[منبع\s*([0-9۰-۹]+)\]")
+# The model writes BOTH «[منبع ۳]» and, when it means several at once,
+# «[منبع ۱، ۲، ۳]». Matching only the single-number form made the guard below
+# believe a fully-cited answer had no citations at all, which is how the
+# fabricated «این پاسخ بر اساس …» footer used to appear.
+_SOURCE_REF_RE = re.compile(r"\[منبع\s*([0-9۰-۹]+(?:\s*[،,]\s*[0-9۰-۹]+)*)\]")
+_REF_SPLIT_RE = re.compile(r"[،,]")
 _PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
 
 
@@ -53,6 +64,19 @@ def _unrelated_message(subject: str) -> str:
     (code requests, chit-chat, personal asks). Keeps the chat on task."""
     return (f"این گفتگو فقط برای پرسش‌های درسیِ «{subject}» است و این پیام به محتوای درسی مربوط نیست. "
             f"لطفاً سؤالی از درس «{subject}» بپرس.")
+
+
+_QUIZ_REQUEST_HINT = {
+    "medium": "یک سؤال کوتاه در حد فهم مطلب از همین منابع بپرس.",
+    "hard": "یک سؤال کمی سخت‌تر که نیاز به تحلیل دارد از همین منابع بپرس.",
+}
+
+
+def _no_quiz_context_message(subject: str) -> str:
+    """Shown when there is nothing to build a question from — normally because the
+    previous turn had no textbook sources (a follow-up or a guard reply)."""
+    return ("برای این‌که ازت سؤال بپرسم اول باید یک مطلب از کتاب با هم مرور کنیم. "
+            f"یک پرسش از درس «{subject}» بپرس، بعد ازت سؤال می‌پرسم.")
 
 
 def _roadmap_ack_message(topic: str) -> str:
@@ -118,7 +142,15 @@ class TutorRagService:
                                   where=where, question_type=question_type)
         return retrieve_multi(queries, store, rerank_query=rerank_q,
                               n_dense=self.n_dense, k=self.top_k, where=where,
-                              question_type=question_type)
+                              question_type=question_type,
+                              collection=self._collection_for(subject))
+
+    @staticmethod
+    def _collection_for(subject: Optional[str]) -> str:
+        """The collection name BM25 indexes under. Kept separate from
+        `_store_for` because an injected test store has no collection of its
+        own, and the lexical index is cached by name."""
+        return get_collection_for_subject(subject) or COLLECTION
 
     def _store_for(self, subject: Optional[str]):
         """Resolve the vector store for a subject's collection. Each subject
@@ -131,7 +163,8 @@ class TutorRagService:
 
     def generate_reply(self, subject: str, text: str, role: str = "student",
                        history: Optional[List[Dict]] = None,
-                       plan: Optional[Dict] = None) -> Dict[str, Any]:
+                       plan: Optional[Dict] = None,
+                       original_text: Optional[str] = None) -> Dict[str, Any]:
         """Return {text, grounding_status, sources}. Grounded in `subject`'s
         corpus only. `history` (prior turns as OpenAI-shaped dicts) is threaded
         into the final answer so the model can resolve follow-ups. Raises
@@ -144,29 +177,35 @@ class TutorRagService:
         # 2) retrieve within THIS subject's collection (never cross-subject)
         hits = self._retrieve(subject, queries, rerank_q, plan, text)
 
-        # 3) no usable context -> honest Persian fallback, never fabricate
+        # 3) no usable context -> say so in the model's own words, never fabricate
         if not hits:
-            return {"text": _insufficient_message(subject),
+            return {"text": self._guard_text("insufficient", subject,
+                                             question=original_text or text),
                     "grounding_status": "insufficient", "sources": [],
                     "evidence": {"sources": []},
                     "answer_meta": self._answer_meta(plan, "insufficient")}
 
         # 4) grounded answer (chat model, restricted to the retrieved chunks)
         reply = answer(rerank_q, hits, role=role, subject=subject,
-                       history=history, plan=plan)
+                       history=history, plan=plan, original_query=original_text)
         prefix = nq.get("answer_prefix") or ""
         if prefix:
             reply = f"{prefix}\n\n{reply}"
 
         sources = self._sources(hits)
         reply = self.ensure_source_references(reply, len(sources))
-        return {"text": reply, "grounding_status": "grounded", "sources": sources,
+        # An answer that cites nothing is an answer the books did not support.
+        # Say that in the status instead of stapling a fake attribution to it.
+        status = ("grounded" if self.has_source_reference(reply, len(sources))
+                  else "unsupported")
+        return {"text": reply, "grounding_status": status, "sources": sources,
                 "evidence": {"sources": sources},
-                "answer_meta": self._answer_meta(plan, "grounded")}
+                "answer_meta": self._answer_meta(plan, status)}
 
     def generate_reply_stream(self, subject: str, text: str, role: str = "student",
                               history: Optional[List[Dict]] = None,
-                              plan: Optional[Dict] = None):
+                              plan: Optional[Dict] = None,
+                              original_text: Optional[str] = None):
         """Return (meta, deltas). `meta` is known after normalize+retrieve;
         `deltas` is a generator of answer text chunks. `history` is threaded
         into the streamed answer. Raises RateLimitError / URLError from the
@@ -179,7 +218,8 @@ class TutorRagService:
             meta = {"grounding_status": "insufficient", "sources": [],
                     "evidence": {"sources": []},
                     "answer_meta": self._answer_meta(plan, "insufficient")}
-            return meta, iter([_insufficient_message(subject)])
+            return meta, self._guard_stream("insufficient", subject,
+                                            question=original_text or text)
         sources = self._sources(hits)
         meta = {"grounding_status": "grounded", "sources": sources,
                 "evidence": {"sources": sources},
@@ -190,7 +230,8 @@ class TutorRagService:
             if prefix:
                 yield prefix + "\n\n"
             yield from answer_stream(rerank_q, hits, role=role, subject=subject,
-                                     history=history, plan=plan)
+                                     history=history, plan=plan,
+                                     original_query=original_text)
 
         return meta, _gen()
 
@@ -221,12 +262,59 @@ class TutorRagService:
 
         return meta, _gen()
 
+    # ---- guard replies: the model writes them, fixed strings are the fallback --
+    _GUARD_FALLBACK = {
+        "insufficient": _insufficient_message,
+        "unrelated": _unrelated_message,
+    }
+
+    def _guard_text(self, kind: str, subject: str,
+                    detected_subject: Optional[str] = None,
+                    question: Optional[str] = None) -> str:
+        """A short, human «I can't answer this from the books» reply, written by
+        the model. Falls back to the fixed Persian string if the provider fails —
+        a refusal must never turn into a 500."""
+        try:
+            text = (answer_guard(kind, subject, detected_subject, question) or "").strip()
+            if text:
+                return text
+        except Exception as e:  # noqa: BLE001 -- a refusal must always be deliverable
+            log.warning("answer_guard(%s) failed, using fixed text: %s: %s",
+                        kind, type(e).__name__, e)
+        return self._guard_fallback_text(kind, subject, detected_subject)
+
+    def _guard_stream(self, kind: str, subject: str,
+                      detected_subject: Optional[str] = None,
+                      question: Optional[str] = None):
+        """Streamed guard reply. Falls back to yielding the fixed string whole if
+        the provider fails before the first delta."""
+        def _gen():
+            try:
+                first = True
+                for delta in answer_guard_stream(kind, subject, detected_subject, question):
+                    first = False
+                    yield delta
+                if not first:
+                    return
+            except Exception as e:  # noqa: BLE001
+                log.warning("answer_guard_stream(%s) failed, using fixed text: %s: %s",
+                            kind, type(e).__name__, e)
+            yield self._guard_fallback_text(kind, subject, detected_subject)
+        return _gen()
+
+    @staticmethod
+    def _guard_fallback_text(kind: str, subject: str,
+                             detected_subject: Optional[str] = None) -> str:
+        if kind == "off_subject":
+            return _off_subject_message(subject, detected_subject)
+        return TutorRagService._GUARD_FALLBACK[kind](subject)
+
     # ---- topic guard: off-subject / unrelated (pure compute, no LLM) ----------
     def off_subject_reply(self, subject: str,
                           detected_subject: Optional[str] = None) -> Dict[str, Any]:
         """Reply for a question that belongs to another subject. No retrieval,
         no LLM — a fixed, honest redirect. Same shape as generate_reply."""
-        return {"text": _off_subject_message(subject, detected_subject),
+        return {"text": self._guard_text("off_subject", subject, detected_subject),
                 "grounding_status": "off_subject", "sources": [],
                 "evidence": {"sources": []},
                 "answer_meta": self._answer_meta(None, "off_subject")}
@@ -237,21 +325,121 @@ class TutorRagService:
         meta = {"grounding_status": "off_subject", "sources": [],
                 "evidence": {"sources": []},
                 "answer_meta": self._answer_meta(None, "off_subject")}
-        return meta, iter([_off_subject_message(subject, detected_subject)])
+        return meta, self._guard_stream("off_subject", subject, detected_subject)
 
-    def unrelated_reply(self, subject: str) -> Dict[str, Any]:
+    def unrelated_reply(self, subject: str,
+                        question: Optional[str] = None) -> Dict[str, Any]:
         """Reply for a message that isn't a textbook question at all."""
-        return {"text": _unrelated_message(subject),
+        return {"text": self._guard_text("unrelated", subject, question=question),
                 "grounding_status": "unrelated", "sources": [],
                 "evidence": {"sources": []},
                 "answer_meta": self._answer_meta(None, "unrelated")}
 
-    def unrelated_reply_stream(self, subject: str):
+    def unrelated_reply_stream(self, subject: str,
+                               question: Optional[str] = None):
         """Stream variant of unrelated_reply. Returns (meta, deltas)."""
         meta = {"grounding_status": "unrelated", "sources": [],
                 "evidence": {"sources": []},
                 "answer_meta": self._answer_meta(None, "unrelated")}
-        return meta, iter([_unrelated_message(subject)])
+        return meta, self._guard_stream("unrelated", subject, question=question)
+
+    # ---- quick_check: ask the student a question ------------------------------
+    def quiz_reply(self, subject: str, sources: List[Dict],
+                   difficulty: str = "medium") -> Dict[str, Any]:
+        """Build ONE multiple-choice question from the sources the previous answer
+        was grounded in.
+
+        No retrieval: the student said «from this topic», so the topic is exactly
+        what was just taught. Reusing that evidence skips a search round-trip and
+        guarantees the question is about material the student has actually read.
+
+        Returns the standard reply dict plus a `quiz` payload. Raises nothing —
+        an unusable generation degrades to a plain message, because a broken quiz
+        must not break the chat.
+        """
+        chunks = [{"chunk_id": s.get("chunk_id"), "text": s.get("content") or "",
+                   "book": s.get("book"), "grade": s.get("grade"),
+                   "chapter": s.get("chapter"), "page_start": s.get("page_start")}
+                  for s in (sources or []) if (s.get("content") or "").strip()]
+        if not chunks:
+            return {"text": _no_quiz_context_message(subject),
+                    "grounding_status": "quiz_unavailable", "sources": [],
+                    "evidence": {"sources": []}, "quiz": None,
+                    "answer_meta": self._answer_meta(
+                        {"question_type": "quick_check", "answer_depth": "brief"},
+                        "quiz_unavailable")}
+        try:
+            quiz = generate_quiz({
+                "num_questions": 1,
+                "role": "student",
+                "user_request": _QUIZ_REQUEST_HINT[difficulty],
+                "roadmap_item": {"title": subject, "difficulty": difficulty},
+                "rag_context": {"chunks": chunks},
+            })
+            question = self._first_valid_question(quiz, chunks, difficulty)
+        except Exception as e:  # noqa: BLE001 -- a failed quiz is not a failed chat
+            log.warning("quiz generation failed: %s: %s", type(e).__name__, e)
+            question = None
+        if question is None:
+            return {"text": _no_quiz_context_message(subject),
+                    "grounding_status": "quiz_unavailable", "sources": sources,
+                    "evidence": {"sources": sources}, "quiz": None,
+                    "answer_meta": self._answer_meta(
+                        {"question_type": "quick_check", "answer_depth": "brief"},
+                        "quiz_unavailable")}
+        return {"text": question["question"], "grounding_status": "quiz",
+                "sources": sources, "evidence": {"sources": sources},
+                "quiz": question,
+                "answer_meta": self._answer_meta(
+                    {"question_type": "quick_check", "answer_depth": "brief"},
+                    "quiz")}
+
+    @staticmethod
+    def _first_valid_question(quiz: Dict, chunks: List[Dict],
+                              difficulty: str) -> Optional[Dict]:
+        """The first question that is actually answerable, or None.
+
+        A malformed generation (three options, an out-of-range answer index) would
+        render an unanswerable question, so it is rejected here rather than shown.
+        """
+        for raw in (quiz or {}).get("questions") or []:
+            options = [str(o).strip() for o in (raw.get("options") or []) if str(o).strip()]
+            try:
+                correct = int(raw.get("correct_index"))
+            except (TypeError, ValueError):
+                continue
+            text = str(raw.get("question") or "").strip()
+            if not text or len(options) != 4 or not 0 <= correct < len(options):
+                continue
+            valid_ids = {c["chunk_id"] for c in chunks}
+            return {
+                "question": text, "options": options, "correct_index": correct,
+                "explanation": str(raw.get("explanation") or "").strip(),
+                "difficulty": str(raw.get("difficulty") or difficulty),
+                # keep only ids the generator was actually given, mirroring the
+                # grounding guard the roadmap quiz path already applies
+                "source_chunk_ids": [i for i in (raw.get("source_chunk_ids") or [])
+                                     if i in valid_ids],
+                "status": "asked", "selected_index": None,
+            }
+        return None
+
+    @staticmethod
+    def grade_quiz(quiz: Dict, selected_index: int) -> str:
+        """The reply shown once the student answers. Pure compute — no LLM.
+
+        This is the reason the question is multiple-choice: grading is an integer
+        comparison, so the student's answer can never be mistaken for a new
+        textbook question and routed back into retrieval.
+        """
+        options = quiz.get("options") or []
+        correct = int(quiz.get("correct_index", 0))
+        explanation = (quiz.get("explanation") or "").strip()
+        right = selected_index == correct
+        head = "درست است 🌿" if right else "درست نبود."
+        if not right and 0 <= correct < len(options):
+            head += f" پاسخ درست: «{options[correct]}»"
+        return f"{head}\n\n{explanation}" if explanation else head
 
     # ---- roadmap request: acknowledge, the build runs in the background -------
     def roadmap_reply(self, subject: str, topic: str) -> Dict[str, Any]:
@@ -299,39 +487,67 @@ class TutorRagService:
                 "page_start": p.get("page_start"),
                 "page_end": p.get("page_end"),
                 "content": p.get("normalized_text") or "",
-                "relevance_score": h.get("rerank_score"),
+                # None (not a number) when the reranker is off: the passthrough
+                # emits synthetic 1.0/0.999999 scores that mean nothing, and the
+                # frontend must not present those as a relevance measure.
+                "relevance_score": (h.get("rerank_score")
+                                    if not RERANK_DISABLED else None),
             })
         return out
 
     @staticmethod
     def ensure_source_references(text: str, source_count: int) -> str:
-        """Drop impossible reference ids and add a valid fallback when absent.
+        """Drop reference ids the API never returned. Keeps valid ones untouched.
 
         The answer prompt normally emits inline citations. This deterministic
         guard prevents a malformed model response from pointing at a source the
         API did not return. In streaming, TutorService applies it once more to
         the accumulated final text before persistence/the `done` event.
+
+        It deliberately does NOT add a citation when the model emitted none: an
+        answer with no citation is an answer the books did not support, and
+        stapling «این پاسخ بر اساس [منبع ۱]…» underneath it asserts a provenance
+        that does not exist. `has_source_reference` reports that case instead, so
+        the caller can mark the turn `unsupported`.
         """
         if not text or source_count < 1:
             return text
-        valid_seen = False
 
         def replace(match):
-            nonlocal valid_seen
-            try:
-                index = int(match.group(1).translate(_PERSIAN_DIGITS))
-            except ValueError:
+            kept = []
+            for part in _REF_SPLIT_RE.split(match.group(1)):
+                part = part.strip()
+                if not part:
+                    continue
+                try:
+                    index = int(part.translate(_PERSIAN_DIGITS))
+                except ValueError:
+                    continue
+                if 1 <= index <= source_count and index not in kept:
+                    kept.append(index)
+            if not kept:
                 return ""
-            if 1 <= index <= source_count:
-                valid_seen = True
-                return f"[منبع {index}]"
-            return ""
+            return f"[منبع {'، '.join(str(i) for i in kept)}]"
 
-        cleaned = _SOURCE_REF_RE.sub(replace, text)
-        if valid_seen:
-            return cleaned
-        refs = "، ".join(f"[منبع {i}]" for i in range(1, source_count + 1))
-        return f"{cleaned.rstrip()}\n\n> این پاسخ بر اساس {refs} تهیه شده است."
+        return _SOURCE_REF_RE.sub(replace, text)
+
+    @staticmethod
+    def has_source_reference(text: str, source_count: int) -> bool:
+        """Whether `text` cites at least one source the API actually returned."""
+        if not text or source_count < 1:
+            return False
+        for match in _SOURCE_REF_RE.finditer(text):
+            for part in _REF_SPLIT_RE.split(match.group(1)):
+                part = part.strip()
+                if not part:
+                    continue
+                try:
+                    index = int(part.translate(_PERSIAN_DIGITS))
+                except ValueError:
+                    continue
+                if 1 <= index <= source_count:
+                    return True
+        return False
 
     @staticmethod
     def _answer_meta(plan: Optional[Dict], grounding_status: str) -> Dict[str, Any]:

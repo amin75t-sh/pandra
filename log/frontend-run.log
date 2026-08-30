@@ -1,0 +1,79 @@
+Port 5173 is in use, trying another one...
+
+  VITE v8.1.3  ready in 309 ms
+
+  ➜  Local:   http://127.0.0.1:5174/
+8:10:15 PM [vite] (client) hmr update /src/pages/Tutor/components/QuizCard.tsx
+8:10:41 PM [vite] (client) hmr update /src/pages/Tutor/TutorPage.tsx
+8:10:42 PM [vite] (client) [console.error] Error handled by React Router default ErrorBoundary: ReferenceError: liveQuizIndex is not defined
+    at http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:426:21
+    at TutorPage (http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:428:8)
+    at Object.react_stack_bottom_frame (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:12866:12)
+    at renderWithHooks (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:4213:19)
+    at updateFunctionComponent (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:5569:16)
+    at beginWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:6140:20)
+    at runWithFiberInDEV (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:851:66)
+    at performUnitOfWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8429:92)
+    at workLoopSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8325:37)
+    at renderRootSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8309:6)
+8:10:42 PM [vite] (client) [console.error] Error handled by React Router default ErrorBoundary: ReferenceError: liveQuizIndex is not defined
+    at http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:426:21
+    at TutorPage (http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:428:8)
+    at Object.react_stack_bottom_frame (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:12866:12)
+    at renderWithHooks (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:4213:19)
+    at updateFunctionComponent (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:5569:16)
+    at beginWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:6140:20)
+    at runWithFiberInDEV (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:851:66)
+    at performUnitOfWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8429:92)
+    at workLoopSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8325:37)
+    at renderRootSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8309:6)
+8:10:42 PM [vite] (client) [console.error] Error handled by React Router default ErrorBoundary: ReferenceError: liveQuizIndex is not defined
+    at http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:426:21
+    at TutorPage (http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:428:8)
+    at Object.react_stack_bottom_frame (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:12866:12)
+    at renderWithHooks (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:4213:19)
+    at updateFunctionComponent (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:5569:16)
+    at beginWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:6140:20)
+    at runWithFiberInDEV (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:851:66)
+    at performUnitOfWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8429:92)
+    at workLoopSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8325:37)
+    at renderRootSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8309:6)
+8:10:42 PM [vite] (client) [console.error] Error handled by React Router default ErrorBoundary: ReferenceError: liveQuizIndex is not defined
+    at http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:426:21
+    at TutorPage (http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:428:8)
+    at Object.react_stack_bottom_frame (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:12866:12)
+    at renderWithHooks (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:4213:19)
+    at updateFunctionComponent (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:5569:16)
+    at beginWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:6140:20)
+    at runWithFiberInDEV (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:851:66)
+    at performUnitOfWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8429:92)
+    at workLoopSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8325:37)
+    at renderRootSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8309:6)
+8:10:42 PM [vite] (client) [console.error] ReferenceError: liveQuizIndex is not defined
+    at http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:426:21
+    at TutorPage (http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:428:8)
+    at Object.react_stack_bottom_frame (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:12866:12)
+    at renderWithHooks (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:4213:19)
+    at updateFunctionComponent (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:5569:16)
+    at beginWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:6140:20)
+    at runWithFiberInDEV (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:851:66)
+    at performUnitOfWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8429:92)
+    at workLoopSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8325:37)
+    at renderRootSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8309:6)
+
+The above error occurred in the <TutorPage> component.
+
+React will try to recreate this component tree from scratch using the error boundary you provided, RenderErrorBoundary.
+
+8:10:42 PM [vite] (client) [console.error] React Router caught the following error during render ReferenceError: liveQuizIndex is not defined
+    at http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:426:21
+    at TutorPage (http://127.0.0.1:5174/src/pages/Tutor/TutorPage.tsx?t=1788108041784:428:8)
+    at Object.react_stack_bottom_frame (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:12866:12)
+    at renderWithHooks (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:4213:19)
+    at updateFunctionComponent (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:5569:16)
+    at beginWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:6140:20)
+    at runWithFiberInDEV (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:851:66)
+    at performUnitOfWork (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8429:92)
+    at workLoopSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8325:37)
+    at renderRootSync (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom_client.js?v=71df327f:8309:6)
+8:11:07 PM [vite] (client) hmr update /src/pages/Tutor/TutorPage.tsx
