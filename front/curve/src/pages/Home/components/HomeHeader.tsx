@@ -1,6 +1,7 @@
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens, iconSize } from '../../../theme/tokens'
+import { APP_INLINE_GUTTER } from '../../../theme/layout'
 import { AppIcon } from '../../../shared/icons/AppIcon'
 import pandaAvatar from '../../../assets/mascot/panda-avatar.webp'
 import pandaCoin from '../../../assets/panda-coin.png'
@@ -22,12 +23,12 @@ export function HomeHeader() {
         alignItems: 'center',
         gap: '4px',
         height: 48,
-        mx: '-16px',
+        mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
         mt: '-20px',
         borderEndStartRadius: `${tokens.radiusXs}px`,
         borderEndEndRadius: `${tokens.radiusXs}px`,
         backgroundColor: tokens.primary2,
-        px: '16px',
+        px: APP_INLINE_GUTTER,
         mb: '12px',
       }}
     >

@@ -49,6 +49,11 @@ class RoadmapNode(Base):
     node_key: Mapped[str] = mapped_column(String(120))
     order: Mapped[int] = mapped_column(Integer)
     header: Mapped[str] = mapped_column(Text)
+    # Freeform, LLM-authored short title for UI display — decoupled from
+    # `header`, which stays strictly grounded (word-overlap validated against
+    # canonical_topic) so evidence checking never fights readability. Empty on
+    # nodes created before this field existed; the API falls back to `header`.
+    display_title: Mapped[str] = mapped_column(Text, default="")
     description: Mapped[str] = mapped_column(Text, default="")
     learning_goal: Mapped[str] = mapped_column(Text, default="")
     prerequisites: Mapped[list] = mapped_column(JSON, default=list)

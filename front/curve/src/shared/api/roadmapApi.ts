@@ -55,6 +55,10 @@ export interface RoadmapNode {
   node_key: string
   order: number
   header: string
+  /** Freeform LLM-authored short title for UI display; empty on nodes created
+   * before this field existed. Prefer this over `header` when rendering —
+   * `header` stays grounding-validated (and can read stiffly) for internal use. */
+  display_title?: string
   description: string
   learning_goal: string
   prerequisites: string[]
@@ -94,6 +98,7 @@ export interface RoadmapStructureNode {
   node_key: string
   order: number
   header: string
+  display_title?: string
   estimated_difficulty: 'easy' | 'medium' | 'hard'
   filters: RagFilters
   detail_status: string

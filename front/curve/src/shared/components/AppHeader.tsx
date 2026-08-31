@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
+import { APP_INLINE_GUTTER } from '../../theme/layout'
 import type { IconName } from '../icons/AppIcon'
 import { AppIcon } from '../icons/AppIcon'
 import pandaAvatar from '../../assets/mascot/panda-avatar.webp'
@@ -71,12 +72,12 @@ export function AppHeader({
         alignItems: 'center',
         gap: '4px',
         height: 48,
-        mx: '-16px',
+        mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
         mt: '-20px',
         borderEndStartRadius: `${tokens.radiusXs}px`,
         borderEndEndRadius: `${tokens.radiusXs}px`,
         backgroundColor: tokens.primary2,
-        px: '16px',
+        px: APP_INLINE_GUTTER,
         mb: compact ? '12px' : '16px',
       }}
     >
@@ -151,7 +152,7 @@ export function BackHeader({ title, subtitle, onBack }: BackHeaderProps) {
         minHeight: 48,
         py: '8px',
         boxSizing: 'border-box',
-        mx: '-16px',
+        mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
         mt: '-20px',
         mb: '16px',
         px: '12px',

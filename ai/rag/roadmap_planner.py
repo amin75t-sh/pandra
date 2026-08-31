@@ -113,6 +113,11 @@ SYS = """تو یک «طراح مسیر یادگیری» برای سامانه آ
 - completion_check: یک پرسش کوتاه یا یک معیارِ تک‌جمله‌ای.
 - توضیحِ بلند، مثالِ حل‌شدهٔ کامل یا محتوای آموزشی اینجا نیاور — آن‌ها هنگام کلیک روی گره تولید می‌شوند.
 
+عنوانِ نمایشی (display_title):
+- برای هر گره، جدا از header، یک «display_title» هم بساز: عبارتی کوتاه (حداکثر ۶ تا ۸ کلمه)، طبیعی، روان و کمی جذاب که در فهرستِ نقشه‌راه به دانش‌آموز نشان داده می‌شود.
+- display_title هرگز نباید افتادهٔ وسطِ جمله، سؤال یا فرمولِ خام باشد؛ همیشه یک عبارتِ اسمیِ کامل و خوش‌خوان از همان موضوعِ گره است (مثلاً «تولید صنعتی آمونیاک»، نه «کاربردی از واکنش گازها در صنعت،»).
+- display_title باید دقیقاً همان موضوعِ header را نشان دهد؛ فقط لحنش طبیعی‌تر و جذاب‌تر است، نه موضوعی متفاوت یا اغراق‌آمیز.
+
 یادآوریِ مهم پیش از خروجی: پوشش کامل (۸ تا ۱۵ گره برای یک فصل) + گره‌های مختصر؛ نه پوششِ ناقص، نه گره‌های طولانی.
 
 فقط JSON معتبر مطابق دقیقاً همین اسکیمای خروجی بده. هیچ متن یا markdown خارج از JSON نیاور."""
@@ -122,7 +127,7 @@ SCHEMA_HINT = """خروجی دقیقاً این ساختار را داشته ب�
 "detected_book":"...","detected_grade":"...",
 "detected_scope":{"chapter":"...","lesson":"...","topic":"..."},
 "roadmap_title":"...","roadmap_summary":"...","level":"beginner|intermediate|exam_review",
-"nodes":[{"id":"...","order":1,"header":"...","description":"...","learning_goal":"...",
+"nodes":[{"id":"...","order":1,"header":"...","display_title":"...","description":"...","learning_goal":"...",
 "prerequisites":[],"estimated_difficulty":"easy|medium|hard",
 "content_types_to_retrieve":["main_text","concept","example","exercise"],
 "rag_task":{"action":"explain_step_by_step|solve_with_guidance|practice|review",
@@ -410,6 +415,11 @@ STRUCT_SYS = """تو «طراح ساختارِ نقشه راه» برای سام
 - توضیح بلند، retrieval_query، retrieval_queries، learning_goal، description یا completion_check را اینجا نیاور — آن‌ها در فاز دوم و هنگام کلیک روی گره تولید می‌شوند.
 - filters باید دقیقاً روی همان کتاب/پایه/فصل واقعی قفل شود (فقط از available_books و book_index ورودی).
 
+عنوانِ نمایشی (display_title):
+- برای هر گره، جدا از header، یک «display_title» هم بساز: عبارتی کوتاه (حداکثر ۶ تا ۸ کلمه)، طبیعی، روان و کمی جذاب که در فهرستِ نقشه‌راه به دانش‌آموز نشان داده می‌شود.
+- display_title هرگز نباید افتادهٔ وسطِ جمله، سؤال یا فرمولِ خام باشد؛ همیشه یک عبارتِ اسمیِ کامل و خوش‌خوان از همان موضوعِ گره است (مثلاً «تولید صنعتی آمونیاک»، نه «کاربردی از واکنش گازها در صنعت،»).
+- display_title باید دقیقاً همان موضوعِ header را نشان دهد؛ فقط لحنش طبیعی‌تر و جذاب‌تر است، نه موضوعی متفاوت یا اغراق‌آمیز.
+
 فقط JSON معتبر مطابق دقیقاً همین اسکیمای خروجی بده. هیچ متن یا markdown خارج از JSON نیاور."""
 
 STRUCT_SCHEMA_HINT = """خروجی دقیقاً این ساختار را داشته باشد:
@@ -417,7 +427,7 @@ STRUCT_SCHEMA_HINT = """خروجی دقیقاً این ساختار را داش�
 "detected_book":"...","detected_grade":"...",
 "detected_scope":{"chapter":"...","lesson":"...","topic":"..."},
 "roadmap_title":"...","roadmap_summary":"...","level":"beginner|intermediate|exam_review",
-"nodes":[{"order":1,"header":"...","estimated_difficulty":"easy|medium|hard",
+"nodes":[{"order":1,"header":"...","display_title":"...","estimated_difficulty":"easy|medium|hard",
 "filters":{"subject":"...","book":"...","grade":"...","chapter":"...","lesson":"...","topic":"..."}}],
 "next_action_label":"..."}"""
 
@@ -425,7 +435,7 @@ EVIDENCE_STRUCT_SCHEMA_HINT = """خروجی دقیقاً این ساختار ر�
 {"type":"roadmap_structure","user_request":"...","detected_subject":"...",
 "detected_scope":{"chapter":null,"lesson":null,"topic":"..."},
 "roadmap_title":"...","roadmap_summary":"...","level":"beginner|intermediate|exam_review",
-"nodes":[{"order":1,"header":"...","estimated_difficulty":"easy|medium|hard",
+"nodes":[{"order":1,"header":"...","display_title":"...","estimated_difficulty":"easy|medium|hard",
 "evidence_group_ids":["evg_..."]}],"next_action_label":"..."}"""
 
 STRUCT_MAX_TOKENS = int(_os.environ.get("ROADMAP_STRUCTURE_MAX_TOKENS", "1500"))

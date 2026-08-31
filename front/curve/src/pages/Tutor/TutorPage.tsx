@@ -2,6 +2,11 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens, iconSize } from '../../theme/tokens'
+import {
+  APP_INLINE_GUTTER,
+  BOTTOM_SAFE_AREA,
+  FIXED_APP_SURFACE_WIDTH,
+} from '../../theme/layout'
 import { IconButton } from '../../shared/components/IconButton'
 import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { MarkdownText } from '../../shared/components/MarkdownText'
@@ -244,10 +249,10 @@ export function TutorPage() {
           gridTemplateColumns: '40px 1fr 40px',
           gap: '8px',
           alignItems: 'center',
-          mx: '-16px',
+          mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
           mt: '-20px',
           mb: '16px',
-          px: '16px',
+          px: APP_INLINE_GUTTER,
           py: '12px',
           minHeight: 72,
           bgcolor: tokens.surface,
@@ -302,7 +307,7 @@ export function TutorPage() {
         ref={areaRef}
         className="ta-chat-area"
         aria-live="polite"
-        sx={{ display: 'flex', flex: 1, flexDirection: 'column', gap: '12px', pb: '164px', overflowY: 'auto' }}
+        sx={{ display: 'flex', flex: 1, flexDirection: 'column', gap: '12px', pb: `calc(164px + ${BOTTOM_SAFE_AREA})`, overflowY: 'auto' }}
       >
         {!selectedSubject ? (
           <Box
@@ -527,16 +532,24 @@ export function TutorPage() {
           send(draft)
         }}
         sx={{
-          // Full-bleed to the bottom and side edges so the page ground paints
-          // the whole bar: at the old inset width, a bubble could scroll into
-          // the 16px strip beneath it and read as part of the composer.
+          // Sized and centred like the app column itself — full page width up
+          // to the shared 480px cap — so the bar tracks the shell instead of
+          // sitting at a fixed measure of its own. Both insets plus an auto
+          // inline margin centre it in any writing direction.
           position: 'fixed',
           insetInlineStart: 0,
           insetInlineEnd: 0,
           bottom: 0,
+          width: FIXED_APP_SURFACE_WIDTH,
+          marginInline: 'auto',
           backgroundColor: tokens.bg,
           pt: '12px',
-          pb: '16px',
+          // The home indicator sits inside the bar's own padding, so the input
+          // row never lands under it on a notched phone.
+          pb: `calc(16px + ${BOTTOM_SAFE_AREA})`,
+          // Same floating side spacing the shell's <main> uses, so the controls
+          // line up with the message bubbles above them.
+          px: APP_INLINE_GUTTER,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -544,8 +557,9 @@ export function TutorPage() {
           zIndex: 25,
           opacity: sessionId ? 1 : 0.5,
           pointerEvents: sessionId ? 'auto' : 'none',
-          // The controls keep their original measure; only the paint is wider.
-          '& > *': { width: 'min(calc(100% - 32px), 328px)' },
+          // Stretch every row to the padded measure; `alignItems: center` would
+          // otherwise shrink them to their content width.
+          '& > *': { width: '100%' },
         }}
       >
         {messages.length > 0 && (
@@ -584,7 +598,7 @@ export function TutorPage() {
 
         <Box sx={{ height: '1px', flexShrink: 0, backgroundColor: tokens.primaryLow }} />
 
-        <Box sx={{ display: 'grid', gridTemplateColumns: '40px 1fr 42px', gap: '8px', alignItems: 'center' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) 42px', gap: '8px', alignItems: 'center' }}>
           <Box
             component="img"
             src={composerAvatar.image}

@@ -87,6 +87,7 @@ class RoadmapRepository:
                     node_key=str(node.get("id") or f"node_{node.get('order')}"),
                     order=int(node.get("order", 0)),
                     header=node.get("header", ""),
+                    display_title=node.get("display_title", ""),
                     description=node.get("description", ""),
                     learning_goal=node.get("learning_goal", ""),
                     prerequisites=node.get("prerequisites", []),
@@ -148,6 +149,7 @@ class RoadmapRepository:
                 node_key=str(n.get("id") or f"node_{n.get('order')}"),
                 order=int(n.get("order", 0)),
                 header=n.get("header", ""),
+                display_title=n.get("display_title", ""),
                 description=n.get("description", ""),
                 learning_goal=n.get("learning_goal", ""),
                 prerequisites=n.get("prerequisites", []),
@@ -194,6 +196,7 @@ class RoadmapRepository:
                 node_key=str(n.get("id") or f"node_{n.get('order')}"),
                 order=int(n.get("order", 0)),
                 header=n.get("header", ""),
+                display_title=n.get("display_title", ""),
                 estimated_difficulty=n.get("estimated_difficulty", "medium"),
                 # store filters inside rag_task so hydrate_node_detail + the
                 # RAG layer can read them from one place before hydration.

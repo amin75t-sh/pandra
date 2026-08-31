@@ -1,5 +1,5 @@
 import { Box, Typography } from '@mui/material'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { tokens, iconSize } from '../../theme/tokens'
 import { PrimaryButton } from '../../shared/components/Buttons'
 import { AppIcon } from '../../shared/icons/AppIcon'
@@ -29,8 +29,7 @@ export function HomePage() {
   return (
     <Box className="ta-stagger">
       <HomeHeader />
-      <HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} />
-
+      <Link to={"#"}><HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} /></Link>
       {home.status === 'loading' && (
         <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '40px' }}>در حال بارگذاری…</Typography>
       )}

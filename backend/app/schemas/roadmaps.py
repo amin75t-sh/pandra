@@ -40,6 +40,7 @@ class RoadmapNodeOut(BaseModel):
     id: str
     order: int
     header: str
+    display_title: str = ""
     description: str
     learning_goal: str
     prerequisites: List[str] = []
@@ -148,6 +149,7 @@ class RoadmapNodeResponse(BaseModel):
     node_key: str
     order: int
     header: str
+    display_title: str = ""
     description: str = ""
     learning_goal: str = ""
     prerequisites: List[str] = []
@@ -172,6 +174,7 @@ class RoadmapStructureNodeOut(BaseModel):
     node_key: str
     order: int
     header: str
+    display_title: str = ""
     estimated_difficulty: Difficulty = "medium"
     filters: RagFilters = RagFilters()
     detail_status: str = "pending"

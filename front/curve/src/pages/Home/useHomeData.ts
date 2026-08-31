@@ -38,10 +38,12 @@ export function useHomeData(): HomeData {
         active: { roadmapId: rm.roadmap_id, title: rm.roadmap_title || rm.user_request,
                   subject: rm.detected_subject },
         continueNode: open
-          ? { nodeId: open.id, header: open.header, difficulty: open.estimated_difficulty }
+          ? { nodeId: open.id, header: open.display_title?.trim() || open.header,
+              difficulty: open.estimated_difficulty }
           : null,
         plan: rm.nodes.slice(0, 3).map((n) => ({
-          nodeId: n.id, header: n.header, difficulty: n.estimated_difficulty })),
+          nodeId: n.id, header: n.display_title?.trim() || n.header,
+          difficulty: n.estimated_difficulty })),
         teaser: items.slice(0, 3).map(mapListItemToCard),
       })
     } catch (e) {

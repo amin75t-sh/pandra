@@ -14,6 +14,18 @@ interface Tile {
   /** Figma tile fill. Deliberately a literal rgba rather than a scheme token:
    *  the alpha is what carries it across light and dark, so it must not flip. */
   fill: string
+  /** CTA pill fill — a darker/different shade than `fill` per Figma, not a
+   *  reuse of it (the two tiles don't even share the same relationship). */
+  ctaFill: string
+  /** Physical side (not logical start/end) the CTA hugs, per Figma: it's a
+   *  fixed visual position, not one that should flip with writing direction.
+   *  Note: this is the value *authored*, run through the app's RTL cache
+   *  (stylis-plugin-rtl), which mirrors `left`/`right` — so it ends up on
+   *  the opposite physical side from what's written here. */
+  ctaSide: 'left' | 'right'
+  /** Quiz mascot is mirrored in Figma (`matrix(-1,0,0,1,0,0)`) so it faces
+   *  its own CTA, which sits on the opposite side from the reading mascot's. */
+  flip?: boolean
 }
 
 /**
@@ -25,8 +37,16 @@ interface Tile {
 export function QuickTileGrid({ continueTo, quizTo }: { continueTo: string | null; quizTo: string | null }) {
   const nav = useNavigate()
   const tiles: Tile[] = [
-    { image: pandaReading, title: 'ادامهٔ مطالعه', sub: 'ادامهٔ نقشهٔ راه فعال', cta: 'ادامه', href: continueTo ?? '/app/roadmap', fill: 'rgba(62, 131, 124, 0.4)' },
-    { image: pandaQuiz, title: 'آزمون این مرحله', sub: 'خودت رو بسنج!', cta: 'شروع', href: quizTo ?? '/app/roadmap', fill: 'rgba(15, 66, 116, 0.4)' },
+    {
+      image: pandaReading, title: 'ادامهٔ مطالعه', sub: 'ادامهٔ نقشهٔ راه فعال', cta: 'ادامه',
+      href: continueTo ?? '/app/roadmap',
+      fill: 'rgba(114, 161, 148, 0.4)', ctaFill: 'rgba(114, 161, 148, 0.4)', ctaSide: 'left',
+    },
+    {
+      image: pandaQuiz, title: 'آزمون این مرحله', sub: 'خودت رو بسنج!', cta: 'شروع',
+      href: quizTo ?? '/app/roadmap',
+      fill: 'rgba(31, 84, 135, 0.3)', ctaFill: 'rgba(15, 66, 116, 0.3)', ctaSide: 'right', flip: true,
+    },
   ]
 
   return (
@@ -40,11 +60,11 @@ export function QuickTileGrid({ continueTo, quizTo }: { continueTo: string | nul
           className="ta-tile"
           sx={{
             position: 'relative',
-            // 46 (title) + 133 (image) + 28 (cta) + 12/8 padding = 227.
-            height: 227,
+            width:210,
+            height: 240,
             display: 'grid',
             gridTemplateRows: '46px 133px 28px',
-            p: '12px 8px 8px',
+            p: '12px 10px',
             border: `1px solid ${tokens.border}`,
             borderRadius: '12px',
             overflow: 'hidden',
@@ -56,21 +76,40 @@ export function QuickTileGrid({ continueTo, quizTo }: { continueTo: string | nul
           }}
         >
           <Box sx={{ minWidth: 0, position: 'relative', zIndex: 2, textAlign: 'center' }}>
-            <Typography component="strong" sx={{marginBottom:"5px", display: 'block', fontSize: 14, lineHeight: 1.5, fontWeight: 850, color: tokens.primary2, whiteSpace: 'nowrap' }}>
+            <Typography component="strong" sx={{ mb: '5px', display: 'block', fontSize: 14, lineHeight: '22px', fontWeight: 700, color: tokens.fg, whiteSpace: 'nowrap' }}>
               {t.title}
             </Typography>
-          
-            <Typography component="small" sx={{ display: 'block', color: tokens.muted, fontSize: 10, lineHeight: 1.5 }}>
+            <Typography component="small" sx={{ display: 'block', color: tokens.muted, fontSize: 11, lineHeight: '15px' }}>
               {t.sub}
             </Typography>
           </Box>
-          {/* Fixed 142×133 box per Figma. The mascots are square, so `contain`
-              paints them 133×133 centred — the width is the frame, not the art.
-              `maxWidth` keeps narrow phones scaling down instead of clipping. */}
-          <Box component="img" src={t.image} alt="" sx={{ alignSelf: 'end', justifySelf: 'center', width: 142, maxWidth: '100%', height: 133, objectFit: 'contain', pointerEvents: 'none' }} />
-          <Box sx={{ zIndex: 3, justifySelf: 'start', alignSelf: 'end', display: 'inline-flex', alignItems: 'center', gap: '2px', borderRadius: '99px', backgroundColor: tokens.primary2, color: tokens.accentOn, fontSize: 10.5, lineHeight: 1, fontWeight: 750, px: '10px', height: 24 }}>
-            {t.cta}
-            <AppIcon name="chevron" sx={{ '& svg': { width: 13, height: 13 } }} />
+          {/* Fixed 142×133 frame per Figma. The mascots are square, so
+              `contain` paints them 133×133 centred — the width is the
+              frame, not the art. `maxWidth` keeps narrow phones scaling
+              down instead of clipping. */}
+          <Box
+            component="img"
+            src={t.image}
+            alt=""
+            sx={{
+              alignSelf: 'start', justifySelf: 'center',
+              width: 180, height: 180, objectFit: 'contain',
+              transform: t.flip ? 'scaleX(-1)' : undefined,
+              pointerEvents: 'none',
+            }}
+          />
+          <Box sx={{ position: 'relative' }}>
+            <Box
+              sx={{
+                position: 'absolute', bottom:-10, [t.ctaSide]: 0,
+                zIndex: 3, display: 'inline-flex', alignItems: 'center', gap: '4px',
+                borderRadius: '9999px', backgroundColor: t.ctaFill, color: tokens.fg,
+                fontSize: 12, lineHeight: '15px', fontWeight: 400, px: '8px', height: 28,
+              }}
+            >
+              {t.cta}
+              <AppIcon name="chevron" sx={{ '& svg': { width: 20, height: 20 } }} />
+            </Box>
           </Box>
         </Box>
       ))}

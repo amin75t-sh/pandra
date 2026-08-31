@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { Box, CircularProgress, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
+import { APP_INLINE_GUTTER } from '../../theme/layout'
 import { ErrorState } from '../../shared/components/ErrorState'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import type { IconName } from '../../shared/icons/AppIcon'
@@ -73,7 +74,7 @@ export function ProfilePage() {
   ]
 
   return (
-    <Box className="ta-profile-page" sx={{ mx: '-16px', mt: '-20px', pb: '24px' }}>
+    <Box className="ta-profile-page" sx={{ mx: `calc(-1 * ${APP_INLINE_GUTTER})`, mt: '-20px', pb: '24px' }}>
       <Box sx={{ height: 100, overflow: 'hidden' }}>
         <Box
           component="img"
@@ -83,7 +84,7 @@ export function ProfilePage() {
         />
       </Box>
 
-      <Box sx={{ px: '16px' }}>
+      <Box sx={{ px: APP_INLINE_GUTTER }}>
         <Box sx={{ position: 'relative', width: 80, height: 80, mx: 'auto', mt: '-41px' }}>
           <Box
             component="button"

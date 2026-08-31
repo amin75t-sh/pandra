@@ -76,6 +76,7 @@ export function PlanList({
             }}
           >
             <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+              <Box sx={{ width: 10, height: 10, borderRadius: '50%', backgroundColor: tokens.primary3, flex: 'none' }} />
               <MarkdownText
                 component="strong"
                 variant="inline"
@@ -84,7 +85,6 @@ export function PlanList({
               >
                 {item.header}
               </MarkdownText>
-              <Box sx={{ width: 12, height: 12, borderRadius: '50%', backgroundColor: tokens.primary3, flex: 'none' }} />
             </Box>
 
             <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 'none' }}>

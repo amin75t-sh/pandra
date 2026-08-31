@@ -16,6 +16,21 @@ body,
   box-sizing: border-box;
 }
 
+/* Native form controls don't inherit font-family from their ancestors by
+   default (a long-standing browser quirk) — MUI's CssBaseline doesn't cover
+   this either. Most buttons dodge it because their label text sits inside a
+   MUI <Typography>, which always sets its own explicit font. Plain text (e.g.
+   MarkdownText, which renders a bare <Box>) falls back silently to the
+   browser's default UI font wherever it's nested inside a `component="button"`
+   element, so fix it once here for every button/input/select/textarea. */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
 body {
   -webkit-text-size-adjust: 100%;
   font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif;

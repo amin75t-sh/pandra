@@ -57,7 +57,7 @@ export function mapNodeToStep(node: RoadmapNode, index: number): RoadStepData {
       : 'درس این مرحله آماده است')
   return {
     n: node.order,
-    title: node.header,
+    title: node.display_title?.trim() || node.header,
     meta,
     state: 'active',
     today: index === 0 || undefined,

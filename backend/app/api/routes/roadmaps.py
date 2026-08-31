@@ -50,6 +50,7 @@ def _node_resp(node) -> RoadmapNodeResponse:
     rag_task = None if status == "pending" else node.rag_task
     return RoadmapNodeResponse(
         id=node.id, node_key=node.node_key, order=node.order, header=node.header,
+        display_title=getattr(node, "display_title", "") or "",
         description=node.description or "", learning_goal=node.learning_goal or "",
         prerequisites=node.prerequisites or [],
         estimated_difficulty=node.estimated_difficulty,
@@ -73,6 +74,7 @@ def _structure_node_resp(node) -> RoadmapStructureNodeOut:
     filters = (node.rag_task or {}).get("filters") or {}
     return RoadmapStructureNodeOut(
         id=node.id, node_key=node.node_key, order=node.order, header=node.header,
+        display_title=getattr(node, "display_title", "") or "",
         estimated_difficulty=node.estimated_difficulty,
         filters=filters,
         detail_status=getattr(node, "detail_status", "pending") or "pending",

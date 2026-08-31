@@ -59,7 +59,7 @@ export function RoadmapTeaser({
             component="h3"
             variant="inline"
             color={tokens.accent}
-            sx={{ m: 0, fontSize: 15, lineHeight: '23px', fontWeight: 700, '& p': { m: 0 } }}
+            sx={{ m: 0, fontSize: 15, lineHeight: '23px',marginBottom:"10px", fontWeight: 700, '& p': { m: 0 } }}
           >
             {first.title}
           </MarkdownText>

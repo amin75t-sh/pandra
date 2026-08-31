@@ -36,6 +36,26 @@ def _tokens(value: object) -> set[str]:
     return {token for token in tokens if len(token) > 1 and token not in _TITLE_STOPWORDS}
 
 
+_DISPLAY_TITLE_MAX_CHARS = 60
+
+
+def _clean_display_title(value: object, fallback: str) -> str:
+    """Sanitize the model's freeform display_title: not grounding-validated (by
+    design — see EVIDENCE_RULES/SYS prompt), but still capped to a sane length
+    at a word boundary so a runaway completion can't hand the UI a paragraph.
+    Falls back to `fallback` (the already-resolved header) when empty."""
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    if not text:
+        return fallback
+    if len(text) <= _DISPLAY_TITLE_MAX_CHARS:
+        return text
+    truncated = text[:_DISPLAY_TITLE_MAX_CHARS]
+    boundary = truncated.rfind(" ")
+    if boundary > 0:
+        truncated = truncated[:boundary]
+    return truncated.rstrip("؟،؛:!.") + "…"
+
+
 class EvidenceFirstRoadmapService:
     def __init__(
         self,
@@ -106,6 +126,12 @@ class EvidenceFirstRoadmapService:
             unsupported_terms = header_terms - allowed_terms - _SAFE_TITLE_WORDS
             if not (header_terms & allowed_terms) or unsupported_terms:
                 node["header"] = canonical_title
+            # display_title is presentation-only: the model writes it freely
+            # (no word-overlap check against canonical_topic), so a garbled
+            # section_title never leaks into the UI as-is. Falls back to the
+            # already-resolved header — never to the raw canonical_topic —
+            # so the visible title is never worse than the grounded one.
+            node["display_title"] = _clean_display_title(node.get("display_title"), node["header"])
             node["canonical_topic"] = canonical_title
             node["evidence_group_ids"] = group_ids
             node.pop("filters", None)

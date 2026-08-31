@@ -14,15 +14,60 @@ import type { AppSettings } from '../../shared/api/accountApi'
 import { SettingsList } from './components/SettingsList'
 import { tokens } from '../../theme/tokens'
 
+/** Section title above a settings card — centred, dark, matches every card
+ * (including the danger zone: only the button below it carries the red). */
+function SectionTitle({ children }: { children: string }) {
+  return (
+    <Typography sx={{ mb: '8px', textAlign: 'center', fontSize: 15, fontWeight: 500, lineHeight: '23px', color: tokens.fg }}>
+      {children}
+    </Typography>
+  )
+}
+
+/** One pill-shaped settings row: label + a filled circular icon badge. No
+ * chevron, no subtitle — the row itself is the whole affordance. */
+function SettingsRow({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={onClick}
+      sx={{
+        width: '100%',
+        height: 54,
+        display: 'flex',
+        alignItems: 'center',
+        // justifyContent: 'space-between',
+        gap: '8px',
+        px: '8px',
+        border: `1px solid ${tokens.primaryLow}`,
+        borderRadius: '9999px',
+        bgcolor: tokens.surfaceRaised,
+        color: tokens.muted,
+        fontFamily: 'inherit',
+        fontSize: 15,
+        lineHeight: '20px',
+        textAlign: 'center',
+        cursor: 'pointer',
+      }}
+    >
+      <Box sx={{ width: 36, height: 36, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: '9999px', bgcolor: tokens.primary3 }}>
+        <AppIcon name={icon} sx={{ color: tokens.accentOn, '& svg': { width: 20, height: 20 } }} />
+      </Box>
+      {label}
+    </Box>
+  )
+}
+
 export function SettingsPage() {
   const nav = useNavigate()
   const { logout } = useAuth()
   useDocumentTitle('تنظیمات')
 
-  const links: Array<{ icon: IconName; label: string; hint?: string; onClick: () => void }> = [
-    { icon: 'profile', label: 'حساب کاربری', hint: 'اطلاعات شخصی و تحصیلی', onClick: () => nav('/app/profile') },
-    { icon: 'bell', label: 'نوتیفیکیشن', hint: 'مدیریت یادآوری‌ها', onClick: () => nav('/notifications') },
-    { icon: 'chat', label: 'پشتیبانی', hint: 'گفتگو با پشتیبانی', onClick: () => nav('/app/profile/support') },
+  const links: Array<{ icon: IconName; label: string; onClick: () => void }> = [
+    { icon: 'profile', label: 'حساب کاربری', onClick: () => nav('/app/profile') },
+    { icon: 'bell', label: 'نوتیفیکیشن', onClick: () => nav('/notifications') },
+    { icon: 'chat', label: 'پشتیبانی', onClick: () => nav('/app/profile/support') },
     { icon: 'shield', label: 'قوانین و حریم خصوصی', onClick: () => nav('/app/profile/legal') },
     { icon: 'robot', label: 'درباره پاندرابات', onClick: () => nav('/app/profile/about') },
   ]
@@ -34,42 +79,18 @@ export function SettingsPage() {
     <Box className="ta-settings-page">
       <BackHeader title="تنظیمات" onBack={() => nav('/app/profile')} />
 
-      <Typography sx={{ mb: '8px', color: tokens.muted, fontSize: 12 }}>تنظیمات حساب</Typography>
-      <Card p={0} sx={{ mb: '16px', overflow: 'hidden', borderRadius: '12px' }}>
-        {links.map((item, index) => (
-          <Box
-            key={item.label}
-            component="button"
-            type="button"
-            onClick={item.onClick}
-            sx={{
-              width: '100%',
-              minHeight: 58,
-              display: 'grid',
-              gridTemplateColumns: '24px 1fr 20px',
-              alignItems: 'center',
-              gap: '10px',
-              px: '14px',
-              border: 0,
-              borderBottom: index < links.length - 1 ? `1px solid ${tokens.border}` : 0,
-              bgcolor: 'transparent',
-              color: tokens.fg,
-              fontFamily: 'inherit',
-              textAlign: 'start',
-              cursor: 'pointer',
-            }}
-          >
-            <AppIcon name={item.icon} sx={{ color: tokens.primary2, '& svg': { width: 20, height: 20 } }} />
-            <Box>
-              <Typography component="strong" sx={{ display: 'block', fontSize: 13, fontWeight: 700 }}>{item.label}</Typography>
-              {item.hint && <Typography component="span" sx={{ color: tokens.faint, fontSize: 10.5 }}>{item.hint}</Typography>}
-            </Box>
-            <AppIcon name="chevron" sx={{ color: tokens.faint, '& svg': { width: 16, height: 16 } }} />
-          </Box>
+      <SectionTitle>تنظیمات حساب</SectionTitle>
+      <Card
+        p="12px"
+        surface="transparent"
+        sx={{ mb: '20px', display: 'flex', flexDirection: 'column', gap: '8px', border: `1px solid ${tokens.neutral3}`, borderRadius: '8px' }}
+      >
+        {links.map((item) => (
+          <SettingsRow key={item.label} icon={item.icon} label={item.label} onClick={item.onClick} />
         ))}
       </Card>
 
-      <Typography sx={{ mb: '8px', color: tokens.muted, fontSize: 12 }}>شخصی‌سازی یادگیری</Typography>
+      <SectionTitle>شخصی‌سازی یادگیری</SectionTitle>
       {settingsRes.error ? (
         <ErrorState message={settingsRes.error} onRetry={() => void settingsRes.reload()} />
       ) : settingsRes.data ? (
@@ -78,28 +99,30 @@ export function SettingsPage() {
         <Box sx={{ display: 'grid', placeItems: 'center', p: 4 }}><CircularProgress size={24} /></Box>
       )}
 
-      <Typography sx={{ mt: '20px', mb: '8px', color: tokens.error, fontSize: 12 }}>منطقه خطر</Typography>
-      <Box
-        component="button"
-        type="button"
-        onClick={() => {
-          logout()
-          nav('/phone', { replace: true })
-        }}
-        sx={{
-          width: '100%',
-          height: 42,
-          border: `1px solid ${tokens.errorBorder}`,
-          borderRadius: '10px',
-          bgcolor: tokens.errorPale,
-          color: tokens.error,
-          fontFamily: 'inherit',
-          fontSize: 13,
-          fontWeight: 700,
-          cursor: 'pointer',
-        }}
-      >
-        خروج از حساب
+      <Box sx={{ mt: '20px' }}>
+        {/* <SectionTitle>منطقه خطر</SectionTitle> */}
+        <Box
+          component="button"
+          type="button"
+          onClick={() => {
+            logout()
+            nav('/phone', { replace: true })
+          }}
+          sx={{
+            width: '100%',
+            height: 36,
+            border: `1px solid ${tokens.errorLight}`,
+            borderRadius: '9999px',
+            bgcolor: 'transparent',
+            color: tokens.error,
+            fontFamily: 'inherit',
+            fontSize: 12,
+            lineHeight: '19px',
+            cursor: 'pointer',
+          }}
+        >
+          خروج از حساب
+        </Box>
       </Box>
     </Box>
   )
