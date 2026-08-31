@@ -33,12 +33,43 @@ from ai.common.logging import get_logger
 log = get_logger("backend.tutor_rag")
 
 
-# The model writes BOTH «[منبع ۳]» and, when it means several at once,
-# «[منبع ۱، ۲، ۳]». Matching only the single-number form made the guard below
-# believe a fully-cited answer had no citations at all, which is how the
-# fabricated «این پاسخ بر اساس …» footer used to appear.
-_SOURCE_REF_RE = re.compile(r"\[منبع\s*([0-9۰-۹]+(?:\s*[،,]\s*[0-9۰-۹]+)*)\]")
+# The model writes «[منبع ۳]», «[منبع ۱، ۲، ۳]», AND — just as often — repeats
+# the word per number: «[منبع ۱، منبع ۴]». Matching only the bare-number form
+# made the guard below believe a fully-cited answer had no citations at all,
+# which is how the fabricated «این پاسخ بر اساس …» footer used to appear (and
+# how a genuinely grounded answer got mislabeled `unsupported`).
+_SOURCE_REF_RE = re.compile(
+    r"\[منبع\s*([0-9۰-۹]+(?:\s*[،,]\s*(?:منبع\s*)?[0-9۰-۹]+)*)\]")
 _REF_SPLIT_RE = re.compile(r"[،,]")
+# Strips a repeated leading "منبع" from one split part before int-parsing it.
+_REF_WORD_RE = re.compile(r"^منبع\s*")
+
+
+# ---- quiz grounding guard ---------------------------------------------------
+# The quiz prompt (ai/rag/quiz_generator.py SYS) tells the model to use ONLY
+# rag_context.chunks — but nothing downstream checked that it actually did.
+# Seen live: given chunks that were pure "identify وابسته پیشین/پسین" grammar
+# exercises (which happen to open with the lesson title "خوان هشتم"), the model
+# asked what the character «شغاد» symbolizes — a real, well-known comprehension
+# question about that lesson, just not one answerable from the given text. The
+# lesson title alone gave enough incidental token overlap to pass a naive
+# question-text check, so this checks the CORRECT OPTION's own vocabulary
+# instead: that's the actual factual claim being asserted, and distractor
+# options are expected to diverge from the text (that's what makes them
+# distractors), so only the answer being asserted true needs to be grounded.
+_CHAR_FOLD = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", "ۀ": "ه", "ة": "ه"})
+_WORD_RE = re.compile(r"[\w؀-ۿ‌]+", re.UNICODE)
+_QUIZ_STOPWORDS = {
+    "از", "به", "با", "در", "را", "و", "یا", "یک", "این", "آن", "که", "است",
+    "هست", "می", "های", "ها", "چه", "کدام", "کدامیک", "کسانی", "چیست", "چگونه",
+    "برای", "بر", "تا", "نیز", "هم", "شود", "کند", "کرد", "شد", "بود",
+}
+
+
+def _quiz_tokens(text: str) -> set[str]:
+    normalized = str(text or "").translate(_CHAR_FOLD).replace("‌", " ").casefold()
+    tokens = {t.strip("؟،؛:!.()[]{}«»\"'") for t in _WORD_RE.findall(normalized)}
+    return {t for t in tokens if len(t) > 1 and t not in _QUIZ_STOPWORDS}
 _PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
 
 
@@ -345,13 +376,19 @@ class TutorRagService:
 
     # ---- quick_check: ask the student a question ------------------------------
     def quiz_reply(self, subject: str, sources: List[Dict],
-                   difficulty: str = "medium") -> Dict[str, Any]:
+                   difficulty: str = "medium", topic: str = "") -> Dict[str, Any]:
         """Build ONE multiple-choice question from the sources the previous answer
         was grounded in.
 
         No retrieval: the student said «from this topic», so the topic is exactly
         what was just taught. Reusing that evidence skips a search round-trip and
         guarantees the question is about material the student has actually read.
+
+        `topic` (the student's own question that produced these sources) scopes
+        WHICH part of them the question comes from: a source chunk is a whole
+        textbook page and can bundle several unrelated exercises, so without a
+        topic the model is free to quiz on any of them — not necessarily the one
+        just discussed.
 
         Returns the standard reply dict plus a `quiz` payload. Raises nothing —
         an unusable generation degrades to a plain message, because a broken quiz
@@ -368,12 +405,20 @@ class TutorRagService:
                     "answer_meta": self._answer_meta(
                         {"question_type": "quick_check", "answer_depth": "brief"},
                         "quiz_unavailable")}
+        hint = _QUIZ_REQUEST_HINT.get(difficulty, _QUIZ_REQUEST_HINT["medium"])
+        topic = topic.strip()
+        request = (
+            f'موضوعِ دقیقی که باید دربارهٔ آن سؤال بسازی: «{topic}». '
+            f'{hint} اگر chunkها شاملِ بخش‌های دیگری هم بودند که به این موضوعِ '
+            'مشخص مربوط نیستند (مثلاً تمرینِ دیگری از همان صفحهٔ کتاب)، '
+            'از آن‌ها سؤال نساز.'
+        ) if topic else hint
         try:
             quiz = generate_quiz({
                 "num_questions": 1,
                 "role": "student",
-                "user_request": _QUIZ_REQUEST_HINT[difficulty],
-                "roadmap_item": {"title": subject, "difficulty": difficulty},
+                "user_request": request,
+                "roadmap_item": {"title": topic or subject, "difficulty": difficulty},
                 "rag_context": {"chunks": chunks},
             })
             question = self._first_valid_question(quiz, chunks, difficulty)
@@ -401,7 +446,14 @@ class TutorRagService:
 
         A malformed generation (three options, an out-of-range answer index) would
         render an unanswerable question, so it is rejected here rather than shown.
+        A structurally valid but ungrounded generation (the model answered from
+        its own knowledge instead of the given chunks — see _quiz_tokens above)
+        is rejected the same way, so it degrades to `quiz_unavailable` instead of
+        reaching the student as if the book had said it.
         """
+        chunk_vocab: set[str] = set()
+        for c in chunks:
+            chunk_vocab |= _quiz_tokens(c.get("text") or "")
         for raw in (quiz or {}).get("questions") or []:
             options = [str(o).strip() for o in (raw.get("options") or []) if str(o).strip()]
             try:
@@ -410,6 +462,10 @@ class TutorRagService:
                 continue
             text = str(raw.get("question") or "").strip()
             if not text or len(options) != 4 or not 0 <= correct < len(options):
+                continue
+            if chunk_vocab and not (_quiz_tokens(options[correct]) & chunk_vocab):
+                log.warning("quiz question rejected: correct option not grounded "
+                            "in given chunks: %r", options[correct][:80])
                 continue
             valid_ids = {c["chunk_id"] for c in chunks}
             return {
@@ -516,7 +572,7 @@ class TutorRagService:
         def replace(match):
             kept = []
             for part in _REF_SPLIT_RE.split(match.group(1)):
-                part = part.strip()
+                part = _REF_WORD_RE.sub("", part.strip())
                 if not part:
                     continue
                 try:
@@ -538,7 +594,7 @@ class TutorRagService:
             return False
         for match in _SOURCE_REF_RE.finditer(text):
             for part in _REF_SPLIT_RE.split(match.group(1)):
-                part = part.strip()
+                part = _REF_WORD_RE.sub("", part.strip())
                 if not part:
                     continue
                 try:

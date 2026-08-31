@@ -272,7 +272,8 @@ class TutorService:
             # that topic is what was just taught.
             result = self.rag.quiz_reply(
                 s.subject, self._latest_evidence(session_id).get("sources") or [],
-                difficulty=decision.get("difficulty") or "medium")
+                difficulty=decision.get("difficulty") or "medium",
+                topic=self._latest_topic(session_id))
         else:
             # standalone question -> RAG on the router's standalone rewrite when
             # available (turns «یک مثال بده» into «یک مثال از استوکیومتری بده»).
@@ -358,7 +359,8 @@ class TutorService:
             yield {"event": "status", "phase": "quizzing"}
             meta = self.rag.quiz_reply(
                 s.subject, self._latest_evidence(session_id).get("sources") or [],
-                difficulty=decision.get("difficulty") or "medium")
+                difficulty=decision.get("difficulty") or "medium",
+                topic=self._latest_topic(session_id))
             deltas = iter([meta["text"]])
         else:
             yield {"event": "status", "phase": "searching"}
@@ -497,6 +499,31 @@ class TutorService:
             if message.author == "ai" and evidence.get("sources"):
                 return evidence
         return {"sources": []}
+
+    def _latest_topic(self, session_id: str) -> str:
+        """The student's own words for the most recent grounded turn — the
+        question that led to `_latest_evidence`'s sources.
+
+        quiz_reply reuses those sources instead of re-retrieving, but a source
+        chunk is a whole textbook page and can bundle several unrelated
+        exercises (e.g. one page mixing a grammar drill with a literary-symbol
+        question). Without this, the quiz model is free to pick any of them —
+        seen live, a وابسته (grammar) discussion produced a quiz question about
+        a character's symbolism from the same page. Passing the actual topic
+        keeps quiz_reply scoped to what was being discussed, not just anything
+        the sources happen to also contain.
+        """
+        messages = self.repo.list_messages(session_id) or []
+        for i in range(len(messages) - 1, -1, -1):
+            message = messages[i]
+            evidence = message.evidence or {}
+            if message.author != "ai" or not evidence.get("sources"):
+                continue
+            for j in range(i - 1, -1, -1):
+                if messages[j].author == "user":
+                    return messages[j].text or ""
+            break
+        return ""
 
     # ---- roadmap suggestion lifecycle --------------------------------------
     def accept_roadmap_suggestion(

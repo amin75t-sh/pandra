@@ -65,8 +65,8 @@ class RoadmapCoverageService:
     @staticmethod
     def _is_in_scope(payload: dict, subject: str, selected_book_id: str | None,
                      selected_grade: str | None) -> bool:
-        if payload.get("is_official") is not True:
-            return False
+        # if payload.get("is_official") is not True:
+        #     return False
         if _normalize(payload.get("subject")) != _normalize(subject):
             return False
         book_id = payload.get("canonical_book_id") or payload.get("book_id")

@@ -141,7 +141,7 @@ BOOKS_META = [
         "chunk_id_prefix": "ad11",
         "printed_offset": 2,            # verified: printed p6 == pdf page 8
         "source_kind": "supplementary",
-        "is_official": False,
+        "is_official": True,#must be false
         "authority_rank": 40,
         "publisher": "گاج (فرمول بیست)",
         "chapters": [
@@ -174,7 +174,7 @@ BOOKS_META = [
         "chunk_id_prefix": "ad12",
         "printed_offset": -1,           # verified: printed p8/p10 == pdf page 7/9
         "source_kind": "supplementary",
-        "is_official": False,
+        "is_official": True , #must be false,
         "authority_rank": 40,
         "publisher": "گاج (فرمول بیست)",
         # فارسی۳ groups دروس into 8 فصل; فصل noted in each title.
