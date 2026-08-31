@@ -44,7 +44,6 @@ export type IconName =
   | 'bell'
   | 'globe'
   | 'shield'
-  | 'theme'
 
 const STROKE_DEFAULTS = {
   fill: 'none',
@@ -237,14 +236,6 @@ const ICONS: Record<IconName, React.ReactElement> = {
     <svg viewBox="0 0 24 24" strokeWidth={stroke.md} {...STROKE_DEFAULTS}>
       <circle cx="12" cy="12" r="9" />
       <path d="M3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z" />
-    </svg>
-  ),
-  // Half-filled disc — one glyph that reads for all three scheme settings,
-  // where a sun or a moon would only describe one of them.
-  theme: (
-    <svg viewBox="0 0 24 24" strokeWidth={stroke.md} {...STROKE_DEFAULTS}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none" />
     </svg>
   ),
   shield: (

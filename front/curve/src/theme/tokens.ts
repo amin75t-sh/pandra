@@ -2,15 +2,12 @@
  * Ham-Zajr design tokens.
  *
  * Every colour here is a CSS `var()` reference, not a literal. That is what
- * makes the app themeable without touching its ~500 call sites: the same
- * `tokens.accent` resolves to green under the light scheme and orange under the
- * dark one, because the variable behind it is redefined at the `:root` level
- * (see ThemeVars.tsx). Values come from schemes.ts, which is the single source
- * of truth for both schemes.
+ * keeps the app's ~500 call sites decoupled from literal palette values. The
+ * light palette is emitted once at `:root` by ThemeVars.tsx.
  *
  * Consequence worth knowing: these strings are only meaningful inside CSS. Do
  * not compare them, slice them, or hand them to a canvas/2D context — read the
- * resolved colour from schemes.ts (`value(role, scheme)`) if you need a real
+ * resolved colour from schemes.ts (`value(role)`) if you need a real
  * hex. Interpolating them into gradients and shadows is fine; CSS resolves the
  * variable in place.
  *
@@ -99,9 +96,8 @@ export const tokens = {
   learningLockedSoft: v('learningLockedSoft'),
 
   // ── Deprecated hue aliases ──────────────────────────────────────────────
-  // These name a colour rather than a job, so they cannot describe both schemes
-  // ("teal" is orange in dark mode). They stay only so the existing call sites
-  // keep compiling; point new code at the role above each one.
+  // These legacy hue names remain only so existing call sites keep compiling;
+  // point new code at the semantic role above each one.
   /** @deprecated use `accent` */
   teal: v('accent'),
   /** @deprecated use `accentStrong` */

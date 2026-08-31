@@ -1,5 +1,6 @@
 import { Box } from '@mui/material'
 import { Outlet } from 'react-router-dom'
+import { APP_MAX_WIDTH } from '../theme/layout'
 
 /**
  * Full-viewport app shell (PWA-style): full-width on phones, a centered
@@ -19,7 +20,7 @@ export function AuthLayout() {
       <Box
         sx={{
           width: '100%',
-          maxWidth: 480,
+          maxWidth: APP_MAX_WIDTH,
           minHeight: '100dvh',
           bgcolor: 'background.paper',
           display: 'flex',

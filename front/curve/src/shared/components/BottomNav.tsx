@@ -3,6 +3,11 @@ import { NavLink } from 'react-router-dom'
 import { cn } from '../../utils/cn'
 import { NavIcon } from './NavIcon'
 import type { NavIconName } from './NavIcon'
+import {
+  BOTTOM_NAV_HEIGHT,
+  BOTTOM_SAFE_AREA,
+  FIXED_APP_SURFACE_WIDTH,
+} from '../../theme/layout'
 import { space, tokens } from '../../theme/tokens'
 
 export type NavKey = 'home' | 'roadmap' | 'focus' | 'chat' | 'profile'
@@ -57,15 +62,15 @@ export function BottomNav({ active, subtle }: BottomNavProps) {
         insetInlineStart: '50%',
         bottom: 0,
         transform: 'translateX(-50%)',
-        width: 'min(100%, 360px)',
-        height: 64,
+        width: FIXED_APP_SURFACE_WIDTH,
+        height: `calc(${BOTTOM_NAV_HEIGHT}px + ${BOTTOM_SAFE_AREA})`,
         zIndex: 20,
         display: 'flex',
         justifyContent: 'space-between',
         // Bottom-aligned so the taller active square protrudes upward.
         alignItems: 'flex-end',
         px: space[4],
-        pb: space[3],
+        pb: `calc(${space[3]}px + ${BOTTOM_SAFE_AREA})`,
         backgroundColor: tokens.neutral3,
         borderStartStartRadius: `${tokens.radius}px`,
         borderStartEndRadius: `${tokens.radius}px`,

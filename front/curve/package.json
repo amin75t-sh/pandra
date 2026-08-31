@@ -8,6 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test:rtl": "node scripts/rtl-audit.mjs",
+    "test:responsive": "node scripts/responsive-audit.mjs",
+    "test:theme": "node scripts/light-theme-audit.mjs",
     "test:api": "node scripts/api-mapping-check.ts",
     "make-app-icon": "node scripts/make-app-icon.mjs",
     "assetlinks": "node scripts/assetlinks.mjs",

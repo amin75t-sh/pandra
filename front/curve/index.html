@@ -5,31 +5,7 @@
     <link rel="icon" type="image/png" sizes="64x64" href="/pwa-64x64.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!-- One per scheme, so the system chrome follows the theme: the deep green
-         AppHeader on light, the warm near-black card ground on dark. The
-         manifest's `theme_color` can only hold one value, so it keeps the light
-         one for the install prompt and launcher splash. -->
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#143A34" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1A0A00" />
-    <!-- Stamps the resolved colour scheme before first paint, so a dark-mode
-         learner never sees a white flash while the bundle loads. Mirrors
-         theme/colorScheme.tsx — keep the storage key in sync. -->
-    <script>
-      (function () {
-        try {
-          var stored = localStorage.getItem('ta-color-scheme')
-          var setting = stored === 'light' || stored === 'dark' ? stored : 'system'
-          var dark =
-            setting === 'dark' ||
-            (setting === 'system' &&
-              window.matchMedia &&
-              window.matchMedia('(prefers-color-scheme: dark)').matches)
-          document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
-        } catch (e) {
-          document.documentElement.setAttribute('data-theme', 'light')
-        }
-      })()
-    </script>
+    <meta name="theme-color" content="#143A34" />
     <!-- iOS ignores the manifest's display/name, so standalone needs its own tags.
          Status bar stays `default` rather than `black-translucent`: nothing in
          the app reads env(safe-area-inset-*), so letting content run under the

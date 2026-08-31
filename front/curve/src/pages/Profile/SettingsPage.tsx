@@ -12,7 +12,6 @@ import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { getSettings } from '../../shared/api/accountApi'
 import type { AppSettings } from '../../shared/api/accountApi'
 import { SettingsList } from './components/SettingsList'
-import { ThemeSettingButton } from './components/ThemeSettingButton'
 import { tokens } from '../../theme/tokens'
 
 export function SettingsPage() {
@@ -69,9 +68,6 @@ export function SettingsPage() {
           </Box>
         ))}
       </Card>
-
-      <Typography sx={{ mb: '8px', color: tokens.muted, fontSize: 12 }}>ظاهر برنامه</Typography>
-      <ThemeSettingButton />
 
       <Typography sx={{ mb: '8px', color: tokens.muted, fontSize: 12 }}>شخصی‌سازی یادگیری</Typography>
       {settingsRes.error ? (

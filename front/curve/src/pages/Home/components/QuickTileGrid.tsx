@@ -56,9 +56,10 @@ export function QuickTileGrid({ continueTo, quizTo }: { continueTo: string | nul
           }}
         >
           <Box sx={{ minWidth: 0, position: 'relative', zIndex: 2, textAlign: 'center' }}>
-            <Typography component="strong" sx={{ display: 'block', fontSize: 14, lineHeight: 1.5, fontWeight: 850, color: tokens.primary2, whiteSpace: 'nowrap' }}>
+            <Typography component="strong" sx={{marginBottom:"5px", display: 'block', fontSize: 14, lineHeight: 1.5, fontWeight: 850, color: tokens.primary2, whiteSpace: 'nowrap' }}>
               {t.title}
             </Typography>
+          
             <Typography component="small" sx={{ display: 'block', color: tokens.muted, fontSize: 10, lineHeight: 1.5 }}>
               {t.sub}
             </Typography>

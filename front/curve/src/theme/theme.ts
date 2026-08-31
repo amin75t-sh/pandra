@@ -3,13 +3,8 @@ import { tokens } from './tokens'
 import { value } from './schemes'
 
 /**
- * "Ham-Zajr" theme — two schemes from one Figma file: deep green on light,
- * blaze orange on dark. Elevation stays off at the component level (flat
+ * "Ham-Zajr" light theme. Elevation stays off at the component level (flat
  * borders separate surfaces instead of shadows). RTL throughout.
- *
- * MUI is told to key its own scheme off `data-theme`, the same attribute
- * ThemeVars.tsx and colorScheme.tsx use, so MUI's components and the app's own
- * `tokens.*` can never disagree about which scheme is showing.
  *
  * Typography is Vazirmatn only. The Figma type variables resolve to Vazirmatn
  * for every role including the bold display styles, so the previous Estedad
@@ -18,64 +13,56 @@ import { value } from './schemes'
  */
 const FONT_STACK = '"Vazirmatn Variable", "Vazirmatn", "IRANSansX", "Dana", Tahoma, system-ui, sans-serif'
 
-/** Palette for one scheme, resolved to real colours — MUI cannot use var(). */
-const paletteFor = (scheme: 'light' | 'dark') => ({
+/** Resolved palette colours — MUI cannot use var() in every palette slot. */
+const palette = {
   primary: {
-    main: value('accent', scheme),
-    light: value('primary3', scheme),
-    dark: value('accentStrong', scheme),
-    contrastText: value('accentOn', scheme),
+    main: value('accent'),
+    light: value('primary3'),
+    dark: value('accentStrong'),
+    contrastText: value('accentOn'),
   },
   // Figma's palette has no Secondary row, so there is no green/navy ramp to
   // point this at. It resolves to the muted accent rather than inventing a hue;
   // see docs/adr/0003.
   secondary: {
-    main: value('accentMuted', scheme),
-    light: value('accent', scheme),
-    dark: value('accentStrong', scheme),
-    contrastText: value('accentOn', scheme),
+    main: value('accentMuted'),
+    light: value('accent'),
+    dark: value('accentStrong'),
+    contrastText: value('accentOn'),
   },
   info: {
-    main: value('accentMuted', scheme),
-    contrastText: value('accentOn', scheme),
+    main: value('accentMuted'),
+    contrastText: value('accentOn'),
   },
   success: {
-    main: value('success', scheme),
-    light: value('successLight', scheme),
-    contrastText: value('accentOn', scheme),
+    main: value('success'),
+    light: value('successLight'),
+    contrastText: value('accentOn'),
   },
   warning: {
-    main: value('warning', scheme),
-    light: value('warningLight', scheme),
-    contrastText: value('neutral8', scheme),
+    main: value('warning'),
+    light: value('warningLight'),
+    contrastText: value('neutral8'),
   },
   error: {
-    main: value('error', scheme),
-    light: value('errorLight', scheme),
-    contrastText: value('accentOn', scheme),
+    main: value('error'),
+    light: value('errorLight'),
+    contrastText: value('accentOn'),
   },
   text: {
-    primary: value('fg', scheme),
-    secondary: value('muted', scheme),
+    primary: value('fg'),
+    secondary: value('muted'),
   },
   background: {
-    default: value('bg', scheme),
-    paper: value('surface', scheme),
+    default: value('bg'),
+    paper: value('surface'),
   },
-  divider: value('border', scheme),
-})
+  divider: value('border'),
+}
 
 export const theme = createTheme({
   direction: 'rtl',
-  cssVariables: {
-    // Generates `[data-theme="light"]` / `[data-theme="dark"]` selectors, which
-    // is the attribute colorScheme.tsx stamps on <html>.
-    colorSchemeSelector: 'data-theme',
-  },
-  colorSchemes: {
-    light: { palette: paletteFor('light') },
-    dark: { palette: paletteFor('dark') },
-  },
+  palette,
   typography: {
     fontFamily: FONT_STACK,
     fontSize: 14,

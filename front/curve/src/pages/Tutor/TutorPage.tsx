@@ -74,7 +74,7 @@ export function TutorPage() {
   const areaRef = useRef<HTMLDivElement | null>(null)
   const connection = useOnlineStatus()
   const offline = connection !== 'online'
-  const profileRes = useAsync(() => getProfile())
+  const profileRes = useAsync(getProfile)
   const composerAvatar = avatarByIdOrDefault(profileRes.data?.avatarId)
 
   useDocumentTitle('همدرس')
