@@ -548,6 +548,22 @@ def test_session_list_filters_by_subject_and_query():
     assert [s["id"] for s in found.json()["sessions"]] == [chem]
 
 
+def test_session_list_negative_limit_is_clamped_not_unbounded():
+    """`?limit=-1` must not bypass the pagination cap. SQLite treats a
+    negative SQL LIMIT as unlimited, so the route has to clamp below too, not
+    just above (min(limit, 100) alone leaves -1 as -1)."""
+    h = _auth(_login())
+    for i in range(3):
+        sid = _new_chat(h)
+        client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": f"سؤال {i}"}, headers=h)
+
+    r = client.get("/api/app/tutor/sessions?limit=-1", headers=h)
+
+    assert r.status_code == 200, r.text
+    assert len(r.json()["sessions"]) <= 1
+
+
 def test_delete_session_is_owner_scoped_and_clears_messages():
     ha, hb = _auth(_login("09120000001")), _auth(_login("09120000002"))
     sid = _new_chat(ha)

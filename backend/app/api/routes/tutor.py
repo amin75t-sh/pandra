@@ -51,7 +51,8 @@ def list_sessions(subject: str | None = None, q: str | None = None,
     """The user's conversations, newest-used first. `subject` filters to one
     subject, `q` searches titles and message text."""
     return SessionsResponse(sessions=_service(db).list_sessions(
-        user, subject=subject, q=q, limit=min(limit, 100), offset=max(offset, 0)))
+        user, subject=subject, q=q, limit=max(1, min(limit, 100)),
+        offset=max(offset, 0)))
 
 
 # ---- 3. open a conversation (reuse the newest empty one, else create) --------
