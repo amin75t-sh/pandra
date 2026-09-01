@@ -115,7 +115,7 @@ export function FocusStartSheet({ open, busy, onClose, onChooseMinutes }: FocusS
             aria-label={`${toFa(minutes)} دقیقه، ${toFa(points)} امتیاز`}
             sx={{
               width: '100%',
-              minHeight: 48,
+              height: 60,
               px: '14px',
               border: 0,
               borderRadius: '28px',
