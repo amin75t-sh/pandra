@@ -371,3 +371,57 @@ def test_a_real_question_is_not_treated_as_an_answer():
 
     assert svc._resolve_quiz_answer(Msg(), "تشبیه با استعاره چه فرقی دارد؟") is None
     assert svc._resolve_quiz_answer(Msg(), "نمیدونم") is None
+
+
+# ---- repository primitives ---------------------------------------------------
+def _repo():
+    from backend.app.repositories.tutor_repository import TutorRepository
+    return TutorRepository(_TestSession())
+
+
+def test_two_sessions_can_share_a_subject():
+    repo = _repo()
+    a = repo.create_session(user_id="u1", subject="شیمی", subject_en="chemistry")
+    b = repo.create_session(user_id="u1", subject="شیمی", subject_en="chemistry")
+    assert a.id != b.id
+
+
+def test_adding_a_message_touches_the_session_updated_at():
+    repo = _repo()
+    s = repo.create_session(user_id="u1", subject="شیمی")
+    before = s.updated_at
+    repo.add_message(session_id=s.id, author="user", text="سؤال")
+    repo.db.refresh(s)
+    assert s.updated_at > before
+
+
+def test_latest_empty_session_ignores_a_session_with_a_user_message():
+    repo = _repo()
+    used = repo.create_session(user_id="u1", subject="شیمی")
+    repo.add_message(session_id=used.id, author="user", text="سؤال")
+    assert repo.latest_empty_session("u1", "شیمی") is None
+
+    fresh = repo.create_session(user_id="u1", subject="شیمی")
+    assert repo.latest_empty_session("u1", "شیمی").id == fresh.id
+    # an AI-only session still counts as empty — the opener is not a user turn
+    repo.add_message(session_id=fresh.id, author="ai", text="سلام")
+    assert repo.latest_empty_session("u1", "شیمی").id == fresh.id
+    # and another user's empty session is never returned
+    assert repo.latest_empty_session("u2", "شیمی") is None
+
+
+def test_delete_session_removes_its_messages():
+    from backend.app.models.tutor import TutorMessage
+    repo = _repo()
+    s = repo.create_session(user_id="u1", subject="شیمی")
+    repo.add_message(session_id=s.id, author="user", text="سؤال")
+    repo.add_message(session_id=s.id, author="ai", text="پاسخ")
+    sid = s.id
+
+    repo.delete_session(s)
+
+    assert repo.get_session(sid) is None
+    # FK-level ON DELETE CASCADE is inert (PRAGMA foreign_keys is never on),
+    # so this asserts the ORM relationship cascade really ran.
+    left = repo.db.query(TutorMessage).filter(TutorMessage.session_id == sid).count()
+    assert left == 0

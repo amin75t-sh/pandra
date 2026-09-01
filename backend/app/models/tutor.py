@@ -2,14 +2,12 @@
 # -*- coding: utf-8 -*-
 """SQLAlchemy models for the subject-scoped AI Tutor (sessions + messages).
 
-A TutorSession is one per-subject conversation owned by a user. The
-(user_id, subject) pair is unique so "open the شیمی chat" is idempotent — the
-same session is reused rather than piling up duplicates.
+A TutorSession is one conversation owned by a user, tagged with a subject.
 """
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import JSON, String, Text, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy import JSON, String, Text, DateTime, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.database import Base
 
@@ -23,11 +21,12 @@ def _now() -> datetime:
 
 
 class TutorSession(Base):
+    """One conversation owned by a user, locked to a single subject.
+
+    A user may hold many conversations per subject — the history list is flat
+    and the subject is a property of each chat, not a key for it.
+    """
     __tablename__ = "tutor_sessions"
-    __table_args__ = (
-        # one conversation per (user, subject) -> get-or-create is idempotent
-        UniqueConstraint("user_id", "subject", name="uq_tutor_session_user_subject"),
-    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True)

@@ -3,10 +3,10 @@
 """Storage layer for Tutor sessions and messages. Pure persistence, no domain
 logic — constructed per-request with a Session, mirroring the other repos."""
 from typing import Optional, List
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
-from backend.app.models.tutor import TutorSession, TutorMessage
+from backend.app.models.tutor import TutorSession, TutorMessage, _now
 
 
 class TutorRepository:
@@ -39,6 +39,44 @@ class TutorRepository:
                 .order_by(TutorSession.updated_at.desc()))
         return list(self.db.scalars(stmt).all())
 
+    def latest_empty_session(self, user_id: str,
+                            subject: str) -> Optional[TutorSession]:
+        """The user's newest conversation in this subject that has no *user*
+        message yet, or None.
+
+        "No user message" rather than "no messages at all" on purpose: it stays
+        correct if a system/opener turn is ever persisted. Callers use it so a
+        student tapping «گفتگوی جدید» three times doesn't pile up three empty
+        chats in their history.
+        """
+        no_user_msg = ~exists().where(
+            TutorMessage.session_id == TutorSession.id,
+            TutorMessage.author == "user")
+        stmt = (select(TutorSession)
+                .where(TutorSession.user_id == user_id,
+                       TutorSession.subject == subject,
+                       no_user_msg)
+                .order_by(TutorSession.created_at.desc()))
+        return self.db.scalars(stmt).first()
+
+    def delete_session(self, session: TutorSession) -> None:
+        """Delete a conversation and its messages.
+
+        Must go through the ORM: `tutor_messages.session_id` declares
+        ON DELETE CASCADE, but this app never sets `PRAGMA foreign_keys=ON`
+        (see the note in roadmap_repository.py), so the FK cascade never fires.
+        The relationship's `cascade="all, delete-orphan"` does — via db.delete().
+        """
+        self.db.delete(session)
+        self.db.commit()
+
+    def set_title(self, session_id: str, title: str) -> None:
+        s = self.db.get(TutorSession, session_id)
+        if s is None:
+            return
+        s.title = title
+        self.db.commit()
+
     # ---- messages -----------------------------------------------------------
     def list_messages(self, session_id: str) -> List[TutorMessage]:
         stmt = (select(TutorMessage)
@@ -65,6 +103,11 @@ class TutorRepository:
             roadmap_suggestion_status=roadmap_suggestion_status,
             quiz=quiz, quiz_status=quiz_status)
         self.db.add(m)
+        # Touch the parent so history sorts by last use. `onupdate` fires only
+        # on an UPDATE of the session row, which inserting a message is not.
+        parent = self.db.get(TutorSession, session_id)
+        if parent is not None:
+            parent.updated_at = _now()
         self.db.commit()
         self.db.refresh(m)
         return m
