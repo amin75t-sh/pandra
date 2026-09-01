@@ -25,8 +25,13 @@ class SubjectsResponse(BaseModel):
 class ChatSession(BaseModel):
     id: str
     subject: str
+    subject_en: Optional[str] = None
     title: Optional[str] = None
     created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+    # derived summary for the history list
+    message_count: int = 0
+    last_message_preview: str = ""
 
 
 class SessionsResponse(BaseModel):

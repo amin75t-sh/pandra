@@ -11,7 +11,7 @@ import json
 import logging
 from urllib.error import URLError
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -43,20 +43,32 @@ def list_subjects(user=Depends(get_current_user), db: Session = Depends(get_db))
     return SubjectsResponse(subjects=_service(db).subjects())
 
 
-# ---- 2. list sessions -------------------------------------------------------
+# ---- 2. list sessions (history) ---------------------------------------------
 @router.get("/sessions", response_model=SessionsResponse)
-def list_sessions(user=Depends(get_current_user), db: Session = Depends(get_db)):
-    svc = _service(db)
-    return SessionsResponse(sessions=svc.list_sessions(user))
+def list_sessions(subject: str | None = None, q: str | None = None,
+                  limit: int = 50, offset: int = 0,
+                  user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """The user's conversations, newest-used first. `subject` filters to one
+    subject, `q` searches titles and message text."""
+    return SessionsResponse(sessions=_service(db).list_sessions(
+        user, subject=subject, q=q, limit=min(limit, 100), offset=max(offset, 0)))
 
 
-# ---- 3. create (get-or-create) session --------------------------------------
+# ---- 3. open a conversation (reuse the newest empty one, else create) --------
 @router.post("/sessions", response_model=ChatSession)
 def create_session(req: CreateSessionRequest, user=Depends(get_current_user),
                    db: Session = Depends(get_db)):
     svc = _service(db)
-    session = svc.get_or_create_session(user, req.subject)
-    return svc.session_out(session)
+    return svc.session_out(svc.open_session(user, req.subject))
+
+
+# ---- 3b. delete a conversation (204 is safe for the client: apiFetch reads
+#          res.text(), and parseBody returns null for an empty body) ---------
+@router.delete("/sessions/{session_id}", status_code=204)
+def delete_session(session_id: str, user=Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    _service(db).delete_session(user, session_id)
+    return Response(status_code=204)
 
 
 # ---- 4. session messages ----------------------------------------------------

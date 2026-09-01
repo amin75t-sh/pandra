@@ -71,19 +71,38 @@ class TutorService:
         return rec
 
     # ---- sessions -----------------------------------------------------------
-    def get_or_create_session(self, user: User, subject_token: str) -> TutorSession:
-        """Idempotent: reuse the user's existing session for this subject, or
-        create one. Normalizes the subject to its Persian label first."""
+    def open_session(self, user: User, subject_token: str) -> TutorSession:
+        """Open a conversation for this subject: reuse the user's newest EMPTY
+        one, otherwise create a new one.
+
+        Not get-or-create-per-subject any more — a student may hold many chats
+        per subject. Reusing the empty one keeps «گفتگوی جدید» idempotent, so
+        three curious taps don't leave three blank rows in the history list.
+        """
         rec = self._resolve_subject(subject_token)
-        existing = self.repo.get_session_by_user_subject(user.id, rec["subject"])
-        if existing:
-            return existing
+        empty = self.repo.latest_empty_session(user.id, rec["subject"])
+        if empty is not None:
+            return empty
         return self.repo.create_session(
             user_id=user.id, subject=rec["subject"],
-            subject_en=rec["subject_en"], title=rec["subject"])
+            subject_en=rec["subject_en"])
 
-    def list_sessions(self, user: User) -> List[ChatSession]:
-        return [self.session_out(r.session) for r in self.repo.list_sessions(user.id)]
+    def list_sessions(self, user: User, *, subject: Optional[str] = None,
+                      q: Optional[str] = None, limit: int = 50,
+                      offset: int = 0) -> List[ChatSession]:
+        """History rows for the chat list. A `subject` token is normalized the
+        same way a new chat's is, so the filter accepts «chemistry» too."""
+        subject_label = self._resolve_subject(subject)["subject"] if subject else None
+        rows = self.repo.list_sessions(user.id, subject=subject_label, q=q,
+                                       limit=limit, offset=offset)
+        return [self.session_out(r.session, r.message_count, r.last_text)
+                for r in rows]
+
+    def delete_session(self, user: User, session_id: str) -> None:
+        """Delete one owned conversation. A roadmap built from it survives —
+        `linked_roadmap_id` is a plain string, not a foreign key, and the
+        student's roadmap shouldn't vanish because they tidied their chats."""
+        self.repo.delete_session(self._owned_session(user, session_id))
 
     def _owned_session(self, user: User, session_id: str) -> TutorSession:
         s = self.repo.get_session(session_id)
@@ -557,6 +576,11 @@ class TutorService:
         return TutorRepository.to_chat_message(m)
 
     @staticmethod
-    def session_out(s: TutorSession) -> ChatSession:
-        return ChatSession(id=s.id, subject=s.subject, title=s.title,
-                           created_at=s.created_at.isoformat() if s.created_at else None)
+    def session_out(s: TutorSession, message_count: int = 0,
+                    last_text: str = "") -> ChatSession:
+        preview = " ".join((last_text or "").split())[:80]
+        return ChatSession(
+            id=s.id, subject=s.subject, subject_en=s.subject_en, title=s.title,
+            created_at=s.created_at.isoformat() if s.created_at else None,
+            updated_at=s.updated_at.isoformat() if s.updated_at else None,
+            message_count=message_count, last_message_preview=preview)

@@ -493,3 +493,78 @@ def test_list_sessions_paginates():
         repo.create_session(user_id="u1", subject="شیمی")
     assert len(repo.list_sessions("u1", limit=2)) == 2
     assert len(repo.list_sessions("u1", limit=2, offset=2)) == 1
+
+
+# ---- multi-chat API ----------------------------------------------------------
+def _new_chat(h, subject="شیمی") -> str:
+    return client.post("/api/app/tutor/sessions", json={"subject": subject},
+                       headers=h).json()["id"]
+
+
+def test_new_chat_reuses_an_empty_one_but_not_a_used_one():
+    h = _auth(_login())
+    first = _new_chat(h)
+    assert _new_chat(h) == first          # still empty -> same chat
+
+    # a DIFFERENT subject must never reuse this subject's empty chat, even
+    # though "first" is still empty (latest_empty_session is subject-scoped)
+    math = _new_chat(h, "ریاضی")
+    assert math != first
+
+    client.post(f"/api/app/tutor/sessions/{first}/messages",
+                json={"text": "پیوند هیدروژنی چیست؟"}, headers=h)
+
+    second = _new_chat(h)
+    assert second != first                # now used -> a genuinely new chat
+    ids = [s["id"] for s in client.get("/api/app/tutor/sessions", headers=h).json()["sessions"]]
+    assert set(ids) == {first, second, math}
+
+
+def test_session_list_carries_the_summary_fields():
+    h = _auth(_login())
+    sid = _new_chat(h)
+    client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                json={"text": "بنزن چیست؟"}, headers=h)
+
+    s = client.get("/api/app/tutor/sessions", headers=h).json()["sessions"][0]
+
+    assert s["subject"] == "شیمی" and s["subject_en"] == "chemistry"
+    assert s["message_count"] == 2          # the question and the answer
+    assert "بنزن" in s["last_message_preview"]
+    assert s["updated_at"]
+
+
+def test_session_list_filters_by_subject_and_query():
+    h = _auth(_login())
+    chem = _new_chat(h, "شیمی")
+    client.post(f"/api/app/tutor/sessions/{chem}/messages",
+                json={"text": "بنزن چیست؟"}, headers=h)
+    math = _new_chat(h, "ریاضی")
+
+    only_math = client.get("/api/app/tutor/sessions?subject=ریاضی", headers=h)
+    found = client.get("/api/app/tutor/sessions?q=بنزن", headers=h)
+
+    assert [s["id"] for s in only_math.json()["sessions"]] == [math]
+    assert [s["id"] for s in found.json()["sessions"]] == [chem]
+
+
+def test_delete_session_is_owner_scoped_and_clears_messages():
+    ha, hb = _auth(_login("09120000001")), _auth(_login("09120000002"))
+    sid = _new_chat(ha)
+    client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                json={"text": "سؤال"}, headers=ha)
+
+    # another user cannot see it, let alone delete it
+    assert client.delete(f"/api/app/tutor/sessions/{sid}", headers=hb).status_code == 404
+
+    assert client.delete(f"/api/app/tutor/sessions/{sid}", headers=ha).status_code == 204
+    assert client.get("/api/app/tutor/sessions", headers=ha).json()["sessions"] == []
+    assert client.get(f"/api/app/tutor/sessions/{sid}/messages",
+                      headers=ha).status_code == 404
+    from backend.app.models.tutor import TutorMessage
+    db = _TestSession()
+    assert db.query(TutorMessage).filter(TutorMessage.session_id == sid).count() == 0
+
+
+def test_delete_requires_auth():
+    assert client.delete("/api/app/tutor/sessions/x").status_code == 401

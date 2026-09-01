@@ -29,12 +29,6 @@ class TutorRepository:
     def get_session(self, session_id: str) -> Optional[TutorSession]:
         return self.db.get(TutorSession, session_id)
 
-    def get_session_by_user_subject(self, user_id: str,
-                                    subject: str) -> Optional[TutorSession]:
-        stmt = select(TutorSession).where(
-            TutorSession.user_id == user_id, TutorSession.subject == subject)
-        return self.db.scalars(stmt).first()
-
     def create_session(self, *, user_id: str, subject: str,
                        subject_en: Optional[str] = None,
                        title: Optional[str] = None) -> TutorSession:
