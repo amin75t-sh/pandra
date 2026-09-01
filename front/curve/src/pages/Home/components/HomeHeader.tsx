@@ -23,6 +23,15 @@ export function HomeHeader() {
         alignItems: 'center',
         gap: '4px',
         height: 48,
+        // Sticky (not fixed): it keeps its normal-flow slot — including the
+        // negative margins that bleed it to the column's edges — and only
+        // clamps to the viewport top once scrolled past. `AppLayout`'s
+        // scroll container is the document itself, so `top: 0` pins it to
+        // the true viewport top, same as the negative `mt` already does
+        // before any scrolling happens.
+        position: 'sticky',
+        top: 0,
+        zIndex: 10,
         mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
         mt: '-20px',
         borderEndStartRadius: `${tokens.radiusXs}px`,
@@ -44,7 +53,7 @@ export function HomeHeader() {
           borderRadius: '8px',
           backgroundColor: 'transparent',
           color: tokens.accentOn,
-          height: 32,
+          height: 40,
           width:89,
           px: '1.5px',
           cursor: 'pointer',

@@ -298,7 +298,7 @@ export function LessonPage() {
             {pick(we, 'final_answer', 'answer') && (
               <Box sx={{ p: '12px 14px', backgroundColor: tokens.teal }}>
                 <Typography sx={{ fontSize: 11.5, color: 'rgba(255,255,255,0.8)', mb: '3px', fontWeight: 700 }}>پاسخ نهایی</Typography>
-                <MarkdownText variant="inline" color={tokens.accentOn} sx={{ fontSize: 15, fontWeight: 800, fontFamily: 'ui-monospace, monospace', textAlign: 'end' }}>
+                <MarkdownText variant="inline" color={tokens.accentOn} sx={{ fontSize: 15, fontWeight: 500, textAlign: 'end' }}>
                   {pick(we, 'final_answer', 'answer')}
                 </MarkdownText>
               </Box>

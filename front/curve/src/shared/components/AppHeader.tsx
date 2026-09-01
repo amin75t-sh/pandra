@@ -72,6 +72,12 @@ export function AppHeader({
         alignItems: 'center',
         gap: '4px',
         height: 48,
+        // Sticky (not fixed): keeps its normal-flow slot — including the
+        // negative margins that bleed it to the column's edges — and only
+        // clamps to the viewport top once scrolled past. Mirrors HomeHeader.
+        position: 'sticky',
+        top: 0,
+        zIndex: 10,
         mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
         mt: '-20px',
         borderEndStartRadius: `${tokens.radiusXs}px`,
@@ -152,6 +158,10 @@ export function BackHeader({ title, subtitle, onBack }: BackHeaderProps) {
         minHeight: 48,
         py: '8px',
         boxSizing: 'border-box',
+        // Sticky (not fixed): see AppHeader above for why.
+        position: 'sticky',
+        top: 0,
+        zIndex: 10,
         mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
         mt: '-20px',
         mb: '16px',
