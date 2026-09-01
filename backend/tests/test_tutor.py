@@ -41,7 +41,8 @@ client = TestClient(app)
 CALLS = {"reply": 0}
 
 
-def fake_reply_grounded(self, subject, text, role="student", history=None):
+def fake_reply_grounded(self, subject, text, role="student", history=None,
+                        plan=None, original_text=None):
     CALLS["reply"] += 1
     return {"text": f"[{subject}] پاسخ مبتنی بر کتاب برای: {text}",
             "grounding_status": "grounded",
@@ -49,7 +50,8 @@ def fake_reply_grounded(self, subject, text, role="student", history=None):
                          "page_start": 13, "chunk_id": "c1"}]}
 
 
-def fake_reply_insufficient(self, subject, text, role="student", history=None):
+def fake_reply_insufficient(self, subject, text, role="student", history=None,
+                            plan=None, original_text=None):
     CALLS["reply"] += 1
     return {"text": f"در کتاب‌های «{subject}» پاسخی پیدا نکردم.",
             "grounding_status": "insufficient", "sources": []}
@@ -192,7 +194,8 @@ def test_insufficient_context_returns_grounded_fallback(monkeypatch):
 
 # ---- provider failure modes -------------------------------------------------
 def test_provider_rate_limit_maps_to_429(monkeypatch):
-    def boom(self, subject, text, role="student", history=None):
+    def boom(self, subject, text, role="student", history=None,
+             plan=None, original_text=None):
         raise RateLimitError()
     monkeypatch.setattr(TutorRagService, "generate_reply", boom)
     h = _auth(_login())
@@ -206,7 +209,8 @@ def test_provider_rate_limit_maps_to_429(monkeypatch):
 
 
 def test_provider_network_failure_maps_to_503(monkeypatch):
-    def boom(self, subject, text, role="student", history=None):
+    def boom(self, subject, text, role="student", history=None,
+             plan=None, original_text=None):
         raise URLError("connection refused")
     monkeypatch.setattr(TutorRagService, "generate_reply", boom)
     h = _auth(_login())
@@ -227,7 +231,8 @@ def test_missing_session_is_404():
 def test_reply_uses_session_subject(monkeypatch):
     captured = {}
 
-    def capture(self, subject, text, role="student", history=None):
+    def capture(self, subject, text, role="student", history=None,
+                plan=None, original_text=None):
         captured["subject"] = subject
         return fake_reply_grounded(self, subject, text, role, history=history)
 
@@ -246,7 +251,8 @@ assert tutor_service_mod.TutorService is not None
 
 
 # ---- roadmap suggestion on AI message ---------------------------------------
-def fake_reply_worthy(self, subject, text, role="student", history=None):
+def fake_reply_worthy(self, subject, text, role="student", history=None,
+                      plan=None, original_text=None):
     CALLS["reply"] += 1
     return {"text": f"[{subject}] پاسخ", "grounding_status": "grounded", "sources": [],
             "roadmap_worthy": True, "roadmap_title": "موازنهٔ معادله‌ها"}
@@ -276,7 +282,8 @@ def test_post_message_no_suggestion_when_not_worthy():
 import json as _json
 
 
-def _fake_stream(self, subject, text, role="student", history=None):
+def _fake_stream(self, subject, text, role="student", history=None,
+                 plan=None, original_text=None):
     meta = {"grounding_status": "grounded", "sources": [],
             "roadmap_worthy": True, "roadmap_title": "موازنه"}
     return meta, iter(["سلام ", "دنیا"])
@@ -319,7 +326,8 @@ def test_message_stream_emits_tokens_and_done(monkeypatch):
 
 
 def test_message_stream_provider_error_persists_nothing(monkeypatch):
-    def _boom(self, subject, text, role="student", history=None):
+    def _boom(self, subject, text, role="student", history=None,
+              plan=None, original_text=None):
         def _g():
             raise URLError("down")
             yield  # pragma: no cover
@@ -425,3 +433,63 @@ def test_delete_session_removes_its_messages():
     # so this asserts the ORM relationship cascade really ran.
     left = repo.db.query(TutorMessage).filter(TutorMessage.session_id == sid).count()
     assert left == 0
+
+
+def test_list_sessions_returns_counts_and_last_message():
+    repo = _repo()
+    s = repo.create_session(user_id="u1", subject="شیمی")
+    repo.add_message(session_id=s.id, author="user", text="پیوند هیدروژنی چیست؟")
+    repo.add_message(session_id=s.id, author="ai", text="پاسخ کامل")
+
+    rows = repo.list_sessions("u1")
+
+    assert len(rows) == 1
+    assert rows[0].session.id == s.id
+    assert rows[0].message_count == 2
+    assert rows[0].last_text == "پاسخ کامل"
+
+
+def test_list_sessions_orders_by_last_use_not_creation():
+    repo = _repo()
+    first = repo.create_session(user_id="u1", subject="شیمی")
+    second = repo.create_session(user_id="u1", subject="شیمی")
+    repo.add_message(session_id=first.id, author="user", text="سؤال تازه")
+
+    ids = [r.session.id for r in repo.list_sessions("u1")]
+
+    assert ids[0] == first.id and ids[1] == second.id
+
+
+def test_list_sessions_filters_by_subject_and_owner():
+    repo = _repo()
+    chem = repo.create_session(user_id="u1", subject="شیمی")
+    repo.create_session(user_id="u1", subject="ریاضی")
+    repo.create_session(user_id="u2", subject="شیمی")
+
+    rows = repo.list_sessions("u1", subject="شیمی")
+
+    assert [r.session.id for r in rows] == [chem.id]
+
+
+def test_search_matches_title_or_message_text_without_duplicates():
+    repo = _repo()
+    a = repo.create_session(user_id="u1", subject="شیمی", title="پیوند هیدروژنی")
+    b = repo.create_session(user_id="u1", subject="شیمی", title="بدون ربط")
+    # two matching messages in ONE chat must still yield ONE row
+    repo.add_message(session_id=b.id, author="user", text="بنزن چیست؟")
+    repo.add_message(session_id=b.id, author="ai", text="بنزن یک حلقهٔ آروماتیک است")
+    repo.create_session(user_id="u1", subject="ریاضی", title="هیچ")
+
+    by_title = repo.list_sessions("u1", q="هیدروژنی")
+    by_text = repo.list_sessions("u1", q="بنزن")
+
+    assert [r.session.id for r in by_title] == [a.id]
+    assert [r.session.id for r in by_text] == [b.id]
+
+
+def test_list_sessions_paginates():
+    repo = _repo()
+    for _ in range(3):
+        repo.create_session(user_id="u1", subject="شیمی")
+    assert len(repo.list_sessions("u1", limit=2)) == 2
+    assert len(repo.list_sessions("u1", limit=2, offset=2)) == 1

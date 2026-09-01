@@ -2,11 +2,23 @@
 # -*- coding: utf-8 -*-
 """Storage layer for Tutor sessions and messages. Pure persistence, no domain
 logic — constructed per-request with a Session, mirroring the other repos."""
-from typing import Optional, List
-from sqlalchemy import exists, select
+from typing import Optional, List, NamedTuple
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from backend.app.models.tutor import TutorSession, TutorMessage, _now
+
+
+class SessionRow(NamedTuple):
+    """One history-list entry: the conversation plus its derived summary.
+
+    Derived rather than denormalized — a stored counter would be one more
+    invariant to keep true across three message-writing paths, and this list is
+    read at human speed on a per-user scale.
+    """
+    session: TutorSession
+    message_count: int
+    last_text: str
 
 
 class TutorRepository:
@@ -33,11 +45,52 @@ class TutorRepository:
         self.db.refresh(s)
         return s
 
-    def list_sessions(self, user_id: str) -> List[TutorSession]:
-        stmt = (select(TutorSession)
-                .where(TutorSession.user_id == user_id)
-                .order_by(TutorSession.updated_at.desc()))
-        return list(self.db.scalars(stmt).all())
+    def list_sessions(self, user_id: str, *, subject: Optional[str] = None,
+                      q: Optional[str] = None, limit: int = 50,
+                      offset: int = 0) -> List[SessionRow]:
+        """The user's conversations, newest-used first, with a summary each.
+
+        `subject` filters to one subject; `q` matches the title OR any message
+        text (case-insensitive, substring). The text match is an IN-subquery,
+        not a join: a join returns the chat once per matching message.
+        """
+        counts = (select(TutorMessage.session_id.label("sid"),
+                         func.count(TutorMessage.id).label("n"))
+                  .group_by(TutorMessage.session_id).subquery())
+        stmt = (select(TutorSession, func.coalesce(counts.c.n, 0))
+                .outerjoin(counts, counts.c.sid == TutorSession.id)
+                .where(TutorSession.user_id == user_id))
+        if subject:
+            stmt = stmt.where(TutorSession.subject == subject)
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            matching = (select(TutorMessage.session_id)
+                        .where(TutorMessage.text.ilike(like)))
+            stmt = stmt.where(or_(TutorSession.title.ilike(like),
+                                  TutorSession.id.in_(matching)))
+        stmt = (stmt.order_by(TutorSession.updated_at.desc())
+                .limit(limit).offset(offset))
+        rows = self.db.execute(stmt).all()
+        previews = self._last_texts([s.id for s, _ in rows])
+        return [SessionRow(session=s, message_count=int(n),
+                           last_text=previews.get(s.id, ""))
+                for s, n in rows]
+
+    def _last_texts(self, session_ids: List[str]) -> dict:
+        """{session_id: newest message text} for the given sessions, in one
+        query. A window function keeps this from becoming N+1."""
+        if not session_ids:
+            return {}
+        ranked = (select(
+            TutorMessage.session_id.label("sid"),
+            TutorMessage.text.label("text"),
+            func.row_number().over(
+                partition_by=TutorMessage.session_id,
+                order_by=TutorMessage.created_at.desc()).label("rn"))
+            .where(TutorMessage.session_id.in_(session_ids)).subquery())
+        rows = self.db.execute(
+            select(ranked.c.sid, ranked.c.text).where(ranked.c.rn == 1)).all()
+        return {sid: text for sid, text in rows}
 
     def latest_empty_session(self, user_id: str,
                             subject: str) -> Optional[TutorSession]:

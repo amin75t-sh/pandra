@@ -82,8 +82,8 @@ class TutorService:
             user_id=user.id, subject=rec["subject"],
             subject_en=rec["subject_en"], title=rec["subject"])
 
-    def list_sessions(self, user: User) -> List[TutorSession]:
-        return self.repo.list_sessions(user.id)
+    def list_sessions(self, user: User) -> List[ChatSession]:
+        return [self.session_out(r.session) for r in self.repo.list_sessions(user.id)]
 
     def _owned_session(self, user: User, session_id: str) -> TutorSession:
         s = self.repo.get_session(session_id)

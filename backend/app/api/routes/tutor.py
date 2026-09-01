@@ -47,7 +47,7 @@ def list_subjects(user=Depends(get_current_user), db: Session = Depends(get_db))
 @router.get("/sessions", response_model=SessionsResponse)
 def list_sessions(user=Depends(get_current_user), db: Session = Depends(get_db)):
     svc = _service(db)
-    return SessionsResponse(sessions=[svc.session_out(s) for s in svc.list_sessions(user)])
+    return SessionsResponse(sessions=svc.list_sessions(user))
 
 
 # ---- 3. create (get-or-create) session --------------------------------------
