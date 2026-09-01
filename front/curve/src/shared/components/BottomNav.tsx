@@ -43,9 +43,11 @@ const TABS: Tab[] = [
  *
  * The active tab is a 56x56 Primery/2 square with a 4px Nutral/2 ring, radius
  * 20px, holding a 24px icon and **no label**. Because 56 + 12px bottom padding
- * exceeds the 64px bar, it deliberately protrudes above the top edge; the ring
- * is what reads as a cutout against the page. Inactive tabs are a 24px icon over
- * an 11px Vazirmatn Regular label in Nutral/7.
+ * exceeds the 64px bar, it deliberately protrudes above the top edge; an extra
+ * 8px margin-bottom on the active tab's link lifts it further still, so it
+ * reads as floating above the bar rather than merely poking out of it. The
+ * ring is what reads as a cutout against the page. Inactive tabs are a 24px
+ * icon over an 11px Vazirmatn Regular label in Nutral/7.
  *
  * Built on <NavLink>, so each tab is a real link: focusable in tab order,
  * activatable with Enter, openable in a new tab. The `subtle` variant (quiz)
@@ -70,7 +72,14 @@ export function BottomNav({ active, subtle }: BottomNavProps) {
         // Bottom-aligned so the taller active square protrudes upward.
         alignItems: 'flex-end',
         px: space[4],
-        pb: `calc(${space[3]}px + ${BOTTOM_SAFE_AREA})`,
+        // `space[3]` is already a px string ('12px') — do not append another
+        // unit here. The earlier `${space[3]}px` produced the invalid length
+        // "12pxpx", which made the whole calc() invalid and dropped this
+        // padding-bottom entirely, leaving tab content flush against the
+        // bar's bottom edge (and, once viewport-fit=cover let
+        // env(safe-area-inset-bottom) resolve on iOS, flush against the home
+        // indicator).
+        pb: `calc(${space[3]} + ${BOTTOM_SAFE_AREA})`,
         backgroundColor: tokens.neutral3,
         borderStartStartRadius: `${tokens.radius}px`,
         borderStartEndRadius: `${tokens.radius}px`,
@@ -101,6 +110,12 @@ export function BottomNav({ active, subtle }: BottomNavProps) {
               gap: space[1],
               alignItems: 'center',
               justifyContent: 'flex-end',
+              // Lift the active square a bit further above the bar than the
+              // baseline overhang (see the square's own comment below) — set
+              // on this link/flex-item itself, not the square, so the
+              // focus-visible outline stays tight around the visible icon
+              // instead of enclosing dead space beneath it.
+              mb: isActive ? space[1] : undefined,
               // Vazirmatn Regular 11/1.6 in Nutral/7 — the design's own values.
               fontSize: 11,
               fontWeight: 400,
