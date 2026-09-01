@@ -76,7 +76,7 @@ export function TutorPage() {
   const liveQuizIndex = messages.reduce(
     (found, m, i) => (m.quiz ? i : found), -1)
   const [draft, setDraft] = useState('')
-  const [loadingSession, setLoadingSession] = useState(false)
+  const [loadingSession, setLoadingSession] = useState(true)
   const [sending, setSending] = useState(false)
   const [activeSources, setActiveSources] = useState<EvidenceSource[]>([])
   const [sourcesOpen, setSourcesOpen] = useState(false)
@@ -216,19 +216,34 @@ export function TutorPage() {
         if (cancelled) return
         const remembered = getLastTutorSession()
         const target = r.sessions.find((s) => s.id === remembered) ?? r.sessions[0]
-        if (target) void openSession(target.id, target.subject)
+        if (target) {
+          void openSession(target.id, target.subject)
+        } else {
+          setLoadingSession(false)
+        }
       })
-      .catch(() => { /* an empty page is a valid first-run state */ })
+      .catch(() => {
+        // an empty page is a valid first-run state
+        if (!cancelled) setLoadingSession(false)
+      })
     return () => { cancelled = true }
   }, [openSession])
 
+  // Deleting the open conversation drops to the newest remaining one (or the
+  // empty state when none is left, or the refetch itself fails).
   const handleDeleted = useCallback((deletedId: string) => {
     if (deletedId !== sessionId) return
     clearLastTutorSession()
     setSessionId(null)
     setSelectedSubject(null)
     setMessages([])
-  }, [sessionId])
+    listSessions()
+      .then((r) => {
+        const next = r.sessions[0]
+        if (next) void openSession(next.id, next.subject)
+      })
+      .catch(() => { /* stay on the empty state */ })
+  }, [sessionId, openSession])
 
   async function send(text: string) {
     const clean = text.trim()
@@ -321,6 +336,25 @@ export function TutorPage() {
             <Typography component="h1" sx={{ m: 0, fontSize: 16, fontWeight: 900 }}>
               پاندرا بات
             </Typography>
+            {selectedSubject && (
+              <Box
+                component="span"
+                sx={{
+                  display: 'inline-block',
+                  mt: '3px',
+                  mb: '2px',
+                  px: '8px',
+                  py: '2px',
+                  borderRadius: '999px',
+                  bgcolor: tokens.primaryLow,
+                  color: tokens.accent,
+                  fontSize: 10.5,
+                  fontWeight: 800,
+                }}
+              >
+                {selectedSubject}
+              </Box>
+            )}
             <Box
               component="span"
               role="status"
@@ -340,7 +374,7 @@ export function TutorPage() {
               }}
             >
               {STATUS_META[connection].label}
-              {selectedSubject ? ` · ${selectedSubject}` : ' - معلم هوشمندت برای هر درس'}
+              {!selectedSubject && ' - معلم هوشمندت برای هر درس'}
             </Box>
           </Box>
         </Box>
