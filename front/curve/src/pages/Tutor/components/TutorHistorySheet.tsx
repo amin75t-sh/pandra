@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, CircularProgress, Drawer, InputBase, Typography } from '@mui/material'
 import { tokens } from '../../../theme/tokens'
 import { AppIcon } from '../../../shared/icons/AppIcon'
@@ -28,6 +28,19 @@ export interface TutorHistorySheetProps {
 }
 
 /**
+ * Copy for the empty row list. Three distinct causes, not one: no chats at
+ * all, a search that matched nothing, or a subject chip that matched nothing.
+ * The subject filter takes precedence over the search text — when both are
+ * active and the result is empty, it would be wrong to blame the query alone,
+ * since clearing the subject chip (with the same query) might still find rows.
+ */
+function emptyHistoryMessage(query: string, subjectFilter: string | null): string {
+  if (subjectFilter) return 'در این درس گفتگویی نداری.'
+  if (query) return 'گفتگویی با این عبارت پیدا نشد.'
+  return 'هنوز گفتگویی نداری. یکی بساز!'
+}
+
+/**
  * Every conversation in one flat list, newest-used first.
  *
  * The subject is a chip on each row and a filter above them — not a level of
@@ -43,6 +56,15 @@ export function TutorHistorySheet({
   onPickSession, onPickSubject, onDeleted, reloadKey,
 }: TutorHistorySheetProps) {
   const toast = useToast()
+  // `toast`'s identity from context is expected to be stable (ToastProvider
+  // memoizes its value), but the search effect below must not depend on that
+  // staying true forever: reading `toast.show` through a ref, and never
+  // listing `toast` in the effect's own deps, means a provider regression
+  // can't turn every failed (or even successful) fetch into a re-render →
+  // re-fetch loop against the sessions endpoint.
+  const toastRef = useRef(toast)
+  useEffect(() => { toastRef.current = toast }, [toast])
+
   const [sessions, setSessions] = useState<ChatSession[]>([])
   const [loading, setLoading] = useState(false)
   const [query, setQuery] = useState('')
@@ -59,12 +81,14 @@ export function TutorHistorySheet({
       listSessions({ q: query })
         .then((r) => { if (!cancelled) setSessions(r.sessions) })
         .catch((e: unknown) => {
-          if (!cancelled) toast.show(errorMessage(e, 'بارگذاری گفتگوها ناموفق بود.'))
+          if (!cancelled) toastRef.current.show(errorMessage(e, 'بارگذاری گفتگوها ناموفق بود.'))
         })
         .finally(() => { if (!cancelled) setLoading(false) })
     }, query ? 300 : 0)
     return () => { cancelled = true; window.clearTimeout(t) }
-  }, [open, mode, query, reloadKey, toast])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `toast` is read
+    // through `toastRef`, not captured here, so it must stay out of this list.
+  }, [open, mode, query, reloadKey])
 
   useEffect(() => { if (!open) setConfirmId(null) }, [open])
 
@@ -105,13 +129,49 @@ export function TutorHistorySheet({
     >
       <Box sx={{ px: '20px', pt: '12px', pb: '10px', borderBottom: `1px solid ${tokens.border}` }}>
         <Box aria-hidden="true" sx={{ width: 40, height: 4, borderRadius: 2, bgcolor: tokens.border, mx: 'auto', mb: '12px' }} />
-        <Typography
-          id="tutor-history-title"
-          component="h2"
-          sx={{ m: 0, fontSize: 15, fontWeight: 900 }}
-        >
-          {mode === 'new' ? 'گفتگوی جدید' : 'گفتگوهای من'}
-        </Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: '36px 1fr 36px', alignItems: 'center', gap: '8px' }}>
+          <Box
+            component="button"
+            type="button"
+            aria-label="بستن گفتگوها"
+            onClick={onClose}
+            sx={{
+              width: 34, height: 34, border: `1px solid ${tokens.border}`, borderRadius: '11px',
+              bgcolor: tokens.surface, color: tokens.navySoft, fontSize: 20, lineHeight: 1,
+              cursor: 'pointer',
+              '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
+            }}
+          >
+            ×
+          </Box>
+          <Typography
+            id="tutor-history-title"
+            component="h2"
+            sx={{ m: 0, fontSize: 15, fontWeight: 900, textAlign: 'center' }}
+          >
+            {mode === 'new' ? 'گفتگوی جدید' : 'گفتگوهای من'}
+          </Typography>
+          {mode === 'new' ? (
+            // Back out of the subject picker to the list — the only path back
+            // once «گفتگوی جدید» has switched the sheet into `new` mode.
+            <Box
+              component="button"
+              type="button"
+              aria-label="بازگشت"
+              onClick={() => onModeChange('list')}
+              sx={{
+                width: 34, height: 34, display: 'grid', placeItems: 'center',
+                border: `1px solid ${tokens.border}`, borderRadius: '11px',
+                bgcolor: tokens.surface, color: tokens.navySoft, cursor: 'pointer',
+                '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
+              }}
+            >
+              <AppIcon name="back" sx={{ '& svg': { width: 16, height: 16 } }} />
+            </Box>
+          ) : (
+            <Box aria-hidden="true" />
+          )}
+        </Box>
       </Box>
 
       {mode === 'new' ? (
@@ -168,7 +228,7 @@ export function TutorHistorySheet({
               </Box>
             ) : rows.length === 0 ? (
               <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12.5, py: '40px', lineHeight: 1.9 }}>
-                {query ? 'گفتگویی با این عبارت پیدا نشد.' : 'هنوز گفتگویی نداری. یکی بساز!'}
+                {emptyHistoryMessage(query, subjectFilter)}
               </Typography>
             ) : rows.map((row) => (
               <Box

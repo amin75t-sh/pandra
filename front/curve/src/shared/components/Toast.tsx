@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Box } from '@mui/material'
 import { tokens } from '../../theme/tokens'
@@ -81,8 +81,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     toast.action?.onAction()
   }
 
+  // `show`/`showRetry`/`showUndo` are each `useCallback`-memoized, but a plain
+  // object literal here would still be a fresh reference on every render,
+  // making the context value churn and re-trigger any effect that lists
+  // `useToast()`'s return value as a dependency (e.g. a fetch-on-mount effect
+  // that unintentionally refires whenever an unrelated toast shows). Memoize
+  // it so the value is referentially stable across renders.
+  const value = useMemo(() => ({ show, showRetry, showUndo }), [show, showRetry, showUndo])
+
   return (
-    <ToastContext.Provider value={{ show, showRetry, showUndo }}>
+    <ToastContext.Provider value={value}>
       {children}
       <Box
         className="ta-toast"
