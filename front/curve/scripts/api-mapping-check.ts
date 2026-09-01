@@ -31,6 +31,7 @@ import {
   currentNode,
   nodeStatusToBookmarkState,
 } from '../src/shared/api/adaptiveLearningMappers.ts'
+import { toHistoryRow, filterBySubject } from '../src/pages/Tutor/historyMappers.ts'
 
 let passed = 0
 function check(name: string, fn: () => void) {
@@ -321,6 +322,39 @@ check('collapses node statuses to the 4 bookmark states', () => {
   assert.equal(nodeStatusToBookmarkState('in_progress'), 'active')
   assert.equal(nodeStatusToBookmarkState('completed'), 'complete')
   assert.equal(nodeStatusToBookmarkState('needs_review'), 'review')
+})
+
+// ---- tutor history: session -> row -------------------------------------------
+const session = (over: Partial<Parameters<typeof toHistoryRow>[0]> = {}) => ({
+  id: 's1', subject: 'شیمی', subject_en: 'chemistry', title: 'بنزن چیست؟',
+  created_at: '2026-09-01T09:00:00', updated_at: '2026-09-01T09:05:00',
+  message_count: 4, last_message_preview: 'بنزن یک حلقهٔ آروماتیک است',
+  ...over,
+})
+
+check('history row falls back to a Persian placeholder title', () => {
+  assert.equal(toHistoryRow(session({ title: null })).title, 'گفتگوی جدید')
+  assert.equal(toHistoryRow(session()).title, 'بنزن چیست؟')
+})
+
+check('history row uses updated_at, falling back to created_at', () => {
+  // updated_at is 09:05:00, created_at is 09:00:00 (both naive UTC)
+  const now = new Date('2026-09-01T09:05:30Z')
+  assert.equal(toHistoryRow(session(), now).when, 'اکنون')
+  assert.equal(toHistoryRow(session({ updated_at: null }), now).when, '۵ دقیقه پیش')
+  assert.equal(toHistoryRow(session({ updated_at: null, created_at: null })).when, '')
+})
+
+check('history row trims a long preview to one line', () => {
+  const long = 'الف '.repeat(40)
+  const row = toHistoryRow(session({ last_message_preview: long }))
+  assert.ok(row.preview.length <= 61 && row.preview.endsWith('…'))
+})
+
+check('subject filter passes everything through when no subject is chosen', () => {
+  const rows = [session(), session({ id: 's2', subject: 'ریاضی' })]
+  assert.equal(filterBySubject(rows, null).length, 2)
+  assert.deepEqual(filterBySubject(rows, 'ریاضی').map((r) => r.id), ['s2'])
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)

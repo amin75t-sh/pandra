@@ -1,4 +1,4 @@
-import { toFa } from './faDigits'
+import { toFa } from './faDigits.ts'
 
 /**
  * Backend timestamps are naive UTC (no trailing `Z`), which `new Date()` would
