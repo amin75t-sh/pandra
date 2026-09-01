@@ -53,6 +53,81 @@ def _sync_missing_columns(bind) -> None:
                             table.name, col.name, coltype)
 
 
+_LEGACY_TUTOR_UNIQUE = "uq_tutor_session_user_subject"
+
+# Column list of the post-multichat tutor_sessions table, named explicitly.
+# `INSERT ... SELECT *` would silently corrupt data the moment the model's
+# column order diverges from the old table's.
+_TUTOR_SESSION_COLUMNS = (
+    "id", "user_id", "subject", "subject_en", "title", "created_at", "updated_at")
+
+
+def _drop_legacy_tutor_session_unique(bind) -> None:
+    """Remove the one-chat-per-subject UNIQUE constraint from an existing DB.
+
+    Multi-chat means many conversations per (user, subject). `create_all()`
+    never alters an existing table, so a DB created before this change keeps
+    the constraint and the second chat of a subject dies with an IntegrityError.
+
+    SQLite can't DROP a constraint: a *named* UniqueConstraint is emitted inline
+    in CREATE TABLE, so it isn't even visible to `PRAGMA index_list` (which shows
+    only `sqlite_autoindex_*`). The only route is a table rebuild. Idempotent:
+    it reads the stored DDL from sqlite_master and returns when the constraint
+    is already gone. On PostgreSQL a plain DROP CONSTRAINT IF EXISTS does it.
+    """
+    insp = sa_inspect(bind)
+    if "tutor_sessions" not in set(insp.get_table_names()):
+        return  # fresh DB — create_all() already built it without the constraint
+
+    if bind.dialect.name != "sqlite":
+        with bind.begin() as conn:
+            conn.execute(sa_text(
+                f'ALTER TABLE tutor_sessions DROP CONSTRAINT IF EXISTS "{_LEGACY_TUTOR_UNIQUE}"'))
+        return
+
+    with bind.begin() as conn:
+        ddl = conn.execute(sa_text(
+            "SELECT sql FROM sqlite_master WHERE type='table' "
+            "AND name='tutor_sessions'")).scalar() or ""
+        if _LEGACY_TUTOR_UNIQUE not in ddl:
+            return  # already migrated
+
+    cols = ", ".join(f'"{c}"' for c in _TUTOR_SESSION_COLUMNS)
+    # foreign_keys can't be toggled inside a transaction, hence the separate
+    # connection scopes. This app never turns FKs on, but the rebuild must not
+    # depend on that being true forever.
+    with bind.connect() as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        conn.exec_driver_sql("BEGIN")
+        try:
+            conn.exec_driver_sql(
+                'CREATE TABLE "tutor_sessions_new" ('
+                ' "id" VARCHAR(36) NOT NULL PRIMARY KEY,'
+                ' "user_id" VARCHAR(36),'
+                ' "subject" VARCHAR(80),'
+                ' "subject_en" VARCHAR(40),'
+                ' "title" VARCHAR(120),'
+                ' "created_at" DATETIME,'
+                ' "updated_at" DATETIME)')
+            conn.exec_driver_sql(
+                f'INSERT INTO "tutor_sessions_new" ({cols}) '
+                f'SELECT {cols} FROM "tutor_sessions"')
+            conn.exec_driver_sql('DROP TABLE "tutor_sessions"')
+            conn.exec_driver_sql(
+                'ALTER TABLE "tutor_sessions_new" RENAME TO "tutor_sessions"')
+            conn.exec_driver_sql(
+                'CREATE INDEX IF NOT EXISTS "ix_tutor_sessions_user_id" '
+                'ON "tutor_sessions" ("user_id")')
+            conn.exec_driver_sql("PRAGMA foreign_key_check")
+            conn.exec_driver_sql("COMMIT")
+        except Exception:
+            conn.exec_driver_sql("ROLLBACK")
+            raise
+        finally:
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+    log.warning("init_db: rebuilt tutor_sessions to drop %s", _LEGACY_TUTOR_UNIQUE)
+
+
 def init_db() -> None:
     """Create tables, then additively sync any columns added to models since the
     DB was first created. (Project has no Alembic; create_all is the dev pattern.)"""
@@ -65,6 +140,7 @@ def init_db() -> None:
     import backend.app.models.adaptive_learning  # noqa: F401  adaptive learning sessions
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
+    _drop_legacy_tutor_session_unique(engine)
 
 def get_db() -> Session:
     """FastAPI dependency yielding a session and always closing it."""

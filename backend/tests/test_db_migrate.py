@@ -87,3 +87,60 @@ def test_existing_roadmap_database_gains_evidence_columns_and_tables():
         "coverage_status",
         "coverage_version",
     } <= node_columns
+
+
+from backend.app.database import _drop_legacy_tutor_session_unique
+
+
+def _old_tutor_sessions(eng):
+    """The pre-multichat table: one conversation per (user, subject)."""
+    with eng.begin() as c:
+        c.execute(text(
+            "CREATE TABLE tutor_sessions ("
+            " id VARCHAR(36) NOT NULL PRIMARY KEY, user_id VARCHAR(36),"
+            " subject VARCHAR(80), subject_en VARCHAR(40), title VARCHAR(120),"
+            " created_at DATETIME, updated_at DATETIME,"
+            " CONSTRAINT uq_tutor_session_user_subject UNIQUE (user_id, subject))"))
+        c.execute(text(
+            "INSERT INTO tutor_sessions (id, user_id, subject, subject_en, title)"
+            " VALUES ('s1', 'u1', 'شیمی', 'chemistry', 'شیمی')"))
+
+
+def test_migration_drops_the_unique_constraint_and_keeps_rows():
+    eng = _mem_engine()
+    _old_tutor_sessions(eng)
+
+    _drop_legacy_tutor_session_unique(eng)
+
+    # the pre-existing row survived, with its values intact
+    with eng.begin() as c:
+        row = c.execute(text(
+            "SELECT user_id, subject, subject_en, title FROM tutor_sessions"
+        )).all()
+    assert row == [("u1", "شیمی", "chemistry", "شیمی")]
+    # and a SECOND chat of the same subject is now insertable
+    with eng.begin() as c:
+        c.execute(text(
+            "INSERT INTO tutor_sessions (id, user_id, subject) "
+            "VALUES ('s2', 'u1', 'شیمی')"))
+        assert c.execute(text("SELECT COUNT(*) FROM tutor_sessions")).scalar() == 2
+
+
+def test_migration_is_idempotent_and_skips_a_missing_table():
+    eng = _mem_engine()
+    # no tutor_sessions at all -> must be a silent no-op, not an error
+    _drop_legacy_tutor_session_unique(eng)
+
+    _old_tutor_sessions(eng)
+    _drop_legacy_tutor_session_unique(eng)
+    ddl_after_first = _table_sql(eng)
+    _drop_legacy_tutor_session_unique(eng)
+    assert _table_sql(eng) == ddl_after_first
+    assert "uq_tutor_session_user_subject" not in ddl_after_first
+
+
+def _table_sql(eng) -> str:
+    with eng.begin() as c:
+        return c.execute(text(
+            "SELECT sql FROM sqlite_master WHERE type='table' "
+            "AND name='tutor_sessions'")).scalar() or ""
