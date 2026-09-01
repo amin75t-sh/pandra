@@ -9,12 +9,17 @@ export interface SubjectInfo {
   available: boolean
 }
 
-/** One per-subject conversation. */
+/** One conversation. The subject is fixed for the chat's whole life; the
+ * summary fields exist for the history list and are derived server-side. */
 export interface ChatSession {
   id: string
   subject: string
+  subject_en: string | null
   title: string | null
   created_at: string | null
+  updated_at: string | null
+  message_count: number
+  last_message_preview: string
 }
 
 /** A learn-a-topic suggestion the backend attaches to an AI answer when the
@@ -96,18 +101,32 @@ export const fetchSubjects = () =>
     headers: { Authorization: `Bearer ${getToken() ?? ''}` },
   })
 
-/** List the user's existing per-subject conversations. */
-export const listSessions = () =>
-  apiFetch<{ sessions: ChatSession[] }>('/api/app/tutor/sessions', {
-    headers: { Authorization: `Bearer ${getToken() ?? ''}` },
-  })
+/** The user's conversations, newest-used first. `subject` narrows to one
+ * subject; `q` searches titles and message text. */
+export const listSessions = (params: { subject?: string; q?: string } = {}) => {
+  const qs = new URLSearchParams()
+  if (params.subject) qs.set('subject', params.subject)
+  if (params.q?.trim()) qs.set('q', params.q.trim())
+  const suffix = qs.toString() ? `?${qs}` : ''
+  return apiFetch<{ sessions: ChatSession[] }>(
+    `/api/app/tutor/sessions${suffix}`,
+    { headers: { Authorization: `Bearer ${getToken() ?? ''}` } },
+  )
+}
 
-/** Get-or-create the user's session for a subject (idempotent). Accepts either
- * the Persian label or the english id; the backend normalizes to Persian. */
+/** Open a conversation for a subject: the backend reuses the newest EMPTY chat
+ * of that subject, so tapping «گفتگوی جدید» twice doesn't leave a blank row. */
 export const createSession = (subject: string) =>
   apiFetch<ChatSession>('/api/app/tutor/sessions', {
     method: 'POST',
     body: JSON.stringify({ subject }),
+    headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+  })
+
+/** Delete a conversation and its messages. A roadmap built from it survives. */
+export const deleteSession = (sessionId: string) =>
+  apiFetch<void>(`/api/app/tutor/sessions/${sessionId}`, {
+    method: 'DELETE',
     headers: { Authorization: `Bearer ${getToken() ?? ''}` },
   })
 
