@@ -72,6 +72,12 @@ export function AppHeader({
         alignItems: 'center',
         gap: '4px',
         height: 48,
+        // Sticky (not fixed): keeps its normal-flow slot — including the
+        // negative margins that bleed it to the column's edges — and only
+        // clamps to the viewport top once scrolled past. Mirrors HomeHeader.
+        position: 'sticky',
+        top: 0,
+        zIndex: 10,
         mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
         mt: '-20px',
         borderEndStartRadius: `${tokens.radiusXs}px`,
@@ -86,23 +92,25 @@ export function AppHeader({
         type="button"
         onClick={() => nav('/app/tutor')}
         sx={{
-          justifySelf: 'end',
           display: 'flex',
           alignItems: 'center',
-          gap: '5px',
-          height: 32,
-          px: '5px',
-          border: '1px solid rgba(255,255,255,0.28)',
+          gap: '2px',
+          height: 40,
+          width: 89,
+          px: '1.5px',
+          border: '1px solid white',
           borderRadius: '8px',
           bgcolor: 'transparent',
           color: tokens.accentOn,
           fontFamily: 'inherit',
-          fontSize: 11,
           cursor: 'pointer',
+          '&:active': { bgcolor: 'rgba(255,255,255,0.12)' },
         }}
       >
-        پاندرابات
-        <Box component="img" src={pandaAvatar} alt="" sx={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover' }} />
+        <Box component="img" src={pandaAvatar} alt="" sx={{ width: 24, height: 24, objectFit: 'contain' }} />
+        <Typography component="span" sx={{ fontSize: 13, fontWeight: 500 }}>
+          پاندرابات
+        </Typography>
       </Box>
 
       {leading ?? (
@@ -152,6 +160,10 @@ export function BackHeader({ title, subtitle, onBack }: BackHeaderProps) {
         minHeight: 48,
         py: '8px',
         boxSizing: 'border-box',
+        // Sticky (not fixed): see AppHeader above for why.
+        position: 'sticky',
+        top: 0,
+        zIndex: 10,
         mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
         mt: '-20px',
         mb: '16px',

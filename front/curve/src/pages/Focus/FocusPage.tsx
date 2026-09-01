@@ -3,8 +3,7 @@ import { Box, Typography } from '@mui/material'
 import { useLocation } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { AppHeader } from '../../shared/components/AppHeader'
-import { PrimaryButton, SecondaryButton, DangerButton } from '../../shared/components/Buttons'
-import { AppIcon } from '../../shared/icons/AppIcon'
+import { PrimaryButton, DangerButton } from '../../shared/components/Buttons'
 import { useToast } from '../../shared/components/Toast'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { useUserProgress } from '../../shared/context/ProgressProvider'
@@ -15,7 +14,7 @@ import {
 import type { FocusSession, FocusStatus } from '../../shared/api/accountApi'
 import { mmss } from '../../utils/format'
 import { toFa } from '../../utils/faDigits'
-import pandaReading from '../../assets/mascot/panda-reading.webp'
+import pandaTimerDesk from '../../assets/mascot/panda-timer-desk.webp'
 import { FocusStartSheet, FocusStopSheet } from './components/FocusTimerSheets'
 
 const DEFAULT_MINUTES = 25
@@ -42,7 +41,7 @@ export function FocusPage() {
   const [session, setSession] = useState<FocusSession | null>(null)
   const [seconds, setSeconds] = useState(DEFAULT_MINUTES * 60)
   const [minutes, setMinutes] = useState(DEFAULT_MINUTES)
-  const [topic, setTopic] = useState(launch.topic ?? '')
+  const [topic] = useState(launch.topic ?? '')
   const [running, setRunning] = useState(false)
   const [busy, setBusy] = useState(false)
   const [startSheetOpen, setStartSheetOpen] = useState(false)
@@ -132,14 +131,6 @@ export function FocusPage() {
     }
   }
 
-  async function toggle() {
-    if (!session || busy) return
-    const next: FocusStatus = running ? 'paused' : 'running'
-    setRunning(!running)
-    const updated = await patch(session.id, { status: next, elapsedSeconds: elapsed })
-    if (updated) setSession(updated)
-  }
-
   async function stop() {
     if (!session || busy) return
     window.clearInterval(tickRef.current)
@@ -162,39 +153,21 @@ export function FocusPage() {
       <Box className="ta-focus-shell" sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 118px)' }}>
         <AppHeader title="تایمر" />
 
-        <Box component="img" src={pandaReading} alt="پاندا در حال مطالعه" sx={{ width: '100%', height: 220, objectFit: 'contain', mt: '8px', mb: '-24px' }} />
-
-        <Box sx={{ mt: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <Box
-            component="input"
-            aria-label="موضوع جلسه"
-            placeholder="موضوع (مثلاً ریاضی — تابع)"
-            value={topic}
-            onChange={(e) => setTopic((e.target as HTMLInputElement).value)}
-            sx={{
-              height: 50,
-              border: `1px solid ${tokens.border}`,
-              borderRadius: '15px',
-              px: '15px',
-              backgroundColor: tokens.surface,
-              color: tokens.fg,
-              fontFamily: 'inherit',
-              fontSize: 14,
-              outline: 'none',
-              '&:focus-visible': { borderColor: tokens.teal },
-            }}
-          />
+        {/* Centred as a group in the space left below the sticky header,
+            rather than packed at the top with dead space underneath. */}
+        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: '20px' }}>
+          <Box component="img" src={pandaTimerDesk} alt="پاندا پشت میز مطالعه، کنار ساعت و کتاب‌ها" sx={{ width: 240, maxWidth: '100%', height: 'auto', display: 'block', mx: 'auto' }} />
 
           <PrimaryButton onClick={() => setStartSheetOpen(true)} disabled={busy}>
             شروع تایمر
           </PrimaryButton>
-        </Box>
 
-        {todaySeconds != null && todaySeconds > 0 && (
-          <Typography sx={{ m: 'auto 20px 3px', p: '12px 14px', borderRadius: '15px', backgroundColor: tokens.aquaPale, color: tokens.muted, fontSize: 11, textAlign: 'center' }}>
-            امروز {toFa(Math.round(todaySeconds / 60))} دقیقه تمرکز داشتی.
-          </Typography>
-        )}
+          {todaySeconds != null && todaySeconds > 0 && (
+            <Typography sx={{ m: 0, p: '12px 14px', borderRadius: '15px', backgroundColor: tokens.aquaPale, color: tokens.muted, fontSize: 11, textAlign: 'center' }}>
+              امروز {toFa(Math.round(todaySeconds / 60))} دقیقه تمرکز داشتی.
+            </Typography>
+          )}
+        </Box>
 
         <FocusStartSheet
           open={startSheetOpen}
@@ -214,61 +187,74 @@ export function FocusPage() {
     >
       <AppHeader title="تایمر" />
 
-      <Box component="img" src={pandaReading} alt="پاندا در حال مطالعه" sx={{ width: '100%', height: 230, objectFit: 'contain', mt: '6px', mb: '-6px' }} />
+      {/* Centred as a group in the space left below the sticky header,
+          rather than packed at the top with dead space underneath. */}
+      <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: '18px' }}>
+        <Box component="img" src={pandaTimerDesk} alt="پاندا پشت میز مطالعه، کنار ساعت و کتاب‌ها" sx={{ width: 240, maxWidth: '100%', height: 'auto', display: 'block', mx: 'auto' }} />
 
-      {/* The Figma timer is a quiet typographic readout, not a dashboard dial. */}
-      <Box
-        className="ta-focus-ring"
-        sx={{
-          width: '100%',
-          m: '0 auto 22px',
-          display: 'grid',
-          placeItems: 'center',
-          position: 'relative',
-          background: 'transparent',
-        }}
-      >
-        <Box className="ta-focus-time" sx={{ position: 'relative', zIndex: 2 }}>
-          <Typography component="strong" dir="ltr" role="timer" aria-live="off" sx={{ display: 'block', fontSize: 46, lineHeight: 1, fontWeight: 500, letterSpacing: '0.08em', fontVariantNumeric: 'tabular-nums', color: tokens.primary2 }}>
-            {mmss(seconds)}
-          </Typography>
-          <Typography sx={{ display: 'block', mt: '10px', color: done ? tokens.teal : tokens.muted, fontSize: 13, fontWeight: done ? 800 : 400 }}>
-            {done ? 'کامل شد' : running ? 'تمرکز کن' : 'مکث'}
-          </Typography>
-        </Box>
-      </Box>
-
-      {done ? (
-        <PrimaryButton
-          onClick={() => {
-            setSession(null)
-            setSeconds(minutes * 60)
+        {/* The Figma timer is a bordered card readout, not a dashboard dial.
+            Shows elapsed time (time spent so far), not the countdown — the
+            countdown (`seconds`) still drives completion/checkpointing
+            internally, only the displayed number changed. */}
+        <Box
+          className="ta-focus-ring"
+          sx={{
+            width: '100%',
+            // 64px cap is for the plain running readout (32px number + 16px
+            // padding top/bottom = exactly 64px). The "کامل شد" label only
+            // shows once done, so it needs the room back then.
+            maxHeight: done ? undefined : 64,
+            display: 'grid',
+            placeItems: 'center',
+            position: 'relative',
+            borderRadius: '8px',
+            border: `1px solid ${tokens.border}`,
+            backgroundColor: tokens.surface,
+            py: done ? '18px' : '16px',
+            boxSizing: 'border-box',
           }}
         >
-          جلسهٔ تازه
-        </PrimaryButton>
-      ) : (
-        <Box className="ta-focus-controls" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-          <SecondaryButton
-            startIcon={<AppIcon name={running ? 'pause' : 'play'} sx={{ '& svg': { width: 19, height: 19 } }} />}
-            onClick={toggle}
-            disabled={busy}
+          <Box className="ta-focus-time" sx={{ position: 'relative', zIndex: 2 }}>
+            <Typography component="strong" dir="ltr" role="timer" aria-live="off" sx={{ display: 'block', fontSize: 32, lineHeight: 1, fontWeight: 500, letterSpacing: '0.08em', fontVariantNumeric: 'tabular-nums', color: tokens.primary2 }}>
+              {mmss(elapsed)}
+            </Typography>
+            {done && (
+              <Typography sx={{ display: 'block', mt: '10px', color: tokens.teal, fontSize: 13, fontWeight: 800 }}>
+                کامل شد
+              </Typography>
+            )}
+          </Box>
+        </Box>
+
+        {done ? (
+          <PrimaryButton
+            onClick={() => {
+              setSession(null)
+              setSeconds(minutes * 60)
+            }}
           >
-            {running ? 'مکث' : 'ادامه'}
-          </SecondaryButton>
+            جلسهٔ تازه
+          </PrimaryButton>
+        ) : (
           <DangerButton
-            startIcon={<AppIcon name="stop" sx={{ '& svg': { width: 19, height: 19 } }} />}
+            className="ta-focus-controls"
             onClick={() => setStopConfirmOpen(true)}
             disabled={busy}
+            sx={{
+              bgcolor: tokens.error,
+              color: '#fff',
+              border: 'none',
+              '&:hover': { bgcolor: tokens.error },
+            }}
           >
-            توقف
+            اتمام زمان :(
           </DangerButton>
-        </Box>
-      )}
+        )}
 
-      <Typography className="ta-focus-note" sx={{ m: 'auto 20px 3px', p: '12px 14px', borderRadius: '15px', backgroundColor: tokens.aquaPale, color: tokens.muted, fontSize: 11 }}>
-        با کامل کردن این جلسه، روند پیوسته امروزت حفظ می‌شود.
-      </Typography>
+        {/* <Typography className="ta-focus-note" sx={{ m: 0, p: '12px 14px', borderRadius: '15px', backgroundColor: tokens.aquaPale, color: tokens.muted, fontSize: 11 }}>
+          با کامل کردن این جلسه، روند پیوسته امروزت حفظ می‌شود.
+        </Typography> */}
+      </Box>
 
       <FocusStopSheet
         open={stopConfirmOpen}

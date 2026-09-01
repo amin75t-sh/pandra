@@ -47,9 +47,22 @@ export function NavIcon({ name }: NavIconProps) {
   if (name === 'home') {
     return (
       <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" {...lineProps}>
-        <path d="M1.25 10.75 10.358 3.56a1.44 1.44 0 0 1 1.784 0l3.608 2.848V4.75a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v4.026l2.5 1.974" />
-        <path d="M20.75 12.25v4c0 2.828 0 4.243-.879 5.121-.878.879-2.293.879-5.121.879h-4c-2.828 0-4.243 0-5.121-.879-.879-.878-.879-2.293-.879-5.121v-4" />
-        <path d="M15.75 19.25c-.8.622-1.85 1-3 1s-2.2-.378-3-1" />
+        {/* Rebuilt from the original Figma-exported vectors (see
+            src/assets/nav-home-{a,b,c}.svg — roof-with-chimney, walls, door)
+            instead of the hand-rewritten path that shipped in this file:
+            that version had mismatched coordinates that left the roof
+            visibly floating above the walls with a gap. Each source path is
+            still centred in its own local box, so they're composed here by
+            offsetting roof/walls/door relative to each other (a 2-unit roof
+            overhang past the walls on each side, eaves level with the
+            walls' own top edge, door centred over the walls near the
+            bottom), then the whole assembly is translated once to centre it
+            in the 24x24 frame. */}
+        <g transform="translate(-0.7, 2.05)">
+          <path d="M2.750031 8.75 L11.85763 1.55982 C12.1117 1.35915 12.4261 1.25 12.75 1.25 C13.0739 1.25 13.3883 1.35915 13.6424 1.55982 L17.25 4.40789 V2.75 C17.25 2.19772 17.6977 1.75 18.25 1.75 H19.25 C19.8023 1.75 20.25 2.19771 20.25 2.75 V6.77632 L22.75 8.75" />
+          <path d="M20.75 8.75 V12.75 C20.75 15.5784 20.75 16.9926 19.8713 17.8713 C18.9926 18.75 17.5784 18.75 14.75 18.75 H10.75 C7.92157 18.75 6.50736 18.75 5.62868 17.8713 C4.750001 16.9926 4.750001 15.5784 4.750001 12.75 V8.75" />
+          <path d="M15.75003 16.750034 C14.95053 17.37243 13.90023 17.75003 12.75003 17.75003 C11.59983 17.75003 10.54955 17.37243 9.750034 16.750034" />
+        </g>
       </svg>
     )
   }

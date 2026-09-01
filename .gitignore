@@ -1,9 +1,20 @@
 **/*.pyc
 *.pyc
+**/__pycache__/
 ai/output/
 **/*.sqlite3
 ai/chunking/
 **/*.pyc
+
+# Python dependency environments (backend/, ai/, server/)
+**/venv/
+**/.venv/
+
+# Node dependencies (front/curve/)
+**/node_modules/
+
+# Secrets — never commit
+**/.env
 
 # server (Flask) runtime artifacts
 server/server.db
@@ -12,3 +23,4 @@ server/.env
 **/*.md
 output/
 .superpowers/
+front/curve/.env

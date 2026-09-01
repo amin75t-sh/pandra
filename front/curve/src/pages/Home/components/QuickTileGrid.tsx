@@ -60,7 +60,7 @@ export function QuickTileGrid({ continueTo, quizTo }: { continueTo: string | nul
           className="ta-tile"
           sx={{
             position: 'relative',
-            width:170,
+            width: '100%',
             height: 200,
             display: 'grid',
             gridTemplateRows: '46px 133px 28px',
@@ -93,7 +93,7 @@ export function QuickTileGrid({ continueTo, quizTo }: { continueTo: string | nul
             alt=""
             sx={{
               alignSelf: 'start', justifySelf: 'center',
-              width: 140, height: 140, objectFit: 'contain',
+              width: 140, maxWidth: '100%', height: 140, objectFit: 'contain',
               transform: t.flip ? 'scaleX(-1)' : undefined,
               pointerEvents: 'none',
             }}

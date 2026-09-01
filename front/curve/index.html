@@ -4,12 +4,14 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" sizes="64x64" href="/pwa-64x64.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#143A34" />
     <!-- iOS ignores the manifest's display/name, so standalone needs its own tags.
-         Status bar stays `default` rather than `black-translucent`: nothing in
-         the app reads env(safe-area-inset-*), so letting content run under the
-         notch would put the header behind it. -->
+         Status bar stays `default` rather than `black-translucent`: the status
+         bar row is reserved automatically either way, so content never runs
+         under it. `viewport-fit=cover` is still required for
+         env(safe-area-inset-bottom) to resolve to a real value on iOS (it's
+         0px otherwise) — BottomNav.tsx uses it to clear the home indicator. -->
     <meta name="mobile-web-app-capable" content="yes" />
     <!-- Chrome warns the apple- prefix is deprecated, but iOS Safari still only
          reads that one, so both have to ship. -->
