@@ -633,3 +633,20 @@ def test_generate_title_keeps_the_fallback_when_the_model_fails(monkeypatch):
 
     repo.db.refresh(s)
     assert s.title == "بنزن چیست؟"
+
+
+def test_generate_title_replaces_the_fallback_and_normalizes_the_model_output(monkeypatch):
+    from backend.app.services import tutor_title_service as tts
+    repo = _repo()
+    s = repo.create_session(user_id="u1", subject="شیمی", title="بنزن چیست؟")
+
+    monkeypatch.setattr(tts, "SessionLocal", _TestSession)
+
+    def fake_complete(messages, max_tokens=0):
+        return '  "ساختار و خواص بنزن"  '
+    monkeypatch.setattr(tts.llm_client, "complete", fake_complete)
+
+    tts.generate_title(s.id, "بنزن چیست؟")
+
+    repo.db.refresh(s)
+    assert s.title == "ساختار و خواص بنزن"

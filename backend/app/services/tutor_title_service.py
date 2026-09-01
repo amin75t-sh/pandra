@@ -50,11 +50,11 @@ def generate_title(session_id: str, question: str) -> None:
             [{"role": "system", "content": _SYSTEM},
              {"role": "user", "content": question}],
             max_tokens=32)
+        title = " ".join((raw or "").split()).strip(" \"'«».:-")[:MAX_TITLE_CHARS]
     except Exception:  # noqa: BLE001 — provider/transport/parse, all non-fatal
         log.warning("title generation failed for session %s", session_id,
                     exc_info=True)
         return
-    title = " ".join((raw or "").split()).strip(" \"'«»।.:-")[:MAX_TITLE_CHARS]
     if not title:
         return
     db = SessionLocal()
