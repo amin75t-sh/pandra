@@ -1,6 +1,7 @@
 const TOKEN_KEY = 'auth.token'
 const PENDING_PHONE_KEY = 'auth.pendingPhone'
 const CHAT_DRAFT_PREFIX = 'tutor.draft.'
+const LAST_TUTOR_SESSION_KEY = 'ta.tutor.lastSession'
 const DIAGNOSTIC_PROGRESS_PREFIX = 'adaptive.diagnostic.'
 const GENERATION_KEY_PREFIX = 'adaptive.genKey.'
 
@@ -63,6 +64,17 @@ export const getChatDraft = (sessionId: string): string =>
   safeGet(localStorage, CHAT_DRAFT_PREFIX + sessionId) ?? ''
 export const clearChatDraft = (sessionId: string): void =>
   safeRemove(localStorage, CHAT_DRAFT_PREFIX + sessionId)
+
+/** Which conversation to reopen when the student returns to the Tutor page.
+ * A stale id is harmless — the page falls back to the newest chat on 404. */
+export const saveLastTutorSession = (sessionId: string): void =>
+  safeSet(localStorage, LAST_TUTOR_SESSION_KEY, sessionId)
+
+export const getLastTutorSession = (): string | null =>
+  safeGet(localStorage, LAST_TUTOR_SESSION_KEY)
+
+export const clearLastTutorSession = (): void =>
+  safeRemove(localStorage, LAST_TUTOR_SESSION_KEY)
 
 /**
  * In-progress diagnostic answers, kept per session.

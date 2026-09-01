@@ -12,13 +12,14 @@ import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { MarkdownText } from '../../shared/components/MarkdownText'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
-import { SubjectTabs } from './components/SubjectTabs'
+import { TutorHistorySheet } from './components/TutorHistorySheet'
 import { TypingDots } from './components/TypingDots'
 import { RoadmapSuggestionCard } from './components/RoadmapSuggestionCard'
 import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
 import {
   fetchSubjects,
+  listSessions,
   createSession,
   fetchSessionMessages,
   streamSessionMessage,
@@ -30,7 +31,10 @@ import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { useAsync } from '../../shared/hooks/useAsync'
 import { getProfile } from '../../shared/api/accountApi'
 import { avatarByIdOrDefault } from '../Profile/personalizationCatalog'
-import { getChatDraft, saveChatDraft } from '../../utils/storage'
+import {
+  getChatDraft, saveChatDraft,
+  getLastTutorSession, saveLastTutorSession, clearLastTutorSession,
+} from '../../utils/storage'
 import { toFa } from '../../utils/faDigits'
 import { todayFa, timeFa } from '../../utils/faDate'
 import pandaChatHeader from '../../assets/mascot/panda-chat-header.webp'
@@ -76,6 +80,10 @@ export function TutorPage() {
   const [sending, setSending] = useState(false)
   const [activeSources, setActiveSources] = useState<EvidenceSource[]>([])
   const [sourcesOpen, setSourcesOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyMode, setHistoryMode] = useState<'list' | 'new'>('list')
+  // bumped after each sent message so the sheet refetches in the new order
+  const [historyKey, setHistoryKey] = useState(0)
   const areaRef = useRef<HTMLDivElement | null>(null)
   const connection = useOnlineStatus()
   const offline = connection !== 'online'
@@ -158,34 +166,69 @@ export function TutorPage() {
     }
   }, [messages, sessionId, toast])
 
-  // switch subject -> open/create its session and load messages.
-  // The retry toast needs to call this back, so it reaches it through a ref
-  // rather than the callback closing over itself.
-  const selectSubjectRef = useRef<((subject: string) => Promise<void>) | null>(null)
-  const selectSubject = useCallback(
-    async (subject: string) => {
-      if (loadingSession) return
-      setSourcesOpen(false)
-      setActiveSources([])
+  /** Open an existing conversation. The subject comes from the caller because
+   * `fetchSessionMessages` returns only messages — without it the header's
+   * locked-subject chip would blank out on every chat opened from history. */
+  const openSession = useCallback(async (id: string, subject: string) => {
+    setLoadingSession(true)
+    setSourcesOpen(false)
+    setActiveSources([])
+    try {
+      const { messages: msgs } = await fetchSessionMessages(id)
+      setSessionId(id)
       setSelectedSubject(subject)
-      setLoadingSession(true)
-      try {
-        const session = await createSession(subject)
-        setSessionId(session.id)
-        const { messages: msgs } = await fetchSessionMessages(session.id)
-        setMessages(msgs)
-      } catch (e: unknown) {
-        toast.showRetry(errorMessage(e, 'باز کردن گفتگو ناموفق بود.'),
-          () => void selectSubjectRef.current?.(subject))
-        setSessionId(null)
-        setMessages([])
-      } finally {
-        setLoadingSession(false)
-      }
-    },
-    [loadingSession, toast],
-  )
-  selectSubjectRef.current = selectSubject
+      setMessages(msgs)
+      saveLastTutorSession(id)
+      setHistoryOpen(false)
+    } catch (e: unknown) {
+      // a stale remembered id 404s — forget it rather than stranding the page
+      clearLastTutorSession()
+      toast.show(errorMessage(e, 'باز کردن گفتگو ناموفق بود.'))
+    } finally {
+      setLoadingSession(false)
+    }
+  }, [toast])
+
+  /** Start (or reuse the newest empty) conversation for a subject. */
+  const startChat = useCallback(async (subject: string) => {
+    setLoadingSession(true)
+    try {
+      const session = await createSession(subject)
+      setSessionId(session.id)
+      setSelectedSubject(session.subject)
+      const { messages: msgs } = await fetchSessionMessages(session.id)
+      setMessages(msgs)
+      saveLastTutorSession(session.id)
+      setHistoryOpen(false)
+      setHistoryMode('list')
+    } catch (e: unknown) {
+      toast.show(errorMessage(e, 'ساخت گفتگو ناموفق بود.'))
+    } finally {
+      setLoadingSession(false)
+    }
+  }, [toast])
+
+  // Restore the remembered chat on first load, else fall back to the newest.
+  useEffect(() => {
+    let cancelled = false
+    listSessions()
+      .then((r) => {
+        if (cancelled) return
+        const remembered = getLastTutorSession()
+        const target = r.sessions.find((s) => s.id === remembered) ?? r.sessions[0]
+        if (target) void openSession(target.id, target.subject)
+      })
+      .catch(() => { /* an empty page is a valid first-run state */ })
+    return () => { cancelled = true }
+  }, [openSession])
+
+  const handleDeleted = useCallback((deletedId: string) => {
+    if (deletedId !== sessionId) return
+    clearLastTutorSession()
+    setSessionId(null)
+    setSelectedSubject(null)
+    setMessages([])
+  }, [sessionId])
 
   async function send(text: string) {
     const clean = text.trim()
@@ -208,7 +251,7 @@ export function TutorPage() {
     try {
       await streamSessionMessage(sessionId, clean, {
         onToken: (delta) => patch((m) => ({ ...m, text: m.text + delta })),
-        onDone: ({ ai }) =>
+        onDone: ({ ai }) => {
           patch((m) => ({
             ...ai,
             session_id: ai.session_id ?? m.session_id,
@@ -220,7 +263,11 @@ export function TutorPage() {
                   status: ai.suggested_roadmap.status ?? 'pending',
                 }
               : null,
-          })),
+          }))
+          // Message persisted — the history sheet's ordering/title/preview
+          // are now stale; bump so it refetches next time it opens.
+          setHistoryKey((k) => k + 1)
+        },
         onError: (msg) => {
           setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
           // Give the text back rather than losing it, and offer a one-tap resend.
@@ -292,15 +339,24 @@ export function TutorPage() {
                 },
               }}
             >
-              {STATUS_META[connection].label} - معلم هوشمندت برای هر درس
+              {STATUS_META[connection].label}
+              {selectedSubject ? ` · ${selectedSubject}` : ' - معلم هوشمندت برای هر درس'}
             </Box>
           </Box>
         </Box>
-        <Box />
+        <Box sx={{ display: 'flex', gap: '6px' }}>
+          <IconButton
+            icon="plus"
+            aria-label="گفتگوی جدید"
+            onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
+          />
+          <IconButton
+            icon="menu"
+            aria-label="گفتگوهای من"
+            onClick={() => { setHistoryMode('list'); setHistoryOpen(true) }}
+          />
+        </Box>
       </Box>
-
-      {/* Subject picker — drives which textbook the chat is scoped to */}
-      <SubjectTabs subjects={subjects} value={selectedSubject} onChange={selectSubject} />
 
       {/* Conversation */}
       <Box
@@ -309,25 +365,28 @@ export function TutorPage() {
         aria-live="polite"
         sx={{ display: 'flex', flex: 1, flexDirection: 'column', gap: '12px', pb: `calc(164px + ${BOTTOM_SAFE_AREA})`, overflowY: 'auto' }}
       >
-        {!selectedSubject ? (
-          <Box
-            className="ta-chat-empty"
-            sx={{
-              m: 'auto',
-              textAlign: 'center',
-              color: tokens.muted,
-              fontSize: 13,
-              maxWidth: 280,
-              lineHeight: 1.8,
-            }}
-          >
+        {loadingSession ? (
+          <GeneratingLoader title="در حال باز کردن گفتگو" subtitle="گفتگوی این درس را آماده می‌کنم…" lines={2} />
+        ) : !sessionId ? (
+          <Box className="ta-chat-empty" sx={{ m: 'auto', textAlign: 'center', color: tokens.muted, fontSize: 13, maxWidth: 280, lineHeight: 1.8 }}>
             <Box sx={{ mb: '10px' }}>
               <AppIcon name="book" sx={{ color: tokens.accent, '& svg': { width: 34, height: 34 } }} />
             </Box>
-            برای شروع، یک درس را از بالا انتخاب کن.
+            هنوز گفتگویی نداری.
+            <Box
+              component="button"
+              type="button"
+              onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
+              sx={{
+                display: 'block', mt: '14px', mx: 'auto', px: '18px', py: '10px',
+                border: 'none', borderRadius: '12px', bgcolor: tokens.tealDark,
+                color: tokens.accentOn, fontFamily: 'inherit', fontSize: 13,
+                fontWeight: 800, cursor: 'pointer',
+              }}
+            >
+              شروع گفتگوی جدید
+            </Box>
           </Box>
-        ) : loadingSession ? (
-          <GeneratingLoader title="در حال باز کردن گفتگو" subtitle="گفتگوی این درس را آماده می‌کنم…" lines={2} />
         ) : (
           <>
             {messages.length > 0 && (
@@ -518,6 +577,19 @@ export function TutorPage() {
         open={sourcesOpen}
         sources={activeSources}
         onClose={closeSources}
+      />
+
+      <TutorHistorySheet
+        open={historyOpen}
+        mode={historyMode}
+        subjects={subjects}
+        activeSessionId={sessionId}
+        reloadKey={historyKey}
+        onClose={() => setHistoryOpen(false)}
+        onModeChange={setHistoryMode}
+        onPickSession={(s) => void openSession(s.id, s.subject)}
+        onPickSubject={(subject) => void startChat(subject)}
+        onDeleted={handleDeleted}
       />
 
       {/* Composer — only enabled once a subject/session is active. Quick
