@@ -16,6 +16,7 @@ from backend.app.models.tutor import TutorSession, TutorMessage
 from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.schemas.tutor import SubjectInfo, ChatSession, ChatMessage
 from backend.app.services.tutor_rag_service import TutorRagService
+from backend.app.services.tutor_title_service import fallback_title, generate_title
 
 import re
 
@@ -110,6 +111,17 @@ class TutorService:
             # 404 (not 403) so we never leak another user's session ids
             raise not_found("SESSION_NOT_FOUND", "گفتگو یافت نشد.")
         return s
+
+    def _ensure_title(self, session: TutorSession, text: str,
+                      background_tasks=None) -> None:
+        """Title a chat from its FIRST user message, once. Later messages leave
+        it alone — the title names the conversation's opening question, and a
+        chat renaming itself as the student types would be disorienting."""
+        if session.title:
+            return
+        self.repo.set_title(session.id, fallback_title(text))
+        if background_tasks is not None:
+            background_tasks.add_task(generate_title, session.id, text)
 
     # ---- messages -----------------------------------------------------------
     def list_messages(self, user: User, session_id: str) -> List[ChatMessage]:
@@ -317,6 +329,7 @@ class TutorService:
             suggestion_status = "accepted" if intent == "roadmap_request" else "pending"
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
+        self._ensure_title(s, clean, background_tasks)
         quiz = result.get("quiz")
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=result["text"],
@@ -412,6 +425,7 @@ class TutorService:
             suggestion_status = "accepted" if intent == "roadmap_request" else "pending"
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
+        self._ensure_title(s, clean, background_tasks)
         quiz = meta.get("quiz")
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=full,

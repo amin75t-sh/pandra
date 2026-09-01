@@ -584,3 +584,52 @@ def test_delete_session_is_owner_scoped_and_clears_messages():
 
 def test_delete_requires_auth():
     assert client.delete("/api/app/tutor/sessions/x").status_code == 401
+
+
+# ---- titles ------------------------------------------------------------------
+def test_fallback_title_truncates_on_a_word_boundary():
+    from backend.app.services.tutor_title_service import fallback_title
+    assert fallback_title("  بنزن   چیست؟  ") == "بنزن چیست؟"
+    long = "چرا پیوند هیدروژنی در آب باعث بالا رفتن نقطهٔ جوش آن می‌شود"
+    out = fallback_title(long)
+    assert len(out) <= 41 and out.endswith("…") and " " in out
+    assert not out.startswith(" ")
+
+
+def test_first_user_message_titles_the_chat():
+    h = _auth(_login())
+    sid = _new_chat(h)
+    assert client.get("/api/app/tutor/sessions", headers=h).json()["sessions"][0]["title"] is None
+
+    client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                json={"text": "بنزن چیست؟"}, headers=h)
+
+    assert client.get("/api/app/tutor/sessions",
+                      headers=h).json()["sessions"][0]["title"] == "بنزن چیست؟"
+
+
+def test_a_later_message_does_not_retitle_the_chat():
+    h = _auth(_login())
+    sid = _new_chat(h)
+    client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                json={"text": "بنزن چیست؟"}, headers=h)
+    client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                json={"text": "یک مثال بزن"}, headers=h)
+
+    assert client.get("/api/app/tutor/sessions",
+                      headers=h).json()["sessions"][0]["title"] == "بنزن چیست؟"
+
+
+def test_generate_title_keeps_the_fallback_when_the_model_fails(monkeypatch):
+    from backend.app.services import tutor_title_service as tts
+    repo = _repo()
+    s = repo.create_session(user_id="u1", subject="شیمی", title="بنزن چیست؟")
+
+    def boom(messages, max_tokens=0):
+        raise URLError("provider down")
+    monkeypatch.setattr(tts.llm_client, "complete", boom)
+
+    tts.generate_title(s.id, "بنزن چیست؟")   # must not raise
+
+    repo.db.refresh(s)
+    assert s.title == "بنزن چیست؟"
