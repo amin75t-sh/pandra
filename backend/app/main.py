@@ -6,10 +6,12 @@ Run from the PROJECT ROOT (so shared modules + .env + output/ resolve):
     uvicorn backend.app.main:app --reload
 """
 import logging
+import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
+from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from backend.app.config import settings
@@ -17,6 +19,7 @@ from backend.app.database import init_db
 from backend.app.errors import APIError, api_error_handler, api_error_response
 from backend.app.api.routes import roadmaps, auth, tutor, progress, account, adaptive_learning, catalog
 from backend.app.services.generation_queue import build_rq_queue
+from ai.config.paths import OUTPUT_DIR
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -60,3 +63,10 @@ app.include_router(account.router)
 app.include_router(adaptive_learning.router)
 app.include_router(adaptive_learning.jobs_router)
 app.include_router(catalog.router)
+
+# Textbook figures cropped by ai/cli/extract_figures.py, referenced from answer
+# markdown as ![...](/media/figures/<book_id>/<name>.png). Read-only, served
+# directly from disk -- no upload endpoint, nothing writes here at request time.
+_FIGURES_DIR = os.path.join(OUTPUT_DIR, "figures")
+os.makedirs(_FIGURES_DIR, exist_ok=True)
+app.mount("/media/figures", StaticFiles(directory=_FIGURES_DIR), name="figures")

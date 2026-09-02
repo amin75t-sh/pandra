@@ -112,10 +112,24 @@ def _chapter_for_printed(printed_page, chapters):
 
 # ---- literature chunking ----------------------------------------------------
 _WS = re.compile(r"[ \t]+")
+MIN_CHUNK_CHARS = 40   # drop bare headers ("قلمرو ادبی" with nothing after it) —
+                       # mirrors the min-length guard ai/cli/make_chunks.py already
+                       # has for شیمی; this pipeline lacked one, so it emitted a
+                       # chunk for every stray heading fragment.
+AD_MARKERS = ("مافیا کتاب", "پوستر تبلیغاتی", "دانشچی")  # OCR of the publisher's ad page —
+                       # dropping the ad PAGE from the OCR cache doesn't stick
+                       # across re-runs (a full re-run re-OCRs any pdf_page missing
+                       # from the cache, so the ad gets read back in); filtering by
+                       # content at chunk-build time is the durable fix.
+
 def _norm(t: str) -> str:
     t = t.replace("ي", "ی").replace("ك", "ک").replace("ـ", "")
     t = re.sub(r"\n{3,}", "\n\n", t)
     return _WS.sub(" ", t).strip()
+
+
+def _is_ad(text: str) -> bool:
+    return any(m in text for m in AD_MARKERS)
 
 def _split_units(page_text: str):
     """Split OCR markdown into atomic units: each `***`/`---` rule delimits a
@@ -138,7 +152,10 @@ def _pack(units):
     packed together up to TARGET_MAX so we don't emit dozens of tiny chunks."""
     out, buf = [], ""
     def is_atomic(u):
-        return ("قلمرو" in u) or len(u) >= TARGET_MIN
+        # a bare "قلمرو ادبی" heading with nothing after it must NOT force a
+        # standalone emission -- fold it into the pack buffer instead so the
+        # MIN_CHUNK_CHARS guard downstream can catch it if it never grows.
+        return ("قلمرو" in u and len(u) >= MIN_CHUNK_CHARS) or len(u) >= TARGET_MIN
     for u in units:
         if is_atomic(u):
             if buf:
@@ -212,7 +229,8 @@ def run(book_id, pdf_pages_1based=None):
                                         "text": text}, ensure_ascii=False) + "\n")
                 ocr_f.flush()
             chapter, title = _chapter_for_printed(printed, chapters)
-            units = _pack(_split_units(text))
+            units = [u for u in _pack(_split_units(text))
+                     if len(u.strip()) >= MIN_CHUNK_CHARS and not _is_ad(u)]
             for seq, u in enumerate(units):
                 all_records.append(_record(bm, chapter, title, printed, seq, u))
             print(f"  page {pg1} (printed {printed}) درس={chapter or '-'}: "

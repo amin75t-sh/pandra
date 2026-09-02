@@ -68,8 +68,11 @@ BOOKS_META = [
         "grade": "10",
         "grade_label": "دهم",
         "subject": "ریاضی",
-        "source_file": "riazi(1)-1404.pdf",
-        "pdf_filename": "math/riazi(1)-1404.pdf",
+        "source_file": "10-math.pdf",
+        # math/riazi(1)-1404.pdf is corrupted (every page 0 chars, 0 images, 0
+        # words — pdfplumber sees nothing). new_books/10-math.pdf is the same
+        # official edition (same 176 pages) from a clean source; use that instead.
+        "pdf_filename": "new_books/10-math.pdf",
         "chunk_id_prefix": "ri1",
         "printed_offset": 6,                    # verified from page-number footers
         # chapters transcribed from the book's printed فهرست (printed pages)
@@ -122,6 +125,23 @@ BOOKS_META = [
             {"chapter": "6", "title": "هندسه", "page_start": 121, "page_end": 142},
             {"chapter": "7", "title": "احتمال", "page_start": 143, "page_end": 999},
         ],
+    },
+    {
+        "book_id": "riazi_12_komak",
+        "book": "ریاضی ۳ (فرمول بیست، کمک‌درسی)",
+        "grade": "12",
+        "grade_label": "دوازدهم",
+        "subject": "ریاضی",
+        "source_file": "riazi(3)-1404-komakdars.pdf",
+        "pdf_filename": "math/riazi(3)-1404-komakdars.pdf",
+        "chunk_id_prefix": "ri3k",
+        "printed_offset": 0,              # unverified — scanned; refine once OCR'd
+        "source_kind": "supplementary",
+        "is_official": False,
+        "authority_rank": 40,
+        "canonical_book_id": "riazi_12",  # companion to the official ریاضی ۳
+        "publisher": "گاج (فرمول بیست)",
+        "chapters": [],                   # unknown until OCR'd (its own pagination, not riazi_12's)
     },
     # ---- فارسی (Persian literature) -- PDFs in ai/books/adabiat/.
     # SUPPLEMENTARY (کمک‌درسی) گاج «فرمول بیست» guide, NOT the official ministry
@@ -197,6 +217,246 @@ BOOKS_META = [
             {"chapter": "17", "title": "خندهٔ تو (فصل ۸: ادبیات جهان)", "page_start": 209, "page_end": 217},
             {"chapter": "18", "title": "عشق جاودانی (فصل ۸: ادبیات جهان)", "page_start": 218, "page_end": 223},
             {"chapter": "19", "title": "نیایش: لطف تو", "page_start": 224, "page_end": 230},
+        ],
+    },
+    # ---- فارسی (Persian literature) -- OFFICIAL ministry textbooks, PDFs in
+    # ai/books/new_books/. Distinct book_ids from adabiat_11/12 (the supplementary
+    # گاج guide above) so both sit in the same فارسی corpus at different authority
+    # ranks. فارسی۱۱/۱۲ have a real text layer (pdfplumber extraction, no OCR);
+    # فارسی۱۰ is a scanned image PDF and goes through ai/cli/ocr_literature.py.
+    {
+        "book_id": "farsi_10",
+        "book": "فارسی ۱",
+        "grade": "10",
+        "grade_label": "دهم",
+        "subject": "فارسی",
+        "source_file": "farsi-10-110201.pdf",
+        "pdf_filename": "new_books/farsi-10-110201.pdf",
+        "chunk_id_prefix": "fa10",
+        "printed_offset": 0,             # verified: OCR page headers == pdf_page (vision OCR reads
+                                          # the printed number directly, no bbox-order issue)
+        # derived from the OCR'd body text itself (grepped for each درس heading's
+        # first appearance), not the فهرست column, since page 6 of the فهرست
+        # dropped its page-number column during OCR.
+        "chapters": [
+            {"chapter": "0",  "title": "ستایش: به نام کردگار", "page_start": 10, "page_end": 12},
+            {"chapter": "1",  "title": "چشمه (فصل یکم: ادبیات تعلیمی)", "page_start": 13, "page_end": 17},
+            {"chapter": "2",  "title": "از آموختن، ننگ مدار / دیوار", "page_start": 18, "page_end": 28},
+            {"chapter": "3",  "title": "پاسداری از حقیقت (فصل دوم: ادبیات پایداری)", "page_start": 29, "page_end": 36},
+            {"chapter": "4",  "title": "درس آزاد (ادبیات بومی ۱) / فارسی واژه‌ها", "page_start": 37, "page_end": 40},
+            {"chapter": "5",  "title": "بیداد ظالمان / همای رحمت", "page_start": 41, "page_end": 46},
+            {"chapter": "6",  "title": "مهر و وفا (فصل سوم: ادبیات غنایی)", "page_start": 47, "page_end": 52},
+            {"chapter": "7",  "title": "جمال و کمال / بوی گل و ریحان‌ها", "page_start": 53, "page_end": 58},
+            {"chapter": "8",  "title": "سفر به بصره (فصل چهارم: ادبیات سفر و زندگی)", "page_start": 59, "page_end": 65},
+            {"chapter": "9",  "title": "کلاس نقاشی / پیرمرد چشم ما بود", "page_start": 66, "page_end": 74},
+            {"chapter": "10", "title": "دریادلان صف‌شکن (فصل پنجم: ادبیات انقلاب اسلامی)", "page_start": 75, "page_end": 83},
+            {"chapter": "11", "title": "خاک آزادگان / شیرزنان ایران", "page_start": 84, "page_end": 94},
+            {"chapter": "12", "title": "رستم و اشکبوس (فصل ششم: ادبیات حماسی)", "page_start": 95, "page_end": 103},
+            {"chapter": "13", "title": "گردآفرید / دلیران و مردان ایران زمین", "page_start": 104, "page_end": 112},
+            {"chapter": "14", "title": "طوطی و بقّال (فصل هفتم: ادبیات داستانی)", "page_start": 113, "page_end": 119},
+            {"chapter": "15", "title": "درس آزاد (ادبیات بومی ۲) / خسرو / طرّاران", "page_start": 120, "page_end": 132},
+            {"chapter": "16", "title": "سپیده دم (فصل هشتم: ادبیات جهان)", "page_start": 133, "page_end": 141},
+            {"chapter": "17", "title": "عظمتِ نگاه / سه پرسش", "page_start": 142, "page_end": 151},
+            {"chapter": "18", "title": "نیایش: الهی", "page_start": 152, "page_end": 152},
+        ],
+    },
+    {
+        "book_id": "farsi_11",
+        "book": "فارسی ۲",
+        "grade": "11",
+        "grade_label": "یازدهم",
+        "subject": "فارسی",
+        "source_file": "farsi-11-111201.pdf",
+        "pdf_filename": "new_books/farsi-11-111201.pdf",
+        "chunk_id_prefix": "fa11",
+        "printed_offset": 0,             # verified: margin page numbers == pdf_page
+        "chapters": [
+            {"chapter": "0",  "title": "ستایش: لطف خدا", "page_start": 10, "page_end": 11},
+            {"chapter": "1",  "title": "نیکی (فصل یکم: ادبیات تعلیمی)", "page_start": 12, "page_end": 16},
+            {"chapter": "2",  "title": "قاضی بُست / زاغ و کبک", "page_start": 17, "page_end": 27},
+            {"chapter": "3",  "title": "در امواج سند / چو سرو باش (فصل دوم: ادبیات پایداری)", "page_start": 28, "page_end": 33},
+            {"chapter": "4",  "title": "درس آزاد (ادبیات بومی ۱) / فارسی واژه‌ها در عربی", "page_start": 34, "page_end": 37},
+            {"chapter": "5",  "title": "آغازگری تنها / تا غزل بعد", "page_start": 38, "page_end": 50},
+            {"chapter": "6",  "title": "پروردهٔ عشق (فصل سوم: ادبیات غنایی)", "page_start": 51, "page_end": 56},
+            {"chapter": "7",  "title": "باران محبّت / آفتاب حُسن", "page_start": 57, "page_end": 64},
+            {"chapter": "8",  "title": "در کوی عاشقان / چنان باش (فصل چهارم: ادبیات سفر و زندگی)", "page_start": 65, "page_end": 74},
+            {"chapter": "9",  "title": "ذوق لطیف / میثاق دوستی", "page_start": 75, "page_end": 84},
+            {"chapter": "10", "title": "بانگ جَرَس (فصل پنجم: ادبیات انقلاب اسلامی)", "page_start": 85, "page_end": 90},
+            {"chapter": "11", "title": "یاران عاشق / صبح بی‌تو", "page_start": 91, "page_end": 96},
+            {"chapter": "12", "title": "کاوهٔ دادخواه (فصل ششم: ادبیات حماسی)", "page_start": 97, "page_end": 103},
+            {"chapter": "13", "title": "درس آزاد (ادبیات بومی ۲)", "page_start": 104, "page_end": 109},
+            {"chapter": "14", "title": "حملهٔ حیدری / وطن", "page_start": 110, "page_end": 116},
+            {"chapter": "15", "title": "کبوتر طوق‌دار / مهمان ناخوانده (فصل هفتم: ادبیات داستانی)", "page_start": 117, "page_end": 123},
+            {"chapter": "16", "title": "قصّهٔ عینکم / دیدار", "page_start": 124, "page_end": 138},
+            {"chapter": "17", "title": "خاموشی دریا (فصل هشتم: ادبیات جهان)", "page_start": 139, "page_end": 144},
+            {"chapter": "18", "title": "خوان عدل / آذرباد / الهی (نیایش)", "page_start": 145, "page_end": 155},
+        ],
+    },
+    {
+        "book_id": "farsi_12",
+        "book": "فارسی ۳",
+        "grade": "12",
+        "grade_label": "دوازدهم",
+        "subject": "فارسی",
+        "source_file": "farsi-12-112201.pdf",
+        "pdf_filename": "new_books/farsi-12-112201.pdf",
+        "chunk_id_prefix": "fa12",
+        "printed_offset": 0,             # verified against فهرست: printed page == pdf page
+        "chapters": [
+            {"chapter": "0",  "title": "ستایش: ملکا، ذکر تو گویم", "page_start": 10, "page_end": 11},
+            {"chapter": "1",  "title": "شکرِ نعمت (فصل یکم: ادبیات تعلیمی)", "page_start": 12, "page_end": 18},
+            {"chapter": "2",  "title": "مست و هُشیار / در مکتب حقایق", "page_start": 19, "page_end": 25},
+            {"chapter": "3",  "title": "آزادی (فصل دوم: ادبیات پایداری)", "page_start": 26, "page_end": 31},
+            {"chapter": "4",  "title": "درس آزاد (ادبیات بومی ۱) / فارسی واژه‌ها", "page_start": 32, "page_end": 35},
+            {"chapter": "5",  "title": "دماوندیه", "page_start": 36, "page_end": 46},
+            {"chapter": "6",  "title": "نی‌نامه (فصل سوم: ادبیات غنایی)", "page_start": 47, "page_end": 53},
+            {"chapter": "7",  "title": "در حقیقت عشق / صبحِ ستاره‌باران", "page_start": 54, "page_end": 61},
+            {"chapter": "8",  "title": "از پاریز تا پاریس (فصل چهارم: ادبیات سفر و زندگی)", "page_start": 62, "page_end": 71},
+            {"chapter": "9",  "title": "کویر", "page_start": 72, "page_end": 84},
+            {"chapter": "10", "title": "فصلِ شکوفایی (فصل پنجم: ادبیات انقلاب اسلامی)", "page_start": 85, "page_end": 89},
+            {"chapter": "11", "title": "آن شب عزیز / شکوه چشمان تو", "page_start": 90, "page_end": 101},
+            {"chapter": "12", "title": "گذر سیاوش از آتش (فصل ششم: ادبیات حماسی)", "page_start": 102, "page_end": 110},
+            {"chapter": "13", "title": "خوانِ هشتم", "page_start": 111, "page_end": 120},
+            {"chapter": "14", "title": "سی مرغ و سیمرغ (فصل هفتم: ادبیات داستانی)", "page_start": 121, "page_end": 130},
+            {"chapter": "15", "title": "درس آزاد (ادبیات بومی ۲)", "page_start": 131, "page_end": 133},
+            {"chapter": "16", "title": "کباب غاز", "page_start": 134, "page_end": 150},
+            {"chapter": "17", "title": "خندهٔ تو (فصل هشتم: ادبیات جهان)", "page_start": 151, "page_end": 156},
+            {"chapter": "18", "title": "عشق جاودانی / آخرین درس", "page_start": 157, "page_end": 164},
+            {"chapter": "19", "title": "نیایش: لطف تو", "page_start": 165, "page_end": 165},
+        ],
+    },
+    # ---- فیزیک، عربی، زیست‌شناسی -- official textbooks, PDFs in
+    # ai/books/new_books/. Text-layer PDFs (confirmed clean, no OCR needed), same
+    # extraction path as شیمی/ریاضی (ai/cli/run_pipeline.py). chapters=[] until
+    # each book's فهرست is transcribed (same deferred-chapters policy as
+    # farsi_10/riazi_12_komak before they were derived).
+    {
+        "book_id": "physics_10", "book": "فیزیک ۱", "grade": "10", "grade_label": "دهم",
+        "subject": "فیزیک", "source_file": "10-physics.pdf",
+        "pdf_filename": "new_books/10-physics.pdf", "chunk_id_prefix": "phy10",
+        "printed_offset": 11,   # verified: in-body فصل۱ anchor on pdf_page 12 == printed 1
+        "chapters": [
+            {"chapter": "1", "title": "فیزیک: دانش بنیادی", "page_start": 1, "page_end": 22},
+            {"chapter": "2", "title": "ویژگی‌های فیزیکی مواد", "page_start": 23, "page_end": 52},
+            {"chapter": "3", "title": "کار، انرژی و توان", "page_start": 53, "page_end": 82},
+            {"chapter": "4", "title": "دما و گرما", "page_start": 83, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "physics_11", "book": "فیزیک ۲", "grade": "11", "grade_label": "یازدهم",
+        "subject": "فیزیک", "source_file": "11-physics.pdf",
+        "pdf_filename": "new_books/11-physics.pdf", "chunk_id_prefix": "phy11",
+        "printed_offset": 9,    # verified: in-body فصل۱ anchor on pdf_page 10 == printed 1
+        "chapters": [
+            {"chapter": "1", "title": "الکتریسیتهٔ ساکن", "page_start": 1, "page_end": 38},
+            {"chapter": "2", "title": "جریان الکتریکی و مدارهای جریان مستقیم", "page_start": 39, "page_end": 64},
+            {"chapter": "3", "title": "مغناطیس و القای الکترومغناطیسی", "page_start": 65, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "physics_12", "book": "فیزیک ۳", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "فیزیک", "source_file": "12-physics.pdf",
+        "pdf_filename": "new_books/12-physics.pdf", "chunk_id_prefix": "phy12",
+        "printed_offset": 9,    # verified: in-body فصل۱ anchor on pdf_page 10 == printed 1
+        "chapters": [
+            {"chapter": "1", "title": "حرکت بر خط راست", "page_start": 1, "page_end": 26},
+            {"chapter": "2", "title": "دینامیک", "page_start": 27, "page_end": 52},
+            {"chapter": "3", "title": "نوسان و امواج", "page_start": 53, "page_end": 94},
+            {"chapter": "4", "title": "آشنایی با فیزیک اتمی و هسته‌ای", "page_start": 95, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "arabic_10", "book": "عربی ۱", "grade": "10", "grade_label": "دهم",
+        "subject": "عربی", "source_file": "10-arabic.pdf",
+        "pdf_filename": "new_books/10-arabic.pdf", "chunk_id_prefix": "arb10",
+        "printed_offset": 8,    # verified: footer page-number sequence (pdf10=printed2 .. pdf14=printed6)
+        "chapters": [
+            {"chapter": "1", "title": "الدرس الاول: ذاک هو اللّٰه / التعارف", "page_start": 1, "page_end": 14},
+            {"chapter": "2", "title": "الدرس الثانی: المواعظ العددیة / الاعداد", "page_start": 15, "page_end": 26},
+            {"chapter": "3", "title": "الدرس الثالث: مطر السمک / اشکال الافعال (۱)", "page_start": 27, "page_end": 44},
+            {"chapter": "4", "title": "الدرس الرابع: التعایش السلمی / اشکال الافعال (۲)", "page_start": 45, "page_end": 60},
+            {"chapter": "5", "title": "الدرس الخامس: هذا خلق اللّٰه / الجملة الفعلیة و الاسمیة", "page_start": 61, "page_end": 76},
+            {"chapter": "6", "title": "الدرس السادس: ذوالقرنین / الفعل المجهول", "page_start": 77, "page_end": 88},
+            {"chapter": "7", "title": "الدرس السابع: یا من فی البحار عجائبه / الجار و المجرور", "page_start": 89, "page_end": 104},
+            {"chapter": "8", "title": "الدرس الثامن: صناعة التلمیع / اسم الفاعل و المفعول", "page_start": 105, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "arabic_11", "book": "عربی ۲", "grade": "11", "grade_label": "یازدهم",
+        "subject": "عربی", "source_file": "11-arabic.pdf",
+        "pdf_filename": "new_books/11-arabic.pdf", "chunk_id_prefix": "arb11",
+        "printed_offset": 10,   # verified: footer page-number sequence (pdf11=printed1 .. pdf16=printed6)
+        "chapters": [
+            {"chapter": "1", "title": "الدرس الاول: من آیات الاخلاق / اسم التفضیل و اسم المکان", "page_start": 1, "page_end": 18},
+            {"chapter": "2", "title": "الدرس الثانی: فی محضر المعلم / اسلوب الشرط", "page_start": 19, "page_end": 32},
+            {"chapter": "3", "title": "الدرس الثالث: عجائب الاشجار / المعرفة و النکرة", "page_start": 33, "page_end": 48},
+            {"chapter": "4", "title": "الدرس الرابع: آداب الکلام / الجملة بعد النکرة", "page_start": 49, "page_end": 62},
+            {"chapter": "5", "title": "الدرس الخامس: الکذب مفتاح لکل شر / ترجمة الفعل المضارع (۱)", "page_start": 63, "page_end": 74},
+            {"chapter": "6", "title": "الدرس السادس: آنه ماری شیمل / ترجمة الفعل المضارع (۲)", "page_start": 75, "page_end": 88},
+            {"chapter": "7", "title": "الدرس السابع: تاثیر اللغة الفارسیة", "page_start": 89, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "arabic_12", "book": "عربی ۳", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "عربی", "source_file": "12-arabic.pdf",
+        "pdf_filename": "new_books/12-arabic.pdf", "chunk_id_prefix": "arb12",
+        "printed_offset": 12,   # verified: footer page-number sequence (pdf16=printed4 .. pdf20=printed8)
+        # TOC is a compact table; only the first 4 دروس were legible from extraction —
+        # remaining chunks (if any درس follows page 49) still index fine, just fall
+        # back to chapter 4's label via _chapter_for_printed's last-known fallback.
+        "chapters": [
+            {"chapter": "1", "title": "الدرس الاول: الدین و التدین", "page_start": 1, "page_end": 16},
+            {"chapter": "2", "title": "الدرس الثانی: مکة المکرمة و المدینة المنورة", "page_start": 17, "page_end": 32},
+            {"chapter": "3", "title": "الدرس الثالث: الکتب طعام الفکر / الاستثناء", "page_start": 33, "page_end": 48},
+            {"chapter": "4", "title": "الدرس الرابع: الفرزدق / المفعول المطلق", "page_start": 49, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "biology_10", "book": "زیست‌شناسی ۱", "grade": "10", "grade_label": "دهم",
+        "subject": "زیست‌شناسی", "source_file": "10-biology.pdf",
+        "pdf_filename": "new_books/10-biology.pdf", "chunk_id_prefix": "bio10",
+        "printed_offset": 6,    # verified: margin page-number sequence (pdf7=printed1 .. pdf12=printed6)
+        "chapters": [
+            {"chapter": "1", "title": "دنیای زنده", "page_start": 1, "page_end": 16},
+            {"chapter": "2", "title": "گوارش و جذب مواد", "page_start": 17, "page_end": 32},
+            {"chapter": "3", "title": "تبادلات گازی", "page_start": 33, "page_end": 46},
+            {"chapter": "4", "title": "گردش مواد در بدن", "page_start": 47, "page_end": 68},
+            {"chapter": "5", "title": "تنظیم اسمزی و دفع مواد زائد", "page_start": 69, "page_end": 78},
+            {"chapter": "6", "title": "از یاخته تا گیاه", "page_start": 79, "page_end": 96},
+            {"chapter": "7", "title": "جذب و انتقال مواد در گیاهان", "page_start": 97, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "biology_11", "book": "زیست‌شناسی ۲", "grade": "11", "grade_label": "یازدهم",
+        "subject": "زیست‌شناسی", "source_file": "11-biology.pdf",
+        "pdf_filename": "new_books/11-biology.pdf", "chunk_id_prefix": "bio11",
+        "printed_offset": 8,    # verified: margin page-number sequence (pdf9=printed1 .. pdf12=printed4)
+        "chapters": [
+            {"chapter": "1", "title": "تنظیم عصبی", "page_start": 1, "page_end": 18},
+            {"chapter": "2", "title": "حواس", "page_start": 19, "page_end": 36},
+            {"chapter": "3", "title": "دستگاه حرکتی", "page_start": 37, "page_end": 52},
+            {"chapter": "4", "title": "تنظیم شیمیایی", "page_start": 53, "page_end": 62},
+            {"chapter": "5", "title": "ایمنی", "page_start": 63, "page_end": 78},
+            {"chapter": "6", "title": "تقسیم یاخته", "page_start": 79, "page_end": 96},
+            {"chapter": "7", "title": "تولیدمثل", "page_start": 97, "page_end": 118},
+            {"chapter": "8", "title": "تولیدمثل نهان‌دانگان", "page_start": 119, "page_end": 136},
+            {"chapter": "9", "title": "پاسخ گیاهان به محرک‌ها", "page_start": 137, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "biology_12", "book": "زیست‌شناسی ۳", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "زیست‌شناسی", "source_file": "12-biology.pdf",
+        "pdf_filename": "new_books/12-biology.pdf", "chunk_id_prefix": "bio12",
+        "printed_offset": 8,    # verified: footer page-number sequence (pdf9=printed1 .. pdf13=printed5)
+        "chapters": [
+            {"chapter": "1", "title": "مولکول‌های اطلاعاتی", "page_start": 1, "page_end": 20},
+            {"chapter": "2", "title": "جریان اطلاعات در یاخته", "page_start": 21, "page_end": 36},
+            {"chapter": "3", "title": "انتقال اطلاعات در نسل‌ها", "page_start": 37, "page_end": 46},
+            {"chapter": "4", "title": "تغییر در اطلاعات وراثتی", "page_start": 47, "page_end": 62},
+            {"chapter": "5", "title": "از ماده به انرژی", "page_start": 63, "page_end": 76},
+            {"chapter": "6", "title": "از انرژی به ماده", "page_start": 77, "page_end": 90},
+            {"chapter": "7", "title": "فناوری‌های نوین زیستی", "page_start": 91, "page_end": 106},
+            {"chapter": "8", "title": "رفتارهای جانوران", "page_start": 107, "page_end": 999},
         ],
     },
 ]

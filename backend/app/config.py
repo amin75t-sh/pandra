@@ -10,6 +10,12 @@ class Settings(BaseSettings):
     # storage
     DATABASE_URL: str = "sqlite:///./output/roadmaps.db"
 
+    # Backend's own reachable origin -- used to build absolute URLs (e.g. figure
+    # images referenced from tutor answers) since the frontend runs on a
+    # different origin (VITE_API_BASE) and a bare "/media/..." path would
+    # resolve against the PAGE's origin, not this server's.
+    PUBLIC_BASE_URL: str = "http://127.0.0.1:8680"
+
     # phone/OTP auth
     OTP_LENGTH: int = 5                      # digits in the verification code
     OTP_TTL_SECONDS: int = 300              # code lifetime (5 min)

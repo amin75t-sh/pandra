@@ -16,6 +16,8 @@ book" reply with grounding_status='insufficient' instead of letting the model
 fabricate textbook facts. Provider 429 (RateLimitError) and URLError propagate to
 the route, which maps them to the structured error envelope.
 """
+import json
+import os
 import re
 from typing import Dict, Any, List, Optional
 
@@ -27,10 +29,48 @@ from ai.rag.retrieve import (retrieve_multi, retrieve_topic, answer, answer_stre
 from ai.rag.clients import RERANK_DISABLED
 from ai.index.vector_store import get_store, COLLECTION
 from ai.config import get_collection_for_subject
+from ai.config.paths import OUTPUT_DIR
 from backend.app.config import settings
 from ai.common.logging import get_logger
 
 log = get_logger("backend.tutor_rag")
+
+# chunk_id -> {"path": "<book_id>/<file>.png", "caption": "..."} for the small,
+# hand-curated set of chunks a figure has been cropped for (ai/cli/extract_figures.py).
+# Not every chunk has one; this is a targeted addition, not corpus-wide coverage.
+_FIGURE_MANIFEST_PATH = os.path.join(OUTPUT_DIR, "figures", "manifest.json")
+_figure_manifest_cache: Optional[Dict[str, dict]] = None
+
+
+def _figure_manifest() -> Dict[str, dict]:
+    global _figure_manifest_cache
+    if _figure_manifest_cache is None:
+        try:
+            with open(_FIGURE_MANIFEST_PATH, encoding="utf-8") as f:
+                _figure_manifest_cache = json.load(f)
+        except FileNotFoundError:
+            _figure_manifest_cache = {}
+    return _figure_manifest_cache
+
+
+def _figure_markdown(hits: List[dict]) -> str:
+    """Deterministic image markdown for any retrieved chunk that has a curated
+    figure -- built server-side (never by the model) so the URL can't be
+    hallucinated or mistyped. Appended after the model's prose, not asked of it."""
+    manifest = _figure_manifest()
+    if not manifest:
+        return ""
+    seen = set()
+    parts = []
+    for h in hits:
+        cid = (h.get("payload") or {}).get("id")
+        fig = manifest.get(cid)
+        if not fig or cid in seen:
+            continue
+        seen.add(cid)
+        url = f"{settings.PUBLIC_BASE_URL}/media/figures/{fig['path']}"
+        parts.append(f"![{fig.get('caption', 'شکل')}]({url})")
+    return "\n\n".join(parts)
 
 
 # The model writes «[منبع ۳]», «[منبع ۱، ۲، ۳]», AND — just as often — repeats
@@ -229,6 +269,9 @@ class TutorRagService:
         # Say that in the status instead of stapling a fake attribution to it.
         status = ("grounded" if self.has_source_reference(reply, len(sources))
                   else "unsupported")
+        figures = _figure_markdown(hits)
+        if figures:
+            reply = f"{reply}\n\n{figures}"
         return {"text": reply, "grounding_status": status, "sources": sources,
                 "evidence": {"sources": sources},
                 "answer_meta": self._answer_meta(plan, status)}
@@ -263,6 +306,9 @@ class TutorRagService:
             yield from answer_stream(rerank_q, hits, role=role, subject=subject,
                                      history=history, plan=plan,
                                      original_query=original_text)
+            figures = _figure_markdown(hits)
+            if figures:
+                yield f"\n\n{figures}"
 
         return meta, _gen()
 
