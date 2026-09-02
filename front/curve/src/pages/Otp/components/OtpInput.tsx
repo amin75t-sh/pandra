@@ -4,10 +4,10 @@ import { styled } from '@mui/material/styles'
 import { toFa, toEn } from '../../../utils/faDigits'
 
 const Cell = styled('input')(({ theme }) => ({
-  width: 52,
-  height: 60,
+  width: 47,
+  height: 48,
   textAlign: 'center',
-  fontSize: 24,
+  fontSize: 20,
   fontWeight: 600,
   fontFamily: theme.typography.fontFamily,
   color: theme.palette.text.primary,
@@ -75,7 +75,7 @@ export function OtpInput({ length = 5, value, onChange, onComplete, autoFocus }:
   }
 
   return (
-    <Box dir="ltr" sx={{ display: 'flex', gap: 1.25, justifyContent: 'center' }}>
+    <Box dir="ltr" sx={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
       {chars.map((c, i) => (
         <Cell
           key={i}
