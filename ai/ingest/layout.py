@@ -7,12 +7,17 @@ Column detection note: a global vertical cut fails when a sidebar only spans par
 of the page height (main prose is full-width above/below it). So we pull out
 full-width segments as "main", then isolate margin-hugging callout boxes.
 """
+import re
 from dataclasses import dataclass, field
 from typing import List, Tuple
 
 from ai.config import RTL_MAIN_ON_RIGHT
 from ai.common.persian_text import fix_rtl_units
 from ai.ingest.equations import detect_equation_lines, repair_chemical_equation, is_formula_dense
+
+_PERSIAN_LETTER_RE = re.compile(r"[؀-ۿ]")
+_ALPHA_ONLY_RE = re.compile(r"[^A-Za-z]")
+_MATH_SYMBOLS = set("=+−–-×÷⇒⟹∆√±∫Σ<>≤≥∞()[]{}")
 
 def extract_words_with_bboxes(page) -> List[dict]:
     """Wrapper isolating pdfplumber. `size` is needed to detect formula subscripts.
@@ -163,6 +168,42 @@ def line_units(seg: List[dict]) -> List[str]:
         units += w.get("units") or list(w["text"])
     return units
 
+def _is_latin_line(seg: List[dict]) -> bool:
+    """True for a visual row that is predominantly English/Latin prose rather
+    than Persian text with the occasional embedded Latin term or number.
+
+    Everything below (fix_rtl_units' glyph reversal, is_formula_dense's
+    chemistry-notation routing) assumes Persian: reversal un-scrambles RTL
+    visual order, and formula routing expects dense math/chemistry tokens
+    with no real inter-word spacing. Run on a pure English line, reversal
+    silently flips word ORDER ("It means that we" -> "we that means It"),
+    and formula-density false-positives on short English phrases send them
+    through the chemical-formula repairer, which drops spacing entirely
+    ("Get Ready Introduction to the Lesson" -> "GetReadyIntroductiontotheLesson"
+    -- caught on new_books/10-english.pdf's TOC page). Neither is a risk for
+    genuine formula lines in Persian books: those are Latin-heavy too, but
+    carry real Persian words alongside them, so n_persian stays well above 0.
+
+    Excluding lines with ANY Persian character still leaves pure-Latin math
+    (variable names, coordinates: "AB = (xA - xB)^2 + ...") indistinguishable
+    from English prose by script alone. What actually separates them: real
+    English sentences contain several genuine multi-letter words (>= 4 Latin
+    letters); math/coordinate notation is built from 1-2 letter variable
+    tokens and operator symbols, essentially never that. Verified against
+    riazi_11's first 30 pages (110 pure-Latin formula lines) -- zero of them
+    pass this; every English TOC/prose line sampled from new_books/10-english
+    does."""
+    text = "".join(w["text"] for w in seg)
+    if _PERSIAN_LETTER_RE.search(text):
+        return False
+    words = [w["text"] for w in seg]
+    if len(words) < 3:
+        return False
+    long_words = sum(1 for w in words if len(_ALPHA_ONLY_RE.sub("", w)) >= 4)
+    symbol_tokens = sum(1 for w in words if any(ch in _MATH_SYMBOLS for ch in w))
+    return long_words >= 2 and symbol_tokens <= len(words) * 0.3
+
+
 def render_block(block: Block) -> Tuple[str, List[dict], float]:
     """
     Returns (text, line_meta, min_confidence). Each line is repaired as prose or as
@@ -170,6 +211,12 @@ def render_block(block: Block) -> Tuple[str, List[dict], float]:
     """
     out_lines, meta, confs = [], [], []
     for seg in block.lines:
+        if _is_latin_line(seg):
+            # already in correct left-to-right reading order; no RTL repair,
+            # no formula routing -- see _is_latin_line for why.
+            out_lines.append(" ".join(w["text"] for w in seg))
+            meta.append({"kind": "prose", "conf": 0.95}); confs.append(0.95)
+            continue
         prose = fix_rtl_units(line_units(seg))
         is_eq, _ = detect_equation_lines(prose)
         if is_eq:

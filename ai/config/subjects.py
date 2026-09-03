@@ -16,6 +16,25 @@ SUBJECTS = [
     {"subject": "عربی",       "subject_en": "arabic",     "collection": "arabic_books"},
     {"subject": "زیست‌شناسی", "subject_en": "biology",    "collection": "biology_books"},
     {"subject": "فارسی",      "subject_en": "farsi",      "collection": "farsi_books"},
+    # ---- newly onboarded non-STEM subjects (ai/books/new_books/); each gets
+    # its own collection -- without an entry here, get_collection_for_subject
+    # falls back to the (misleadingly-named legacy default) COLLECTION =
+    # "chemistry_books", silently dumping unrelated subjects into it.
+    {"subject": "دفاعی",                        "subject_en": "defense",            "collection": "defense_books"},
+    {"subject": "کارآفرینی",                     "subject_en": "entrepreneurship",   "collection": "entrepreneurship_books"},
+    {"subject": "جغرافیا",                       "subject_en": "geography",          "collection": "geography_books"},
+    {"subject": "آزمایشگاه علوم تجربی",           "subject_en": "lab",                "collection": "lab_books"},
+    {"subject": "سواد رسانه‌ای",                  "subject_en": "media_literacy",     "collection": "media_literacy_books"},
+    {"subject": "دین و زندگی",                   "subject_en": "religion",           "collection": "religion_books"},
+    {"subject": "نگارش",                         "subject_en": "writing",            "collection": "writing_books"},
+    {"subject": "زبان انگلیسی",                  "subject_en": "english",            "collection": "english_books"},
+    {"subject": "هنر",                           "subject_en": "art",                "collection": "art_books"},
+    {"subject": "تاریخ معاصر",                    "subject_en": "history",            "collection": "history_books"},
+    {"subject": "زمین‌شناسی",                    "subject_en": "geology",            "collection": "geology_books"},
+    {"subject": "انسان و محیط زیست",              "subject_en": "human_environment",  "collection": "environment_books"},
+    {"subject": "مدیریت خانواده و سبک زندگی",     "subject_en": "family_life",        "collection": "family_books"},
+    {"subject": "سلامت و بهداشت",                 "subject_en": "health",             "collection": "health_books"},
+    {"subject": "هویت اجتماعی",                   "subject_en": "social_identity",    "collection": "social_identity_books"},
 ]
 
 

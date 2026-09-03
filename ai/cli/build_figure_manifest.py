@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Build ai/output/figures/manifest.json from a batch figure-extraction run
+(ai.cli.extract_figures --batch).
+
+First attempt attached a page's figure to EVERY chunk overlapping that page
+-- across 9 books that put a figure on 62% of ALL chunks (1536/2478), most
+of them with no actual connection between the chunk's content and the
+crop (a page-level join, not a content join). That's not a targeted
+feature, that's decoration on every other answer -- rejected after a
+random-sample check (see conversation for the physics_12 p48 case: an
+exercise chunk that *names* a figure the crop doesn't even show).
+
+Fix: only attach a figure to a chunk that itself contains a numbered
+"شکل N" reference (measured: 668/2478 chunks, concentrated in
+physics/biology -- ریاضی books mostly show figures inline without a
+numbered callout, so they get almost none, which matches how those books
+actually read). This is still a page-level crop, not a per-figure-number
+match (extract_figures.py never reads a figure's own printed number), so
+the caption stays generic -- "شکل" -- never a fabricated figure ID or a
+description of content nobody looked at.
+
+Usage:
+  python3 -m ai.cli.build_figure_manifest --book riazi_11
+  python3 -m ai.cli.build_figure_manifest --book riazi_11 --book physics_11 ...
+"""
+import argparse, json, os, re
+
+from ai.config import OUTPUT_DIR
+
+FIGURES_DIR = os.path.join(OUTPUT_DIR, "figures")
+MANIFEST_PATH = os.path.join(FIGURES_DIR, "manifest.json")
+_PAGE_RE = re.compile(r"^p(\d+)\.png$")
+# a NUMBERED figure callout ("شکل 1ــ2", "شکل1ــ"), not the bare word "شکل"
+# (which is also ordinary Persian for "shape" -- "شکل بازه", "شکل مقابل").
+_FIGREF_RE = re.compile(r"شکل[\s\x08]{0,3}[۰-۹0-9]")
+
+
+def _chunks_path(book_id):
+    return os.path.join(OUTPUT_DIR, "books", book_id, "chunks_clean.jsonl")
+
+
+def build_for_book(book_id):
+    book_dir = os.path.join(FIGURES_DIR, book_id)
+    if not os.path.isdir(book_dir):
+        print(f"[{book_id}] no figures directory, skipping")
+        return {}
+    pages = {}
+    for fname in os.listdir(book_dir):
+        m = _PAGE_RE.match(fname)
+        if m:
+            pages[int(m.group(1))] = f"{book_id}/{fname}"
+    if not pages:
+        print(f"[{book_id}] no batch-extracted figures found, skipping")
+        return {}
+
+    entries = {}
+    n_chunks = 0
+    with open(_chunks_path(book_id), encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            c = json.loads(line)
+            if not _FIGREF_RE.search(c.get("text", "")):
+                continue
+            p0, p1 = c.get("page_start"), c.get("page_end") or c.get("page_start")
+            hit_page = None
+            for p in range(p0, p1 + 1):
+                if p in pages:
+                    hit_page = p
+                    break
+            if hit_page is None:
+                continue
+            entries[c["id"]] = {"path": pages[hit_page], "caption": "شکل"}
+            n_chunks += 1
+    print(f"[{book_id}] {len(pages)} figures -> {n_chunks} chunks")
+    return entries
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--book", action="append", required=True)
+    a = ap.parse_args()
+
+    manifest = {}
+    if os.path.exists(MANIFEST_PATH):
+        with open(MANIFEST_PATH, encoding="utf-8") as f:
+            manifest = json.load(f)
+
+    for book_id in a.book:
+        manifest.update(build_for_book(book_id))
+
+    with open(MANIFEST_PATH, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    print(f"manifest: {len(manifest)} chunk entries -> {MANIFEST_PATH}")
+
+
+if __name__ == "__main__":
+    main()
