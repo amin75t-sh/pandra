@@ -312,16 +312,9 @@ export function TutorPage() {
       <Box
         className="ta-teacher-header"
         sx={{
-          display: 'grid',
-          // Back + avatar/title are 'auto' (hug the inline-start edge, tight
-          // gap between them); the 1fr spacer pushes the plus/menu cluster
-          // to the inline-end edge. The icon-cluster columns are 'auto'
-          // instead of a fixed 40px — two 48px IconButtons don't fit in
-          // 40px, which was overflowing the plus/menu cluster off the left
-          // edge.
-          gridTemplateColumns: 'auto auto minmax(0, 1fr) auto',
-          gap: '4px',
-          alignItems: 'center',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
           mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
           mt: '-20px',
           mb: '16px',
@@ -349,90 +342,106 @@ export function TutorPage() {
           },
         }}
       >
-        <IconButton
-          icon="back"
-          aria-label="بازگشت"
-          variant="plain"
-          onClick={() => nav(-1)}
-          sx={{ width: 'auto', height: 'auto', p: 0 }}
-        />
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
-          <Box
-            component="img"
-            src={pandaChatHeader}
-            alt=""
-            sx={{
-              width: 48, height: 48, borderRadius: '16px', objectFit: 'cover',
-              border: `1px solid ${tokens.accent}`,
-            }}
+        <Box
+          sx={{
+            display: 'grid',
+            // Back + avatar/title are 'auto' (hug the inline-start edge, tight
+            // gap between them); the 1fr spacer pushes the plus/menu cluster
+            // to the inline-end edge. The icon-cluster columns are 'auto'
+            // instead of a fixed 40px — two 48px IconButtons don't fit in
+            // 40px, which was overflowing the plus/menu cluster off the left
+            // edge.
+            gridTemplateColumns: 'auto auto minmax(0, 1fr) auto',
+            gap: '4px',
+            alignItems: 'center',
+          }}
+        >
+          <IconButton
+            icon="back"
+            aria-label="بازگشت"
+            variant="plain"
+            onClick={() => nav(-1)}
+            sx={{ width: 'auto', height: 'auto', p: 0 }}
           />
-          <Box>
-            <Typography component="h1" sx={{ m: 0, fontSize: 16, fontWeight: 900 }}>
-              پاندرا بات
-            </Typography>
-            {selectedSubject && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+            <Box
+              component="img"
+              src={pandaChatHeader}
+              alt=""
+              sx={{
+                width: 48, height: 48, borderRadius: '16px', objectFit: 'cover',
+                border: `1px solid ${tokens.accent}`,
+              }}
+            />
+            <Box>
+              <Typography component="h1" sx={{ m: 0, fontSize: 16, fontWeight: 900 }}>
+                پاندرا بات
+              </Typography>
               <Box
                 component="span"
+                role="status"
                 sx={{
-                  display: 'inline-block',
-                  mt: '3px',
-                  mb: '2px',
-                  px: '8px',
-                  py: '2px',
-                  borderRadius: '999px',
-                  bgcolor: tokens.primaryLow,
-                  color: tokens.accent,
-                  fontSize: 10.5,
-                  fontWeight: 800,
+                  color: STATUS_META[connection].color,
+                  fontSize: 10,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  '&::before': {
+                    content: '""',
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    backgroundColor: STATUS_META[connection].color,
+                  },
                 }}
               >
-                {selectedSubject}
+                {STATUS_META[connection].label}
+                {!selectedSubject && ' - معلم هوشمندت برای هر درس'}
               </Box>
-            )}
-            <Box
-              component="span"
-              role="status"
-              sx={{
-                color: STATUS_META[connection].color,
-                fontSize: 10,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                '&::before': {
-                  content: '""',
-                  width: 7,
-                  height: 7,
-                  borderRadius: '50%',
-                  backgroundColor: STATUS_META[connection].color,
-                },
-              }}
-            >
-              {STATUS_META[connection].label}
-              {!selectedSubject && ' - معلم هوشمندت برای هر درس'}
             </Box>
           </Box>
+          <Box />
+          <Box sx={{ display: 'flex', gap: '6px' }}>
+            <Tooltip title="گفتگوی جدید" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
+              <span>
+                <IconButton
+                  icon="plus"
+                  aria-label="گفتگوی جدید"
+                  onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
+                />
+              </span>
+            </Tooltip>
+            <Tooltip title="گفتگوهای من" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
+              <span>
+                <IconButton
+                  icon="menu"
+                  aria-label="گفتگوهای من"
+                  onClick={() => { setHistoryMode('list'); setHistoryOpen(true) }}
+                />
+              </span>
+            </Tooltip>
+          </Box>
         </Box>
-        <Box />
-        <Box sx={{ display: 'flex', gap: '6px' }}>
-          <Tooltip title="گفتگوی جدید" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
-            <span>
-              <IconButton
-                icon="plus"
-                aria-label="گفتگوی جدید"
-                onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
-              />
-            </span>
-          </Tooltip>
-          <Tooltip title="گفتگوهای من" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
-            <span>
-              <IconButton
-                icon="menu"
-                aria-label="گفتگوهای من"
-                onClick={() => { setHistoryMode('list'); setHistoryOpen(true) }}
-              />
-            </span>
-          </Tooltip>
-        </Box>
+        {selectedSubject && (
+          <Box
+            component="span"
+            sx={{
+              alignSelf: 'flex-start',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '164px',
+              height: '27px',
+              borderRadius: '999px',
+              bgcolor: tokens.primaryLow,
+              color: tokens.accent,
+              fontSize: 10.5,
+              fontWeight: 800,
+            }}
+          >
+            {selectedSubject}
+          </Box>
+        )}
       </Box>
 
       {/* Conversation */}
