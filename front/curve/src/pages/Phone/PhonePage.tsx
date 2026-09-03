@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Box, Typography, CircularProgress } from '@mui/material'
+import { Typography, CircularProgress } from '@mui/material'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { PhoneField } from './components/PhoneField'
 import { PrimaryButton } from '../../shared/components/PrimaryButton'
