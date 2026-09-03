@@ -4,7 +4,8 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { OtpInput } from './components/OtpInput'
 import { ResendTimer } from './components/ResendTimer'
 import { PrimaryButton } from '../../shared/components/PrimaryButton'
-import { ScreenHeader } from '../../shared/components/ScreenHeader'
+import { AuthMascotCard } from '../../shared/components/AuthMascotCard'
+import { tokens } from '../../theme/tokens'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { requestOtp, verifyOtp } from '../../shared/api/authApi'
@@ -64,42 +65,44 @@ export function OtpPage() {
   }
 
   return (
-    <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-      <ScreenHeader onBack={() => nav('/phone')} />
-      <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', p: 3, pt: 1 }}>
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Typography variant="h1" sx={{ fontSize: 24 }}>
-            کد تأیید رو وارد کن
-          </Typography>
-          <Typography sx={{ color: 'text.secondary' }}>
-            کد به شماره{' '}
-            <Box component="b" sx={{ color: 'text.primary' }}>
-              {toFa(phone.replace('+98', '0'))}
-            </Box>{' '}
-            ارسال شد.
-          </Typography>
-          <Box sx={{ height: 24 }} />
-
-          <OtpInput autoFocus value={code} onChange={setCode} onComplete={(v) => submit(v)} />
-
-          {devCode && (
-            <Alert severity="info" sx={{ mt: 2, fontSize: 13 }}>
-              کد آزمایشی (حالت توسعه): <b>{toFa(devCode)}</b>
-            </Alert>
-          )}
-          {error && (
-            <Alert severity="error" sx={{ mt: 2 }}>
-              {error}
-            </Alert>
-          )}
-
-          <ResendTimer onResend={resend} />
-        </Box>
-
-        <PrimaryButton onClick={() => submit()} disabled={loading || code.length < CODE_LEN}>
-          {loading ? <CircularProgress size={24} color="inherit" /> : 'تأیید و ادامه'}
+    <AuthMascotCard
+      onBack={() => nav('/phone')}
+      footer={
+        <PrimaryButton
+          onClick={() => submit()}
+          disabled={loading || code.length < CODE_LEN}
+          sx={{ borderRadius: `${tokens.radiusLg}px` }}
+        >
+          {loading ? <CircularProgress size={24} color="inherit" /> : 'ادامه'}
         </PrimaryButton>
-      </Box>
-    </Box>
+      }
+    >
+      <Typography variant="h1" sx={{ fontSize: 16, textAlign: 'left', fontWeight: 400, color: tokens.accentStrong, mb: 2.5 ,mt:1 }}>
+        کد ارسال شده به شماره{' '}
+        <Box component="span" dir="ltr" sx={{ display: 'inline-block' }}>
+          {toFa(phone.replace('+98', '0'))}
+        </Box>{' '}
+        را وارد کنید
+      </Typography>
+
+      <OtpInput autoFocus value={code} onChange={setCode} onComplete={(v) => submit(v)} />
+
+      {devCode && (
+        <Alert
+          severity="info"
+          icon={false}
+          sx={{ mt: 1, px: 0, fontSize: 13, textAlign: 'right' }}
+        >
+          کد آزمایشی (حالت توسعه): <b>{toFa(devCode)}</b>
+        </Alert>
+      )}
+      {error && (
+        <Alert severity="error" sx={{ mt: 2 }}>
+          {error}
+        </Alert>
+      )}
+
+      <ResendTimer onResend={resend} />
+    </AuthMascotCard>
   )
 }

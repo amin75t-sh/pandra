@@ -12,17 +12,17 @@ export function ResendTimer({ seconds = 28, onResend }: { seconds?: number; onRe
     return () => clearTimeout(t)
   }, [left])
 
-  const mm = String(Math.floor(left / 60)).padStart(2, '0')
+  const mm = String(Math.floor(left / 60))
   const ss = String(left % 60).padStart(2, '0')
 
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', gap: 0.75, mt: 2.5 }}>
-      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-        کد رو دریافت نکردی؟
-      </Typography>
+    <Box sx={{ display: 'flex', justifyContent: 'start', mt:1 }}>
       {left > 0 ? (
-        <Typography variant="caption" sx={{ color: 'primary.main', fontWeight: 600 }}>
-          ارسال دوباره (<Box component="span" dir="ltr">{toFa(`${mm}:${ss}`)}</Box>)
+        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+          <Box component="span" dir="ltr" sx={{ display: 'inline-block' }}>
+            {toFa(`${mm}:${ss}`)}
+          </Box>{' '}
+          دقیقه تا ارسال دوباره
         </Typography>
       ) : (
         <Link
