@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { Box, Typography } from '@mui/material'
+import { Box, Tooltip, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens, iconSize } from '../../theme/tokens'
 import {
@@ -56,6 +56,17 @@ const STATUS_META = {
   offline: { label: 'آفلاین', color: tokens.error1 },
   unreachable: { label: 'در دسترس نیست', color: tokens.amberText },
 } as const
+
+/** Theme-aware tooltip chrome — same inverse surface the toast uses. */
+const HEADER_TOOLTIP_SX = {
+  bgcolor: tokens.surfaceInverse,
+  color: tokens.onSurfaceInverse,
+  fontSize: 11,
+  fontWeight: 700,
+  borderRadius: '8px',
+  px: '10px',
+  py: '6px',
+}
 
 /**
  * AI Teacher chat — subject-scoped. The student picks a subject (شیمی/فیزیک/
@@ -308,8 +319,14 @@ export function TutorPage() {
         className="ta-teacher-header"
         sx={{
           display: 'grid',
-          gridTemplateColumns: '40px 1fr 40px',
-          gap: '8px',
+          // Back + avatar/title are 'auto' (hug the inline-start edge, tight
+          // gap between them); the 1fr spacer pushes the plus/menu cluster
+          // to the inline-end edge. The icon-cluster columns are 'auto'
+          // instead of a fixed 40px — two 48px IconButtons don't fit in
+          // 40px, which was overflowing the plus/menu cluster off the left
+          // edge.
+          gridTemplateColumns: 'auto auto minmax(0, 1fr) auto',
+          gap: '4px',
           alignItems: 'center',
           mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
           mt: '-20px',
@@ -317,11 +334,29 @@ export function TutorPage() {
           px: APP_INLINE_GUTTER,
           py: '12px',
           minHeight: 72,
-          bgcolor: tokens.surface,
-          borderBottom: `1px solid ${tokens.border}`,
+          bgcolor: tokens.bg,
+          position: 'relative',
+          overflowX: 'hidden',
+          // Underline is inset to the header's own content padding instead
+          // of running edge-to-edge with the bled background.
+          '&::after': {
+            content: '""',
+            position: 'absolute',
+            insetInlineStart: APP_INLINE_GUTTER,
+            insetInlineEnd: APP_INLINE_GUTTER,
+            bottom: 0,
+            height: '1px',
+            backgroundColor: tokens.border,
+          },
         }}
       >
-        <IconButton icon="back" aria-label="بازگشت" variant="plain" onClick={() => nav(-1)} />
+        <IconButton
+          icon="back"
+          aria-label="بازگشت"
+          variant="plain"
+          onClick={() => nav(-1)}
+          sx={{ width: 'auto', height: 'auto', p: 0 }}
+        />
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
           <Box
             component="img"
@@ -378,17 +413,26 @@ export function TutorPage() {
             </Box>
           </Box>
         </Box>
+        <Box />
         <Box sx={{ display: 'flex', gap: '6px' }}>
-          <IconButton
-            icon="plus"
-            aria-label="گفتگوی جدید"
-            onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
-          />
-          <IconButton
-            icon="menu"
-            aria-label="گفتگوهای من"
-            onClick={() => { setHistoryMode('list'); setHistoryOpen(true) }}
-          />
+          <Tooltip title="گفتگوی جدید" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
+            <span>
+              <IconButton
+                icon="plus"
+                aria-label="گفتگوی جدید"
+                onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
+              />
+            </span>
+          </Tooltip>
+          <Tooltip title="گفتگوهای من" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
+            <span>
+              <IconButton
+                icon="menu"
+                aria-label="گفتگوهای من"
+                onClick={() => { setHistoryMode('list'); setHistoryOpen(true) }}
+              />
+            </span>
+          </Tooltip>
         </Box>
       </Box>
 

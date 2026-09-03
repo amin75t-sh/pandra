@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Button } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
-import onboardingTutor from '../../assets/mascot/onboarding-tutor.webp'
-import onboardingPoints from '../../assets/mascot/onboarding-points.webp'
-import onboardingStudy from '../../assets/mascot/onboarding-study.webp'
-import onboardingStart from '../../assets/mascot/onboarding-start.webp'
+import onboardingTutor from '../../assets/img/authImg/on5.svg'
+import onboardingPoints from '../../assets/img/authImg/on2.svg'
+import onboardingStudy from '../../assets/img/authImg/on.svg'
+import onboardingStart from '../../assets/img/authImg/Subtract.svg'
 
 interface Slide {
   image: string
@@ -120,15 +120,17 @@ export function SplashPage() {
   }
 
   return (
-    <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: '100dvh', bgcolor: PANEL_BG }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100dvh', overflow: 'hidden', bgcolor: PANEL_BG }}>
       <Box
         ref={trackRef}
         role="group"
         aria-label="آموزش شروع کار"
         sx={{
           flex: 1,
+          minHeight: 0,
           display: 'flex',
           overflowX: 'auto',
+          overflowY: 'hidden',
           scrollSnapType: 'x mandatory',
           scrollbarWidth: 'none',
           '&::-webkit-scrollbar': { display: 'none' },
@@ -139,7 +141,7 @@ export function SplashPage() {
           return (
             <Box
               key={slide.image}
-              sx={{ flex: 'none', width: '100%', scrollSnapAlign: 'start', display: 'flex', flexDirection: 'column' }}
+              sx={{ flex: 'none', width: '100%', height: '100%', scrollSnapAlign: 'start', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
             >
               <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
                 <Box
