@@ -10,6 +10,8 @@ const allowlist = new Set([
   // Element.scrollBy({ left }) is the native ScrollToOptions key, not a CSS
   // physical inset — there is no logical equivalent in the Web API.
   'shared/components/AchievementCarousel.tsx:59:physical-inset',
+  // Same native ScrollToOptions key, via el.scrollTo() for the onboarding carousel.
+  'pages/Splash/SplashPage.tsx:119:physical-inset',
 ])
 const rules = [
   ['sx-direction', /\bdirection\s*:\s*['"](?:rtl|ltr)['"]/, 'use inherited RTL or a DOM dir attribute for an LTR island'],
