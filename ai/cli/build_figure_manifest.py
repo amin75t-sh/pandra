@@ -26,7 +26,7 @@ Usage:
 """
 import argparse, json, os, re
 
-from ai.config import OUTPUT_DIR
+from ai.config import OUTPUT_DIR, get_book_meta
 
 FIGURES_DIR = os.path.join(OUTPUT_DIR, "figures")
 MANIFEST_PATH = os.path.join(FIGURES_DIR, "manifest.json")
@@ -89,6 +89,16 @@ def main():
             manifest = json.load(f)
 
     for book_id in a.book:
+        bm = get_book_meta(book_id=book_id)
+        prefix = bm["chunk_id_prefix"] + "-"
+        # a re-run (e.g. after an OCR pass replaces some chunk ids) must DROP
+        # this book's stale entries first -- update() alone leaves orphans
+        # pointing at chunk ids that no longer exist (found via a manifest
+        # audit after ocr_stem_hardpages.py; see project_corpus_expansion
+        # memory).
+        stale = [cid for cid in manifest if cid.startswith(prefix)]
+        for cid in stale:
+            del manifest[cid]
         manifest.update(build_for_book(book_id))
 
     with open(MANIFEST_PATH, "w", encoding="utf-8") as f:
