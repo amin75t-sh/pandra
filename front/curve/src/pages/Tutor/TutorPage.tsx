@@ -33,12 +33,13 @@ import { getProfile } from '../../shared/api/accountApi'
 import { avatarByIdOrDefault } from '../Profile/personalizationCatalog'
 import {
   getChatDraft, saveChatDraft,
-  getLastTutorSession, saveLastTutorSession, clearLastTutorSession,
+  saveLastTutorSession, clearLastTutorSession,
 } from '../../utils/storage'
 import { toFa } from '../../utils/faDigits'
 import { todayFa, timeFa } from '../../utils/faDate'
 import pandaChatHeader from '../../assets/mascot/panda-chat-header.webp'
 import pandaAvatar from '../../assets/mascot/panda-avatar.webp'
+import chatEmptyIcon from '../../assets/img/chat.png'
 
 /**
  * Chat message plus transient UI-only fields (not part of the API):
@@ -219,26 +220,15 @@ export function TutorPage() {
     }
   }, [toast])
 
-  // Restore the remembered chat on first load, else fall back to the newest.
+  // First thing the student sees on entering the chat page: the subject
+  // picker, so every visit starts a blank chat instead of resuming wherever
+  // they left off. Older conversations stay reachable through the history
+  // sheet (the menu icon), not by auto-restoring one here.
   useEffect(() => {
-    let cancelled = false
-    listSessions()
-      .then((r) => {
-        if (cancelled) return
-        const remembered = getLastTutorSession()
-        const target = r.sessions.find((s) => s.id === remembered) ?? r.sessions[0]
-        if (target) {
-          void openSession(target.id, target.subject)
-        } else {
-          setLoadingSession(false)
-        }
-      })
-      .catch(() => {
-        // an empty page is a valid first-run state
-        if (!cancelled) setLoadingSession(false)
-      })
-    return () => { cancelled = true }
-  }, [openSession])
+    setLoadingSession(false)
+    setHistoryMode('new')
+    setHistoryOpen(true)
+  }, [])
 
   // Deleting the open conversation drops to the newest remaining one (or the
   // empty state when none is left, or the refetch itself fails).
@@ -313,7 +303,11 @@ export function TutorPage() {
   ]
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 40px)' }}>
+    // AppLayout wraps this route in <main> with pt:20px + pb:140px (see the
+    // router's tutor route) — that 160px was left out of the old "- 40px"
+    // figure here, so this box was always at least 120px taller than the
+    // viewport and forced a scrollbar even on an empty chat.
+    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 160px)' }}>
       {/* Teacher identity header */}
       <Box
         className="ta-teacher-header"
@@ -335,7 +329,12 @@ export function TutorPage() {
           py: '12px',
           minHeight: 72,
           bgcolor: tokens.bg,
-          position: 'relative',
+          // Sticky (not fixed): keeps its normal-flow slot — including the
+          // negative margins that bleed it to the column's edges — and only
+          // clamps to the viewport top once scrolled past. Mirrors AppHeader.
+          position: 'sticky',
+          top: 0,
+          zIndex: 10,
           overflowX: 'hidden',
           // Underline is inset to the header's own content padding instead
           // of running edge-to-edge with the bled background.
@@ -441,16 +440,32 @@ export function TutorPage() {
         ref={areaRef}
         className="ta-chat-area"
         aria-live="polite"
-        sx={{ display: 'flex', flex: 1, flexDirection: 'column', gap: '12px', pb: `calc(164px + ${BOTTOM_SAFE_AREA})`, overflowY: 'auto' }}
+        sx={{
+          display: 'flex',
+          flex: 1,
+          flexDirection: 'column',
+          gap: '12px',
+          // Only the composer's own clearance is needed once there's a
+          // message list to hide behind it — the empty state has nothing to
+          // scroll and shouldn't reserve that space, or the page grows
+          // taller than the viewport and scrolls for no reason.
+          pb: sessionId ? `calc(164px + ${BOTTOM_SAFE_AREA})` : BOTTOM_SAFE_AREA,
+          overflowY: 'auto',
+        }}
       >
         {loadingSession ? (
           <GeneratingLoader title="در حال باز کردن گفتگو" subtitle="گفتگوی این درس را آماده می‌کنم…" lines={2} />
         ) : !sessionId ? (
           <Box className="ta-chat-empty" sx={{ m: 'auto', textAlign: 'center', color: tokens.muted, fontSize: 13, maxWidth: 280, lineHeight: 1.8 }}>
             <Box sx={{ mb: '10px' }}>
-              <AppIcon name="book" sx={{ color: tokens.accent, '& svg': { width: 34, height: 34 } }} />
+              <Box
+                component="img"
+                src={chatEmptyIcon}
+                alt=""
+                sx={{ width: '100%', maxWidth: 270, height: 'auto', objectFit: 'contain' }}
+              />
             </Box>
-            هنوز گفتگویی نداری.
+            {/* هنوز درسی انتخاب نکردی. یک درس انتخاب کن تا پاندرابات باهات شروع کنه به گفتگو. */}
             <Box
               component="button"
               type="button"
@@ -462,7 +477,7 @@ export function TutorPage() {
                 fontWeight: 800, cursor: 'pointer',
               }}
             >
-              شروع گفتگوی جدید
+              انتخاب درس
             </Box>
           </Box>
         ) : (
