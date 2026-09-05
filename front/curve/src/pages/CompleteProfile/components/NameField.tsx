@@ -28,7 +28,7 @@ export function NameField({ value, onChange, error, onEnter }: Props) {
 
       <TextField
         fullWidth
-        placeholder="مثال: امین محمدی"
+        placeholder="مثال: هری "
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
