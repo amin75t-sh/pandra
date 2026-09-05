@@ -1,11 +1,36 @@
 import { useState } from 'react'
-import { Alert, Box, CircularProgress, TextField, Typography } from '@mui/material'
+import { Alert, Typography, CircularProgress } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
+import { BlendIcon, BookmarkCheck02Icon, Chart03Icon } from '@hugeicons/core-free-icons'
+import { NameField } from './components/NameField'
+import { SelectField } from './components/SelectField'
 import { PrimaryButton } from '../../shared/components/PrimaryButton'
+import { AuthMascotCard } from '../../shared/components/AuthMascotCard'
+import { tokens } from '../../theme/tokens'
 import { updateMe } from '../../shared/api/authApi'
 import { errorMessage } from '../../shared/api/client'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+
+const GRADE_OPTIONS = [
+  { value: 'دهم', label: 'دهم' },
+  { value: 'یازدهم', label: 'یازدهم' },
+  { value: 'دوازدهم', label: 'دوازدهم' },
+]
+
+const FIELD_OPTIONS = [
+  { value: 'ریاضی و فیزیک', label: 'ریاضی و فیزیک' },
+  { value: 'علوم تجربی', label: 'علوم تجربی' },
+  { value: 'علوم انسانی', label: 'علوم انسانی' },
+]
+
+const LEVEL_OPTIONS = [
+  { value: 'needs_boost', label: 'نیاز به تقویت', description: 'بیشتر درس‌ها برام سختن' },
+  { value: 'average', label: 'متوسط', description: 'بعضی درس‌ها قوی، بعضی ضعیف' },
+  { value: 'good', label: 'خوب', description: 'بیشتر درس‌ها رو بلدم، ولی جاهایی نیاز به تمرین دارم' },
+  { value: 'strong', label: 'قوی', description: 'بیشتر درس‌ها رو به‌خوبی بلدم' },
+  { value: 'very_strong', label: 'خیلی قوی', description: 'تقریباً تو همه درس‌ها مسلطم' },
+]
 
 /** Required one-time profile setup shown immediately after OTP verification. */
 export function CompleteProfilePage() {
@@ -14,6 +39,7 @@ export function CompleteProfilePage() {
   const [displayName, setDisplayName] = useState(user?.display_name ?? '')
   const [grade, setGrade] = useState(user?.grade ?? '')
   const [field, setField] = useState(user?.field ?? '')
+  const [level, setLevel] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -41,51 +67,57 @@ export function CompleteProfilePage() {
   }
 
   return (
-    <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 3, pt: 6 }}>
-      <Box sx={{ mb: 4 }}>
-        <Typography variant="h1" sx={{ fontSize: 26, mb: 1 }}>
-          پروفایلت رو کامل کن
-        </Typography>
-        <Typography sx={{ color: 'text.secondary' }}>
-          برای اینکه مسیر یادگیری مناسب خودت را ببینی، این سه مورد را وارد کن.
-        </Typography>
-      </Box>
-
-      <Box component="form" onSubmit={(event) => { event.preventDefault(); void submit() }} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <TextField
-          label="نام و نام خانوادگی"
-          value={displayName}
-          onChange={(event) => setDisplayName(event.target.value)}
-          autoComplete="name"
-          autoFocus
-          fullWidth
-          slotProps={{ htmlInput: { maxLength: 80 } }}
-        />
-        <TextField
-          label="پایه تحصیلی"
-          value={grade}
-          onChange={(event) => setGrade(event.target.value)}
-          placeholder="مثلاً یازدهم"
-          fullWidth
-          slotProps={{ htmlInput: { maxLength: 40 } }}
-        />
-        <TextField
-          label="رشته تحصیلی"
-          value={field}
-          onChange={(event) => setField(event.target.value)}
-          placeholder="مثلاً ریاضی و فیزیک"
-          fullWidth
-          slotProps={{ htmlInput: { maxLength: 40 } }}
-        />
-
-        {error && <Alert severity="error">{error}</Alert>}
-
-        <Box sx={{ mt: 2 }}>
-          <PrimaryButton type="submit" disabled={!canSubmit}>
-            {loading ? <CircularProgress size={24} color="inherit" /> : 'ذخیره و ادامه'}
+    <AuthMascotCard
+      footer={
+        <>
+          {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+          <PrimaryButton
+            onClick={submit}
+            disabled={!canSubmit}
+            sx={{ borderRadius: `${tokens.radiusLg}px` }}
+          >
+            {loading ? <CircularProgress size={24} color="inherit" /> : ' شروع ! '}
           </PrimaryButton>
-        </Box>
-      </Box>
-    </Box>
+        </>
+      }
+    >
+      <Typography variant="h1" sx={{ fontSize: 14, textAlign: 'left', fontWeight: 400, color: tokens.accentStrong, mt: 1 }}>
+        اطلاعاتت رو وارد کن تا شروع کنیم
+      </Typography>
+
+      <NameField
+        value={displayName}
+        onChange={setDisplayName}
+        onEnter={submit}
+      />
+
+      <SelectField
+        label="پایه"
+        icon={BlendIcon}
+        value={grade}
+        onChange={setGrade}
+        options={GRADE_OPTIONS}
+        placeholder="مثال: یازدهم "
+      />
+
+      <SelectField
+        label="رشته"
+        icon={BookmarkCheck02Icon}
+        value={field}
+        onChange={setField}
+        options={FIELD_OPTIONS}
+        placeholder="مثال: ریاضی "
+      />
+
+      <SelectField
+        label="سطح"
+        optional
+        icon={Chart03Icon}
+        value={level}
+        onChange={setLevel}
+        options={LEVEL_OPTIONS}
+        placeholder="مثال: قوی "
+      />
+    </AuthMascotCard>
   )
 }
