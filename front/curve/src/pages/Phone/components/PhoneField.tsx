@@ -4,7 +4,8 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import CallOutlinedIcon from '@mui/icons-material/CallOutlined'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Call02Icon } from '@hugeicons/core-free-icons'
 import { tokens } from '../../../theme/tokens'
 
 interface Props {
@@ -46,6 +47,7 @@ export function PhoneField({
             inputMode: 'tel',
             dir: 'ltr',
             autoComplete: 'off',
+            maxLength: 11,
           },
           input: {
             startAdornment: (
@@ -59,15 +61,13 @@ export function PhoneField({
                 >
                   <Box
                     sx={{
-                      width: 52,
+                      width: 42,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
                   >
-                    <CallOutlinedIcon
-                      sx={{ fontSize: 22, color: tokens.muted }}
-                    />
+                    <HugeiconsIcon icon={Call02Icon} size={20} color={tokens.muted} />
                   </Box>
 
                   <Box
@@ -88,6 +88,7 @@ export function PhoneField({
             borderRadius: `${tokens.radiusSm}px`,
             p: 0,
             overflow: 'hidden',
+            backgroundColor: tokens.neutral1,
           },
 
           '& .MuiOutlinedInput-input': {
@@ -106,7 +107,7 @@ export function PhoneField({
           },
 
           '& .MuiOutlinedInput-notchedOutline': {
-            borderColor: tokens.border,
+            borderColor: tokens.borderStrong,
           },
 
           '&:hover .MuiOutlinedInput-notchedOutline': {
@@ -114,7 +115,7 @@ export function PhoneField({
           },
 
           '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
-            borderColor: tokens.accent,
+            borderColor: tokens.borderStrong,
           },
         }}
       />

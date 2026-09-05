@@ -192,10 +192,7 @@ export function FocusPage() {
       <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: '18px' }}>
         <Box component="img" src={pandaTimerDesk} alt="پاندا پشت میز مطالعه، کنار ساعت و کتاب‌ها" sx={{ width: 240, maxWidth: '100%', height: 'auto', display: 'block', mx: 'auto' }} />
 
-        {/* The Figma timer is a bordered card readout, not a dashboard dial.
-            Shows elapsed time (time spent so far), not the countdown — the
-            countdown (`seconds`) still drives completion/checkpointing
-            internally, only the displayed number changed. */}
+        {/* The Figma timer is a bordered card readout, not a dashboard dial. */}
         <Box
           className="ta-focus-ring"
           sx={{
@@ -216,7 +213,7 @@ export function FocusPage() {
         >
           <Box className="ta-focus-time" sx={{ position: 'relative', zIndex: 2 }}>
             <Typography component="strong" dir="ltr" role="timer" aria-live="off" sx={{ display: 'block', fontSize: 32, lineHeight: 1, fontWeight: 500, letterSpacing: '0.08em', fontVariantNumeric: 'tabular-nums', color: tokens.primary2 }}>
-              {mmss(elapsed)}
+              {mmss(seconds)}
             </Typography>
             {done && (
               <Typography sx={{ display: 'block', mt: '10px', color: tokens.teal, fontSize: 13, fontWeight: 800 }}>

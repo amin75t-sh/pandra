@@ -8,9 +8,14 @@ interface Props {
   onBack?: () => void
   children: ReactNode
   footer: ReactNode
+  image?: string
+  /** Overlap between the mascot art and the card below it. Defaults to the
+   * login panda's -16px overlap; pass 0 for art with no transparent padding
+   * to eat through, so it sits flush above the card instead. */
+  imageMb?: number | string
 }
 
-export function AuthMascotCard({ onBack, children, footer }: Props) {
+export function AuthMascotCard({ onBack, children, footer, image = loginMascot, imageMb = -2 }: Props) {
   return (
     <Box
       sx={{
@@ -36,10 +41,10 @@ export function AuthMascotCard({ onBack, children, footer }: Props) {
           paws at this display width, so mb needs to eat through that before
           any real overlap starts; -16px lands the card's top edge right under
           the paw pads instead of leaving them floating above the card. */}
-      <Box sx={{ mb: -2, zIndex: 2 }}>
+      <Box sx={{ mb: imageMb, zIndex: 2 }}>
         <Box
           component="img"
-          src={loginMascot}
+          src={image}
           alt=""
           sx={{
             width: 190,

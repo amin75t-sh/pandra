@@ -22,7 +22,7 @@ export function HomeHeader() {
         gridTemplateColumns: '96px minmax(0, 1fr) 96px',
         alignItems: 'center',
         gap: '4px',
-        height: 48,
+        height: 60,
         // Sticky (not fixed): it keeps its normal-flow slot — including the
         // negative margins that bleed it to the column's edges — and only
         // clamps to the viewport top once scrolled past. `AppLayout`'s

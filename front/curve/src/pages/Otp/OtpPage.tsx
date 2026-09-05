@@ -5,6 +5,7 @@ import { OtpInput } from './components/OtpInput'
 import { ResendTimer } from './components/ResendTimer'
 import { PrimaryButton } from '../../shared/components/PrimaryButton'
 import { AuthMascotCard } from '../../shared/components/AuthMascotCard'
+import otpMascot from '../../assets/img/authImg/otp.svg'
 import { tokens } from '../../theme/tokens'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
@@ -67,6 +68,8 @@ export function OtpPage() {
   return (
     <AuthMascotCard
       onBack={() => nav('/phone')}
+      image={otpMascot}
+      imageMb="-5px"
       footer={
         <PrimaryButton
           onClick={() => submit()}

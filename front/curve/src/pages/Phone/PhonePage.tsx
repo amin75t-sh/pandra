@@ -64,7 +64,7 @@ export function PhonePage() {
       <PhoneField
         value={value}
         onChange={(v) => {
-          setValue(v)
+          setValue(v.slice(0, 11))
           if (error) setError('')
         }}
         error={Boolean(error)}

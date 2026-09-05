@@ -71,7 +71,7 @@ export function AppHeader({
         gridTemplateColumns: '96px minmax(0, 1fr) 96px',
         alignItems: 'center',
         gap: '4px',
-        height: 48,
+        height: 60,
         // Sticky (not fixed): keeps its normal-flow slot — including the
         // negative margins that bleed it to the column's edges — and only
         // clamps to the viewport top once scrolled past. Mirrors HomeHeader.
@@ -157,7 +157,7 @@ export function BackHeader({ title, subtitle, onBack }: BackHeaderProps) {
         display: 'grid',
         gridTemplateColumns: '40px 1fr 40px',
         alignItems: 'center',
-        minHeight: 48,
+        minHeight: 60,
         py: '8px',
         boxSizing: 'border-box',
         // Sticky (not fixed): see AppHeader above for why.

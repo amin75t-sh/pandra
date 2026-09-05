@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Box } from '@mui/material'
 import { styled } from '@mui/material/styles'
 import { toFa, toEn } from '../../../utils/faDigits'
+import { tokens } from '../../../theme/tokens'
 
 const Cell = styled('input')(({ theme }) => ({
   width: 47,
@@ -12,13 +13,12 @@ const Cell = styled('input')(({ theme }) => ({
   fontFamily: theme.typography.fontFamily,
   color: theme.palette.text.primary,
   borderRadius: 12,
-  border: `1px solid ${theme.palette.divider}`,
+  border: `1px solid ${tokens.borderStrong}`,
   outline: 'none',
-  background: theme.palette.background.paper,
+  background: tokens.neutral1,
   transition: 'border-color .15s, box-shadow .15s',
   '&:focus': {
-    borderColor: theme.palette.primary.main,
-    boxShadow: `0 0 0 2px ${theme.palette.primary.main}22`,
+    borderColor: tokens.borderStrong,
   },
 }))
 

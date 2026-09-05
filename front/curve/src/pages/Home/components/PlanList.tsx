@@ -81,7 +81,18 @@ export function PlanList({
                 component="strong"
                 variant="inline"
                 color={tokens.accent}
-                sx={{ minWidth: 0, fontSize: 13, lineHeight: '20px', fontWeight: 400, overflowWrap: 'anywhere', '& p': { m: 0 } }}
+                sx={{
+                  minWidth: 0,
+                  fontSize: 13,
+                  lineHeight: '20px',
+                  fontWeight: 400,
+                  overflowWrap: 'anywhere',
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                  '& p': { m: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' },
+                }}
               >
                 {item.header}
               </MarkdownText>

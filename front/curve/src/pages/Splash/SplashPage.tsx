@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Box, Button } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
+import { tokens } from '../../theme/tokens'
 import onboardingTutor from '../../assets/img/authImg/on5.svg'
 import onboardingPoints from '../../assets/img/authImg/on2.svg'
 import onboardingStudy from '../../assets/img/authImg/on.svg'
@@ -24,9 +25,9 @@ const SLIDES: Slide[] = [
   {
     image: onboardingTutor,
     focus: 'center 20%',
-    title: 'پاندرا، معلم خصوصی تو!',
+    title: '!پاندرا، معلم خصوصی تو',
     subtitle: 'هر چیزی که بلد نیستی، قدم‌به‌قدم باهات جلو میام.',
-    color: '#4D8678',
+    color: tokens.accent,
     colorHover: '#43756A',
   },
   {
@@ -60,13 +61,13 @@ const LAST = SLIDES.length - 1
 // The design file is a 274px-wide artboard; every px value below is that
 // artboard's number × 1.4 (rounded), scaled to a ~390px phone baseline so
 // proportions match the source exactly instead of falling back to generic
-// app spacing. Panel background/title colour intentionally use the design's
-// own literals (#F9F9F9 card, #2C2C2C title, #808080 subtitle) rather than
-// `tokens.bg`/`fg`/`muted`, which run slightly darker/greener in this app.
-const PANEL_BG = '#F9F9F9'
-const TITLE_COLOR = '#2C2C2C'
-const SUBTITLE_COLOR = '#808080'
-const DOT_INACTIVE = '#B2B2B2'
+// app spacing. Panel background/title/subtitle/dot colours turned out to
+// exactly match this app's design-system roles (bg/fg/faint/neutral5), so
+// they're pulled from `tokens` instead of being repeated as literals.
+const PANEL_BG = tokens.bg
+const TITLE_COLOR = tokens.fg
+const SUBTITLE_COLOR = tokens.faint
+const DOT_INACTIVE = tokens.neutral5
 const ART_OVERLAP = 17 // 12px × 1.4 — panel rides up over the art on every slide
 const DOME_LIFT = 50 // 36px × 1.4 — slide 4's extra scallop, on top of ART_OVERLAP
 const DOME_RADIUS = '50% 50% 0 0 / 50px 50px 0 0' // 36px × 1.4
@@ -90,58 +91,44 @@ function NextChevron() {
  */
 export function SplashPage() {
   const nav = useNavigate()
-  const trackRef = useRef<HTMLDivElement | null>(null)
   const [active, setActive] = useState(0)
 
-  const sync = useCallback(() => {
-    const el = trackRef.current
-    if (!el || el.clientWidth === 0) return
-    // Same RTL normalisation as AchievementCarousel: scrollLeft runs negative
-    // as the reading-order position advances, so distance-from-start is abs().
-    const offset = Math.abs(el.scrollLeft)
-    setActive(Math.round(offset / el.clientWidth))
-  }, [])
-
-  useEffect(() => {
-    const el = trackRef.current
-    if (!el) return
-    el.addEventListener('scroll', sync, { passive: true })
-    window.addEventListener('resize', sync)
-    return () => {
-      el.removeEventListener('scroll', sync)
-      window.removeEventListener('resize', sync)
-    }
-  }, [sync])
-
+  // Deliberately not scroll/swipe-driven — the design wants slide changes to
+  // come only from tapping a dot or "بعدی", so `active` is the single source
+  // of truth and the strip below just animates to match it.
   function goTo(index: number) {
-    const el = trackRef.current
-    if (!el) return
-    el.scrollTo({ left: -index * el.clientWidth, behavior: 'smooth' })
+    setActive(index)
   }
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100dvh', overflow: 'hidden', bgcolor: PANEL_BG }}>
       <Box
-        ref={trackRef}
         role="group"
         aria-label="آموزش شروع کار"
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          display: 'flex',
-          overflowX: 'auto',
-          overflowY: 'hidden',
-          scrollSnapType: 'x mandatory',
-          scrollbarWidth: 'none',
-          '&::-webkit-scrollbar': { display: 'none' },
-        }}
+        sx={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}
       >
+        <Box
+          sx={{
+            // Explicit `ltr` here, not inherited — it's what makes slide
+            // order along this strip deterministic (DOM order === visual
+            // left-to-right order) instead of depending on how this app's
+            // ambient RTL direction happens to affect a given flex row
+            // (inconsistent — see the dots/chevron ordering below). Each
+            // slide resets back to `rtl` for its own content.
+            display: 'flex',
+            direction: 'ltr',
+            width: `${SLIDES.length * 100}%`,
+            height: '100%',
+            transform: `translateX(-${active * (100 / SLIDES.length)}%)`,
+            transition: 'transform 320ms ease',
+          }}
+        >
         {SLIDES.map((slide, i) => {
           const isLast = i === LAST
           return (
             <Box
               key={slide.image}
-              sx={{ flex: 'none', width: '100%', height: '100%', scrollSnapAlign: 'start', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+              sx={{ flex: 'none', width: `${100 / SLIDES.length}%`, height: '100%', direction: 'rtl', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
             >
               <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
                 <Box
@@ -149,7 +136,46 @@ export function SplashPage() {
                   src={slide.image}
                   alt=""
                   draggable={false}
-                  sx={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: slide.focus, display: 'block' }}
+                  sx={
+                    i === 0
+                      ? {
+                          position: 'absolute',
+                          top: '-60px',
+                          left: '47%',
+                          transform: 'translateX(-50%)',
+                          width: '581px',
+                          maxWidth: 'none',
+                          height: 'auto',
+                          display: 'block',
+                        }
+                      : i === 1
+                      ? {
+                          position: 'absolute',
+                          top: '60%',
+                          left: '52%',
+                          transform: 'translate(-50%, -50%)',
+                          width: '120%',
+                          maxWidth: 'none',
+                          height: '120%',
+                          objectFit: 'cover',
+                          objectPosition: slide.focus,
+                          display: 'block',
+                        }
+                      : i === 2
+                      ? {
+                          position: 'absolute',
+                          top: '54%',
+                          left: '48%',
+                          transform: 'translate(-50%, -50%)',
+                          width: '120%',
+                          maxWidth: 'none',
+                          height: '120%',
+                          objectFit: 'cover',
+                          objectPosition: slide.focus,
+                          display: 'block',
+                        }
+                      : { width: '100%', height: '100%', objectFit: 'cover', objectPosition: slide.focus, display: 'block' }
+                  }
                 />
               </Box>
 
@@ -158,7 +184,7 @@ export function SplashPage() {
                   position: 'relative',
                   zIndex: 1,
                   bgcolor: PANEL_BG,
-                  px: '17px',
+                  px: '10px',
                   pt: isLast ? '66px' : '15px',
                   pb: '46px',
                   display: 'flex',
@@ -172,11 +198,17 @@ export function SplashPage() {
                 <Box component="h1" sx={{ m: 0, fontSize: '20px', fontWeight: 600, lineHeight: 1.4, color: TITLE_COLOR }}>
                   {slide.title}
                 </Box>
-                <Box sx={{ fontSize: '15px', lineHeight: 1.5, color: SUBTITLE_COLOR, mt: '13px', maxWidth: 300 }}>
+                <Box sx={{ fontSize: '15px', lineHeight: 1.5, color: SUBTITLE_COLOR, mt: '12px', mb: '12px', whiteSpace: 'nowrap' }}>
                   {slide.subtitle}
                 </Box>
 
-                <Box sx={{ display: 'flex', gap: '7px', mt: '11px' }}>
+                <Box sx={{ display: 'flex', gap: '7px' }}>
+                  {/* Reversed on purpose: this app's flex rows keep visual
+                      order tied to DOM order, not the RTL `direction` —
+                      confirmed by the "بعدی"/chevron swap above — so the
+                      first slide's dot needs to be the *last* DOM child to
+                      land on the right, reading right-to-left as `active`
+                      advances. */}
                   {SLIDES.map((s, dotIndex) => (
                     <Box
                       key={s.image}
@@ -214,21 +246,21 @@ export function SplashPage() {
                     fontSize: '17px',
                     fontWeight: 500,
                     lineHeight: 1,
-                    gap: '10px',
+                    gap: '4px',
                     transition: 'background-color 140ms ease',
                     '&:hover': { bgcolor: slide.colorHover },
                   }}
                 >
                   {isLast ? (
-                    'شروع!'
+                    '!شروع'
                   ) : (
                     <>
-                      {/* DOM order looks backwards, but this app's global RTL
-                          CSS mirrors flex row order regardless of the `dir`
-                          attribute above — swapped so "بعدی" renders left of
-                          the rightward chevron, matching the design. */}
-                      <NextChevron />
+                      {/* This app's flex rows keep visual order tied to DOM
+                          order, not the `dir` attribute above — so the
+                          chevron has to be the last child to land on the
+                          right, after "بعدی", matching the design. */}
                       بعدی
+                      <NextChevron />
                     </>
                   )}
                 </Button>
@@ -255,6 +287,7 @@ export function SplashPage() {
             </Box>
           )
         })}
+        </Box>
       </Box>
     </Box>
   )

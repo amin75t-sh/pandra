@@ -81,10 +81,7 @@ export function HomePage() {
             />
           </Box>
 
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: tokens.muted, fontSize: 11 }}>
-            <AppIcon name="robot" sx={{ '& svg': { width: 16, height: 16 } }} />
-            <span>با همدرس هر زمان سؤال داشتی بپرس.</span>
-          </Box>
+         
         </>
       )}
     </Box>
