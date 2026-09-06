@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Box, Button } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
-import onboardingTutor from '../../assets/img/authImg/on5.svg'
-import onboardingPoints from '../../assets/img/authImg/on2.svg'
-import onboardingStudy from '../../assets/img/authImg/on.svg'
-import onboardingStart from '../../assets/img/authImg/Subtract.svg'
+import onboardingTutor from '../../assets/img/authImg/on5.webp'
+import onboardingPoints from '../../assets/img/authImg/on2.webp'
+import onboardingStudy from '../../assets/img/authImg/on.webp'
+import onboardingStart from '../../assets/img/authImg/Subtract.webp'
 
 interface Slide {
   image: string

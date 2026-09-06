@@ -39,7 +39,7 @@ import { toFa } from '../../utils/faDigits'
 import { todayFa, timeFa } from '../../utils/faDate'
 import pandaChatHeader from '../../assets/mascot/panda-chat-header.webp'
 import pandaAvatar from '../../assets/mascot/panda-avatar.webp'
-import chatEmptyIcon from '../../assets/img/chat.png'
+import chatEmptyIcon from '../../assets/img/Timer/chat.webp'
 
 /**
  * Chat message plus transient UI-only fields (not part of the API):
