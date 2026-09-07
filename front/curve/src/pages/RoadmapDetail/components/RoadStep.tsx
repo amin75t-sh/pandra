@@ -99,7 +99,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
         )}
 
         <Box sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', alignItems: 'start' }}>
-          <Box>
+          <Box sx={{ minWidth: 0 }}>
             <Typography component="small" sx={{ color: tokens.muted, fontSize: 11 }}>
               مرحله {toFa(step.n)}
             </Typography>
