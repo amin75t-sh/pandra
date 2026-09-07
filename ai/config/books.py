@@ -16,6 +16,7 @@ Per-book extraction fields:
   chunk_id_prefix  : keeps chunk ids unique + traceable across books
   printed_offset   : pdf_page - printed_page; only set when verified, else None
 """
+import json as _json
 import os as _os
 
 from .constants import BOOK_META, CHAPTERS
@@ -679,6 +680,42 @@ def book_pdf_path(book_meta):
     return _os.path.join(BOOKS_DIR, name)
 
 
+_EXTRACTED_CHAPTERS_PATH = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
+                                         "chapters_extracted.json")
+_extracted_chapters_cache = None
+
+
+def get_extracted_chapters():
+    """Chapters read out of each book's own printed فهرست by
+    ``ai/cli/extract_chapters.py``, keyed by book_id.
+
+    Kept in a sidecar JSON rather than inlined above so machine-extracted
+    structure stays visibly separate from the hand-verified entries in this
+    file -- easy to review, re-run, or drop wholesale. Missing file is normal
+    (nothing has been extracted yet)."""
+    global _extracted_chapters_cache
+    if _extracted_chapters_cache is None:
+        try:
+            with open(_EXTRACTED_CHAPTERS_PATH, encoding="utf-8") as f:
+                _extracted_chapters_cache = _json.load(f)
+        except (OSError, ValueError):
+            _extracted_chapters_cache = {}
+    return _extracted_chapters_cache
+
+
+def _merge_extracted_chapters(b):
+    """Fill in chapters for a book that has none. A hand-verified list in
+    BOOKS_META always wins -- extraction only ever fills a gap, it never
+    overrides a chapter list a human already checked."""
+    if b.get("chapters"):
+        return b
+    entry = get_extracted_chapters().get(b.get("book_id"))
+    if entry and entry.get("chapters"):
+        b["chapters"] = [dict(c) for c in entry["chapters"]]
+        b["chapters_source"] = "extracted"
+    return b
+
+
 def get_books_meta():
     """All configured books. Backward-compatible: if BOOKS_META is absent/empty,
     wrap the single BOOK_META so single-book setups keep working unchanged.
@@ -689,8 +726,8 @@ def get_books_meta():
     import ai.config as _cfg
     books = getattr(_cfg, "BOOKS_META", None)
     if not books:
-        return [_stamp_authority(dict(BOOK_META))]
-    return [_stamp_authority(dict(b)) for b in books]
+        return [_merge_extracted_chapters(_stamp_authority(dict(BOOK_META)))]
+    return [_merge_extracted_chapters(_stamp_authority(dict(b))) for b in books]
 
 
 def get_book_meta(book_id=None, book=None, grade=None):

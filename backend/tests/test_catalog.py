@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Read-only book catalog: auth required, chapters only for books that have
-verified structure (no invented chapters — see ai/config/books.py)."""
+"""Read-only book catalog: auth required, and only books the wizard can
+actually complete — a book with no verified chapter structure is a dead end
+(no invented chapters — see ai/config/books.py)."""
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
+from ai.config.books import get_books_meta
+from backend.app.api.routes.catalog import list_catalog_books
 from backend.app.main import app
 from backend.app.database import Base, get_db
 import backend.app.models.auth  # noqa: F401
@@ -57,3 +60,30 @@ def test_lists_books_with_chapters():
     assert math12["subject"] == "ریاضی"
     assert {"chapter_id": "4", "title": "مشتق"} in [
         {"chapter_id": c["chapter_id"], "title": c["title"]} for c in math12["chapters"]]
+
+
+# The listing itself is a pure function of ai/config/books.py — call it
+# directly so these assertions need no auth token and no database.
+def test_omits_books_without_chapters():
+    """A book with no chapters strands the wizard: the chapter select stays
+    empty and there is no way to submit, so it must not be offered at all."""
+    listed = list_catalog_books().books
+    assert listed, "expected at least one usable book"
+    assert all(b.chapters for b in listed)
+    # Data-driven rather than pinned to a book id: chapters get extracted over
+    # time (ai/cli/extract_chapters.py), so naming one here would fail the day
+    # that book gains a chapter list.
+    listed_ids = {b.book_id for b in listed}
+    for meta in get_books_meta():
+        if not meta.get("chapters"):
+            assert meta["book_id"] not in listed_ids, (
+                f"{meta['book_id']} has no chapters but is offered in the wizard")
+
+
+def test_books_sharing_a_title_carry_a_distinguishing_publisher():
+    """فارسی ۲ exists twice — the official textbook and the گاج کمک‌درسی guide.
+    The publisher is what lets the UI tell the two rows apart."""
+    farsi2 = [b for b in list_catalog_books().books
+              if (b.book, b.grade) == ("فارسی ۲", "11")]
+    assert len(farsi2) > 1, "expected the duplicate-title case to still exist"
+    assert len({b.publisher for b in farsi2}) == len(farsi2)

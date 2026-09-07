@@ -168,8 +168,12 @@ def generate_roadmap(session_id: str, db: Session = Depends(get_db),
     # No key from the caller means "no retry-dedup requested" — still safe,
     # just creates a fresh job instead of reusing one from an earlier retry.
     job = queue.enqueue("roadmap", user.id, session.id, idempotency_key or str(uuid4()), {})
-    repo.set_status(session, "roadmap_generating")
-    log.info("adaptive_roadmap_job_enqueued session=%s job=%s", session.id, job.id)
+    # A job that failed to reach the broker is already terminal — moving the
+    # session to "roadmap_generating" would claim work that will never start.
+    if job.status != "failed":
+        repo.set_status(session, "roadmap_generating")
+    log.info("adaptive_roadmap_job_enqueued session=%s job=%s status=%s",
+             session.id, job.id, job.status)
     return _job_resp(job)
 
 
@@ -402,17 +406,21 @@ def _job_resp(job) -> GenerationJobResponse:
                                  updated_at=job.updated_at)
 
 
-def _owned_job_or_404(db: Session, job_id: str, user_id: str):
-    job = GenerationQueue(db).get_owned_job(job_id, user_id)
+def _owned_job_or_404(queue: GenerationQueue, job_id: str, user_id: str):
+    job = queue.get_owned_job(job_id, user_id)
     if job is None:
         raise not_found("GENERATION_JOB_NOT_FOUND", "Generation job not found.")
     return job
 
 
 @jobs_router.get("/{job_id}", response_model=GenerationJobResponse)
-def get_generation_job(job_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    job = _owned_job_or_404(db, job_id, user.id)
-    return _job_resp(job)
+def get_generation_job(job_id: str, user=Depends(get_current_user),
+                       queue: GenerationQueue = Depends(_generation_queue)):
+    job = _owned_job_or_404(queue, job_id, user.id)
+    # The client polls this endpoint while it waits, which makes it the one
+    # place guaranteed to run for a stranded job — so re-dispatch anything that
+    # was never handed to the broker instead of reporting "queued" forever.
+    return _job_resp(queue.ensure_dispatched(job))
 
 
 async def _job_events(db: Session, job_id: str, user_id: str):
@@ -434,7 +442,12 @@ async def _job_events(db: Session, job_id: str, user_id: str):
 
 @jobs_router.get("/{job_id}/events")
 def stream_generation_job(job_id: str, db: Session = Depends(get_db),
-                          user=Depends(get_current_user)):
-    _owned_job_or_404(db, job_id, user.id)  # 404 up front, before opening the stream
+                          user=Depends(get_current_user),
+                          queue: GenerationQueue = Depends(_generation_queue)):
+    # 404 up front, before opening the stream. Deliberately no ensure_dispatched
+    # here: the generator below keeps using this DB session after the handler
+    # returns, so a commit/rollback at hand-off time is unsafe — and the GET
+    # poll endpoint, which is what the client actually uses, already covers it.
+    _owned_job_or_404(queue, job_id, user.id)
     return StreamingResponse(_job_events(db, job_id, user.id), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

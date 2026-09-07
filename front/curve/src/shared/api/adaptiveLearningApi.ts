@@ -164,7 +164,26 @@ export interface PollOptions {
   /** Called on every status change (including the first read). */
   onStatus?: (job: GenerationJobResponse) => void
   signal?: AbortSignal
+  /** Give up after this long. */
+  timeoutMs?: number
 }
+
+/** Thrown by `pollGenerationJob` when a job never reaches a terminal status.
+ * A distinct type so callers can offer a retry instead of rendering a spinner
+ * that no longer corresponds to work in progress. */
+export class JobPollTimeoutError extends Error {
+  readonly job: GenerationJobResponse | null
+  constructor(job: GenerationJobResponse | null) {
+    super('generation job did not finish in time')
+    this.name = 'JobPollTimeoutError'
+    this.job = job
+  }
+}
+
+/** The server gives a job GENERATION_JOB_TIMEOUT_SECONDS (180s) to run, so a
+ * job still pending well past that is not slow — it is stuck, and no amount of
+ * further polling will change it. */
+const DEFAULT_POLL_TIMEOUT_MS = 240_000
 
 /** Polls `getGenerationJob` until it reaches a terminal status. The backend
  * also exposes an SSE stream (`/api/generation-jobs/{id}/events`); polling is
@@ -172,17 +191,21 @@ export interface PollOptions {
  * status endpoint already exists for it. */
 export async function pollGenerationJob(
   jobId: string,
-  { intervalMs = 1500, onStatus, signal }: PollOptions = {},
+  { intervalMs = 1500, onStatus, signal, timeoutMs = DEFAULT_POLL_TIMEOUT_MS }: PollOptions = {},
 ): Promise<GenerationJobResponse> {
   let last: GenerationJobResponse['status'] | null = null
+  let latest: GenerationJobResponse | null = null
+  const deadline = Date.now() + timeoutMs
   for (;;) {
     if (signal?.aborted) throw new DOMException('polling aborted', 'AbortError')
     const job = await getGenerationJob(jobId)
+    latest = job
     if (job.status !== last) {
       onStatus?.(job)
       last = job.status
     }
     if (TERMINAL_JOB_STATUSES.has(job.status)) return job
+    if (Date.now() >= deadline) throw new JobPollTimeoutError(latest)
     await new Promise((resolve) => setTimeout(resolve, intervalMs))
   }
 }

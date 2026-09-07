@@ -3,11 +3,13 @@
 """Durable job record behavior: idempotent enqueue and stale-lease recovery.
 No live Redis needed — `rq_queue=None` exercises the DB-record contract on
 its own; RQ's actual pickup is a deploy-time concern, not this module's."""
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from ai.rag.roadmap_planner import PlannerOutputError
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -127,6 +129,102 @@ def test_terminal_job_is_never_recovered_even_if_lease_expired(queue, db, user, 
     db.add(done)
     db.commit()
     assert queue.recover_stale_jobs(now=datetime.now(timezone.utc)) == []
+
+
+def test_worker_module_registers_every_table_its_models_reference():
+    """The worker is its own entry point: RQ imports this module in a fresh
+    process that never runs init_db(). GenerationJob.owner_id points at
+    users.id, so unless the worker module pulls the auth models into the same
+    metadata, the first flush raises NoReferencedTableError and every job dies
+    the instant it is picked up.
+
+    Asserted in a subprocess because models another test already imported would
+    otherwise satisfy this in-process, and on metadata rather than
+    configure_mappers() — mapper configuration does not resolve foreign-key
+    target tables, so it stays green while the real worker crashes."""
+    probe = (
+        "import backend.app.workers.adaptive_jobs;"
+        "from backend.app.database import Base;"
+        "missing = sorted({fk.target_fullname.split('.')[0]"
+        "                  for t in Base.metadata.tables.values()"
+        "                  for c in t.columns for fk in c.foreign_keys}"
+        "                 - set(Base.metadata.tables));"
+        "print('MISSING:' + ','.join(missing))"
+    )
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "MISSING:\n" in result.stdout or result.stdout.strip() == "MISSING:", (
+        f"worker metadata is missing FK target tables: {result.stdout.strip()}")
+
+
+# ---- broker hand-off: the job row is committed before RQ sees it, so an
+# outage in between must not leave a job nobody will ever run ---------------
+class _FakeQueue:
+    """Stands in for rq.Queue. `broken` makes enqueue raise the way a real
+    Queue does when Redis is unreachable."""
+
+    def __init__(self, broken=False):
+        self.broken = broken
+        self.calls = []
+
+    def enqueue(self, func, *args, **kwargs):
+        if self.broken:
+            raise ConnectionError("redis unreachable")
+        self.calls.append(args[0])
+
+
+def test_dispatched_job_gets_a_lease(db, user, session):
+    rq = _FakeQueue()
+    job = GenerationQueue(db, rq_queue=rq).enqueue("roadmap", user.id, session.id, "key-1", {})
+    assert rq.calls == [job.id]
+    assert job.lease_expires_at is not None
+
+
+def test_broker_outage_fails_the_job_instead_of_leaving_it_queued(db, user, session):
+    job = GenerationQueue(db, rq_queue=_FakeQueue(broken=True)).enqueue(
+        "roadmap", user.id, session.id, "key-1", {})
+    assert job.status == "failed"
+    assert job.error_code == "QUEUE_UNAVAILABLE"
+    assert job.lease_expires_at is None
+
+
+def test_reused_key_redispatches_a_job_the_broker_never_received(db, user, session):
+    """The regression: a first attempt persists the row and then fails to reach
+    the broker. Reusing the idempotency key used to hand that dead row straight
+    back, stranding the client on "queued" forever."""
+    GenerationQueue(db, rq_queue=_FakeQueue(broken=True)).enqueue(
+        "roadmap", user.id, session.id, "key-1", {})
+
+    orphan = db.scalars(select(GenerationJob).where(
+        GenerationJob.idempotency_key == "key-1")).one()
+    orphan.status = "queued"          # as the pre-fix code left it
+    orphan.error_code = None
+    db.commit()
+
+    rq = _FakeQueue()
+    retried = GenerationQueue(db, rq_queue=rq).enqueue(
+        "roadmap", user.id, session.id, "key-1", {})
+
+    assert retried.id == orphan.id, "idempotency still holds"
+    assert rq.calls == [orphan.id], "the orphan reached the broker this time"
+    assert retried.lease_expires_at is not None
+
+
+def test_ensure_dispatched_leaves_an_already_dispatched_job_alone(db, user, session):
+    rq = _FakeQueue()
+    queue = GenerationQueue(db, rq_queue=rq)
+    job = queue.enqueue("roadmap", user.id, session.id, "key-1", {})
+    queue.ensure_dispatched(job)
+    assert rq.calls == [job.id], "no duplicate hand-off"
+
+
+def test_recovered_stale_job_is_handed_back_to_the_broker(db, stale_job):
+    rq = _FakeQueue()
+    queue = GenerationQueue(db, rq_queue=rq)
+    queue.recover_stale_jobs(now=stale_job.lease_expires_at + timedelta(seconds=1))
+    assert rq.calls == [stale_job.id]
+    db.refresh(stale_job)
+    assert stale_job.lease_expires_at is not None
 
 
 # ---- worker: run_generation_job (its own DB session, monkeypatched to the

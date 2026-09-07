@@ -1,0 +1,1654 @@
+{
+  "art_11": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 19,
+        "page_start": 11,
+        "title": "نگاه كردن، گوش دادن و رفتار"
+      },
+      {
+        "chapter": "2",
+        "page_end": 24,
+        "page_start": 20,
+        "title": "زيبايي و زيباييشناسي"
+      },
+      {
+        "chapter": "3",
+        "page_end": 27,
+        "page_start": 25,
+        "title": "مفاهيم بنيادي هنر"
+      },
+      {
+        "chapter": "4",
+        "page_end": 31,
+        "page_start": 28,
+        "title": "عناصر هنري"
+      },
+      {
+        "chapter": "5",
+        "page_end": 36,
+        "page_start": 32,
+        "title": "سبك و مكتب"
+      },
+      {
+        "chapter": "6",
+        "page_end": 51,
+        "page_start": 37,
+        "title": "سرچشمههاي خّلقيت و آفرينش هنري"
+      },
+      {
+        "chapter": "7",
+        "page_end": 98,
+        "page_start": 52,
+        "title": "فضا"
+      },
+      {
+        "chapter": "8",
+        "page_end": 110,
+        "page_start": 99,
+        "title": "صدا"
+      },
+      {
+        "chapter": "9",
+        "page_end": 124,
+        "page_start": 111,
+        "title": "حركت"
+      },
+      {
+        "chapter": "10",
+        "page_end": 134,
+        "page_start": 125,
+        "title": "خصايص فرهنگ ايراني ــ اسالمي"
+      },
+      {
+        "chapter": "11",
+        "page_end": 135,
+        "page_start": 135,
+        "title": "صيانت از ميراث فرهنگي ملموس"
+      },
+      {
+        "chapter": "12",
+        "page_end": 136,
+        "page_start": 136,
+        "title": "بازآفريني و زنده نگهداشتن ميراث فرهنگي غيرملموس"
+      },
+      {
+        "chapter": "13",
+        "page_end": 139,
+        "page_start": 137,
+        "title": "توسعه و بهسازي محيطي با آثار هنري"
+      },
+      {
+        "chapter": "14",
+        "page_end": 144,
+        "page_start": 140,
+        "title": "عوامل آسيبزاي ميراث فرهنگي"
+      }
+    ],
+    "note": "[text-layer] 14 chapters",
+    "source": "printed فهرست"
+  },
+  "contemporary_history_11": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 26,
+        "page_start": 17,
+        "title": "حکومت قاجار از آقامحمدخان تا محمد شاه"
+      },
+      {
+        "chapter": "2",
+        "page_end": 36,
+        "page_start": 27,
+        "title": "دوران ناصرالدین شاه"
+      },
+      {
+        "chapter": "3",
+        "page_end": 42,
+        "page_start": 37,
+        "title": "زمینههای نهضت مشروطه"
+      },
+      {
+        "chapter": "4",
+        "page_end": 51,
+        "page_start": 43,
+        "title": "آغاز حرکت مردم علیه استبداد داخلی و استعمار خارجی"
+      },
+      {
+        "chapter": "5",
+        "page_end": 60,
+        "page_start": 52,
+        "title": "مشروطه در دوره محمدعلی شاه"
+      },
+      {
+        "chapter": "6",
+        "page_end": 72,
+        "page_start": 61,
+        "title": "دوره دوم مشروطه (1288ــ 1293 ش)"
+      },
+      {
+        "chapter": "7",
+        "page_end": 81,
+        "page_start": 73,
+        "title": "کودتای 1299"
+      },
+      {
+        "chapter": "8",
+        "page_end": 89,
+        "page_start": 82,
+        "title": "رضاخان؛ تثبیت قدرت"
+      },
+      {
+        "chapter": "9",
+        "page_end": 98,
+        "page_start": 90,
+        "title": "ویژگیهای حکومت رضاشاه"
+      },
+      {
+        "chapter": "10",
+        "page_end": 105,
+        "page_start": 99,
+        "title": "سقوط رضاشاه"
+      },
+      {
+        "chapter": "11",
+        "page_end": 112,
+        "page_start": 106,
+        "title": "اشغال ایران توسط متفقین و آثار آن"
+      },
+      {
+        "chapter": "12",
+        "page_end": 118,
+        "page_start": 113,
+        "title": "نهضت ملی شدن صنعت نفت"
+      },
+      {
+        "chapter": "13",
+        "page_end": 128,
+        "page_start": 119,
+        "title": "زمینههای کودتای 28 مرداد"
+      },
+      {
+        "chapter": "14",
+        "page_end": 134,
+        "page_start": 129,
+        "title": "کودتای بیست و هشتم مرداد"
+      },
+      {
+        "chapter": "15",
+        "page_end": 141,
+        "page_start": 135,
+        "title": "ربع قرن سیطره آمریکا بر ایران"
+      },
+      {
+        "chapter": "16",
+        "page_end": 145,
+        "page_start": 142,
+        "title": "زمینهها و هدفهای اصلاحات آمریکایی در ایران"
+      },
+      {
+        "chapter": "17",
+        "page_end": 151,
+        "page_start": 146,
+        "title": "پیدایش نهضت روحانیت و اوجگیری بیداری اسلامی"
+      },
+      {
+        "chapter": "18",
+        "page_end": 161,
+        "page_start": 152,
+        "title": "قیام 15خرداد"
+      },
+      {
+        "chapter": "19",
+        "page_end": 172,
+        "page_start": 162,
+        "title": "تحولات ایران پس از تبعید امام خمینی"
+      },
+      {
+        "chapter": "20",
+        "page_end": 180,
+        "page_start": 173,
+        "title": "ایران در مسیر انقلاب اسلامی"
+      },
+      {
+        "chapter": "21",
+        "page_end": 189,
+        "page_start": 181,
+        "title": "پیروزی انقلاب اسلامی"
+      },
+      {
+        "chapter": "22",
+        "page_end": 198,
+        "page_start": 190,
+        "title": "دولت موقت مهندس مهدی بازرگان"
+      },
+      {
+        "chapter": "23",
+        "page_end": 209,
+        "page_start": 199,
+        "title": "اولین دوره ریاست جمهوری"
+      },
+      {
+        "chapter": "24",
+        "page_end": 219,
+        "page_start": 210,
+        "title": "جنگ تحمیلی رژیم بعثی حاکم بر عراق علیه ایران"
+      },
+      {
+        "chapter": "25",
+        "page_end": 233,
+        "page_start": 220,
+        "title": "آرمانها و دستاوردهای انقلاب اسلامی"
+      },
+      {
+        "chapter": "26",
+        "page_end": 263,
+        "page_start": 234,
+        "title": "بیداری اسلامی در جهان اسلام"
+      }
+    ],
+    "note": "[text-layer] 26 chapters",
+    "source": "printed فهرست"
+  },
+  "defense_10": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 10,
+        "page_start": 2,
+        "title": "امنیت پایدار"
+      },
+      {
+        "chapter": "2",
+        "page_end": 19,
+        "page_start": 11,
+        "title": "اقتدار دفاعی"
+      },
+      {
+        "chapter": "3",
+        "page_end": 25,
+        "page_start": 20,
+        "title": "انقالب اسالمی"
+      },
+      {
+        "chapter": "4",
+        "page_end": 31,
+        "page_start": 26,
+        "title": "آشنایی با بسیج"
+      },
+      {
+        "chapter": "5",
+        "page_end": 44,
+        "page_start": 32,
+        "title": "علوم و معارف دفاع مقدس"
+      },
+      {
+        "chapter": "6",
+        "page_end": 54,
+        "page_start": 45,
+        "title": "الگوها و اسوههای پایداری و مقاومت"
+      },
+      {
+        "chapter": "7",
+        "page_end": 63,
+        "page_start": 55,
+        "title": "آشنایی با نیروهای مسلح و خدمت مقدس سربازی"
+      },
+      {
+        "chapter": "8",
+        "page_end": 86,
+        "page_start": 64,
+        "title": "نظام جمع و شیوههای رزم انفرادی"
+      },
+      {
+        "chapter": "9",
+        "page_end": 168,
+        "page_start": 87,
+        "title": "جنگ افزارشناسی و اصول تیراندازی"
+      }
+    ],
+    "note": "[text-layer] 9 chapters (pinned to 9 «درس»)",
+    "source": "printed فهرست"
+  },
+  "english_10": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "title": "Saving Nature"
+      },
+      {
+        "chapter": "2",
+        "title": "Wonders of Creation"
+      },
+      {
+        "chapter": "3",
+        "title": "TheValue of Knowledge"
+      },
+      {
+        "chapter": "4",
+        "title": "Traveling the World"
+      }
+    ],
+    "note": "[body-sweep] 4 chapters (no printed فهرست)",
+    "source": "printed فهرست"
+  },
+  "english_10_workbook": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "title": "Lesson 1"
+      },
+      {
+        "chapter": "2",
+        "title": "Lesson 2"
+      },
+      {
+        "chapter": "3",
+        "title": "Lesson 3"
+      },
+      {
+        "chapter": "4",
+        "title": "Lesson 4"
+      }
+    ],
+    "note": "[body-sweep] 4 chapters (no printed فهرست)",
+    "source": "printed فهرست"
+  },
+  "english_11": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "title": "Understanding People"
+      },
+      {
+        "chapter": "2",
+        "title": "A Healthy Lifestyle"
+      },
+      {
+        "chapter": "3",
+        "title": "Art and Culture"
+      }
+    ],
+    "note": "[body-sweep] 3 chapters (no printed فهرست)",
+    "source": "printed فهرست"
+  },
+  "english_11_workbook": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "title": "Lesson 1"
+      },
+      {
+        "chapter": "2",
+        "title": "Lesson 2"
+      },
+      {
+        "chapter": "3",
+        "title": "Lesson 3"
+      }
+    ],
+    "note": "[body-sweep] 3 chapters (no printed فهرست)",
+    "source": "printed فهرست"
+  },
+  "english_12": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "title": "Sense of Appreciation"
+      },
+      {
+        "chapter": "2",
+        "title": "Look it Up"
+      },
+      {
+        "chapter": "3",
+        "title": "Renewable Energy"
+      }
+    ],
+    "note": "[body-sweep] 3 chapters (no printed فهرست)",
+    "source": "printed فهرست"
+  },
+  "english_12_workbook": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "title": "Lesson 1"
+      },
+      {
+        "chapter": "2",
+        "title": "Lesson 2"
+      },
+      {
+        "chapter": "3",
+        "title": "Lesson 3"
+      }
+    ],
+    "note": "[body-sweep] 3 chapters (no printed فهرست)",
+    "source": "printed فهرست"
+  },
+  "entrepreneurship_10": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 4,
+        "page_start": 1,
+        "title": "تشکیل تیم"
+      },
+      {
+        "chapter": "2",
+        "page_end": 8,
+        "page_start": 5,
+        "title": "کار تیمی موفق"
+      },
+      {
+        "chapter": "3",
+        "page_end": 12,
+        "page_start": 9,
+        "title": "تقویت کار تیمی"
+      },
+      {
+        "chapter": "4",
+        "page_end": 16,
+        "page_start": 13,
+        "title": "حل مسئله"
+      },
+      {
+        "chapter": "5",
+        "page_end": 20,
+        "page_start": 17,
+        "title": "هدفگذاری و تصمیمگیری"
+      },
+      {
+        "chapter": "6",
+        "page_end": 26,
+        "page_start": 21,
+        "title": "خودشناسی"
+      },
+      {
+        "chapter": "7",
+        "page_end": 30,
+        "page_start": 27,
+        "title": "طراحی مسیر شغلی (قسمت اول): کارگاه توسعه شخصی"
+      },
+      {
+        "chapter": "8",
+        "page_end": 34,
+        "page_start": 31,
+        "title": "طراحی مسیر شغلی (قسمت دوم): شناسایی ارزشها و نیازها"
+      },
+      {
+        "chapter": "9",
+        "page_end": 40,
+        "page_start": 35,
+        "title": "طراحی مسیر شغلی (قسمت سوم): شناسایی مهارتها، استعدادها، عالیق و جمعبندی"
+      },
+      {
+        "chapter": "10",
+        "page_end": 46,
+        "page_start": 41,
+        "title": "تفکر"
+      },
+      {
+        "chapter": "11",
+        "page_end": 50,
+        "page_start": 47,
+        "title": "تفکر خلاق (واگرا)"
+      },
+      {
+        "chapter": "12",
+        "page_end": 54,
+        "page_start": 51,
+        "title": "توسعه خلاقیت فردی"
+      },
+      {
+        "chapter": "13",
+        "page_end": 58,
+        "page_start": 55,
+        "title": "توسعه خلاقیت تیمی"
+      },
+      {
+        "chapter": "14",
+        "page_end": 64,
+        "page_start": 59,
+        "title": "تشخیص فرصت، ایدهپردازی و ارزیابی ایده"
+      },
+      {
+        "chapter": "15",
+        "page_end": 68,
+        "page_start": 65,
+        "title": "ایده یابی، ساختن ایده و الگوبرداری"
+      },
+      {
+        "chapter": "16",
+        "page_end": 74,
+        "page_start": 69,
+        "title": "نوآوری و تریز"
+      },
+      {
+        "chapter": "17",
+        "page_end": 136,
+        "page_start": 75,
+        "title": "سنجش کارآفرینی"
+      }
+    ],
+    "note": "[text-layer] 17 chapters",
+    "source": "printed فهرست"
+  },
+  "family_boys_12": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 6,
+        "page_start": 2,
+        "title": "هویت و آرمان"
+      },
+      {
+        "chapter": "2",
+        "page_end": 13,
+        "page_start": 7,
+        "title": "آزادی و میل"
+      },
+      {
+        "chapter": "3",
+        "page_end": 19,
+        "page_start": 14,
+        "title": "دوستیهای مختلط"
+      },
+      {
+        "chapter": "4",
+        "page_end": 25,
+        "page_start": 20,
+        "title": "عقل و آزادی"
+      },
+      {
+        "chapter": "5",
+        "page_end": 29,
+        "page_start": 26,
+        "title": "حیا و بیاعتنایی"
+      },
+      {
+        "chapter": "6",
+        "page_end": 36,
+        "page_start": 30,
+        "title": "خویشتنداری"
+      },
+      {
+        "chapter": "7",
+        "page_end": 40,
+        "page_start": 37,
+        "title": "احساس گناه"
+      },
+      {
+        "chapter": "8",
+        "page_end": 47,
+        "page_start": 41,
+        "title": "قطع رابطه"
+      },
+      {
+        "chapter": "9",
+        "page_end": 52,
+        "page_start": 48,
+        "title": "اصول تعامل دو جنس"
+      },
+      {
+        "chapter": "10",
+        "page_end": 58,
+        "page_start": 53,
+        "title": "رابطۀ عمیق و صمیمی زن و مرد"
+      },
+      {
+        "chapter": "11",
+        "page_end": 65,
+        "page_start": 59,
+        "title": "نامزدی"
+      },
+      {
+        "chapter": "12",
+        "page_end": 74,
+        "page_start": 66,
+        "title": "پختگی عقلی"
+      },
+      {
+        "chapter": "13",
+        "page_end": 80,
+        "page_start": 75,
+        "title": "پختگی اجتماعی ۱"
+      },
+      {
+        "chapter": "14",
+        "page_end": 86,
+        "page_start": 81,
+        "title": "پختگی اجتماعی ۲"
+      },
+      {
+        "chapter": "15",
+        "page_end": 94,
+        "page_start": 87,
+        "title": "پختگی اقتصادی"
+      },
+      {
+        "chapter": "16",
+        "page_end": 103,
+        "page_start": 95,
+        "title": "پختگی عاطفی"
+      },
+      {
+        "chapter": "17",
+        "page_end": 109,
+        "page_start": 104,
+        "title": "انعطافو مثبتنگری"
+      },
+      {
+        "chapter": "18",
+        "page_end": 117,
+        "page_start": 110,
+        "title": "مهارت حل اختالف"
+      },
+      {
+        "chapter": "19",
+        "page_end": 122,
+        "page_start": 118,
+        "title": "انگیزهها و معیارهای انتخاب همسر"
+      },
+      {
+        "chapter": "20",
+        "page_end": 128,
+        "page_start": 123,
+        "title": "زن زندگی"
+      },
+      {
+        "chapter": "21",
+        "page_end": 135,
+        "page_start": 129,
+        "title": "همتایی"
+      },
+      {
+        "chapter": "22",
+        "page_end": 152,
+        "page_start": 136,
+        "title": "شیوههای آشنایی برای ازدواج"
+      }
+    ],
+    "note": "[text-layer] 22 chapters",
+    "source": "printed فهرست"
+  },
+  "family_girls_12": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 14,
+        "page_start": 1,
+        "title": "زندگی با طعم دخترانه"
+      },
+      {
+        "chapter": "2",
+        "page_end": 30,
+        "page_start": 15,
+        "title": "زندگی با طعم رضایت"
+      },
+      {
+        "chapter": "3",
+        "page_end": 60,
+        "page_start": 31,
+        "title": "زندگی با طعم تردید"
+      },
+      {
+        "chapter": "4",
+        "page_end": 88,
+        "page_start": 61,
+        "title": "زندگی با طعم پختگی"
+      },
+      {
+        "chapter": "5",
+        "page_end": 106,
+        "page_start": 89,
+        "title": "زندگی با طعم پشیمانی"
+      },
+      {
+        "chapter": "6",
+        "page_end": 130,
+        "page_start": 107,
+        "title": "زندگی با طعم آرامش"
+      },
+      {
+        "chapter": "7",
+        "page_end": 160,
+        "page_start": 131,
+        "title": "زندگی با طعم انتخاب"
+      },
+      {
+        "chapter": "8",
+        "page_end": 170,
+        "page_start": 161,
+        "title": "زندگی با چاشنی اختالف"
+      },
+      {
+        "chapter": "9",
+        "page_end": 181,
+        "page_start": 171,
+        "title": "زندگی با طعم مهربانی"
+      },
+      {
+        "chapter": "10",
+        "page_end": 200,
+        "page_start": 182,
+        "title": "زندگی با طعم مسئولیت"
+      }
+    ],
+    "note": "[text-layer] 10 chapters",
+    "source": "printed فهرست"
+  },
+  "geography_10": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 7,
+        "page_start": 2,
+        "title": "جغرافیا، علمی برای زندگی بهتر"
+      },
+      {
+        "chapter": "2",
+        "page_end": 13,
+        "page_start": 8,
+        "title": "روش مطالعه و پژوهش در جغرافیا"
+      },
+      {
+        "chapter": "3",
+        "page_end": 21,
+        "page_start": 14,
+        "title": "موقعیت جغرافیایی ایران"
+      },
+      {
+        "chapter": "4",
+        "page_end": 33,
+        "page_start": 22,
+        "title": "ناهمواریهای ایران"
+      },
+      {
+        "chapter": "5",
+        "page_end": 47,
+        "page_start": 34,
+        "title": "آب و هوای ایران"
+      },
+      {
+        "chapter": "6",
+        "page_end": 65,
+        "page_start": 48,
+        "title": "منابع آب ایران"
+      },
+      {
+        "chapter": "7",
+        "page_end": 78,
+        "page_start": 66,
+        "title": "ویژگیهای جمعیت ایران"
+      },
+      {
+        "chapter": "8",
+        "page_end": 84,
+        "page_start": 79,
+        "title": "تقسیمات کشوری ایران"
+      },
+      {
+        "chapter": "9",
+        "page_end": 95,
+        "page_start": 85,
+        "title": "سکونتگاههای ایران"
+      },
+      {
+        "chapter": "10",
+        "page_end": 120,
+        "page_start": 96,
+        "title": "توانهای اقتصادی ایران"
+      }
+    ],
+    "note": "[text-layer] 10 chapters",
+    "source": "printed فهرست"
+  },
+  "geology_11": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 22,
+        "page_start": 9,
+        "title": "آفرینش کیهان و تکوین زمین"
+      },
+      {
+        "chapter": "2",
+        "page_end": 40,
+        "page_start": 23,
+        "title": "منابع معدنی و ذخایر انرژی، زیربنای تمدن و توسعه"
+      },
+      {
+        "chapter": "3",
+        "page_end": 58,
+        "page_start": 41,
+        "title": "منابع آب و خاک"
+      },
+      {
+        "chapter": "4",
+        "page_end": 76,
+        "page_start": 59,
+        "title": "پویایی زمین"
+      },
+      {
+        "chapter": "5",
+        "page_end": 92,
+        "page_start": 77,
+        "title": "زمینشناسی و سالمت"
+      },
+      {
+        "chapter": "6",
+        "page_end": 108,
+        "page_start": 93,
+        "title": "زمینشناسی و سازههای مهندسی"
+      },
+      {
+        "chapter": "7",
+        "page_end": 128,
+        "page_start": 109,
+        "title": "زمینشناسی ایران"
+      }
+    ],
+    "note": "[text-layer] 7 chapters",
+    "source": "printed فهرست"
+  },
+  "health_12": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 11,
+        "page_start": 3,
+        "title": "سالمت چیست؟"
+      },
+      {
+        "chapter": "2",
+        "page_end": 18,
+        "page_start": 12,
+        "title": "سبک زندگی سالم"
+      },
+      {
+        "chapter": "3",
+        "page_end": 32,
+        "page_start": 19,
+        "title": "برنامه ٔ غذایی سالم"
+      },
+      {
+        "chapter": "4",
+        "page_end": 39,
+        "page_start": 33,
+        "title": "کنترل وزن و تناسب اندام"
+      },
+      {
+        "chapter": "5",
+        "page_end": 48,
+        "page_start": 40,
+        "title": "بهداشت و ایمنی موادغذایی"
+      },
+      {
+        "chapter": "6",
+        "page_end": 66,
+        "page_start": 49,
+        "title": "بیماری های غیر واگیر"
+      },
+      {
+        "chapter": "7",
+        "page_end": 78,
+        "page_start": 67,
+        "title": "بیماری های واگیردار"
+      },
+      {
+        "chapter": "8",
+        "page_end": 100,
+        "page_start": 79,
+        "title": "بهداشت فردی"
+      },
+      {
+        "chapter": "9",
+        "page_end": 110,
+        "page_start": 101,
+        "title": "بهداشت ازدواج و فرزندآوری"
+      },
+      {
+        "chapter": "10",
+        "page_end": 128,
+        "page_start": 111,
+        "title": "بهداشت روان"
+      },
+      {
+        "chapter": "11",
+        "page_end": 138,
+        "page_start": 129,
+        "title": "مصرف دخانیات و الکل"
+      },
+      {
+        "chapter": "12",
+        "page_end": 156,
+        "page_start": 139,
+        "title": "اعتیاد به مواد ّ مخدر وعوارض آن"
+      },
+      {
+        "chapter": "13",
+        "page_end": 171,
+        "page_start": 157,
+        "title": "پیشگیری از اختالالت اسکلتی ـعضالنی) کمر درد("
+      },
+      {
+        "chapter": "14",
+        "page_end": 192,
+        "page_start": 172,
+        "title": "پیشگیری از حوادث خانگی"
+      }
+    ],
+    "note": "[text-layer] 14 chapters",
+    "source": "printed فهرست"
+  },
+  "human_environment_11": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 20,
+        "page_start": 1,
+        "title": "آب، سرچشمۀ زندگی"
+      },
+      {
+        "chapter": "2",
+        "page_end": 32,
+        "page_start": 21,
+        "title": "خاک، بستر زندگی"
+      },
+      {
+        "chapter": "3",
+        "page_end": 46,
+        "page_start": 33,
+        "title": "هوا، نَفَسِ زندگی"
+      },
+      {
+        "chapter": "4",
+        "page_end": 64,
+        "page_start": 47,
+        "title": "انرژی، حرکت، زندگی"
+      },
+      {
+        "chapter": "5",
+        "page_end": 84,
+        "page_start": 65,
+        "title": "زباله، فاجعۀ محیطزیست"
+      },
+      {
+        "chapter": "6",
+        "page_end": 102,
+        "page_start": 85,
+        "title": "تنوع زیستی، تابلوی زیبای آفرینش"
+      },
+      {
+        "chapter": "7",
+        "page_end": 136,
+        "page_start": 103,
+        "title": "محیطزیست، بستر گردشگری مسئوالنه"
+      }
+    ],
+    "note": "[text-layer] 7 chapters",
+    "source": "printed فهرست"
+  },
+  "lab_10": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 54,
+        "page_start": 25,
+        "title": "آزمایشهای مربی"
+      },
+      {
+        "chapter": "2",
+        "page_end": 152,
+        "page_start": 55,
+        "title": "آزمایشهای دستورالعملی"
+      }
+    ],
+    "note": "[text-layer] 2 chapters (pinned to 2 «فصل»)",
+    "source": "printed فهرست"
+  },
+  "lab_11": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 38,
+        "page_start": 21,
+        "title": "آزمایشهای مربّی"
+      },
+      {
+        "chapter": "2",
+        "page_end": 136,
+        "page_start": 39,
+        "title": "آزمایشهای دستورالعملی"
+      }
+    ],
+    "note": "[text-layer] 2 chapters (pinned to 2 «فصل»)",
+    "source": "printed فهرست"
+  },
+  "media_literacy_10": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 9,
+        "page_start": 2,
+        "title": "مسابقۀ رسانه ها با زمان"
+      },
+      {
+        "chapter": "2",
+        "page_end": 18,
+        "page_start": 10,
+        "title": "پیام همبرگری"
+      },
+      {
+        "chapter": "3",
+        "page_end": 25,
+        "page_start": 19,
+        "title": "پنجگانۀ سواد رسانه ای"
+      },
+      {
+        "chapter": "4",
+        "page_end": 31,
+        "page_start": 26,
+        "title": "تصاویر بی طرف نیستند !"
+      },
+      {
+        "chapter": "5",
+        "page_end": 37,
+        "page_start": 32,
+        "title": "از بازنمایی تا کلیشه"
+      },
+      {
+        "chapter": "6",
+        "page_end": 46,
+        "page_start": 38,
+        "title": "فنون اقناع (1)"
+      },
+      {
+        "chapter": "7",
+        "page_end": 57,
+        "page_start": 47,
+        "title": "فنون اقناع (2)"
+      },
+      {
+        "chapter": "8",
+        "page_end": 64,
+        "page_start": 58,
+        "title": "مهندسان پیام"
+      },
+      {
+        "chapter": "9",
+        "page_end": 72,
+        "page_start": 65,
+        "title": "بازی گردانان بزرگ"
+      },
+      {
+        "chapter": "10",
+        "page_end": 83,
+        "page_start": 73,
+        "title": "دروازه بانی خبر"
+      },
+      {
+        "chapter": "11",
+        "page_end": 91,
+        "page_start": 84,
+        "title": "مخاطب خاص!"
+      },
+      {
+        "chapter": "12",
+        "page_end": 101,
+        "page_start": 92,
+        "title": "مخاطب فعّال یا منفعل!"
+      },
+      {
+        "chapter": "13",
+        "page_end": 109,
+        "page_start": 102,
+        "title": "مخاطب، بیمخاطب!"
+      },
+      {
+        "chapter": "14",
+        "page_end": 115,
+        "page_start": 110,
+        "title": "هر چیز که در جستن آنی، آنی"
+      },
+      {
+        "chapter": "15",
+        "page_end": 121,
+        "page_start": 116,
+        "title": "کلیشۀ بدن"
+      },
+      {
+        "chapter": "16",
+        "page_end": 127,
+        "page_start": 122,
+        "title": "بازی‌ زندگی است"
+      },
+      {
+        "chapter": "17",
+        "page_end": 133,
+        "page_start": 128,
+        "title": "زندگی دوم"
+      },
+      {
+        "chapter": "18",
+        "page_end": 141,
+        "page_start": 134,
+        "title": "علیه اخبار جعلی"
+      },
+      {
+        "chapter": "19",
+        "page_end": 148,
+        "page_start": 142,
+        "title": "مراقب اضافه بار باشید!"
+      },
+      {
+        "chapter": "20",
+        "page_end": 153,
+        "page_start": 149,
+        "title": "من از رسانهها هوشمندانه استفاده میکنم"
+      },
+      {
+        "chapter": "21",
+        "page_end": 176,
+        "page_start": 154,
+        "title": "اخالق رسانهای"
+      }
+    ],
+    "note": "[text-layer] 21 chapters",
+    "source": "printed فهرست"
+  },
+  "religion_10": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 11,
+        "page_start": 2,
+        "title": "هدف زندگی"
+      },
+      {
+        "chapter": "2",
+        "page_end": 21,
+        "page_start": 12,
+        "title": "قدرت پرواز"
+      },
+      {
+        "chapter": "3",
+        "page_end": 32,
+        "page_start": 22,
+        "title": "بهسوی جاودانگی"
+      },
+      {
+        "chapter": "4",
+        "page_end": 41,
+        "page_start": 33,
+        "title": "آیندۀ روشن"
+      },
+      {
+        "chapter": "5",
+        "page_end": 49,
+        "page_start": 42,
+        "title": "منزلگاه بعد"
+      },
+      {
+        "chapter": "6",
+        "page_end": 57,
+        "page_start": 50,
+        "title": "واقعۀ بزرگ"
+      },
+      {
+        "chapter": "7",
+        "page_end": 69,
+        "page_start": 58,
+        "title": "فرجام کار"
+      },
+      {
+        "chapter": "8",
+        "page_end": 82,
+        "page_start": 70,
+        "title": "آهنگ سفر"
+      },
+      {
+        "chapter": "9",
+        "page_end": 88,
+        "page_start": 83,
+        "title": "اعتماد بر او"
+      },
+      {
+        "chapter": "10",
+        "page_end": 103,
+        "page_start": 89,
+        "title": "یاری از دو یار عزیز"
+      },
+      {
+        "chapter": "11",
+        "page_end": 116,
+        "page_start": 104,
+        "title": "فضیلت آراستگی"
+      },
+      {
+        "chapter": "12",
+        "page_end": 136,
+        "page_start": 117,
+        "title": "پیام پوشیدگی"
+      }
+    ],
+    "note": "[text-layer] 12 chapters",
+    "source": "printed فهرست"
+  },
+  "religion_11": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 21,
+        "page_start": 12,
+        "title": "هدایت الهی"
+      },
+      {
+        "chapter": "2",
+        "page_end": 35,
+        "page_start": 22,
+        "title": "تداوم هدایت"
+      },
+      {
+        "chapter": "3",
+        "page_end": 47,
+        "page_start": 36,
+        "title": "معجزه جاویدان"
+      },
+      {
+        "chapter": "4",
+        "page_end": 61,
+        "page_start": 48,
+        "title": "مسئولیتهای پیامبر"
+      },
+      {
+        "chapter": "5",
+        "page_end": 73,
+        "page_start": 62,
+        "title": "امامت، تداوم رسالت"
+      },
+      {
+        "chapter": "6",
+        "page_end": 87,
+        "page_start": 74,
+        "title": "پیشوایان اسوه"
+      },
+      {
+        "chapter": "7",
+        "page_end": 97,
+        "page_start": 88,
+        "title": "وضعیت فرهنگی، اجتماعی و سیاسی مسلمانان، پس از رحلت رسول خدا"
+      },
+      {
+        "chapter": "8",
+        "page_end": 109,
+        "page_start": 98,
+        "title": "احیای ارزشهای راستین"
+      },
+      {
+        "chapter": "9",
+        "page_end": 123,
+        "page_start": 110,
+        "title": "عصر غیبت"
+      },
+      {
+        "chapter": "10",
+        "page_end": 137,
+        "page_start": 124,
+        "title": "مرجعیت و والیت فقیه"
+      },
+      {
+        "chapter": "11",
+        "page_end": 147,
+        "page_start": 138,
+        "title": "عزت نفس"
+      },
+      {
+        "chapter": "12",
+        "page_end": 160,
+        "page_start": 148,
+        "title": "پیوند مقدس"
+      }
+    ],
+    "note": "[text-layer] 12 chapters",
+    "source": "printed فهرست"
+  },
+  "religion_12": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 17,
+        "page_start": 6,
+        "title": "هستیبخش"
+      },
+      {
+        "chapter": "2",
+        "page_end": 29,
+        "page_start": 18,
+        "title": "یگانۀ بیهمتا"
+      },
+      {
+        "chapter": "3",
+        "page_end": 41,
+        "page_start": 30,
+        "title": "توحید و سبک زندگی"
+      },
+      {
+        "chapter": "4",
+        "page_end": 51,
+        "page_start": 42,
+        "title": "فقط برای تو"
+      },
+      {
+        "chapter": "5",
+        "page_end": 63,
+        "page_start": 52,
+        "title": "قدرت پرواز"
+      },
+      {
+        "chapter": "6",
+        "page_end": 79,
+        "page_start": 64,
+        "title": "سنتهای خداوند در زندگی"
+      },
+      {
+        "chapter": "7",
+        "page_end": 93,
+        "page_start": 80,
+        "title": "بازگشت"
+      },
+      {
+        "chapter": "8",
+        "page_end": 107,
+        "page_start": 94,
+        "title": "زندگی در دنیای امروز و عمل به احکام الهی"
+      },
+      {
+        "chapter": "9",
+        "page_end": 125,
+        "page_start": 108,
+        "title": "پایههای استوار"
+      },
+      {
+        "chapter": "10",
+        "page_end": 144,
+        "page_start": 126,
+        "title": "تمدن جدید و مسئولیت ما"
+      }
+    ],
+    "note": "[text-layer] 10 chapters",
+    "source": "printed فهرست"
+  },
+  "riazi_12_komak": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 28,
+        "page_start": 6,
+        "title": "تابع"
+      },
+      {
+        "chapter": "2",
+        "page_end": 42,
+        "page_start": 29,
+        "title": "مثلثات"
+      },
+      {
+        "chapter": "3",
+        "page_end": 58,
+        "page_start": 43,
+        "title": "حد بی‌نهایت و حد در بی‌نهایت"
+      },
+      {
+        "chapter": "4",
+        "page_end": 75,
+        "page_start": 59,
+        "title": "مشتق"
+      },
+      {
+        "chapter": "5",
+        "page_end": 86,
+        "page_start": 76,
+        "title": "کاربرد مشتق"
+      },
+      {
+        "chapter": "6",
+        "page_end": 104,
+        "page_start": 87,
+        "title": "هندسه"
+      },
+      {
+        "chapter": "7",
+        "page_end": 211,
+        "page_start": 105,
+        "title": "احتمال"
+      }
+    ],
+    "note": "[vision-ocr] 7 chapters",
+    "source": "printed فهرست"
+  },
+  "shimi_10": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 46,
+        "page_start": 1,
+        "title": "کیهان زادگاه عنصرها"
+      },
+      {
+        "chapter": "2",
+        "page_end": 84,
+        "page_start": 47,
+        "title": "رد پای گازها در زندگی"
+      },
+      {
+        "chapter": "3",
+        "page_end": 136,
+        "page_start": 85,
+        "title": "آب، آهنگ زندگی"
+      }
+    ],
+    "note": "[text-layer] 3 chapters",
+    "source": "printed فهرست"
+  },
+  "shimi_11": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 50,
+        "page_start": 1,
+        "title": "قدر هدایای زمینی را بدانیم"
+      },
+      {
+        "chapter": "2",
+        "page_end": 98,
+        "page_start": 51,
+        "title": "در پی غذای سالم"
+      },
+      {
+        "chapter": "3",
+        "page_end": 136,
+        "page_start": 99,
+        "title": "پوشاک، نیازی پایان ناپذیر"
+      }
+    ],
+    "note": "[text-layer] 3 chapters",
+    "source": "printed فهرست"
+  },
+  "social_identity_12": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 17,
+        "page_start": 8,
+        "title": "پدیدههای اجتماعی"
+      },
+      {
+        "chapter": "2",
+        "page_end": 25,
+        "page_start": 18,
+        "title": "جامعه و فرهنگ (جهان اجتماعی)"
+      },
+      {
+        "chapter": "3",
+        "page_end": 34,
+        "page_start": 26,
+        "title": "ارزیابی فرهنگها"
+      },
+      {
+        "chapter": "4",
+        "page_end": 44,
+        "page_start": 35,
+        "title": "هویت"
+      },
+      {
+        "chapter": "5",
+        "page_end": 53,
+        "page_start": 45,
+        "title": "بازتولید هویت اجتماعی"
+      },
+      {
+        "chapter": "6",
+        "page_end": 62,
+        "page_start": 54,
+        "title": "تحوالت هویتی جامعه"
+      },
+      {
+        "chapter": "7",
+        "page_end": 72,
+        "page_start": 63,
+        "title": "بعد فرهنگی هویت ایران"
+      },
+      {
+        "chapter": "8",
+        "page_end": 83,
+        "page_start": 73,
+        "title": "بعد سیاسی هویت ایران"
+      },
+      {
+        "chapter": "9",
+        "page_end": 104,
+        "page_start": 84,
+        "title": "ابعاد جمعیتی و اقتصادی هویت ایران"
+      }
+    ],
+    "note": "[text-layer] 9 chapters",
+    "source": "printed فهرست"
+  },
+  "writing_10": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 27,
+        "page_start": 14,
+        "title": "پرورش موضوع"
+      },
+      {
+        "chapter": "2",
+        "page_end": 41,
+        "page_start": 28,
+        "title": "عینک نوشتن"
+      },
+      {
+        "chapter": "3",
+        "page_end": 57,
+        "page_start": 42,
+        "title": "نوشته‌های عینی"
+      },
+      {
+        "chapter": "4",
+        "page_end": 128,
+        "page_start": 58,
+        "title": "نوشته‌های گزارش‌گونه"
+      }
+    ],
+    "note": "[text-layer] 4 chapters",
+    "source": "printed فهرست"
+  },
+  "writing_11": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 35,
+        "page_start": 14,
+        "title": "اجزای نوشته: ساختار و محتوا"
+      },
+      {
+        "chapter": "2",
+        "page_end": 53,
+        "page_start": 36,
+        "title": "گسترش محتوا )1(: زمان و مكان"
+      },
+      {
+        "chapter": "3",
+        "page_end": 71,
+        "page_start": 54,
+        "title": "گسترش محتوا )2(: شخصيت"
+      },
+      {
+        "chapter": "4",
+        "page_end": 85,
+        "page_start": 72,
+        "title": "گسترش محتوا )3(: گفتوگو"
+      },
+      {
+        "chapter": "5",
+        "page_end": 105,
+        "page_start": 86,
+        "title": "سفرنامه"
+      },
+      {
+        "chapter": "6",
+        "page_end": 128,
+        "page_start": 106,
+        "title": "كاهش محتوا: خالصهنويسي"
+      }
+    ],
+    "note": "[text-layer] 6 chapters",
+    "source": "printed فهرست"
+  },
+  "writing_12": {
+    "chapters": [
+      {
+        "chapter": "1",
+        "page_end": 29,
+        "page_start": 12,
+        "title": "خاطرهنگاری"
+      },
+      {
+        "chapter": "2",
+        "page_end": 43,
+        "page_start": 30,
+        "title": "نگارش ادبی )1(: نثر ادبی"
+      },
+      {
+        "chapter": "3",
+        "page_end": 59,
+        "page_start": 44,
+        "title": "نگارش ادبی )2(: قطعۀ ادبی"
+      },
+      {
+        "chapter": "4",
+        "page_end": 79,
+        "page_start": 60,
+        "title": "نامهنگاری"
+      },
+      {
+        "chapter": "5",
+        "page_end": 95,
+        "page_start": 80,
+        "title": "نگارش علمی: مقاله نویسی )1("
+      },
+      {
+        "chapter": "6",
+        "page_end": 128,
+        "page_start": 96,
+        "title": "نگارش علمی: مقاله نویسی )2("
+      }
+    ],
+    "note": "[text-layer] 6 chapters",
+    "source": "printed فهرست"
+  }
+}

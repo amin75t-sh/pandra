@@ -24,9 +24,20 @@ export interface BookOption {
   label: string
 }
 
-/** Books collapsed to `{value, label}` select options, e.g. "ریاضی ۳ (دوازدهم)". */
+/** Books collapsed to `{value, label}` select options, e.g. "ریاضی ۳ (دوازدهم)".
+ * A title+grade pair is not unique — the official فارسی ۲ and the گاج کمک‌درسی
+ * guide render identically — so colliding labels get a publisher suffix rather
+ * than leaving the learner to guess which of two identical rows to pick. */
 export function mapCatalogToBookOptions(catalog: CatalogResponse): BookOption[] {
-  return catalog.books.map((b) => ({ value: b.book_id, label: `${b.book} (${b.grade_label})` }))
+  const base = (b: CatalogBook) => `${b.book} (${b.grade_label})`
+  const seen = new Map<string, number>()
+  for (const b of catalog.books) seen.set(base(b), (seen.get(base(b)) ?? 0) + 1)
+  return catalog.books.map((b) => {
+    const label = base(b)
+    if ((seen.get(label) ?? 0) < 2) return { value: b.book_id, label }
+    const qualifier = b.publisher ?? (b.is_official ? 'کتاب درسی' : null)
+    return { value: b.book_id, label: qualifier ? `${label} — ${qualifier}` : label }
+  })
 }
 
 /** Chapters for one already-selected book, or [] if the book has no verified
@@ -49,6 +60,8 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
 
 const PLANNER_OUTPUT_ERRORS = new Set(['LLM_EMPTY_RESPONSE', 'LLM_INVALID_JSON'])
 const PLANNER_OUTPUT_MESSAGE = 'پاسخ سرویس هوش مصنوعی کامل نبود. چند لحظه دیگر دوباره تلاش کن.'
+/** The job never reached the worker queue — a broker outage, not bad content. */
+const QUEUE_UNAVAILABLE_MESSAGE = 'سرویس تولید محتوا در دسترس نیست. چند لحظه دیگر دوباره تلاش کن.'
 
 /** Persian message for a job's current status; never surfaces the raw
  * `error_code` to the learner. */
@@ -57,6 +70,9 @@ export function jobStatusMessage(
 ): string {
   if (job.status === 'failed' && job.error_code && PLANNER_OUTPUT_ERRORS.has(job.error_code)) {
     return PLANNER_OUTPUT_MESSAGE
+  }
+  if (job.status === 'failed' && job.error_code === 'QUEUE_UNAVAILABLE') {
+    return QUEUE_UNAVAILABLE_MESSAGE
   }
   return JOB_STATUS_LABEL[job.status] ?? 'در حال پردازش…'
 }

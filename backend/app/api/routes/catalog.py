@@ -21,13 +21,22 @@ router = APIRouter(prefix="/api/catalog", tags=["catalog"],
 
 @router.get("/books", response_model=CatalogResponse)
 def list_catalog_books():
+    """Only books with verified chapter structure.
+
+    The wizard requires a chapter before a session can be created, so a book
+    with no chapters is a dead end: the learner picks it, the chapter select
+    stays empty, and both submit buttons stay disabled with no way forward.
+    Offering only what can be completed is the honest listing — a book joins it
+    as soon as its chapters are extracted into `ai/config/books.py`."""
     books = [
         CatalogBook(
             book_id=b["book_id"], book=b["book"], subject=b["subject"],
             grade=str(b["grade"]), grade_label=b["grade_label"],
+            publisher=b.get("publisher"), is_official=bool(b.get("is_official", True)),
             chapters=[CatalogChapter(chapter_id=c["chapter"], title=c["title"])
-                     for c in b.get("chapters") or []],
+                     for c in b["chapters"]],
         )
         for b in get_books_meta()
+        if b.get("chapters")
     ]
     return CatalogResponse(books=books)

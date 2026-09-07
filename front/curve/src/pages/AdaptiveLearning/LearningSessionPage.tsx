@@ -8,6 +8,7 @@ import { ErrorState } from '../../shared/components/ErrorState'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { ApiError, errorMessage } from '../../shared/api/client'
 import {
+  JobPollTimeoutError,
   completeStage,
   generateNodeLesson,
   getActiveRoadmap,
@@ -105,7 +106,11 @@ export function LearningSessionPage() {
     } catch (e: unknown) {
       if (e instanceof DOMException && e.name === 'AbortError') return
       setPhase('error')
-      setError(errorMessage(e, 'بارگذاری درس ناموفق بود.'))
+      setError(
+        e instanceof JobPollTimeoutError
+          ? 'ساخت محتوا بیش از حد انتظار طول کشید. احتمالاً سرویس تولید محتوا در دسترس نیست — دوباره تلاش کن.'
+          : errorMessage(e, 'بارگذاری درس ناموفق بود.'),
+      )
     }
   }, [sessionId])
 

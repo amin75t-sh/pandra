@@ -6,10 +6,18 @@ anything from the enqueuing request — it opens its own DB session, exactly
 like RoadmapSuggestionService._build_roadmap does today for BackgroundTasks.
 """
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 from ai.rag.roadmap_planner import PlannerOutputError
+from backend.app.config import settings
 from backend.app.database import SessionLocal
+# GenerationJob.owner_id carries a ForeignKey to users.id, so the auth models
+# must be registered in the same SQLAlchemy metadata before any mapper is
+# configured. The API process gets that for free via init_db(); this worker is
+# a separate entry point that never calls it, and without this import every job
+# dies on NoReferencedTableError the moment it is picked up.
+import backend.app.models.auth  # noqa: F401
 from backend.app.models.adaptive_learning import GenerationJob
 from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
 from backend.app.services.adaptive_lesson_service import AdaptiveLessonService
@@ -17,6 +25,10 @@ from backend.app.services.adaptive_metrics import metrics
 from backend.app.services.adaptive_roadmap_service import AdaptiveRoadmapService
 
 log = logging.getLogger("adaptive_jobs")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def _run_roadmap_job(db, repo: AdaptiveLearningRepository, job: GenerationJob) -> None:
@@ -64,6 +76,14 @@ def run_generation_job(job_id: str) -> None:
         job = db.get(GenerationJob, job_id)
         if job is None:
             return
+        # The lease was stamped when the job was *enqueued*, so a job that
+        # waited in the queue can look expired while it is perfectly healthy.
+        # Restamp it from pickup — that matches RQ's own job_timeout clock, and
+        # it is what lets recovery treat an expired lease as proof that no
+        # worker is on this job rather than a guess.
+        job.lease_expires_at = _now() + timedelta(
+            seconds=settings.GENERATION_JOB_TIMEOUT_SECONDS)
+        db.commit()
         handler = _HANDLERS.get(job.kind)
         if handler is None:
             job.status = "failed"

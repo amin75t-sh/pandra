@@ -13,6 +13,7 @@ import {
   getRoadmapPreview,
   getSession,
   pollGenerationJob,
+  JobPollTimeoutError,
 } from '../../shared/api/adaptiveLearningApi'
 import { mapNodesToPreviewRows, totalMinutesLabel } from '../../shared/api/adaptiveLearningMappers'
 import { clearGenerationKey, getOrCreateGenerationKey } from '../../utils/storage'
@@ -73,7 +74,11 @@ export function RoadmapReviewPage() {
     } catch (e: unknown) {
       if (e instanceof DOMException && e.name === 'AbortError') return
       setPhase('error')
-      setError(errorMessage(e, 'ساخت نقشهٔ راه ناموفق بود.'))
+      setError(
+        e instanceof JobPollTimeoutError
+          ? 'ساخت محتوا بیش از حد انتظار طول کشید. احتمالاً سرویس تولید محتوا در دسترس نیست — دوباره تلاش کن.'
+          : errorMessage(e, 'ساخت نقشهٔ راه ناموفق بود.'),
+      )
     }
   }, [sessionId])
 

@@ -19,6 +19,9 @@ export interface CatalogBook {
   subject: string
   grade: string
   grade_label: string
+  /** Set for کمک‌درسی guides; the official textbook leaves it null. */
+  publisher: string | null
+  is_official: boolean
   chapters: CatalogChapter[]
 }
 

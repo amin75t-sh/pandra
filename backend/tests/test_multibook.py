@@ -393,15 +393,31 @@ def test_build_record_stamps_book_metadata_and_unique_ids():
     assert len(set(ids.values())) == 3
 
 def test_build_record_unknown_chapter_when_no_map():
-    """Books without a verified chapter map must report 'unknown', not invent one."""
+    """Books without a verified chapter map must report 'unknown', not invent one.
+
+    Both halves of the guard matter, so both are asserted here. The second one
+    is what protects every book whose chapters came from ai/cli/extract_chapters:
+    those carry real printed page ranges but an unverified printed_offset, so
+    the pdf->printed mapping is unknown and no chapter may be stamped from it."""
     import ai.ingest.pipeline as TB
     blk = TB.Block(column_id="main", reading_order=0, x0=1.0, y0=2.0, x1=3.0, y1=4.0)
-    bm = C.get_book_meta(book_id="shimi_10")          # chapters == []
-    rec = TB.build_record("متن", None, blk, page1=50, typ="main_text", conf=0.9,
-                          needs_vision=False, reasons=[], printed_offset=0, seq=1,
-                          book_meta=bm, chapters=bm.get("chapters"))
-    assert rec["chapter"] == "unknown"
-    assert rec["page_start"] == 50                    # real page preserved/retrievable
+
+    def record(book_meta, chapters, printed_offset):
+        return TB.build_record("متن", None, blk, page1=50, typ="main_text", conf=0.9,
+                               needs_vision=False, reasons=[],
+                               printed_offset=printed_offset, seq=1,
+                               book_meta=book_meta, chapters=chapters)
+
+    bm = dict(C.get_book_meta(book_id="shimi_10"))
+    # No chapter map at all. Built explicitly rather than by naming a book that
+    # happens to have none today — chapters get extracted over time.
+    no_chapters = record({**bm, "chapters": []}, [], 0)
+    assert no_chapters["chapter"] == "unknown"
+    assert no_chapters["page_start"] == 50            # real page preserved/retrievable
+
+    # Chapters known, but where they sit in the PDF is not.
+    unknown_offset = record(bm, bm.get("chapters"), None)
+    assert unknown_offset["chapter"] == "unknown"
 
 
 # ===========================================================================

@@ -156,10 +156,28 @@ const catalog = {
   books: [
     {
       book_id: 'riazi_12', book: 'ریاضی ۳', subject: 'ریاضی', grade: '12',
-      grade_label: 'دوازدهم',
+      grade_label: 'دوازدهم', publisher: null, is_official: true,
       chapters: [{ chapter_id: '4', title: 'مشتق' }, { chapter_id: '5', title: 'کاربرد مشتق' }],
     },
-    { book_id: 'shimi_10', book: 'شیمی ۱', subject: 'شیمی', grade: '10', grade_label: 'دهم', chapters: [] },
+    {
+      book_id: 'shimi_10', book: 'شیمی ۱', subject: 'شیمی', grade: '10', grade_label: 'دهم',
+      publisher: null, is_official: true, chapters: [],
+    },
+  ],
+}
+
+/** The official textbook and the گاج کمک‌درسی guide share a title and grade. */
+const collidingCatalog = {
+  books: [
+    {
+      book_id: 'farsi_11', book: 'فارسی ۲', subject: 'فارسی', grade: '11', grade_label: 'یازدهم',
+      publisher: null, is_official: true, chapters: [{ chapter_id: '1', title: 'نیکی' }],
+    },
+    {
+      book_id: 'adabiat_11', book: 'فارسی ۲', subject: 'فارسی', grade: '11', grade_label: 'یازدهم',
+      publisher: 'گاج (فرمول بیست)', is_official: false,
+      chapters: [{ chapter_id: '1', title: 'لطف خدا' }],
+    },
   ],
 }
 
@@ -168,6 +186,13 @@ check('maps catalog books to select options with grade label', () => {
   assert.deepEqual(options, [
     { value: 'riazi_12', label: 'ریاضی ۳ (دوازدهم)' },
     { value: 'shimi_10', label: 'شیمی ۱ (دهم)' },
+  ])
+})
+
+check('books sharing a title and grade are told apart by publisher', () => {
+  assert.deepEqual(mapCatalogToBookOptions(collidingCatalog), [
+    { value: 'farsi_11', label: 'فارسی ۲ (یازدهم) — کتاب درسی' },
+    { value: 'adabiat_11', label: 'فارسی ۲ (یازدهم) — گاج (فرمول بیست)' },
   ])
 })
 
@@ -188,6 +213,10 @@ check('maps each job status to a Persian message', () => {
   assert.equal(jobStatusMessage({ status: 'queued' }), 'در صف تولید محتوا…')
   assert.equal(jobStatusMessage({ status: 'succeeded' }), 'آماده شد')
   assert.equal(jobStatusMessage({ status: 'failed' }), 'ساخت محتوا ناموفق بود')
+  assert.equal(
+    jobStatusMessage({ status: 'failed', error_code: 'QUEUE_UNAVAILABLE' }),
+    'سرویس تولید محتوا در دسترس نیست. چند لحظه دیگر دوباره تلاش کن.',
+  )
 })
 
 check('maps planner output failures to one learner-safe message', () => {
