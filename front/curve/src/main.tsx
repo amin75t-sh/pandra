@@ -6,6 +6,10 @@ import '@fontsource-variable/vazirmatn'
 import './index.css'
 import './theme/animations.css'
 import App from './App'
+import { resolveBottomNavHidden } from './shared/hooks/useBottomNavHidden'
+
+// Capture `?b=none` before any redirect (splash, login) can drop the query.
+resolveBottomNavHidden(window.location.search)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

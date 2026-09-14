@@ -4,8 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { tokens, iconSize } from '../../theme/tokens'
 import {
   APP_INLINE_GUTTER,
-  BOTTOM_NAV_HEIGHT,
-  BOTTOM_SAFE_AREA,
+  BOTTOM_NAV_OFFSET,
   FIXED_APP_SURFACE_WIDTH,
 } from '../../theme/layout'
 import { BackHeader } from '../../shared/components/AppHeader'
@@ -401,7 +400,7 @@ export function LearningSessionPage() {
             position: 'fixed',
             insetInlineStart: 0,
             insetInlineEnd: 0,
-            bottom: `calc(${BOTTOM_NAV_HEIGHT}px + ${BOTTOM_SAFE_AREA})`,
+            bottom: BOTTOM_NAV_OFFSET,
             width: FIXED_APP_SURFACE_WIDTH,
             marginInline: 'auto',
             px: APP_INLINE_GUTTER,

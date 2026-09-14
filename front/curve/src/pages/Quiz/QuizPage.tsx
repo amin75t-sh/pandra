@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
+import { BOTTOM_NAV_OFFSET } from '../../theme/layout'
 import { BackHeader } from '../../shared/components/AppHeader'
 import { PrimaryButton } from '../../shared/components/Buttons'
 import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
@@ -349,7 +350,7 @@ export function QuizPage() {
       {/* Footer submit */}
       <Box
         sx={{
-          position: 'fixed', insetInlineStart: '50%', transform: 'translateX(-50%)', bottom: '100px',
+          position: 'fixed', insetInlineStart: '50%', transform: 'translateX(-50%)', bottom: `calc(${BOTTOM_NAV_OFFSET} + 36px)`,
           width: 'min(100% - 36px, 394px)', zIndex: 20,
         }}
       >

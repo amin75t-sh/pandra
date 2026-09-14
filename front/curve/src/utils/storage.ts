@@ -1,5 +1,6 @@
 const TOKEN_KEY = 'auth.token'
 const PENDING_PHONE_KEY = 'auth.pendingPhone'
+const BOTTOM_NAV_HIDDEN_KEY = 'ta.bottomNavHidden'
 const CHAT_DRAFT_PREFIX = 'tutor.draft.'
 const LAST_TUTOR_SESSION_KEY = 'ta.tutor.lastSession'
 const DIAGNOSTIC_PROGRESS_PREFIX = 'adaptive.diagnostic.'
@@ -51,6 +52,17 @@ export const savePendingPhone = (p: string): void =>
   safeSet(sessionStorage, PENDING_PHONE_KEY, p)
 export const getPendingPhone = (): string => safeGet(sessionStorage, PENDING_PHONE_KEY) ?? ''
 export const clearPendingPhone = (): void => safeRemove(sessionStorage, PENDING_PHONE_KEY)
+
+/**
+ * Whether the host opened the app with `?b=none` (bottom nav hidden).
+ *
+ * Held in sessionStorage because the query string is dropped by the first
+ * in-app navigation — the flag has to outlive the URL it arrived on for the
+ * rest of this tab's session.
+ */
+export const saveBottomNavHidden = (hidden: boolean): void =>
+  hidden ? safeSet(sessionStorage, BOTTOM_NAV_HIDDEN_KEY, '1') : safeRemove(sessionStorage, BOTTOM_NAV_HIDDEN_KEY)
+export const getBottomNavHidden = (): boolean => safeGet(sessionStorage, BOTTOM_NAV_HIDDEN_KEY) === '1'
 
 /**
  * Unsent chat text, kept per tutor session so switching subjects (or leaving

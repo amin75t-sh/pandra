@@ -5,11 +5,13 @@ import {
   APP_INLINE_GUTTER,
   APP_MAX_WIDTH,
   BOTTOM_NAV_HEIGHT,
+  BOTTOM_NAV_OFFSET,
   BOTTOM_SAFE_AREA,
 } from '../theme/layout'
 import { tokens } from '../theme/tokens'
 import { BottomNav } from '../shared/components/BottomNav'
 import type { NavKey } from '../shared/components/BottomNav'
+import { useBottomNavHidden } from '../shared/hooks/useBottomNavHidden'
 
 export interface AppLayoutProps {
   /** Which bottom-nav tab is active. Omit for the subtle variant. */
@@ -29,6 +31,10 @@ export interface AppLayoutProps {
  * shared app-column width on larger viewports.
  */
 export function AppLayout({ nav, subtle, noNav, pb }: AppLayoutProps) {
+  // `?b=none` hides the nav on every route, not just `noNav` ones.
+  const hostHidesNav = useBottomNavHidden()
+  const showNav = !noNav && !hostHidesNav
+
   return (
     <Box
       sx={{
@@ -36,6 +42,11 @@ export function AppLayout({ nav, subtle, noNav, pb }: AppLayoutProps) {
         bgcolor: tokens.bg,
         display: 'flex',
         justifyContent: 'center',
+        // Read by BOTTOM_NAV_OFFSET — lets fixed bars and route padding follow
+        // whether the nav is actually showing.
+        '--ta-bottom-nav-offset': showNav
+          ? `calc(${BOTTOM_NAV_HEIGHT}px + ${BOTTOM_SAFE_AREA})`
+          : BOTTOM_SAFE_AREA,
       }}
     >
       <Box
@@ -59,16 +70,12 @@ export function AppLayout({ nav, subtle, noNav, pb }: AppLayoutProps) {
             flex: 1,
             px: APP_INLINE_GUTTER,
             pt: '20px',
-            pb:
-              pb ??
-              (noNav
-                ? '24px'
-                : `calc(${BOTTOM_NAV_HEIGHT}px + ${BOTTOM_SAFE_AREA} + 24px)`),
+            pb: pb ?? `calc(${BOTTOM_NAV_OFFSET} + 24px)`,
           }}
         >
           <Outlet />
         </Box>
-        {!noNav && <BottomNav active={nav} subtle={subtle} />}
+        {showNav && <BottomNav active={nav} subtle={subtle} />}
       </Box>
     </Box>
   )

@@ -158,8 +158,12 @@ def main() -> int:
     ap.add_argument("--pages-file", required=True)
     ap.add_argument("--strips", type=int, default=4)
     ap.add_argument("--retry-strips", type=int, default=8)
+    ap.add_argument("--model", default=None,
+                    help="vision model on the gateway (default: the source tools' OCR_MODEL)")
     ap.add_argument("--write", action="store_true")
     args = ap.parse_args()
+    if args.model:
+        DF.OCR_MODEL = args.model
 
     wanted = defaultdict(list)
     for key in json.load(open(args.pages_file, encoding="utf-8")):
@@ -198,7 +202,10 @@ def main() -> int:
                     continue
                 if label in attempts:
                     text = attempts[label]["text"]
+                    # attempts logged before the model was recorded came from the tools' default
+                    mod.OCR_MODEL = attempts[label].get("model", "ag/gemini-3-flash")
                 else:
+                    mod.OCR_MODEL = DF.OCR_MODEL          # recorded in extraction_method
                     text, err = "", None
                     for n in (args.strips, args.retry_strips):
                         try:
@@ -209,7 +216,8 @@ def main() -> int:
                             err = f"{type(e).__name__}: {str(e)[:80]}"
                     text = DF._clean_strip_text(text) if text else ""
                     att.write(json.dumps({"label": label, "pdf_page": pdf_page, "text": text,
-                                          "error": err, "at": time.time()}, ensure_ascii=False) + "\n")
+                                          "error": err, "model": DF.OCR_MODEL, "at": time.time()},
+                                         ensure_ascii=False) + "\n")
                     att.flush()
                     if not text:
                         summary[bid].append((label, f"OCR failed: {err}"))
