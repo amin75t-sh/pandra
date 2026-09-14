@@ -1,10 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate, useParams } from 'react-router-dom'
-import { tokens } from '../../theme/tokens'
+import { tokens, iconSize } from '../../theme/tokens'
+import {
+  APP_INLINE_GUTTER,
+  BOTTOM_NAV_HEIGHT,
+  BOTTOM_SAFE_AREA,
+  FIXED_APP_SURFACE_WIDTH,
+} from '../../theme/layout'
 import { BackHeader } from '../../shared/components/AppHeader'
 import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
+import { Card } from '../../shared/components/Card'
 import { ErrorState } from '../../shared/components/ErrorState'
+import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
+import { ProgressTrack } from '../../shared/components/ProgressTrack'
+import { AppIcon } from '../../shared/icons/AppIcon'
+import { toFa } from '../../utils/faDigits'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { ApiError, errorMessage } from '../../shared/api/client'
 import {
@@ -18,6 +29,7 @@ import {
 } from '../../shared/api/adaptiveLearningApi'
 import {
   currentNode,
+  jobStatusMessage,
   nodeStatusToBookmarkState,
   sourcesForStage,
 } from '../../shared/api/adaptiveLearningMappers'
@@ -53,6 +65,9 @@ export function LearningSessionPage() {
   const [lesson, setLesson] = useState<LessonVersionResponse | null>(null)
   const [job, setJob] = useState<GenerationJobResponse | null>(null)
   const [stageIndex, setStageIndex] = useState(0)
+  /** The furthest stage reached in this lesson. Anything before it has already
+   * been completed on the server, so revisiting it via «برگشت» is read-only. */
+  const [furthestIndex, setFurthestIndex] = useState(0)
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null)
   const [dontKnow, setDontKnow] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -83,6 +98,7 @@ export function LearningSessionPage() {
         setLesson(existing)
         const pendingIndex = existing.stages.findIndex((item) => item.status !== 'completed')
         setStageIndex(pendingIndex >= 0 ? pendingIndex : 0)
+        setFurthestIndex(pendingIndex >= 0 ? pendingIndex : 0)
         setPhase('ready')
         return
       } catch (e: unknown) {
@@ -102,6 +118,7 @@ export function LearningSessionPage() {
       setLesson(ready)
       const pendingIndex = ready.stages.findIndex((item) => item.status !== 'completed')
       setStageIndex(pendingIndex >= 0 ? pendingIndex : 0)
+      setFurthestIndex(pendingIndex >= 0 ? pendingIndex : 0)
       setPhase('ready')
     } catch (e: unknown) {
       if (e instanceof DOMException && e.name === 'AbortError') return
@@ -136,11 +153,25 @@ export function LearningSessionPage() {
     if (!lesson) return
     if (stageIndex + 1 < lesson.stages.length) {
       setStageIndex(stageIndex + 1)
+      setFurthestIndex((f) => Math.max(f, stageIndex + 1))
       resetAnswerState()
     } else {
       setPhase('done')
     }
   }, [lesson, stageIndex])
+
+  const goBack = useCallback(() => {
+    if (stageIndex === 0) return
+    setStageIndex(stageIndex - 1)
+    setError(null)
+    resetAnswerState()
+  }, [stageIndex])
+
+  // Each stage starts at the top — otherwise a long stage leaves the next one
+  // scrolled halfway down.
+  useEffect(() => {
+    window.scrollTo({ top: 0 })
+  }, [stageIndex])
 
   const continueFromServer = useCallback(async (transition: {
     node_status: string
@@ -154,6 +185,7 @@ export function LearningSessionPage() {
     if (transition.node_status === 'completed' && transition.next_node_id) {
       setLesson(null)
       setStageIndex(0)
+      setFurthestIndex(0)
       await load()
       return
     }
@@ -189,6 +221,7 @@ export function LearningSessionPage() {
         const refreshed = await getCurrentLesson(sessionId)
         setLesson(refreshed)
         setStageIndex(refreshed.stages.length - 1)
+        setFurthestIndex(refreshed.stages.length - 1)
         resetAnswerState()
       }
     } catch (e: unknown) {
@@ -198,9 +231,10 @@ export function LearningSessionPage() {
     }
   }, [stage, dontKnow, selectedChoice, sessionId, continueFromServer])
 
+  const reviewing = stageIndex < furthestIndex
   const isLastStage = !!lesson && stageIndex + 1 >= lesson.stages.length
-  const primaryLabel = stage?.kind === 'question' ? 'ثبت پاسخ' : isLastStage ? 'پایان' : 'ادامه'
-  const primaryDisabled = stage?.kind === 'question' && selectedChoice === null && !dontKnow
+  const primaryLabel = reviewing ? 'ادامه' : stage?.kind === 'question' ? 'ثبت پاسخ' : isLastStage ? 'پایان' : 'ادامه'
+  const primaryDisabled = !reviewing && stage?.kind === 'question' && selectedChoice === null && !dontKnow
 
   const completeContentStage = useCallback(async () => {
     if (!stage) return
@@ -217,22 +251,64 @@ export function LearningSessionPage() {
   }, [stage, sessionId, continueFromServer])
 
   const onPrimary = useCallback(() => {
-    if (stage?.kind === 'question') void submitAnswer()
+    // A revisited stage is already completed server-side; re-submitting would
+    // log a second attempt against mastery, so just step forward locally.
+    if (reviewing) advance()
+    else if (stage?.kind === 'question') void submitAnswer()
     else void completeContentStage()
-  }, [stage, submitAnswer, completeContentStage])
+  }, [reviewing, advance, stage, submitAnswer, completeContentStage])
 
+  const sortedNodes = useMemo(() => [...nodes].sort((a, b) => a.order - b.order), [nodes])
   const activeNodeId = currentNode(nodes)?.id
+  const activeNodeIndex = sortedNodes.findIndex((n) => n.id === activeNodeId)
+
+  // Keep the current step in view — on a phone the strip is wider than the
+  // screen, and the active step is usually past the first one.
+  const activeBookmarkRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    activeBookmarkRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [activeNodeId])
+
+  const stageCount = lesson?.stages.length ?? 0
+  const stageProgress = stageCount > 0 ? ((stageIndex + 1) / stageCount) * 100 : 0
+  const showActionBar = phase === 'ready' && !!stage
 
   return (
-    <Box className="ta-stagger">
-      <BackHeader title="یادگیری" onBack={() => nav('/app/roadmap')} />
+    <>
+      <Box className="ta-stagger">
+        <BackHeader
+          title="یادگیری"
+          subtitle={sortedNodes.length > 0 && activeNodeIndex >= 0
+            ? `گام ${toFa(activeNodeIndex + 1)} از ${toFa(sortedNodes.length)}`
+            : undefined}
+          onBack={() => nav('/app/roadmap')}
+        />
 
-      {nodes.length > 0 && (
-        <Box sx={{ display: 'flex', gap: '6px', overflowX: 'auto', mb: '14px', pb: '2px' }}>
-          {[...nodes]
-            .sort((a, b) => a.order - b.order)
-            .map((n) => (
-              <Box key={n.id} sx={{ flex: 'none', minWidth: 150 }}>
+        {sortedNodes.length > 0 && (
+          <Box
+            component="nav"
+            aria-label="گام‌های مسیر"
+            sx={{
+              display: 'flex',
+              gap: '8px',
+              overflowX: 'auto',
+              scrollSnapType: 'x mandatory',
+              scrollbarWidth: 'none',
+              '&::-webkit-scrollbar': { display: 'none' },
+              // Bleed to the column edges so a step scrolls off-screen instead
+              // of being sliced by the shell's gutter.
+              mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
+              px: APP_INLINE_GUTTER,
+              scrollPaddingInline: APP_INLINE_GUTTER,
+              mb: '16px',
+            }}
+          >
+            {sortedNodes.map((n) => (
+              <Box
+                key={n.id}
+                ref={n.id === activeNodeId ? activeBookmarkRef : undefined}
+                sx={{ flex: 'none', width: 176, scrollSnapAlign: 'start' }}
+              >
                 <LearningBookmark
                   compact
                   state={n.id === activeNodeId ? 'active' : nodeStatusToBookmarkState(n.status)}
@@ -241,53 +317,128 @@ export function LearningSessionPage() {
                 />
               </Box>
             ))}
+          </Box>
+        )}
+
+        {phase === 'ready' && stage && stageCount > 0 && (
+          <Box sx={{ display: 'grid', gap: '8px', mb: '16px' }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 700, color: tokens.fg }}>
+              مرحلهٔ {toFa(stageIndex + 1)} از {toFa(stageCount)}
+            </Typography>
+            <ProgressTrack value={stageProgress} color={tokens.accent} />
+          </Box>
+        )}
+
+        {phase === 'loading' && (
+          <GeneratingLoader title="در حال آماده‌سازی درس" subtitle="وضعیت این گام را بررسی می‌کنم؛ چند لحظه صبر کن." />
+        )}
+
+        {phase === 'error' && <ErrorState message={error ?? 'خطایی رخ داد.'} onRetry={retry} />}
+
+        {phase === 'generating' && (job?.status === 'failed'
+          ? <GenerationStatus job={job} onRetry={retry} />
+          : (
+            <GeneratingLoader
+              title={job ? jobStatusMessage(job) : 'در حال آماده‌سازی…'}
+              subtitle="محتوای این گام را از متن کتاب درسی می‌سازم."
+            />
+          ))}
+
+        {phase === 'ready' && stage && (
+          <LessonStageCard
+            stage={stage}
+            sources={sources}
+            selectedChoice={selectedChoice}
+            dontKnowSelected={dontKnow}
+            onSelectChoice={setSelectedChoice}
+            onToggleDontKnow={() => setDontKnow((d) => !d)}
+            busy={busy}
+            answered={reviewing}
+            helpMessage={helpMessage}
+            onRequestHint={() => setHelpMessage(HINT_MESSAGE)}
+            onRequestSimpler={() => setHelpMessage(SIMPLER_MESSAGE)}
+            wrongBanner={wrongBanner}
+          />
+        )}
+
+        {phase === 'done' && (
+          <Card p="24px" sx={{ display: 'grid', justifyItems: 'center', gap: '16px', textAlign: 'center' }}>
+            <Box
+              aria-hidden="true"
+              sx={{ width: 56, height: 56, borderRadius: '50%', display: 'grid', placeItems: 'center', backgroundColor: tokens.accentSoft, color: tokens.accent }}
+            >
+              <AppIcon name="medal" sx={{ '& svg': { width: iconSize.lg, height: iconSize.lg } }} />
+            </Box>
+            <Box sx={{ display: 'grid', gap: '4px' }}>
+              <Typography component="h2" sx={{ fontSize: 16, fontWeight: 800 }}>این گام را تمام کردی</Typography>
+              <Typography sx={{ fontSize: 13, color: tokens.muted }}>
+                بر اساس پاسخ‌هایت، مسیر یادگیری‌ات را می‌شود بهتر کرد.
+              </Typography>
+            </Box>
+            <Box sx={{ display: 'grid', gap: '12px', width: '100%' }}>
+              <PrimaryButton onClick={() => nav(`/app/learn/${sessionId}/adaptation`)}>
+                بررسی تغییرات پیشنهادی مسیر
+              </PrimaryButton>
+              <SecondaryButton onClick={() => nav('/app/roadmap')}>بازگشت به نقشه‌های راه</SecondaryButton>
+            </Box>
+          </Card>
+        )}
+
+        {error && phase !== 'error' && !showActionBar && (
+          <Typography role="alert" sx={{ fontSize: 13, color: tokens.error, textAlign: 'center', mt: '12px' }}>
+            {error}
+          </Typography>
+        )}
+      </Box>
+
+      {/* Outside `.ta-stagger` on purpose: its entrance animation leaves a
+          transform on each child, and a transformed ancestor becomes the
+          containing block for `position: fixed` — the bar would then scroll
+          with the card instead of staying above the bottom nav. */}
+      {showActionBar && (
+        <Box
+          sx={{
+            position: 'fixed',
+            insetInlineStart: 0,
+            insetInlineEnd: 0,
+            bottom: `calc(${BOTTOM_NAV_HEIGHT}px + ${BOTTOM_SAFE_AREA})`,
+            width: FIXED_APP_SURFACE_WIDTH,
+            marginInline: 'auto',
+            px: APP_INLINE_GUTTER,
+            pt: '24px',
+            pb: '16px',
+            display: 'grid',
+            gap: '8px',
+            zIndex: 15,
+            // Fades content out as it scrolls under the bar.
+            background: `linear-gradient(to bottom, transparent, ${tokens.bg} 24px)`,
+          }}
+        >
+          {error && (
+            <Typography role="alert" sx={{ fontSize: 13, color: tokens.error, textAlign: 'center' }}>
+              {error}
+            </Typography>
+          )}
+          {/* DOM order = RTL visual order: back on the start (right) edge,
+              forward on the end, matching the chevrons' directions. */}
+          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '8px' }}>
+            <SecondaryButton
+              disabled={stageIndex === 0 || busy}
+              onClick={goBack}
+              startIcon={<AppIcon name="back" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />}
+            >
+              برگشت
+            </SecondaryButton>
+            <PrimaryButton
+              disabled={primaryDisabled || busy}
+              onClick={onPrimary}
+              endIcon={<AppIcon name="chevron" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />}
+            >
+              {busy ? 'در حال ثبت…' : primaryLabel}
+            </PrimaryButton>
+          </Box>
         </Box>
       )}
-
-      {phase === 'loading' && (
-        <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '24px' }}>
-          در حال بررسی وضعیت درس…
-        </Typography>
-      )}
-
-      {phase === 'error' && <ErrorState message={error ?? 'خطایی رخ داد.'} onRetry={retry} />}
-
-      {phase === 'generating' && <GenerationStatus job={job} onRetry={retry} />}
-
-      {phase === 'ready' && stage && (
-        <LessonStageCard
-          stage={stage}
-          sources={sources}
-          selectedChoice={selectedChoice}
-          dontKnowSelected={dontKnow}
-          onSelectChoice={setSelectedChoice}
-          onToggleDontKnow={() => setDontKnow((d) => !d)}
-          onPrimary={onPrimary}
-          primaryLabel={primaryLabel}
-          primaryDisabled={primaryDisabled}
-          busy={busy}
-          helpMessage={helpMessage}
-          onRequestHint={() => setHelpMessage(HINT_MESSAGE)}
-          onRequestSimpler={() => setHelpMessage(SIMPLER_MESSAGE)}
-          wrongBanner={wrongBanner}
-        />
-      )}
-
-      {phase === 'done' && (
-        <Box sx={{ display: 'grid', gap: '12px', textAlign: 'center', mt: '24px' }}>
-          <Typography sx={{ fontSize: 15, fontWeight: 800 }}>این گام را تمام کردی 🎉</Typography>
-          <PrimaryButton onClick={() => nav(`/app/learn/${sessionId}/adaptation`)}>
-            بررسی تغییرات پیشنهادی مسیر
-          </PrimaryButton>
-          <SecondaryButton onClick={() => nav('/app/roadmap')}>بازگشت به نقشه‌های راه</SecondaryButton>
-        </Box>
-      )}
-
-      {error && phase !== 'error' && (
-        <Typography role="alert" sx={{ fontSize: 12, color: tokens.error1, textAlign: 'center', mt: '10px' }}>
-          {error}
-        </Typography>
-      )}
-    </Box>
+    </>
   )
 }

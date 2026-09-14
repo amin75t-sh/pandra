@@ -228,6 +228,29 @@ def test_strict_weak_broadens_to_subject(monkeypatch):
     assert {c["book"] for c in rc["chunks"]} == {"شیمی ۳", "شیمی ۱"}
 
 
+def test_chapter_pin_matching_nothing_keeps_book_and_grade(fake_embed_rerank):
+    """A book whose chunks carry no chapter metadata (chapter="unknown") makes a
+    chapter pin match zero chunks. Retrieval must then drop only the chapter and
+    stay on the pinned book+grade -- not jump to the whole subject.
+
+    Regression for the wrong-grade grounding bug: دین و زندگی (۲) sessions came
+    back with ~half their source pack from grade 10/12 books because the empty
+    strict pass went straight to the subject-wide filter."""
+    chunks = [_make_chunk("own1", "دین و زندگی (۲)", "11", "unknown", "هدایت الهی", subject="دین و زندگی"),
+              _make_chunk("own2", "دین و زندگی (۲)", "11", "unknown", "تداوم هدایت", subject="دین و زندگی"),
+              _make_chunk("own3", "دین و زندگی (۲)", "11", "unknown", "معجزه جاویدان", subject="دین و زندگی"),
+              _make_chunk("g10", "دین و زندگی (۱)", "10", "unknown", "هدف زندگی", subject="دین و زندگی"),
+              _make_chunk("g12", "دین و زندگی (۳)", "12", "unknown", "هستی بخش", subject="دین و زندگی")]
+    store = FakeStore(chunks)
+    svc = RoadmapRagContextService(store=store)
+    rc = svc.retrieve({"retrieval_query": "هدایت الهی", "retrieval_queries": ["هدایت الهی"],
+                       "filters": {"subject": "دین و زندگی", "book": "دین و زندگی (۲)",
+                                   "grade": "11", "chapter": "1"}})
+    assert {c["grade"] for c in rc["chunks"]} == {"11"}          # no other grade leaked in
+    assert rc["filters_used"].get("_chapter_dropped") is True    # traceable, not silent
+    assert rc["filters_used"].get("_filter_relaxed") is not True
+
+
 def test_pinned_chapter_trusted_despite_low_scores(monkeypatch):
     """An explicit book+chapter pin whose chunks exist must NOT be reported as
     insufficient just because a vague node query reranks them below threshold.

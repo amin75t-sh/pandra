@@ -32,7 +32,7 @@ BOOKS_META = [
         "source_file": "shimi(1)-1404.pdf",
         "pdf_filename": "shimi(1)-1404.pdf",
         "chunk_id_prefix": "sh1",
-        "printed_offset": None,   # unknown -> chapters reported as "unknown" (no invention)
+        "printed_offset": 10,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 100% of chapter titles on their start page   # unknown -> chapters reported as "unknown" (no invention)
         "chapters": [],           # not yet extracted; do not invent chapters/pages
     },
     {
@@ -466,21 +466,21 @@ BOOKS_META = [
         "book_id": "defense_10", "book": "آمادگی دفاعی", "grade": "10", "grade_label": "دهم",
         "subject": "دفاعی", "source_file": "10-defense.pdf",
         "pdf_filename": "new_books/10-defense.pdf", "chunk_id_prefix": "def10",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 78% of chapter titles on their start page
         "chapters": [],
     },
     {
         "book_id": "entrepreneurship_10", "book": "کارآفرینی و تولید", "grade": "10", "grade_label": "دهم",
         "subject": "کارآفرینی", "source_file": "10-entrepreneurship.pdf",
         "pdf_filename": "new_books/10-entrepreneurship.pdf", "chunk_id_prefix": "ent10",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 82% of chapter titles on their start page
         "chapters": [],
     },
     {
         "book_id": "geography_10", "book": "جغرافیای ایران", "grade": "10", "grade_label": "دهم",
         "subject": "جغرافیا", "source_file": "10-geography.pdf",
         "pdf_filename": "new_books/10-geography.pdf", "chunk_id_prefix": "geo10",
-        "printed_offset": None,
+        "printed_offset": 6,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 100% of chapter titles on their start page
         "chapters": [],
     },
     {
@@ -494,7 +494,7 @@ BOOKS_META = [
         "book_id": "media_literacy_10", "book": "سواد رسانه‌ای و اطلاعاتی", "grade": "10", "grade_label": "دهم",
         "subject": "سواد رسانه‌ای", "source_file": "10-media-literacy.pdf",
         "pdf_filename": "new_books/10-media-literacy.pdf", "chunk_id_prefix": "mdl10",
-        "printed_offset": None,
+        "printed_offset": 10,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 95% of chapter titles on their start page
         "chapters": [],
     },
     {
@@ -529,14 +529,14 @@ BOOKS_META = [
         "book_id": "art_11", "book": "هنر", "grade": "11", "grade_label": "یازدهم",
         "subject": "هنر", "source_file": "11-art.pdf",
         "pdf_filename": "new_books/11-art.pdf", "chunk_id_prefix": "art11",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 100% of chapter titles on their start page
         "chapters": [],
     },
     {
         "book_id": "contemporary_history_11", "book": "تاریخ معاصر ایران", "grade": "11", "grade_label": "یازدهم",
         "subject": "تاریخ معاصر", "source_file": "11-contemporary-history.pdf",
         "pdf_filename": "new_books/11-contemporary-history.pdf", "chunk_id_prefix": "cht11",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 100% of chapter titles on their start page
         "chapters": [],
     },
     {
@@ -557,7 +557,7 @@ BOOKS_META = [
         "book_id": "geology_11", "book": "زمین‌شناسی", "grade": "11", "grade_label": "یازدهم",
         "subject": "زمین‌شناسی", "source_file": "11-geology.pdf",
         "pdf_filename": "new_books/11-geology.pdf", "chunk_id_prefix": "geo11",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 71% of chapter titles on their start page
         "chapters": [],
     },
     {
@@ -578,7 +578,7 @@ BOOKS_META = [
         "book_id": "religion_11", "book": "دین و زندگی (۲)", "grade": "11", "grade_label": "یازدهم",
         "subject": "دین و زندگی", "source_file": "11-religion.pdf",
         "pdf_filename": "new_books/11-religion.pdf", "chunk_id_prefix": "rel11",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 100% of chapter titles on their start page
         "chapters": [],
     },
     {
@@ -606,35 +606,35 @@ BOOKS_META = [
         "book_id": "family_boys_12", "book": "مدیریت خانواده و سبک زندگی (پسران)", "grade": "12", "grade_label": "دوازدهم",
         "subject": "مدیریت خانواده و سبک زندگی", "source_file": "12-family-boys.pdf",
         "pdf_filename": "new_books/12-family-boys.pdf", "chunk_id_prefix": "fmb12",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 91% of chapter titles on their start page
         "chapters": [],
     },
     {
         "book_id": "family_girls_12", "book": "مدیریت خانواده و سبک زندگی (دختران)", "grade": "12", "grade_label": "دوازدهم",
         "subject": "مدیریت خانواده و سبک زندگی", "source_file": "12-family-girls.pdf",
         "pdf_filename": "new_books/12-family-girls.pdf", "chunk_id_prefix": "fmg12",
-        "printed_offset": None,
+        "printed_offset": 6,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 100% of chapter titles on their start page
         "chapters": [],
     },
     {
         "book_id": "health_12", "book": "سلامت و بهداشت", "grade": "12", "grade_label": "دوازدهم",
         "subject": "سلامت و بهداشت", "source_file": "12-health.pdf",
         "pdf_filename": "new_books/12-health.pdf", "chunk_id_prefix": "hlt12",
-        "printed_offset": None,
+        "printed_offset": 6,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 100% of chapter titles on their start page
         "chapters": [],
     },
     {
         "book_id": "religion_12", "book": "دین و زندگی (۳)", "grade": "12", "grade_label": "دوازدهم",
         "subject": "دین و زندگی", "source_file": "12-religion.pdf",
         "pdf_filename": "new_books/12-religion.pdf", "chunk_id_prefix": "rel12",
-        "printed_offset": None,
+        "printed_offset": 6,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 80% of chapter titles on their start page
         "chapters": [],
     },
     {
         "book_id": "social_identity_12", "book": "هویت اجتماعی", "grade": "12", "grade_label": "دوازدهم",
         "subject": "هویت اجتماعی", "source_file": "12-social-identity.pdf",
         "pdf_filename": "new_books/12-social-identity.pdf", "chunk_id_prefix": "sid12",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-09-13: printed page numbers in page text (uniform across all 4 quartiles) + 100% of chapter titles on their start page
         "chapters": [],
     },
     {

@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { Box, CircularProgress } from '@mui/material'
 import { AuthLayout } from '../layouts/AuthLayout'
 import { AppLayout } from '../layouts/AppLayout'
+import { BOTTOM_NAV_HEIGHT, BOTTOM_SAFE_AREA } from '../theme/layout'
 import { AuthGuard } from '../shared/components/AuthGuard'
 import { GuestGuard } from '../shared/components/GuestGuard'
 import { ProfileCompletionGuard } from '../shared/components/ProfileCompletionGuard'
@@ -103,8 +104,9 @@ export const router = createBrowserRouter([
         ],
       },
       {
-        // Extra bottom padding clears the lesson stage's fixed submit button.
-        element: <AppLayout nav="roadmap" pb="150px" />,
+        // Clears the bottom nav plus the lesson's fixed action bar (24px fade +
+        // 48px button + 16px) and 16px of breathing room above it.
+        element: <AppLayout nav="roadmap" pb={`calc(${BOTTOM_NAV_HEIGHT}px + ${BOTTOM_SAFE_AREA} + 104px)`} />,
         children: [{ path: '/app/learn/:id', element: suspended(<LearningSessionPage />) }],
       },
       {

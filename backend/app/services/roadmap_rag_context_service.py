@@ -158,6 +158,19 @@ class RoadmapRagContextService:
 
         scored = ranked_for(strict_where)
 
+        # A chapter pin that matches NOTHING is missing metadata, not a weak pin:
+        # books whose chapters were never stamped onto their chunks store
+        # chapter="unknown". Drop only the chapter and keep book+grade; otherwise
+        # the empty strict pass reads as "weak" below and broadens to the whole
+        # subject, grounding a grade-11 session in grade-10/12 books.
+        if not scored and chapter not in (None, "") and (book or grade):
+            book_grade_where = self._build_where(subject, book, grade)
+            if book_grade_where != strict_where:
+                scored = ranked_for(book_grade_where)
+                strict_where = book_grade_where
+                chapter = None
+                filters = {**filters, "_chapter_dropped": True}
+
         # An explicit chapter pin (book/grade + chapter) whose chunks actually exist
         # is AUTHORITATIVE: the student clicked a node that says "teach me THIS
         # chapter". Those chunks are the source of truth even if a vague node query
