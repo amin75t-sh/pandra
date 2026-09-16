@@ -40,7 +40,11 @@ services:
     # directly. The backend's CORS middleware already allows any origin.
     environment:
       VITE_API_BASE: http://localhost:8000
-    volumes:
+    # !override for the same reason as backend above: without it the base
+    # service's assetlinks mount merges in, and this target is the Vite dev
+    # server with no nginx to serve it. Vite already serves the file from the
+    # bind-mounted public/ directory.
+    volumes: !override
       - ./front/curve:/app
       # keep the image's node_modules — the host copy is macOS/arm-specific and
       # would shadow it (or be missing entirely)

@@ -3,9 +3,10 @@ import { Box, Typography } from '@mui/material'
 import { useLocation } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { AppHeader } from '../../shared/components/AppHeader'
-import { PrimaryButton, DangerButton } from '../../shared/components/Buttons'
+import { PrimaryButton, SecondaryButton, DangerButton } from '../../shared/components/Buttons'
 import { useToast } from '../../shared/components/Toast'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+import { useInAppHost, APP_BLOCKER_URL } from '../../shared/hooks/useInAppHost'
 import { useUserProgress } from '../../shared/context/ProgressProvider'
 import { errorMessage } from '../../shared/api/client'
 import {
@@ -34,6 +35,8 @@ export function FocusPage() {
   const toast = useToast()
   const { applyAward } = useUserProgress()
   useDocumentTitle('تمرکز')
+  // App Blocker is a native screen, so it only exists inside the Android app.
+  const inApp = useInAppHost()
 
   // A roadmap/lesson screen can launch a focus run with its own subject.
   const launch = (loc.state ?? {}) as { topic?: string; goal?: string | null }
@@ -161,6 +164,14 @@ export function FocusPage() {
           <PrimaryButton onClick={() => setStartSheetOpen(true)} disabled={busy}>
             شروع تایمر
           </PrimaryButton>
+
+          {/* A plain link, not a script-driven navigation: the TWA hands
+              unknown schemes to Android, which opens the Flutter activity. */}
+          {inApp && (
+            <SecondaryButton href={APP_BLOCKER_URL}>
+              مسدودسازی برنامه‌ها
+            </SecondaryButton>
+          )}
 
           {todaySeconds != null && todaySeconds > 0 && (
             <Typography sx={{ m: 0, p: '12px 14px', borderRadius: '15px', backgroundColor: tokens.aquaPale, color: tokens.muted, fontSize: 11, textAlign: 'center' }}>

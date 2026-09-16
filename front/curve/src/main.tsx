@@ -7,9 +7,12 @@ import './index.css'
 import './theme/animations.css'
 import App from './App'
 import { resolveBottomNavHidden } from './shared/hooks/useBottomNavHidden'
+import { resolveInAppHost } from './shared/hooks/useInAppHost'
 
-// Capture `?b=none` before any redirect (splash, login) can drop the query.
+// Capture `?b=none` and `?src=twa` before any redirect (splash, login) can
+// drop the query.
 resolveBottomNavHidden(window.location.search)
+resolveInAppHost(window.location.search)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

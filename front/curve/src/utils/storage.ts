@@ -1,6 +1,7 @@
 const TOKEN_KEY = 'auth.token'
 const PENDING_PHONE_KEY = 'auth.pendingPhone'
 const BOTTOM_NAV_HIDDEN_KEY = 'ta.bottomNavHidden'
+const IN_APP_HOST_KEY = 'ta.inAppHost'
 const CHAT_DRAFT_PREFIX = 'tutor.draft.'
 const LAST_TUTOR_SESSION_KEY = 'ta.tutor.lastSession'
 const DIAGNOSTIC_PROGRESS_PREFIX = 'adaptive.diagnostic.'
@@ -63,6 +64,17 @@ export const clearPendingPhone = (): void => safeRemove(sessionStorage, PENDING_
 export const saveBottomNavHidden = (hidden: boolean): void =>
   hidden ? safeSet(sessionStorage, BOTTOM_NAV_HIDDEN_KEY, '1') : safeRemove(sessionStorage, BOTTOM_NAV_HIDDEN_KEY)
 export const getBottomNavHidden = (): boolean => safeGet(sessionStorage, BOTTOM_NAV_HIDDEN_KEY) === '1'
+
+/**
+ * Whether the native Android app opened this page (`?src=twa`).
+ *
+ * sessionStorage for the same reason as the nav flag above: the query string
+ * is gone after the first in-app navigation, but the answer has to hold for
+ * the rest of the session.
+ */
+export const saveInAppHost = (inApp: boolean): void =>
+  inApp ? safeSet(sessionStorage, IN_APP_HOST_KEY, '1') : safeRemove(sessionStorage, IN_APP_HOST_KEY)
+export const getInAppHost = (): boolean => safeGet(sessionStorage, IN_APP_HOST_KEY) === '1'
 
 /**
  * Unsent chat text, kept per tutor session so switching subjects (or leaving

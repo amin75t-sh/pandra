@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ir.pandra.bot",
+      "sha256_cert_fingerprints": [
+        "42:E8:19:B4:9B:70:00:D6:29:A0:0A:F3:2A:BD:05:C8:37:1A:E5:B0:FB:A5:7A:89:8D:39:55:6D:09:CF:9F:DE",
+        "91:F2:0A:31:55:21:6F:B1:EE:36:4E:A3:3E:8A:1C:36:A8:A3:59:6A:B2:98:80:04:04:52:3B:54:58:BE:7A:44"
+      ]
+    }
+  }
+]

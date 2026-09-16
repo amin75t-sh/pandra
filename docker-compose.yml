@@ -95,6 +95,25 @@ services:
     restart: unless-stopped
     ports:
       - "8680:80"
+    volumes:
+      # Digital Asset Links — what lets the Android TWA (app/pandra_bot) hide
+      # its URL bar. Mounted rather than baked in, so changing the signing key
+      # needs no image rebuild: replace the file and the next request serves it
+      # (nginx sends it with Cache-Control: no-store). It shadows the copy in
+      # the image, which remains the fallback if this mount is ever absent.
+      #
+      # Regenerate it — never hand-edit, the fingerprint must come from the
+      # keystore. List the outgoing key too while old APKs are still installed:
+      #
+      #   cd front/curve && export ASSETLINKS_STOREPASS=...
+      #   node scripts/assetlinks.mjs \
+      #     --keystore <release.jks> --alias <alias> \
+      #     --fingerprint <outgoing SHA-256> \
+      #     --out ../../deploy/well-known/assetlinks.json
+      #
+      # A whole directory, not the single file: replacing a bind-mounted file
+      # changes its inode, and the container would keep serving the old one.
+      - ./deploy/well-known:/usr/share/nginx/html/.well-known:ro
     depends_on:
       backend:
         condition: service_healthy
