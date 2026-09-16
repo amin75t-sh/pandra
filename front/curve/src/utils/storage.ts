@@ -66,15 +66,17 @@ export const saveBottomNavHidden = (hidden: boolean): void =>
 export const getBottomNavHidden = (): boolean => safeGet(sessionStorage, BOTTOM_NAV_HIDDEN_KEY) === '1'
 
 /**
- * Whether the native Android app opened this page (`?src=twa`).
+ * Marker that the native Android app launched this origin at least once.
  *
- * sessionStorage for the same reason as the nav flag above: the query string
- * is gone after the first in-app navigation, but the answer has to hold for
- * the rest of the session.
+ * localStorage, not sessionStorage: a TWA gets resumed, tab-restored and
+ * reloaded by service-worker updates, and each of those re-enters at an
+ * arbitrary route with no query string. A per-session marker is lost the first
+ * time that happens. Never read this on its own — `useInAppHost` pairs it with
+ * a live display-mode check, because ordinary browser tabs share this storage.
  */
 export const saveInAppHost = (inApp: boolean): void =>
-  inApp ? safeSet(sessionStorage, IN_APP_HOST_KEY, '1') : safeRemove(sessionStorage, IN_APP_HOST_KEY)
-export const getInAppHost = (): boolean => safeGet(sessionStorage, IN_APP_HOST_KEY) === '1'
+  inApp ? safeSet(localStorage, IN_APP_HOST_KEY, '1') : safeRemove(localStorage, IN_APP_HOST_KEY)
+export const getInAppHost = (): boolean => safeGet(localStorage, IN_APP_HOST_KEY) === '1'
 
 /**
  * Unsent chat text, kept per tutor session so switching subjects (or leaving
