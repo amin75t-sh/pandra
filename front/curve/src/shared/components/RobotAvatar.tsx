@@ -1,6 +1,6 @@
 import { Box } from '@mui/material'
 import { tokens } from '../../theme/tokens'
-import { AppIcon } from '../icons/AppIcon'
+import pandaAvatar from '../../assets/mascot/panda-avatar.webp'
 
 export interface RobotAvatarProps {
   /** Pixel size of the square tile; the icon scales to ~65% of it. */
@@ -30,7 +30,12 @@ export function RobotAvatar({ size = 52, radius = 18 }: RobotAvatarProps) {
         color: tokens.accent,
       }}
     >
-      <AppIcon name="robot" sx={{ '& svg': { width: size * 0.65, height: size * 0.65 } }} />
+      <Box
+        component="img"
+        src={pandaAvatar}
+        alt=""
+        sx={{ width: size * 0.65, height: size * 0.65, objectFit: 'contain' }}
+      />
     </Box>
   )
 }
