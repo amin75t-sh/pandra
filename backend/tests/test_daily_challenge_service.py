@@ -65,6 +65,79 @@ def test_generates_two_recent_plus_one_weak_topic():
     assert sources.count("weak_topic") == 1
     weak_item = next(i for i in challenge.items if i["source"] == "weak_topic")
     assert weak_item["nodeId"] == "n3"
+    assert weak_item["questionIndex"] == 0
+
+
+def test_weak_topic_item_does_not_duplicate_a_recent_items_pair():
+    """Regression: when the learner's uncorrected mistake is on the SAME node
+    as one of their most-recently-completed lessons, the weak-topic item must
+    not end up with the exact same (nodeId, questionIndex) as a recent item.
+
+    Each candidate node has exactly ONE question, so index selection is
+    forced (randrange(1) == 0 always) -- this makes the old bug deterministic
+    rather than a ~50% coin flip, and isolates the fix from RNG luck."""
+    db = _db()
+    base = datetime(2026, 9, 10, 8, 0, 0)
+    _node_with_quiz(db, "r1", "n2", n_questions=1)
+    _node_with_quiz(db, "r1", "n3", n_questions=1)
+    _node_with_quiz(db, "r1", "nw", n_questions=1)
+    # nw is the MOST recently completed lesson (and also has the uncorrected
+    # mistake), n3 second-most-recent, n2 oldest -- so nw and n3 are the top-2
+    # "recent" candidates, exactly where the old bug collides with weak_topic.
+    db.add_all([_lesson_event("u1", "n2", base),
+               _lesson_event("u1", "n3", base + timedelta(hours=1)),
+               _lesson_event("u1", "nw", base + timedelta(hours=2))])
+    db.add(QuizAnswerAttempt(user_id="u1", roadmap_node_id="nw", question_index=0,
+                             selected_index=1, is_correct=False, created_at=base))
+    db.commit()
+
+    svc = DailyChallengeService(db)
+    challenge = svc.generate_for_user("u1", date(2026, 9, 11))
+    assert challenge is not None
+    items = challenge.items
+    assert len(items) == 3
+    pairs = {(i["nodeId"], i["questionIndex"]) for i in items}
+    assert len(pairs) == 3, f"expected 3 distinct (nodeId, questionIndex) pairs, got {pairs}"
+    sources = [i["source"] for i in items]
+    assert sources.count("weak_topic") == 1
+    assert sources.count("recent") == 2
+
+
+def test_weak_topic_reserved_index_excluded_from_recent_pick_on_same_node():
+    """Coverage for the `available_indices` filtered-subset branch: when the
+    weak-topic node has >=2 questions, the recent fill may still legitimately
+    pick that SAME node again, but only at a DIFFERENT questionIndex than the
+    one already reserved by the weak-topic item.
+
+    This is a supplementary coverage test, not a RED/GREEN regression pair --
+    against the pre-fix code this scenario is only a ~50% coin flip (rng.choice
+    vs rng.randrange happening to avoid the collision), so it doesn't reliably
+    fail before the fix. The deterministic regression is
+    test_weak_topic_item_does_not_duplicate_a_recent_items_pair above."""
+    db = _db()
+    base = datetime(2026, 9, 10, 8, 0, 0)
+    _node_with_quiz(db, "r1", "nw", n_questions=2)
+    _node_with_quiz(db, "r1", "n2", n_questions=1)
+    # nw is the most recently completed lesson AND has the uncorrected mistake
+    # at index 0; n2 is older.
+    db.add_all([_lesson_event("u1", "n2", base),
+               _lesson_event("u1", "nw", base + timedelta(hours=1))])
+    db.add(QuizAnswerAttempt(user_id="u1", roadmap_node_id="nw", question_index=0,
+                             selected_index=1, is_correct=False, created_at=base))
+    db.commit()
+
+    svc = DailyChallengeService(db)
+    challenge = svc.generate_for_user("u1", date(2026, 9, 11))
+    assert challenge is not None
+    items = challenge.items
+    pairs = {(i["nodeId"], i["questionIndex"]) for i in items}
+    assert len(pairs) == 3
+    weak_item = next(i for i in items if i["source"] == "weak_topic")
+    assert (weak_item["nodeId"], weak_item["questionIndex"]) == ("nw", 0)
+    recent_on_nw = next((i for i in items if i["source"] == "recent" and i["nodeId"] == "nw"),
+                        None)
+    assert recent_on_nw is not None
+    assert recent_on_nw["questionIndex"] == 1        # the only non-reserved index on nw
 
 
 def test_falls_back_to_third_recent_when_no_wrong_answer():
@@ -132,6 +205,24 @@ def test_get_today_reports_unavailable_when_not_generated():
     db = _db()
     svc = DailyChallengeService(db)
     assert svc.get_today("u1") == {"available": False}
+
+
+def test_get_today_degrades_gracefully_when_question_index_out_of_range():
+    """A challenge item can reference a questionIndex that no longer exists if
+    the quiz was regenerated with fewer questions after the challenge was
+    created. _challenge_payload must degrade that one item, not raise."""
+    db = _db()
+    _node_with_quiz(db, "r1", "n1", n_questions=1)   # quiz now only has 1 question
+    db.commit()
+    svc = DailyChallengeService(db)
+    challenge = svc.repo.create(
+        user_id="u1", challenge_date=svc.local_today(),
+        items=[{"roadmapId": "r1", "nodeId": "n1", "questionIndex": 5, "source": "recent"}])
+    out = svc.get_today("u1")
+    assert out["available"] is True
+    item = out["items"][0]
+    assert item["question"] == ""
+    assert item["options"] == []
 
 
 def test_get_today_exposes_questions_without_correct_index():

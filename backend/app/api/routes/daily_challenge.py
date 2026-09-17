@@ -7,6 +7,7 @@ Two audiences: the learner-facing pair (auth required, gated behind
 XP_ENABLE_DAILY_CHALLENGE) and one internal batch endpoint an external cron
 calls once a day to generate that day's challenges for every active user —
 protected by a shared secret, not user auth."""
+import hmac
 import logging
 from typing import Optional
 
@@ -55,8 +56,9 @@ def require_internal_token(
     """No user auth here — the caller is a cron job, not a learner. An unset
     DAILY_CHALLENGE_INTERNAL_TOKEN means the endpoint always rejects, so an
     unconfigured deployment fails closed rather than open."""
-    if (not settings.DAILY_CHALLENGE_INTERNAL_TOKEN
-            or x_internal_token != settings.DAILY_CHALLENGE_INTERNAL_TOKEN):
+    if (not settings.DAILY_CHALLENGE_INTERNAL_TOKEN or x_internal_token is None
+            or not hmac.compare_digest(x_internal_token.encode("utf-8"),
+                                       settings.DAILY_CHALLENGE_INTERNAL_TOKEN.encode("utf-8"))):
         raise forbidden("INVALID_INTERNAL_TOKEN", "Invalid or missing internal token.")
 
 

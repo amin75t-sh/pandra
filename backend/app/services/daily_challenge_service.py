@@ -46,6 +46,12 @@ class DailyChallengeService:
         existing = self.repo.get_for_date(user_id, target_date)
         if existing is not None:
             return existing
+        return self._generate_new_for_user(user_id, target_date)
+
+    def _generate_new_for_user(self, user_id: str, target_date: date) -> Optional[DailyChallenge]:
+        """Same as `generate_for_user` but assumes the caller has already
+        confirmed no challenge exists for this user/date -- skips the redundant
+        existence check so batch generation doesn't query it twice per user."""
         items = self._select_items(user_id, target_date)
         if len(items) < TOTAL_QUESTIONS:
             return None
@@ -59,7 +65,7 @@ class DailyChallengeService:
             if self.repo.get_for_date(user_id, target_date) is not None:
                 already_existed += 1
                 continue
-            result = self.generate_for_user(user_id, target_date)
+            result = self._generate_new_for_user(user_id, target_date)
             if result is not None:
                 created += 1
             else:
@@ -73,9 +79,23 @@ class DailyChallengeService:
             user_id, limit=CANDIDATE_POOL_SIZE)
 
         items: List[Dict[str, Any]] = []
+        # (nodeId, questionIndex) claimed by the weak-topic item, if any -- the
+        # recent fill must never reuse this exact pair on the same node.
+        reserved_pair = None
+
+        weak = self.progress_repo.find_uncorrected_mistake(user_id)
+        if weak is not None:
+            node_id, question_index = weak
+            node = self.roadmaps.get_node_by_id(node_id)
+            quiz = self.roadmaps.get_quiz_by_node(node_id)
+            if (node is not None and quiz is not None and quiz.questions
+                    and 0 <= question_index < len(quiz.questions)):
+                items.append({"roadmapId": node.roadmap_id, "nodeId": node_id,
+                              "questionIndex": question_index, "source": "weak_topic"})
+                reserved_pair = (node_id, question_index)
 
         def add_next_recent() -> bool:
-            used_node_ids = {i["nodeId"] for i in items}
+            used_node_ids = {i["nodeId"] for i in items if i["source"] == "recent"}
             for node_id in candidate_node_ids:
                 if node_id in used_node_ids:
                     continue
@@ -83,30 +103,21 @@ class DailyChallengeService:
                 quiz = self.roadmaps.get_quiz_by_node(node_id)
                 if node is None or quiz is None or not quiz.questions:
                     continue
-                question_index = rng.randrange(len(quiz.questions))
+                available_indices = list(range(len(quiz.questions)))
+                if reserved_pair is not None and reserved_pair[0] == node_id:
+                    available_indices = [i for i in available_indices if i != reserved_pair[1]]
+                if not available_indices:
+                    continue
+                question_index = rng.choice(available_indices)
                 items.append({"roadmapId": node.roadmap_id, "nodeId": node_id,
                               "questionIndex": question_index, "source": "recent"})
                 return True
             return False
 
-        while len(items) < RECENT_COUNT and add_next_recent():
+        target_recent_count = RECENT_COUNT if reserved_pair is not None else TOTAL_QUESTIONS
+        while (len([i for i in items if i["source"] == "recent"]) < target_recent_count
+               and add_next_recent()):
             pass
-
-        weak = self.progress_repo.find_uncorrected_mistake(user_id)
-        added_weak = False
-        if weak is not None:
-            node_id, question_index = weak
-            node = self.roadmaps.get_node_by_id(node_id)
-            quiz = self.roadmaps.get_quiz_by_node(node_id)
-            if (node is not None and quiz is not None
-                    and 0 <= question_index < len(quiz.questions)):
-                items.append({"roadmapId": node.roadmap_id, "nodeId": node_id,
-                              "questionIndex": question_index, "source": "weak_topic"})
-                added_weak = True
-
-        if not added_weak:
-            while len(items) < TOTAL_QUESTIONS and add_next_recent():
-                pass
 
         return items
 
@@ -121,7 +132,9 @@ class DailyChallengeService:
         items_out = []
         for position, item in enumerate(challenge.items):
             quiz = self.roadmaps.get_quiz_by_node(item["nodeId"])
-            question = quiz.questions[item["questionIndex"]] if quiz else {}
+            questions = (quiz.questions or []) if quiz else []
+            idx = item["questionIndex"]
+            question = questions[idx] if 0 <= idx < len(questions) else {}
             answer = (challenge.answers or {}).get(str(position))
             items_out.append({
                 "position": position,
