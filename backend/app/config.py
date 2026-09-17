@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     XP_TIMEZONE: str = "Asia/Tehran"        # "local calendar day" for cap + streak
     XP_ENABLE_BADGES: bool = False          # MVP: off until the badge rules land
     XP_ENABLE_DAILY_CHALLENGE: bool = False # MVP: off until challenge assignment lands
+    # shared secret the nightly cron must send as `X-Internal-Token` to
+    # POST /internal/daily-challenge/generate; empty means the endpoint always
+    # rejects (fail closed, not open, on an unconfigured deployment)
+    DAILY_CHALLENGE_INTERNAL_TOKEN: str = ""
 
     # ---- adaptive learning (docs/plans/adaptive-topic-learning) ----
     ADAPTIVE_LEARNING_ENABLED: bool = False       # public feature gate — every
