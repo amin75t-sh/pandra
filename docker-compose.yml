@@ -36,6 +36,16 @@ services:
       # gateway moves to a real host).
       CHAT_URL: ${CHAT_URL:-http://host.docker.internal:20128/v1/chat/completions}
       REDIS_URL: redis://redis:6379/0
+      # Daily Challenge (docs/superpowers/specs/2026-09-17-daily-challenge-design.md).
+      # Feature is on; the internal generate endpoint stays fail-closed (always
+      # 403) until a real secret is exported — that's by design, so an empty
+      # default here can never silently expose it. Generate one with:
+      #   export DAILY_CHALLENGE_INTERNAL_TOKEN=$(openssl rand -hex 32)
+      # before `docker compose up`, or put it in a repo-root .env file (compose
+      # loads that automatically) so it survives across restarts. The
+      # daily-challenge-cron service below must be given the SAME value.
+      XP_ENABLE_DAILY_CHALLENGE: "true"
+      DAILY_CHALLENGE_INTERNAL_TOKEN: ${DAILY_CHALLENGE_INTERNAL_TOKEN:-}
     extra_hosts:
       # Docker Desktop resolves this already; the mapping is what makes it work
       # on Linux hosts too.
@@ -83,6 +93,26 @@ services:
       - ./output:/app/output
       - ./ai/output:/app/ai/output
       - ./ai/books:/app/ai/books:ro
+
+  # Calls POST /internal/daily-challenge/generate once a day so every active
+  # user has a challenge waiting (docs/superpowers/specs/2026-09-17-daily-challenge-design.md).
+  # A tiny standalone image (see deploy/cron/) rather than a real crond: the
+  # schedule loop runs as the container's own process, so the auth token is
+  # just an env var — no smuggling secrets into a crontab file.
+  daily-challenge-cron:
+    build:
+      context: ./deploy/cron
+    image: sample-book-daily-challenge-cron
+    restart: unless-stopped
+    environment:
+      DAILY_CHALLENGE_URL: http://backend:8000/internal/daily-challenge/generate
+      # 24h, UTC. Change to pick a different time of day for the batch.
+      DAILY_CHALLENGE_CRON_HOUR: "0"
+      # Must match the backend service's value above exactly.
+      DAILY_CHALLENGE_INTERNAL_TOKEN: ${DAILY_CHALLENGE_INTERNAL_TOKEN:-}
+    depends_on:
+      backend:
+        condition: service_healthy
 
   frontend:
     build:
