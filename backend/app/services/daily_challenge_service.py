@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
+from backend.app.errors import not_found, bad_request
 from backend.app.models.daily_challenge import DailyChallenge
 from backend.app.repositories.daily_challenge_repository import DailyChallengeRepository
 from backend.app.repositories.progress_repository import ProgressRepository
@@ -108,3 +109,72 @@ class DailyChallengeService:
                 pass
 
         return items
+
+    # ---- retrieval --------------------------------------------------------
+    def get_today(self, user_id: str) -> Dict[str, Any]:
+        challenge = self.repo.get_for_date(user_id, self.local_today())
+        if challenge is None:
+            return {"available": False}
+        return self._challenge_payload(challenge)
+
+    def _challenge_payload(self, challenge: DailyChallenge) -> Dict[str, Any]:
+        items_out = []
+        for position, item in enumerate(challenge.items):
+            quiz = self.roadmaps.get_quiz_by_node(item["nodeId"])
+            question = quiz.questions[item["questionIndex"]] if quiz else {}
+            answer = (challenge.answers or {}).get(str(position))
+            items_out.append({
+                "position": position,
+                "question": question.get("question", ""),
+                "options": question.get("options", []),
+                "source": item["source"],
+                "answered": answer is not None,
+                "selectedIndex": answer["selectedIndex"] if answer else None,
+                "correct": answer["correct"] if answer else None,
+            })
+        return {"available": True, "id": challenge.id, "items": items_out,
+                "completed": challenge.completed_at is not None}
+
+    # ---- grading ------------------------------------------------------------
+    def submit_answer(self, user_id: str, challenge_id: str, *, position: int,
+                      selected_index: int) -> Dict[str, Any]:
+        challenge = self.repo.get_owned(challenge_id, user_id)
+        if challenge is None:
+            raise not_found("DAILY_CHALLENGE_NOT_FOUND", "چالش روزانه پیدا نشد.")
+        if not (0 <= position < len(challenge.items)):
+            raise bad_request("موقعیت سؤال نامعتبر است.", {"code": "INVALID_POSITION"})
+        answers = dict(challenge.answers or {})
+        if str(position) in answers:
+            raise bad_request("به این سؤال قبلاً پاسخ داده شده است.",
+                              {"code": "POSITION_ALREADY_ANSWERED"})
+
+        item = challenge.items[position]
+        quiz = self.roadmaps.get_quiz_by_node(item["nodeId"])
+        if quiz is None or not (0 <= item["questionIndex"] < len(quiz.questions)):
+            raise not_found("QUIZ_NOT_FOUND", "کوییز مربوط به این سؤال پیدا نشد.")
+        question = quiz.questions[item["questionIndex"]]
+        correct_index = int(question.get("correct_index", 0))
+        correct = selected_index == correct_index
+
+        self.progress_repo.add_quiz_attempt(
+            user_id=user_id, node_id=item["nodeId"], question_index=item["questionIndex"],
+            selected_index=selected_index, is_correct=correct)
+
+        answers[str(position)] = {"selectedIndex": selected_index, "correct": correct,
+                                  "answeredAt": datetime.now(timezone.utc).isoformat()}
+        challenge.answers = answers
+
+        awards = []
+        just_completed = len(answers) == len(challenge.items) and challenge.completed_at is None
+        if just_completed:
+            challenge.completed_at = datetime.now(timezone.utc)
+            award = self.progress_service.award(
+                user_id, event_type="daily_challenge_completed",
+                idempotency_key=f"daily_challenge:{challenge.id}:completed",
+                source_entity_type="daily_challenge", source_entity_id=challenge.id)
+            awards.append(award)
+
+        self.repo.commit()
+        return {"position": position, "correct": correct, "correctIndex": correct_index,
+                "explanation": question.get("explanation"),
+                "completed": challenge.completed_at is not None, "awards": awards}

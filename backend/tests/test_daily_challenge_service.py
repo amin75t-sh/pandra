@@ -5,6 +5,7 @@ weak-topic question, with fallback + skip-when-insufficient-data rules from
 docs/superpowers/specs/2026-09-17-daily-challenge-design.md)."""
 from datetime import date, datetime, timedelta
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -15,6 +16,7 @@ from backend.app.models.auth import User
 from backend.app.models.roadmaps import Roadmap, RoadmapNode, RoadmapItemQuiz
 from backend.app.models.progress import XpEvent, QuizAnswerAttempt
 from backend.app.services.daily_challenge_service import DailyChallengeService
+from backend.app.errors import APIError
 
 
 def _db() -> Session:
@@ -124,3 +126,104 @@ def test_generate_for_all_users_summarizes_created_and_skipped():
     assert summary2["createdCount"] == 0
     assert summary2["alreadyExistedCount"] == 1
     assert summary2["skippedCount"] == 1
+
+
+def test_get_today_reports_unavailable_when_not_generated():
+    db = _db()
+    svc = DailyChallengeService(db)
+    assert svc.get_today("u1") == {"available": False}
+
+
+def test_get_today_exposes_questions_without_correct_index():
+    db = _db()
+    _node_with_quiz(db, "r1", "n1", n_questions=1)
+    db.commit()
+    svc = DailyChallengeService(db)
+    challenge = svc.repo.create(
+        user_id="u1", challenge_date=svc.local_today(),
+        items=[{"roadmapId": "r1", "nodeId": "n1", "questionIndex": 0, "source": "recent"}])
+    out = svc.get_today("u1")
+    assert out["available"] is True
+    assert out["completed"] is False
+    item = out["items"][0]
+    assert item["question"] == "q0"
+    assert item["options"] == ["a", "b"]
+    assert "correctIndex" not in item and "correct_index" not in item
+    assert item["answered"] is False
+
+
+def test_submit_answer_grades_and_records_attempt():
+    db = _db()
+    _node_with_quiz(db, "r1", "n1", n_questions=1)
+    db.commit()
+    svc = DailyChallengeService(db)
+    challenge = svc.repo.create(
+        user_id="u1", challenge_date=svc.local_today(),
+        items=[{"roadmapId": "r1", "nodeId": "n1", "questionIndex": 0, "source": "recent"}])
+    result = svc.submit_answer("u1", challenge.id, position=0, selected_index=0)
+    assert result["correct"] is True
+    assert result["correctIndex"] == 0
+    assert result["completed"] is True     # single-item challenge completes immediately
+    assert len(result["awards"]) == 1
+    assert result["awards"][0]["awardedXp"] == 40
+
+
+def test_submit_answer_rewards_on_completion_even_if_wrong():
+    db = _db()
+    _node_with_quiz(db, "r1", "n1", n_questions=1)
+    db.commit()
+    svc = DailyChallengeService(db)
+    challenge = svc.repo.create(
+        user_id="u1", challenge_date=svc.local_today(),
+        items=[{"roadmapId": "r1", "nodeId": "n1", "questionIndex": 0, "source": "recent"}])
+    result = svc.submit_answer("u1", challenge.id, position=0, selected_index=1)
+    assert result["correct"] is False
+    assert result["completed"] is True
+    assert len(result["awards"]) == 1      # completion-based reward, not accuracy-based
+
+
+def test_submit_answer_rejects_double_submission_of_same_position():
+    db = _db()
+    _node_with_quiz(db, "r1", "n1", n_questions=1)
+    _node_with_quiz(db, "r1", "n2", n_questions=1)
+    db.commit()
+    svc = DailyChallengeService(db)
+    challenge = svc.repo.create(
+        user_id="u1", challenge_date=svc.local_today(),
+        items=[{"roadmapId": "r1", "nodeId": "n1", "questionIndex": 0, "source": "recent"},
+               {"roadmapId": "r1", "nodeId": "n2", "questionIndex": 0, "source": "recent"}])
+    svc.submit_answer("u1", challenge.id, position=0, selected_index=0)
+    with pytest.raises(APIError):
+        svc.submit_answer("u1", challenge.id, position=0, selected_index=0)
+
+
+def test_submit_answer_rejects_other_users_challenge():
+    db = _db()
+    _node_with_quiz(db, "r1", "n1", n_questions=1)
+    db.commit()
+    svc = DailyChallengeService(db)
+    challenge = svc.repo.create(
+        user_id="owner", challenge_date=svc.local_today(),
+        items=[{"roadmapId": "r1", "nodeId": "n1", "questionIndex": 0, "source": "recent"}])
+    with pytest.raises(APIError):
+        svc.submit_answer("intruder", challenge.id, position=0, selected_index=0)
+
+
+def test_daily_cap_still_applies_to_challenge_reward():
+    """The reward goes through ProgressService.award, so the existing 150/day
+    cap (already covered by test_progress.py) automatically applies here too —
+    this just confirms the call is wired through, not a re-test of the cap math."""
+    db = _db()
+    _node_with_quiz(db, "r1", "n1", n_questions=1)
+    db.commit()
+    svc = DailyChallengeService(db)
+    for i in range(7):
+        svc.progress_service.award("u1", event_type="exercise_correct_hard",
+                                   idempotency_key=f"warmup{i}")
+    # 140 XP spent (7 * 20 hard); 10 remain of the 150 daily cap
+    challenge = svc.repo.create(
+        user_id="u1", challenge_date=svc.local_today(),
+        items=[{"roadmapId": "r1", "nodeId": "n1", "questionIndex": 0, "source": "recent"}])
+    result = svc.submit_answer("u1", challenge.id, position=0, selected_index=0)
+    assert result["awards"][0]["awardedXp"] == 10     # capped, not the full 40
+    assert result["awards"][0]["capApplied"] is True
