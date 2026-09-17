@@ -97,3 +97,32 @@ def test_find_uncorrected_mistake_none_when_clean():
     db = _db()
     repo = ProgressRepository(db)
     assert repo.find_uncorrected_mistake("u1") is None
+
+
+def test_recent_completed_lesson_node_ids_skips_duplicate_before_limit_reached():
+    db = _db()
+    base = datetime(2026, 9, 10, 12, 0, 0)
+    db.add_all([
+        _event("u1", "n1", base + timedelta(hours=4)),
+        _event("u1", "n1", base + timedelta(hours=3)),   # duplicate of n1, more recent than n2
+        _event("u1", "n2", base + timedelta(hours=2)),
+    ])
+    db.commit()
+    repo = ProgressRepository(db)
+    ids = repo.recent_completed_lesson_node_ids("u1", limit=2)
+    assert ids == ["n1", "n2"]   # the duplicate n1 row must be skipped, not counted twice
+
+
+def test_find_uncorrected_mistake_excludes_a_corrected_pair():
+    db = _db()
+    base = datetime(2026, 9, 10, 12, 0, 0)
+    db.add_all([
+        QuizAnswerAttempt(user_id="u1", roadmap_node_id="n1", question_index=0,
+                          selected_index=1, is_correct=False, created_at=base),
+        QuizAnswerAttempt(user_id="u1", roadmap_node_id="n1", question_index=0,
+                          selected_index=0, is_correct=True,
+                          created_at=base + timedelta(minutes=5)),
+    ])
+    db.commit()
+    repo = ProgressRepository(db)
+    assert repo.find_uncorrected_mistake("u1") is None
