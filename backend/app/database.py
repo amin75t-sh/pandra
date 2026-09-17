@@ -138,6 +138,7 @@ def init_db() -> None:
     import backend.app.models.progress  # noqa: F401  user_progress / xp_events / badges
     import backend.app.models.account   # noqa: F401  settings / focus sessions / quiz results
     import backend.app.models.adaptive_learning  # noqa: F401  adaptive learning sessions
+    import backend.app.models.daily_challenge  # noqa: F401  daily_challenges
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
     _drop_legacy_tutor_session_unique(engine)
