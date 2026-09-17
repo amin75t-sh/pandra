@@ -3,7 +3,7 @@
 """Storage layer for the Level & XP system. Pure persistence; the service owns the
 awarding algorithm. Constructed per-request with a Session, like the other repos."""
 from datetime import datetime
-from typing import Optional, List
+from typing import Optional, List, Tuple
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
@@ -91,6 +91,42 @@ class ProgressRepository:
         self.db.add(att)
         self.db.flush()
         return att
+
+    # ---- daily challenge selection helpers -----------------------------------
+    def recent_completed_lesson_node_ids(self, user_id: str, limit: int) -> List[str]:
+        """Distinct roadmap node ids from this learner's most recent
+        `lesson_completed` events, most recent first. Scans a generous window of
+        raw events (not just `limit`) so dedup doesn't starve the result."""
+        stmt = (select(XpEvent.source_entity_id)
+                .where(XpEvent.user_id == user_id,
+                       XpEvent.event_type == "lesson_completed")
+                .order_by(XpEvent.created_at.desc())
+                .limit(200))
+        seen: List[str] = []
+        for (node_id,) in self.db.execute(stmt):
+            if node_id and node_id not in seen:
+                seen.append(node_id)
+            if len(seen) >= limit:
+                break
+        return seen
+
+    def find_uncorrected_mistake(self, user_id: str) -> Optional[Tuple[str, int]]:
+        """The most recent (node_id, question_index) whose LATEST attempt is
+        still wrong — i.e. a mistake the learner hasn't corrected since. Returns
+        None once every attempted question's latest attempt is correct."""
+        stmt = (select(QuizAnswerAttempt)
+                .where(QuizAnswerAttempt.user_id == user_id)
+                .order_by(QuizAnswerAttempt.created_at.desc())
+                .limit(200))
+        seen = set()
+        for att in self.db.execute(stmt).scalars():
+            key = (att.roadmap_node_id, att.question_index)
+            if key in seen:
+                continue
+            seen.add(key)
+            if not att.is_correct:
+                return key
+        return None
 
     # ---- badges (optional) --------------------------------------------------
     def list_badges(self, user_id: str) -> List[UserBadge]:

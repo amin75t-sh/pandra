@@ -13,7 +13,9 @@ from sqlalchemy.pool import StaticPool
 from backend.app.database import Base
 import backend.app.models.auth              # noqa: F401
 from backend.app.models.roadmaps import Roadmap, RoadmapNode, RoadmapItemQuiz
+from backend.app.models.progress import XpEvent, QuizAnswerAttempt
 from backend.app.repositories.roadmap_repository import RoadmapRepository
+from backend.app.repositories.progress_repository import ProgressRepository
 
 
 def _db() -> Session:
@@ -48,3 +50,50 @@ def test_get_quiz_by_node_found_and_missing():
     quiz = repo.get_quiz_by_node("n1")
     assert quiz is not None and len(quiz.questions) == 1
     assert repo.get_quiz_by_node("missing") is None
+
+
+def _event(user_id, node_id, created_at):
+    return XpEvent(user_id=user_id, event_type="lesson_completed", requested_xp=30,
+                   awarded_xp=30, source_entity_type="roadmap_node",
+                   source_entity_id=node_id, idempotency_key=f"lesson:{node_id}:{created_at}",
+                   created_at=created_at)
+
+
+def test_recent_completed_lesson_node_ids_dedupes_and_orders():
+    db = _db()
+    base = datetime(2026, 9, 10, 12, 0, 0)
+    db.add_all([
+        _event("u1", "n1", base),
+        _event("u1", "n2", base + timedelta(hours=1)),
+        _event("u1", "n1", base + timedelta(hours=2)),   # n1 again, more recent
+        _event("u1", "n3", base + timedelta(hours=3)),
+    ])
+    db.commit()
+    repo = ProgressRepository(db)
+    ids = repo.recent_completed_lesson_node_ids("u1", limit=2)
+    assert ids == ["n3", "n1"]      # most recent first, deduped, n2 excluded by limit
+
+
+def test_find_uncorrected_mistake_returns_latest_unresolved():
+    db = _db()
+    base = datetime(2026, 9, 10, 12, 0, 0)
+    db.add_all([
+        QuizAnswerAttempt(user_id="u1", roadmap_node_id="n1", question_index=0,
+                          selected_index=1, is_correct=False, created_at=base),
+        QuizAnswerAttempt(user_id="u1", roadmap_node_id="n1", question_index=0,
+                          selected_index=0, is_correct=True,
+                          created_at=base + timedelta(minutes=5)),
+        QuizAnswerAttempt(user_id="u1", roadmap_node_id="n2", question_index=1,
+                          selected_index=2, is_correct=False,
+                          created_at=base + timedelta(minutes=10)),
+    ])
+    db.commit()
+    repo = ProgressRepository(db)
+    # n1/q0 was corrected afterwards, so the unresolved one is n2/q1.
+    assert repo.find_uncorrected_mistake("u1") == ("n2", 1)
+
+
+def test_find_uncorrected_mistake_none_when_clean():
+    db = _db()
+    repo = ProgressRepository(db)
+    assert repo.find_uncorrected_mistake("u1") is None
