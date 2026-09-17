@@ -6,6 +6,7 @@ import { AppIcon } from '../../shared/icons/AppIcon'
 import { HomeHeader } from './components/HomeHeader'
 import { HeroCarousel } from './components/HeroCarousel'
 import { QuickTileGrid } from './components/QuickTileGrid'
+import { DailyChallengeCard } from './components/DailyChallengeCard'
 import { PlanList } from './components/PlanList'
 import { RoadmapTeaser } from './components/RoadmapTeaser'
 import { useHomeData } from './useHomeData'
@@ -61,6 +62,8 @@ export function HomePage() {
           </Box>
 
           <QuickTileGrid continueTo={continueTo} quizTo={quizTo} />
+
+          <DailyChallengeCard />
 
           {home.active && home.plan.length > 0 && (
             <Box sx={{ mb: '16px' }}>

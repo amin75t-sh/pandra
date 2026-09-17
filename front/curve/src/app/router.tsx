@@ -31,6 +31,7 @@ const SupportPage = lazy(() => import('../pages/Profile/SupportPage').then((m) =
 const LegalPage = lazy(() => import('../pages/Profile/LegalPage').then((m) => ({ default: m.LegalPage })))
 const AboutPage = lazy(() => import('../pages/Profile/AboutPage').then((m) => ({ default: m.AboutPage })))
 const QuizPage = lazy(() => import('../pages/Quiz/QuizPage').then((m) => ({ default: m.QuizPage })))
+const DailyChallengePage = lazy(() => import('../pages/DailyChallenge/DailyChallengePage').then((m) => ({ default: m.DailyChallengePage })))
 const ResultPage = lazy(() => import('../pages/Result/ResultPage').then((m) => ({ default: m.ResultPage })))
 const ProgressPage = lazy(() => import('../pages/Progress/ProgressPage').then((m) => ({ default: m.ProgressPage })))
 const NotificationsPage = lazy(() => import('../pages/Notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })))
@@ -145,6 +146,11 @@ export const router = createBrowserRouter([
       {
         element: <AppLayout subtle pb="180px" />,
         children: [{ path: '/app/quiz', element: suspended(<QuizPage />) }],
+      },
+      // Daily Challenge is its own destination, not a nav-tab screen.
+      {
+        element: <AppLayout subtle pb="180px" />,
+        children: [{ path: '/app/daily-challenge', element: suspended(<DailyChallengePage />) }],
       },
       // Result hides the bottom nav entirely.
       {
