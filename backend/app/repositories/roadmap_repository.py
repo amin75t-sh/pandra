@@ -332,6 +332,11 @@ class RoadmapRepository:
                        Roadmap.user_id == user_id))
         return self.db.scalars(stmt).first()
 
+    def get_node_by_id(self, node_id: str) -> Optional[RoadmapNode]:
+        """Node lookup by id alone — for callers (e.g. the daily challenge
+        generator) that only have the node id, not its roadmap id."""
+        return self.db.get(RoadmapNode, node_id)
+
     def list_roadmaps(self, *, session_id=None, user_id=None, selected_book=None,
                       selected_grade=None, limit=20, offset=0) -> List[Roadmap]:
         stmt = select(Roadmap)
@@ -384,6 +389,13 @@ class RoadmapRepository:
         stmt = (select(RoadmapItemQuiz)
                 .where(RoadmapItemQuiz.roadmap_id == roadmap_id,
                        RoadmapItemQuiz.roadmap_node_id == node_id)
+                .order_by(RoadmapItemQuiz.created_at.desc()))
+        return self.db.scalars(stmt).first()
+
+    def get_quiz_by_node(self, node_id: str) -> Optional[RoadmapItemQuiz]:
+        """Quiz lookup by node id alone, same rationale as get_node_by_id."""
+        stmt = (select(RoadmapItemQuiz)
+                .where(RoadmapItemQuiz.roadmap_node_id == node_id)
                 .order_by(RoadmapItemQuiz.created_at.desc()))
         return self.db.scalars(stmt).first()
 
