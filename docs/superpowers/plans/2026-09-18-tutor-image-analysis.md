@@ -682,6 +682,16 @@ In `backend/app/database.py`, inside `init_db()`, next to the other model import
     import backend.app.models.tutor_attachment  # noqa: F401  tutor image attachments
 ```
 
+**Correction made during execution:** the FK's `ondelete="CASCADE"` is INERT in
+this app — `backend/app/database.py` never enables `PRAGMA foreign_keys=ON`, and
+`tutor_repository.delete_session` documents exactly that. The cascade must be an
+ORM relationship instead: `TutorMessage.attachments` with
+`cascade="all, delete-orphan"` plus the matching `TutorAttachment.message`
+back-reference, mirroring `TutorSession.messages`. Keep the FK's `ondelete` as
+correct-but-inert DDL. Any test for this must go through
+`TutorRepository.delete_session` and must NOT enable the pragma itself — doing so
+makes the test pass under a configuration production never uses.
+
 `_sync_missing_columns` then adds `image_reading` / `image_reading_status` to any
 existing database automatically — both are nullable, which is exactly what that
 helper is allowed to do.
