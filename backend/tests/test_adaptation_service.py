@@ -99,6 +99,18 @@ def test_low_prerequisite_inserts_remediation_before_dependency(service, session
     assert add_ops[0]["before_node_id"] == "derivative-rules"
 
 
+def test_prerequisite_between_40_and_50_still_gets_remediation(
+        service, session_with_active_roadmap):
+    """«پیش‌نیاز زیر ۵۰: افزودن مرحله جبرانی» — the adaptation rule in
+    02-roadmap-mastery-and-adaptation.md draws its line at 50, which is NOT
+    where the classification bands do (`weak` ends at 39). A student who
+    passed the diagnostic and then failed the node's question lands in the
+    40–49 gap, and must still get the remediation node, not just practice."""
+    proposal = service.build_proposal(session_with_active_roadmap,
+                                      mastery={"algebra": mastery(42, .8)})
+    assert [op for op in proposal.operations if op["type"] == "add_node"], proposal.operations
+
+
 def test_generated_shape_uses_prerequisite_for_remediation_and_fits_reserved_budget(
         service, repo, user):
     session = repo.create_session(user.id, CreateSessionRequest(

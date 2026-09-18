@@ -24,6 +24,14 @@ _REMEDIATION_MINUTES = 15
 _PRACTICE_BONUS_MINUTES = 10
 _REVIEW_TRIM_MINUTES = -10
 
+# Score bands from «قواعد اصلاح مسیر» in 02-roadmap-mastery-and-adaptation.md.
+# Deliberately NOT the classification bands in mastery_service: the spec draws
+# the remediation line at 50, while `weak` ends at 39. A skill at 42 is labelled
+# `learning` yet still needs remediation, so branching on the label silently
+# dropped that whole 40–49 band.
+_REMEDIATION_BELOW = 50.0
+_PRACTICE_BELOW = 70.0
+
 
 class InvalidSelection(Exception):
     """A selected operation subset produces an invalid roadmap (e.g. removes
@@ -99,8 +107,7 @@ class AdaptationService:
                     state = self.repo.get_mastery_state(session.id, skill_id)
                 if state.evidence_count == 0:
                     continue
-                label = classify_mastery(state)
-                if (label == "weak" and not remediation_added
+                if (state.score < _REMEDIATION_BELOW and not remediation_added
                         and remaining_minutes >= _REMEDIATION_MINUTES):
                     operations.extend(self._operations_for(node, skill_id, state))
                     remaining_minutes -= _REMEDIATION_MINUTES
@@ -118,8 +125,8 @@ class AdaptationService:
                     state = self.repo.get_mastery_state(session.id, skill_id)
                 if state.evidence_count == 0:
                     continue
-                label = classify_mastery(state)
-                if label == "learning" and remaining_minutes >= _PRACTICE_BONUS_MINUTES:
+                if (_REMEDIATION_BELOW <= state.score < _PRACTICE_BELOW
+                        and remaining_minutes >= _PRACTICE_BONUS_MINUTES):
                     key = ("change_duration", node.node_key)
                     if key not in seen:
                         operations.extend(self._operations_for(node, skill_id, state))
@@ -134,8 +141,7 @@ class AdaptationService:
                 state = self.repo.get_mastery_state(session.id, target_skill_id)
             if state.evidence_count == 0:
                 continue
-            label = classify_mastery(state)
-            if label in ("weak", "learning") and remaining_minutes >= _PRACTICE_BONUS_MINUTES:
+            if state.score < _PRACTICE_BELOW and remaining_minutes >= _PRACTICE_BONUS_MINUTES:
                 key = ("change_duration", node.node_key)
                 if key not in seen:
                     operations.append({"type": "change_duration", "node_id": node.node_key,
@@ -145,7 +151,7 @@ class AdaptationService:
                                       "time_delta_minutes": _PRACTICE_BONUS_MINUTES})
                     remaining_minutes -= _PRACTICE_BONUS_MINUTES
                     seen.add(key)
-            elif label == "mastered" and node.node_type == "review":
+            elif classify_mastery(state) == "mastered" and node.node_type == "review":
                 operations.extend(self._operations_for(node, target_skill_id, state))
                 remaining_minutes += node.estimated_minutes
 
@@ -155,8 +161,7 @@ class AdaptationService:
 
     def _operations_for(self, node: AdaptiveRoadmapNode, skill_id: str,
                         state: MasteryState) -> list[dict]:
-        label = classify_mastery(state)
-        if label == "weak":
+        if state.score < _REMEDIATION_BELOW:
             remediation = {
                 "node_key": f"remediation-{skill_id}-{uuid4().hex[:8]}",
                 "order": 0, "skill_ids": [skill_id],
@@ -167,12 +172,12 @@ class AdaptationService:
             return [{"type": "add_node", "before_node_id": node.node_key,
                     "node": remediation, "reason": f"تسلط بر پیش‌نیاز {skill_id} پایین است.",
                     "skill_id": skill_id, "time_delta_minutes": _REMEDIATION_MINUTES}]
-        if label == "learning":
+        if state.score < _PRACTICE_BELOW:
             return [{"type": "change_duration", "node_id": node.node_key,
                     "delta_minutes": _PRACTICE_BONUS_MINUTES,
                     "reason": f"تمرین بیشتر برای {skill_id} پیشنهاد می‌شود.",
                     "skill_id": skill_id, "time_delta_minutes": _PRACTICE_BONUS_MINUTES}]
-        if label == "mastered" and node.node_type == "review":
+        if classify_mastery(state) == "mastered" and node.node_type == "review":
             return [{"type": "remove_node", "node_id": node.node_key,
                     "reason": f"مرور {skill_id} با تسلط بالا لازم نیست.", "skill_id": skill_id,
                     "time_delta_minutes": -node.estimated_minutes}]

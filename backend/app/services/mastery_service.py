@@ -24,12 +24,25 @@ _MASTERED_MIN_SCORE = 85.0
 _MASTERED_MIN_CONFIDENCE = 0.70
 _MASTERED_MIN_EVIDENCE = 2
 
+# Where a skill starts before anyone has been tested on it. `confidence` says
+# how much we know, so `score` must NOT also encode that — starting it at 0
+# labelled an untested skill `weak`, which made adaptation propose remediation
+# no matter how the student actually performed. A session gives a skill only
+# ~2 micro-checks (one question per node), which cannot climb from 0 into any
+# label above `learning`, so the prior is what makes the labels reachable.
+INITIAL_SCORE = 50.0
+
 
 @dataclass(frozen=True)
 class MasteryState:
     score: float
     confidence: float
     evidence_count: int
+
+
+def initial_mastery_state() -> MasteryState:
+    """The state of a skill with no evidence yet."""
+    return MasteryState(INITIAL_SCORE, 0.0, 0)
 
 
 def update_mastery(current: MasteryState, result_percent: float,

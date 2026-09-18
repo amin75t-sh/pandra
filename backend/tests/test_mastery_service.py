@@ -5,7 +5,29 @@ import pytest
 
 from backend.app.schemas.adaptive_learning import EvidenceKind
 from backend.app.services.mastery_service import (
-    MasteryState, update_mastery, classify_mastery, WEIGHTS)
+    MasteryState, update_mastery, classify_mastery, WEIGHTS,
+    initial_mastery_state)
+
+
+def test_a_skill_with_no_evidence_is_not_weak():
+    """`weak` drives adaptation to insert a remediation node, so a skill nobody
+    has been tested on yet must not carry it. Starting the score at 0 made
+    "not measured" indistinguishable from "measured and bad"."""
+    assert classify_mastery(initial_mastery_state()) != "weak"
+
+
+def test_labels_are_reachable_at_one_question_per_node():
+    """A lesson emits exactly one question per node, so a skill collects ~2
+    micro-checks in a session. The labels have to separate a student who
+    answered them correctly from one who did not at that evidence volume."""
+    def after(result_percent):
+        state = initial_mastery_state()
+        for _ in range(2):
+            state = update_mastery(state, result_percent, EvidenceKind.MICRO_CHECK)
+        return classify_mastery(state)
+
+    assert after(100) == "acceptable"
+    assert after(0) == "weak"
 
 
 @pytest.mark.parametrize("score,confidence,label", [

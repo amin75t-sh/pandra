@@ -15,7 +15,7 @@ from backend.app.models.auth import User
 from backend.app.repositories.adaptive_learning_repository import (
     AdaptiveLearningRepository, VersionConflict)
 from backend.app.schemas.adaptive_learning import CreateSessionRequest, EvidenceKind
-from backend.app.services.mastery_service import MasteryState
+from backend.app.services.mastery_service import MasteryState, initial_mastery_state
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
@@ -143,6 +143,6 @@ def test_mastery_evidence_kind_persists_as_plain_string(db, user):
 def test_mastery_state_round_trips_through_repository(db, user):
     repo = AdaptiveLearningRepository(db)
     session = repo.create_session(user.id, _session_request())
-    assert repo.get_mastery_state(session.id, "derivative") == MasteryState(0.0, 0.0, 0)
+    assert repo.get_mastery_state(session.id, "derivative") == initial_mastery_state()
     repo.save_mastery_state(session.id, "derivative", MasteryState(72.5, 0.6, 2))
     assert repo.get_mastery_state(session.id, "derivative") == MasteryState(72.5, 0.6, 2)

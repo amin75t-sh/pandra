@@ -11,7 +11,7 @@ from backend.app.models.adaptive_learning import (
     SkillMastery, MasteryEvidence, LessonVersion, LessonStage, LearningAttempt,
     AdaptationProposal)
 from backend.app.schemas.adaptive_learning import CreateSessionRequest, EvidenceKind
-from backend.app.services.mastery_service import MasteryState
+from backend.app.services.mastery_service import MasteryState, initial_mastery_state
 
 
 def _kind_value(kind: EvidenceKind) -> str:
@@ -90,7 +90,7 @@ class AdaptiveLearningRepository:
                                           SkillMastery.skill_id == skill_id)
         row = self.db.scalars(stmt).first()
         if row is None:
-            return MasteryState(0.0, 0.0, 0)
+            return initial_mastery_state()
         return MasteryState(row.score, row.confidence, row.evidence_count)
 
     def save_mastery_state(self, session_id: str, skill_id: str,
