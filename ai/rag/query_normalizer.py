@@ -17,7 +17,7 @@ Usage:
 import re, json, sys
 from ai.rag.clients import chat
 from ai.common.logging import get_logger, step
-from ai.config import get_glossary_terms
+from ai.config import get_glossary_terms, get_prompt, render_prompt
 
 log = get_logger("ai.rag.query_normalizer")
 
@@ -30,52 +30,17 @@ def normalize_persian_query(t: str) -> str:
     return t
 
 # ---------- layer 2: LLM correction + expansion ----------------------------
-# Subject-specific hints keep the corrector honest per domain. شیمی keeps its
-# original typo example; other subjects get their own so we never nudge a math
-# query toward chemistry terms (which made "تابع" get tagged as "تابع شیمیایی").
-_SUBJECT_HINTS = {
-    "شیمی": ("مثال: «اسیدهای عالی»→«اسیدهای آلی»، «ترکیبات عالی»→«ترکیبات آلی». "
-             "اما «عالی» را در بافت غیرشیمیایی کورکورانه به «آلی» تبدیل نکن.",
-             "استوکیومتری", "«مول و جرم مولی»", "«با فرض اینکه منظور شما «اسیدهای آلی» است:»"),
-    "ریاضی": ("مثال: «مشطق»→«مشتق»، «انتگرال گیری»→«انتگرال‌گیری». اصطلاح ریاضی را به "
-              "اصطلاح غیرریاضی تبدیل نکن.",
-              "مشتق", "«حد و پیوستگی»", "«با فرض اینکه منظور شما «مشتق تابع» است:»"),
-    "فارسی": ("مثال: «قلمرو ادبیی»→«قلمرو ادبی»، «آرایه های ادبی»→«آرایه‌های ادبی». "
-              "اصطلاح ادبی (آرایه، قلمرو، بیت، مصراع) را به اصطلاح غیرادبی تبدیل نکن.",
-              "آرایه‌های ادبی", "«قلمرو زبانی/ادبی/فکری»", "«با فرض اینکه منظور شما «آرایهٔ ادبی» است:»"),
-}
+# Subject-specific hints keep the corrector honest per domain (ai/config/prompts.yaml
+# query_normalizer.subject_hints). شیمی keeps its original typo example; other
+# subjects get their own so we never nudge a math query toward chemistry terms
+# (which made "تابع" get tagged as "تابع شیمیایی").
 
 def _build_sys(subject: str | None) -> str:
     domain = f"کتاب‌های {subject} دبیرستان" if subject else "کتاب‌های درسی دبیرستان"
-    hint, concept, prereq, prefix_ex = _SUBJECT_HINTS.get(
-        subject or "", ("اصطلاحات تخصصی را با کمک واژه‌نامه اصلاح کن و اصطلاح یک درس را "
-                        "به درس دیگری تبدیل نکن.", "یک مفهوم", "«پیش‌نیاز آن مفهوم»",
-                        "«با فرض اینکه منظور شما X است:»"))
-    return f"""تو یک نرمال‌ساز پرسش برای سامانه جست‌وجوی {domain} هستی.
-این سامانه می‌تواند چند کتاب از پایه‌های مختلف (دهم، یازدهم، دوازدهم) را در بر بگیرد،
-نه فقط یک کتاب یا یک پایه. یک مفهوم ممکن است در چند کتاب و چند فصل تکرار شده باشد؛
-پرس‌وجوها باید طوری ساخته شوند که این مفهوم را در هر کتابی که آمده پیدا کنند.
-وظیفه‌ات بازنویسی پرسش دانش‌آموز به پرس‌وجوهای تمیزِ مناسب جست‌وجو است.
-به پرسش پاسخ نده؛ فقط نرمال‌سازی، اصلاح و گسترش کن.
-
-قواعد:
-1) نرمال‌سازی فارسی: ي→ی، ك→ک، حذف کشیده، اصلاح فاصله‌ها، چسباندن جمع مانند «اسید های»→«اسیدهای».
-2) تشخیص غلط‌های احتمالی اصطلاحات این درس با کمک واژه‌نامه. {hint}
-3) اگر اصلاح بسیار محتمل است correction_applied=true بگذار.
-4) اگر اصلاح نامطمئن است هر دو شکل اصلی و اصلاح‌شده را در retrieval_queries نگه دار.
-5) چند پرس‌وجوی بازیابی بساز: اصل، نرمال‌شده، اصلاح‌شده، هم‌معنی‌های واژه‌نامه، و اصطلاحات مرتبط کتاب.
-6) پرس‌وجوها را به یک کتاب یا یک پایه قفل نکن؛ چون ممکن است مفهوم در چند کتاب باشد،
-   پرس‌وجوهایی بساز که فرمول کلی و نام استانداردِ مفهوم را هم پوشش دهند تا در همه کتاب‌ها بازیابی شود.
-7) اگر مفهوم پیش‌نیاز یا نسخه ساده‌تری در پایه پایین‌تر دارد، یک پرس‌وجوی مرتبط برای آن پیش‌نیاز هم اضافه کن
-   (مثلاً برای «{concept}» پرس‌وجوی {prereq} را هم بیاور)، اما اصطلاح یا کتابی که وجود ندارد از خودت نساز.
-
-answer_prefix فقط یک یادداشت کوتاه (حداکثر یک جمله) است که اصلاح را به کاربر اطلاع
-می‌دهد، مثل {prefix_ex}. هرگز به پرسش پاسخ نده. اگر هیچ اصلاحی لازم نبود، answer_prefix را خالی بگذار.
-
-فقط JSON معتبر خروجی بده، دقیقاً با این کلیدها:
-original_query, normalized_query, corrected_query, correction_applied (bool),
-confidence (0..1), detected_issue, retrieval_queries (list), answer_prefix
-"""
+    hints = get_prompt("query_normalizer.subject_hints")
+    h = hints.get(subject or "", get_prompt("query_normalizer.default_hint"))
+    return render_prompt("query_normalizer.system", domain=domain, hint=h["hint"],
+                          concept=h["concept"], prereq=h["prereq"], prefix_ex=h["prefix_ex"])
 
 def _extract_json(s: str) -> dict:
     s = s.strip()

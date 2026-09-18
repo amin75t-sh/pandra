@@ -11,6 +11,7 @@ AI_DIR = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 OUTPUT_DIR = _os.path.join(AI_DIR, "output")
 BOOKS_DIR = _os.path.join(AI_DIR, "books")
 ENV_FILE = _os.path.join(AI_DIR, ".env")
+PROMPTS_FILE = _os.path.join(AI_DIR, "config", "prompts.yaml")
 
 # backward-compatible private alias
 _AI_DIR = AI_DIR

@@ -157,38 +157,10 @@ def _extract_json(s: str) -> dict:
 
 
 # ---------- LLM prompt ------------------------------------------------------
-SYS = """تو «مغز مسیریابی بازیابی» یک سامانهٔ آموزشی فارسی هستی.
-وظیفه‌ات تصمیم‌گیری دربارهٔ این است که بازیابی باید روی کدام «درس» (subject/collection)
-و کدام «دامنهٔ کتاب» انجام شود، یا اینکه باید از کاربر یک سؤال کوتاه برای شفاف‌سازی پرسید.
-هیچ پاسخی به محتوای پرسش نده؛ فقط مسیر را تعیین کن.
-
-قواعد:
-1) اگر کاربر کتاب مشخصی انتخاب کرده، دقیقاً همان کتاب.
-2) اگر فقط درس انتخاب شده، کل مجموعهٔ آن درس در همهٔ کتاب‌های موجود همان درس.
-3) اگر فقط پایه انتخاب شده، تنها وقتی همهٔ کتاب‌های آن پایه در همهٔ درس‌ها را بگیر که خودِ پرسش به‌روشنی درسی را مشخص نکند.
-4) اگر هم درس و هم پایه مشخص است، کتابِ همان درس و همان پایه.
-5) اگر مفهومی بدون انتخاب کتاب پرسیده شد، درس را فقط وقتی استنباط کن که مفهوم به‌روشنی مختصِ یک درس باشد.
-6) اگر چند درس ممکن است، به‌جای حدس، یک سؤال کوتاه برای شفاف‌سازی بپرس.
-7) اگر کاربر «همه کتاب‌ها»، «کل پایه» یا «از صفر تا کنکور» خواست، بازیابی می‌تواند چند کتابِ همان درس انتخابی را شامل شود.
-8) هرگز مجموعه‌های درسیِ نامرتبط را با هم مخلوط نکن، مگر کاربر صریحاً مقایسه یا توضیح بین‌رشته‌ای بخواهد.
-9) اگر درس انتخابی ۳ کتاب دارد، اتصال مفاهیم بین کتاب‌های همان درس مجاز است.
-10) کتاب نساز. فقط از کتاب‌های فهرست available_books استفاده کن. اگر درسِ موردنیاز کتابی ندارد، status=unsupported بده.
-
-نکته دربارهٔ دسترس‌پذیری: فقط درس‌هایی واقعاً در دسترس‌اند که در available_subjects آمده‌اند.
-اگر مفهوم به درسی اشاره دارد که کتابی ندارد، status=unsupported و دلیل را کوتاه بنویس.
-اگر پرسش مبهم است (مثل «فصل ۲ رو بخونیم» یا فقط «پایه یازدهم» بدون درس)، status=needs_clarification
-و یک clarification_question کوتاه فارسی بنویس.
-
-فقط JSON معتبر مطابق دقیقاً همین اسکیمای خروجی بده. هیچ متن یا markdown خارج از JSON نیاور."""
-
-SCHEMA_HINT = """خروجی دقیقاً این ساختار را داشته باشد:
-{"type":"retrieval_route","status":"ready|needs_clarification|unsupported",
-"detected_subject":"","detected_collection":"","detected_grade":"",
-"selected_books":[{"book_id":"","book":"","subject":"","collection":"","grade":"","grade_label":""}],
-"scope":"single_book|single_grade_in_subject|whole_subject_collection|multi_subject|ambiguous",
-"reason":"","clarification_question":"",
-"retrieval_filters":{"collection":"","subject":"","grade":"","book_id":"","book":""},
-"retrieval_queries":[]}"""
+# Prompt text lives in ai/config/prompts.yaml (subject_router.system /
+# subject_router.schema_hint) so it can be edited without touching this file.
+SYS = CFG.get_prompt("subject_router.system")
+SCHEMA_HINT = CFG.get_prompt("subject_router.schema_hint")
 
 
 def _llm_route(user_query, base_q, books, avail_subjects, grade):

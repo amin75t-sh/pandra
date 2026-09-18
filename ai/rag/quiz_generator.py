@@ -11,41 +11,14 @@ Public API:
 import re, json
 from ai.rag.clients import chat
 from ai.common.logging import get_logger
+from ai.config import get_prompt
 
 log = get_logger("ai.rag.quiz_generator")
 
-SYS = """تو یک «طراح آزمون چندگزینه‌ای مبتنی بر کتاب» در یک سامانه آموزشی فارسی هستی و بدون حالت (stateless) کار می‌کنی.
-برای یک گره از نقشه راه، فقط با استفاده‌ی انحصاری از متن‌های کتاب در rag_context.chunks آزمون بساز.
-
-قانون حیاتی استناد:
-- منبع حقیقت فقط chunks است؛ از دانش عمومی خودت هیچ سؤال یا گزینه‌ای که در کتاب نیست نساز.
-- هر سؤال باید به chunk(های) مشخص استناد شود (source_chunk_ids فقط از chunkهای داده‌شده).
-- هرگز شماره صفحه، نام کتاب یا فصل نساز.
-
-قواعد طراحی سؤال:
-- فارسی، دانش‌آموزپسند، دقیقاً چهار گزینه (options با طول ۴).
-- correct_index عددی بین ۰ تا ۳ است و به گزینهٔ درست اشاره می‌کند.
-- explanation کوتاه و مبتنی بر همان chunkها؛ چرایی درست‌بودن گزینه.
-- difficulty یکی از: easy | medium | hard.
-- اگر شیمی/ریاضی است، نمادها و معادله‌ها را دقیق و دست‌نخورده نگه دار.
-
-رفتار بر اساس زمینه:
-- اگر chunkها کافی‌اند: به تعداد خواسته‌شده سؤال بساز، context_status="sufficient"، grounding_status="fully_grounded".
-- اگر بخشی کافی است: فقط از همان بخش سؤال بساز، context_status="partial"، grounding_status="partially_grounded".
-- اگر ناکافی/بی‌ربط است: questions=[]، context_status="insufficient"،
-  grounding_status="not_enough_rag_context"، و suggested_retrieval_queries را پر کن.
-
-فقط JSON معتبر مطابق اسکیمای خواسته‌شده خروجی بده؛ بیرون JSON هیچ متن یا markdown نیاور."""
-
-_SCHEMA_HINT = {
-    "type": "roadmap_item_quiz",
-    "questions": [{"question": "…", "options": ["…", "…", "…", "…"],
-                   "correct_index": 0, "explanation": "…", "difficulty": "easy",
-                   "source_chunk_ids": ["chunk_id"]}],
-    "context_status": "sufficient|partial|insufficient",
-    "grounding_status": "fully_grounded|partially_grounded|not_enough_rag_context",
-    "suggested_retrieval_queries": [],
-}
+# Prompt text lives in ai/config/prompts.yaml (quiz_generator.system /
+# quiz_generator.schema_hint) so it can be edited without touching this file.
+SYS = get_prompt("quiz_generator.system")
+_SCHEMA_HINT = get_prompt("quiz_generator.schema_hint")
 
 
 def _extract_json(text: str) -> dict:

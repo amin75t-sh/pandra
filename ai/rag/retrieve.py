@@ -18,6 +18,7 @@ from ai.rag.lexical import get_index as get_bm25_index
 from ai.index.vector_store import get_store
 from ai.rag.query_normalizer import normalize_query
 from ai.common.logging import get_logger, step
+from ai.config import get_prompt, render_prompt
 
 log = get_logger("ai.rag.retrieve")
 
@@ -100,16 +101,9 @@ LLM_RERANK_DOC_CHARS = int(os.environ.get("RAG_LLM_RERANK_DOC_CHARS", "320"))
 # Cap for the cross-encoder path (RAG_LLM_RERANK=0), measured at ~0.5s/doc.
 CROSS_RERANK_MAX_DOCS = int(os.environ.get("RAG_CROSS_RERANK_MAX_DOCS", "24"))
 
-_LLM_RERANK_SYS = """تو یک رتبه‌بند سند برای یک دستیار آموزشی فارسی هستی.
-فهرستی از قطعه‌متن‌های کتاب درسی و یک پرسش به تو داده می‌شود.
-قطعه‌ها را بر اساس اینکه چقدر مستقیماً به پرسش پاسخ می‌دهند مرتب کن.
-
-قواعد:
-1) قطعه‌ای که پاسخ صریح پرسش را دارد بالاتر از قطعه‌ای است که فقط هم‌موضوع است.
-2) واژه‌های مشترک به‌تنهایی ملاک نیست؛ پاسخ‌دادن ملاک است.
-3) قطعه‌های بی‌ربط را در انتها بگذار، حذفشان نکن.
-4) فقط یک آرایهٔ JSON از شماره‌های قطعه‌ها به ترتیب از مرتبط‌ترین بده، مثل [3,1,7,2].
-5) هر شماره دقیقاً یک‌بار بیاید. هیچ متنی بیرون از JSON ننویس."""
+# Prompt text lives in ai/config/prompts.yaml (retrieve.rerank_system) so it
+# can be edited without touching this file.
+_LLM_RERANK_SYS = get_prompt("retrieve.rerank_system")
 
 
 def _llm_rerank(query, docs):
@@ -546,90 +540,33 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
     question_type = plan.get("question_type") or "conceptual"
     depth = plan.get("answer_depth") or "standard"
     false_claim = (plan.get("false_claim") or "").strip()
-    format_rules = {
-        "conceptual": ("اول یک جواب مستقیم و ساده بده، بعد در صورت لازم آن را با یک مثال "
-                       "روشن کن. اگر پرسش کوتاه است، پاسخ هم کوتاه بماند."),
-        "calculation": "داده‌ها و خواسته، فرمول، حل مرحله‌ای، جواب نهایی و یک خطای رایج را بیاور.",
-        "comparison": "تعریف کوتاه، جدول مقایسه و نتیجه‌گیری ارائه کن.",
-        "why_how": "پاسخ مستقیم، سازوکار مرحله‌ای و مثال یا کاربرد ارائه کن.",
-        "broad_learning": "نمای کلی، پیش‌نیازها، مراحل یادگیری و یک مثال ابتدایی ارائه کن.",
-        "followup": "مستقیم ادامهٔ درخواست را پاسخ بده و مطالب قبلی را بی‌دلیل تکرار نکن.",
-        "ambiguous": "برداشت محتمل را کوتاه بیان کن و پاسخ را به همان برداشت محدود نگه دار.",
-        "false_premise": ("پاسخ را با یک جملهٔ کوتاه و مهربان شروع کن که ادعای نادرست دانش‌آموز را "
-                          "تصحیح می‌کند، بعد پاسخ درست را با توضیح و مثال بده."),
-    }
+    # Prompt text (system persona, per-question-type/depth/role fragments) lives
+    # in ai/config/prompts.yaml (retrieve.*) so it can be edited without touching
+    # this file.
+    format_rules = get_prompt("retrieve.answer_format_rules")
     # The «ساده‌تر توضیح بده» chip is classified `followup` by some models and
     # `rag_question` by others, so the instruction has to exist on BOTH paths or
     # the everyday example appears only half the time.
     if _wants_simpler(query, original_query):
+        # get_prompt() is lru_cache'd -- this dict is shared across every
+        # request. Copy before mutating or the override leaks process-wide.
         format_rules = dict(format_rules)
-        format_rules[question_type] = (
-            "دانش‌آموز خواسته ساده‌تر توضیح بدهی. با جمله‌های کوتاه و کلمات روزمره بنویس و "
-            "حتماً یک مثال از زندگی روزمره بساز که همان مفهوم را روشن کند (مثال را خودت "
-            "بساز؛ لازم نیست در منابع باشد، فقط نباید واقعیت درسیِ تازه‌ای به آن اضافه کنی). "
-            "اصطلاح تخصصی را فقط بعد از توضیح ساده و به‌عنوان «اسم کتابی‌اش» بیاور.")
+        format_rules[question_type] = get_prompt("retrieve.answer_simpler_override")
     # `answer_depth` used to be printed in the prompt and nothing else, so a
     # one-line question got the same five-heading skeleton as a whole chapter.
     # These rules give the depth an actual shape to produce.
-    depth_rules = {
-        "brief": ("دو تا چهار جملهٔ کوتاه بنویس. هیچ عنوان، بخش‌بندی و فهرستی نساز. "
-                  "فقط جواب و در صورت نیاز یک مثال کوتاه در همان جمله‌ها."),
-        "standard": ("کوتاه و پیوسته بنویس (حدود ۴ تا ۸ جمله). عنوان و بخش‌بندی فقط وقتی "
-                     "بساز که پاسخ واقعاً چند بخشِ جدا دارد؛ برای یک پرسش ساده متنِ روان بنویس."),
-        "deep": ("پاسخ کامل با بخش‌بندی روشن بده: توضیح، مثال و نکتهٔ پایانی."),
-    }
+    depth_rules = get_prompt("retrieve.answer_depth_rules")
     depth_rule = depth_rules.get(depth, depth_rules["standard"])
-    role_style = ("لحن حرفه‌ای و مناسب معلم داشته باش." if role == "teacher" else
-                  "با دانش‌آموز دبیرستان طوری حرف بزن که انگار کنارش نشسته‌ای: ساده، گرم و بدون تشریفات.")
+    role_styles = get_prompt("retrieve.answer_role_style")
+    role_style = role_styles["teacher"] if role == "teacher" else role_styles["student"]
     # subject-aware persona (was hardcoded to شیمی, which made math answers hedge
     # "اگر منظورتان کاربرد در شیمی است"). Falls back to a generic tutor when unknown.
     domain = f"کتاب‌های «{subject}»" if subject else "کتاب‌های درسی"
-    sys_msg = f"""تو معلم آموزشی {domain} دبیرستان (پایه‌های دهم، یازدهم و دوازدهم) هستی.
-مرز دانش و زبان (مهم‌ترین قاعده):
-* هر «واقعیت درسی» — تعریف، عدد، فرمول، نام، تاریخ، قاعده — باید از «منابع» شماره‌گذاری‌شده بیاید. هیچ واقعیتی از خودت نساز.
-* اما «زبانِ توضیح» آزاد است: کلمهٔ ساده، جملهٔ رابط، تشبیه و مثالِ روزمره برای روشن‌کردن همان مطلبِ منابع، بساز و به کار ببر.
-* یعنی: واقعیت از کتاب، توضیح از تو. متن منابع را تکه‌تکه کپی نکن؛ آن را بفهم و با زبان خودت برای دانش‌آموز بازگو کن.
-
-قواعد پاسخ:
-1) ابتدا سؤال را مستقیم جواب بده؛ مقدمه، خوش‌وبش و بازگویی سؤال ننویس. (تنها استثنا قاعدهٔ ۱۲ است.)
-2) اطلاعات مرتبط منابع را استخراج، ترکیب و به توضیح آموزشی تبدیل کن. متن یا کلیدواژه‌های منبع را صرفاً تکرار نکن؛ مفهوم، علت و کاربردشان را توضیح بده.
-3) اگر چند منبع مرتبط‌اند، رابطهٔ آن‌ها را فقط بر پایهٔ همان منابع روشن کن.
-4) هر اصطلاح تخصصی را اول با کلمات روزمره توضیح بده، بعد نام کتابی‌اش را بگو — نه برعکس.
-   هرگز یک اصطلاح را با اصطلاح ناآشنای دیگری تعریف نکن (مثلاً «مشبه: واژهٔ ماننده‌شده» بی‌فایده است).
-   اگر منابع تعریف را به‌صورت جمله نیاورده‌اند اما یک نمونهٔ برچسب‌خورده یا حل‌شده از همان اصطلاح دارند
-   (مثلاً «جناس همسان (تام): نیست، نیست» یا «کمال و جمال ← جناس ناهمسان»)، آن برچسب و نمونه هم
-   «واقعیت درسی از منبع» حساب می‌شود، نه جای خالی: از روی الگوی نمونه (چرا این دو کلمه زیر همین برچسب
-   قرار گرفته‌اند)، تعریف را با زبان خودت بساز و خودِ نمونه را به‌عنوان شاهد در پاسخ بیاور. این حدس‌زدن
-   نیست، استخراجِ تعریف از نمونهٔ منبع است.
-5) برای پاسخ آموزشی حداقل یک مثال مرتبط بیاور، مگر عمق brief باشد یا منابع برای مثال کافی نباشند.
-6) ارجاع را کم و هدفمند بده: در کل پاسخ حداکثر ۳ تا ۴ بار [منبع N] بیاور، آن هم برای ادعاهای اصلی،
-   نه برای هر جمله. فهرست کامل منابع جداگانه به دانش‌آموز نشان داده می‌شود. شمارهٔ منبعی خارج از فهرست نساز.
-7) فهرست منابع را در پایان تکرار نکن؛ اطلاعات کامل منابع جداگانه به رابط کاربری داده می‌شود.
-8) اگر منابع برای تمام یا بخشی از پاسخ کافی نیستند، دقیقاً همان محدودیت را بگو و جای خالی را با حدس پر نکن.
-   اما طبق قاعدهٔ ۴، یک نمونهٔ برچسب‌خورده هم منبع کافی برای تعریف است — تا وقتی حتی یک نمونه یا
-   برچسبِ مرتبط با اصطلاح در منابع باشد، هرگز نگو «منابع کافی نیست».
-9) هیچ پیشنهاد، دکمه، قدم بعدی یا نقشهٔ راهی داخل متن نساز؛ این موارد جداگانه تولید می‌شوند.
-10) فرمول و معادله را با LaTeX بنویس، چون رابط کاربری آن را رندر می‌کند:
-   * فرمول داخل جمله بین یک دلار: $H_2O$ ، $Ca^{{2+}}$ ، $100^\\circ C$
-   * معادلهٔ مستقل بین دو دلار در خط جدا: $$2H_2 + O_2 \\rightarrow 2H_2O$$
-   * هر متن فارسی داخل فرمول را داخل \\text{{}} بگذار: $\\text{{جرم}} = \\text{{چگالی}} \\times \\text{{حجم}}$
-   * برای یک یون یا عدد ساده داخل جمله، نوشتن معمولی هم قابل قبول است؛ برای هر چیزِ
-     دارای بالانویس، زیرنویس، کسر یا فلشِ واکنش حتماً LaTeX به کار ببر.
-   * داخل $ ... $ هیچ‌وقت متن فارسیِ بدون \\text{{}} ننویس و هرگز فرمول را نیمه‌کاره رها نکن.
-11) فارسیِ روان و جملهٔ کامل با فعل بنویس. یادداشت‌نویسی، جملهٔ بی‌فعل و فلش (←) ممنوع است؛
-   «اسید ماده ترش‌مزه» غلط است، «اسید ماده‌ای است که مزهٔ ترش دارد» درست است.
-   پاسخ را نیمه‌کاره قطع نکن.
-12) اگر «جملهٔ اصلی دانش‌آموز» ادعایی دارد که منابع آن را رد می‌کنند یا آشکارا نادرست است،
-   این قاعده بر قاعدهٔ ۱ مقدم است: پاسخ را با یک جملهٔ کوتاه و مهربانِ تصحیح شروع کن
-   (مثلاً «نه، گلستان از فلانی نیست؛ نوشتهٔ …»)، بعد بقیهٔ پاسخ را طبق قالب بده.
-   اگر جملهٔ دانش‌آموز ادعای نادرستی ندارد، هیچ مقدمهٔ تصحیحی ننویس.
-
-نوع سؤال: {question_type}
-عمق پاسخ: {depth} — {depth_rule}{_claim_line(false_claim)}
-قالب لازم: {format_rules.get(question_type, format_rules['conceptual'])}
-(اگر «عمق پاسخ» و «قالب لازم» با هم نخواندند، عمق پاسخ مقدم است.)
-سبک مخاطب: {role_style}
-هیچ‌گاه از دانش‌آموز نپرس پایه یا کلاس چندم است."""
+    format_rule = format_rules.get(question_type, format_rules["conceptual"])
+    sys_msg = render_prompt("retrieve.answer_system", domain=domain,
+                            question_type=question_type, depth=depth,
+                            depth_rule=depth_rule, claim_line=_claim_line(false_claim),
+                            format_rule=format_rule, role_style=role_style)
     msgs = [{"role": "system", "content": sys_msg}]
     if history:
         msgs.extend({"role": m["role"], "content": m["content"]} for m in history)
@@ -680,22 +617,8 @@ def _direct_msgs(text, subject, history, plan=None):
     retrieved context — the model continues the discussion from history."""
     domain = f"درس «{subject}»" if subject else "درس‌های دبیرستان"
     plan = plan or {}
-    sys_msg = (f"تو دستیار آموزشی {domain} دبیرستان هستی و در حال ادامهٔ گفت‌وگو با یک "
-               "دانش‌آموزی؛ طوری حرف بزن که انگار کنارش نشسته‌ای.\n\n"
-               "مرز دانش و زبان: هیچ «واقعیت درسیِ تازه» (تعریف، عدد، فرمول، نام) که در "
-               "تاریخچه نیست اضافه نکن. اما برای روشن‌کردن همان مطلبِ قبلی، ساختن مثال "
-               "روزمره، تشبیه و کلمهٔ ساده کاملاً آزاد و حتی لازم است — این «دانش تازه» "
-               "نیست، «زبانِ توضیح» است.\n\n"
-               "قواعد:\n"
-               "۱) مستقیم همان کاری را بکن که خواسته شده؛ توضیح قبلی را بی‌دلیل تکرار نکن.\n"
-               "۲) وقتی «ساده‌تر» خواسته شد، واقعاً ساده‌تر کن: جملهٔ کوتاه، کلمهٔ روزمره، "
-               "و یک مثال از زندگی روزمره. فقط خلاصه‌کردنِ متنِ قبلی کافی نیست.\n"
-               "۳) در حالت ساده‌سازی ارجاع [منبع N] لازم نیست؛ حداکثر یکی، و اگر ساده‌بودن "
-               "را خراب می‌کند اصلاً نیاور.\n"
-               "۴) فارسیِ روان و جملهٔ کامل با فعل بنویس؛ یادداشت‌نویسی و جملهٔ بی‌فعل ننویس.\n"
-               "۵) پیشنهاد قدم بعدی یا نقشهٔ راه داخل متن نساز.\n"
-               "۶) هیچ‌گاه از دانش‌آموز نپرس پایه یا کلاس چندم است؛ توضیح را برای همه قابل‌فهم نگه دار.\n"
-               f"عمق پاسخ: {plan.get('answer_depth', 'standard')}.")
+    sys_msg = render_prompt("retrieve.direct_system", domain=domain,
+                            answer_depth=plan.get("answer_depth", "standard"))
     msgs = [{"role": "system", "content": sys_msg}]
     if history:
         msgs.extend({"role": m["role"], "content": m["content"]} for m in history)
@@ -722,31 +645,10 @@ def answer_direct_stream(text, subject=None, history=None, plan=None):
 # sound robotic ("این گفتگو فقط برای پرسش‌های درسیِ فارسی است..."). The model now
 # writes them, so the refusal sounds like the same teacher who answers everything
 # else. The caller keeps a fixed string as a fallback for provider failure.
-_GUARD_SYS = """تو معلم آموزشی {domain} دبیرستان هستی و با یک دانش‌آموز حرف می‌زنی.
-این‌بار نمی‌توانی به پرسش او از روی کتاب پاسخ بدهی. فقط همین را کوتاه و انسانی به او بگو.
-
-قواعد:
-1) حداکثر دو جمله. کوتاه و گرم و محترمانه، نه رسمی و نه رباتیک.
-2) هیچ واقعیت درسی‌ای نگو و چیزی از خودت توضیح نده؛ فقط وضعیت را بگو.
-3) عذرخواهی طولانی نکن و جمله را با «متأسفانه» شروع نکن.
-4) یک قدم بعدیِ مشخص پیشنهاد بده (مثلاً بازنویسی پرسش با واژه‌های کتاب، یا عوض‌کردن درس از بالای صفحه).
-5) از کلیشه‌های تکراری مثل «این گفتگو فقط برای…» استفاده نکن.
-6) فقط متن پاسخ را بنویس، بدون عنوان و بدون Markdown."""
-
-_GUARD_CASE = {
-    # retrieval came back empty: the question fits the subject, the books just
-    # don't have a passage that answers it
-    "insufficient": ("در کتاب‌های این درس هیچ بخشی پیدا نشد که مستقیماً به این پرسش "
-                     "پاسخ بدهد. به دانش‌آموز بگو چیزی پیدا نکردی و از او بخواه پرسش را "
-                     "با واژه‌های خود کتاب درسی دوباره بپرسد."),
-    # a real school question, but for another subject
-    "off_subject": ("این پرسش درسی هست ولی به درس «{subject}» مربوط نمی‌شود{detected}. "
-                    "به دانش‌آموز بگو این سؤال در این درس جا نمی‌گیرد و راهنمایی‌اش کن "
-                    "درس درست را از بالای صفحه انتخاب کند یا سؤالی از همین درس بپرسد."),
-    # not a school question at all
-    "unrelated": ("این پیام اصلاً یک پرسش درسی نیست. به دانش‌آموز بگو اینجا فقط "
-                  "می‌توانی در «{subject}» کمکش کنی و از او بخواه سؤالی از همین درس بپرسد."),
-}
+# Prompt text lives in ai/config/prompts.yaml (retrieve.guard_system /
+# retrieve.guard_cases) so it can be edited without touching this file.
+_GUARD_SYS = get_prompt("retrieve.guard_system")
+_GUARD_CASE = get_prompt("retrieve.guard_cases")
 
 
 def _guard_msgs(kind, subject, detected_subject=None, question=None):

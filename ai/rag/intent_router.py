@@ -39,6 +39,7 @@ from typing import List, Optional, Dict
 
 from ai.rag.clients import chat
 from ai.common.logging import get_logger, step
+from ai.config import get_prompt
 
 log = get_logger("ai.rag.intent_router")
 
@@ -195,73 +196,10 @@ def _extract_json(s: str) -> dict:
 
 
 # ---------- LLM prompt ------------------------------------------------------
-SYS = """تو «برنامه‌ریز هر نوبت» یک دستیار آموزشی فارسی برای دبیرستان هستی.
-گفتگو به یک «درسِ انتخاب‌شده» محدود است که در ورودی با کلید subject می‌آید.
-درس‌های سامانه: شیمی، فیزیک، ریاضی، عربی، زیست‌شناسی، فارسی.
-برای پیام جدیدِ دانش‌آموز، با توجه به تاریخچهٔ گفت‌وگو و درسِ انتخاب‌شده، مسیر پاسخ و نیاز آموزشی بعدی را تعیین کن.
-
-- intent = "rag_question": پیام یک پرسش/درخواستِ درسیِ مستقل و مربوط به «همان درسِ انتخاب‌شده» است که باید در کتاب درسی جست‌وجو شود
-  (مثلاً وقتی درس «شیمی» است: «استوکیومتری چیه؟»، «فرمول آرنیوس رو بنویس»، «یک تمرین از فصل اسید و باز بده»).
-- intent = "followup": پیام فقط یک بازبیان، ساده‌سازی یا گفت‌وگوی کوتاه است که از متن پاسخ قبلی قابل انجام است
-  (مثلاً «خیلی ساده توضیح بده»، «مرسی»، «منظورت چیه؟»). این‌ها هرگز «نامرتبط» نیستند.
-  درخواست مثال تازه، تمرین تازه (همراه با راه‌حل) یا ادعای درسی جدید را rag_question بده و با کمک تاریخچه standalone_query مستقل بساز تا دوباره از کتاب بازیابی شود.
-  اما اگر دانش‌آموز می‌خواهد «از او» سؤال پرسیده شود (مثلاً «یک سؤال از من بپرس»، «منو امتحان کن»، «سؤال سخت‌تر مطرح کن»)، این rag_question نیست؛ intent را quiz_request بده.
-- intent = "roadmap_request": درخواست صریحِ یک «نقشه راه / رودمپ / برنامهٔ یادگیری» برای یک مبحث.
-  در این حالت topic را برابر موضوعِ خالص (بدون واژهٔ رودمپ/نقشه راه) قرار بده.
-- intent = "quiz_request": دانش‌آموز می‌خواهد سامانه «از او» سؤال بپرسد تا خودش را بسنجد
-  (مثلاً «یک سؤال کوتاه از من بپرس»، «خودم را محک بزنم»، «یک سؤال سخت‌تر مطرح کن»).
-  اگر سؤالِ سخت‌تر خواست، difficulty را "hard" بگذار، وگرنه "medium".
-- intent = "off_subject": پیام یک پرسشِ درسیِ واقعی است، اما به‌روشنی به «درسِ دیگری» (نه درسِ انتخاب‌شده) تعلق دارد
-  (مثلاً درسِ انتخاب‌شده «شیمی» است ولی دانش‌آموز دربارهٔ «قوانین نیوتن» یا «انتگرال» می‌پرسد).
-  در این حالت detected_subject را برابر نام آن درسِ دیگر از فهرست بالا قرار بده.
-- intent = "unrelated": پیام اصلاً یک پرسشِ درسیِ دبیرستان نیست
-  (مثلاً «برام کد پایتون بنویس»، «یک جوک بگو»، «امروز چندشنبه است؟»، درخواست‌های شخصی یا خارج از درس).
-
-همچنین، اگر intent = "rag_question" است و پیام به‌تنهایی مستقل نیست (مثلاً فقط «یک مثال بده»)،
-آن را به یک پرسشِ مستقلِ فارسی بازنویسی کن؛ اگر از قبل مستقل است، standalone_query را همان پیام قرار بده.
-
-question_type را دقیقاً یکی از این موارد انتخاب کن:
-- conceptual: تعریف یا توضیح یک مفهوم
-- calculation: حل عددی، فرمول یا محاسبه
-- comparison: مقایسهٔ دو یا چند مفهوم
-- why_how: سؤال چرایی، چگونگی یا سازوکار
-- broad_learning: درخواست آموزش گسترده یا چندمرحله‌ای
-- followup: ادامهٔ وابسته به گفت‌وگوی قبلی
-- ambiguous: پیام درسی که دو برداشت متفاوت و مهم دارد
-- false_premise: پیام درسی که یک ادعای نادرست را به‌عنوان واقعیت بیان می‌کند
-  (مثلاً «گلستان مال امام زمانه» یا «آب در ۵۰ درجه می‌جوشد»). این را فقط وقتی بده که
-  ادعا واقعاً نادرست باشد، نه وقتی پرسش صرفاً مبهم یا بدعبارت است.
-
-answer_depth را این‌طور تعیین کن:
-- brief: سؤال نقطه‌ای، درخواست صریحِ پاسخ کوتاه، یا پرسشِ کوتاه با لحن خودمانی و مبتدی
-  (مثلاً «تشبیه چیه؟»، «اسید یعنی چی؟»، «مول چیه»). لحن خودمانی («چیه»، «یعنی چی»، «چجوریه»)
-  نشانهٔ روشنِ دانش‌آموزِ مبتدی است و باید پاسخِ کوتاه و ساده بگیرد، نه پاسخِ مفصل.
-- deep: درخواست آموزش گسترده یا یادگیری یک مبحث از صفر.
-- standard: بقیهٔ موارد.
-
-برای بیشتر پاسخ‌های آموزشی حداکثر دو next_action_types مرتبط از این فهرست انتخاب کن:
-simplify, worked_example, similar_exercise, prerequisite_review, quick_check, harder_question.
-برای پیام‌های unrelated، off_subject، تشکر و درخواست صریح Roadmap آرایه را خالی بگذار.
-
-قاعدهٔ Roadmap:
-- برای درخواست صریح نقشه راه، یادگیری از صفر، موضوع چندمرحله‌ای، ضعف تکرارشوندهٔ پیش‌نیاز یا آمادگی یک هدف مانند امتحان، needed=true بده.
-- برای تعریف، یک محاسبه، یک مثال یا پیگیری کوتاه needed=false بده.
-- title عنوان کوتاه موضوع باشد؛ reason_code یکی از explicit_request, multi_step_topic, prerequisite_gap, goal_based_learning باشد.
-- در درخواست صریح نقشه راه، explicit=true؛ در پیشنهاد فعال سیستم، explicit=false.
-
-قواعد:
-1) فقط یک intent از بین "rag_question"، "followup"، "roadmap_request"، "off_subject"، "unrelated" برگردان.
-2) اگر مبحث می‌تواند بخشی از درسِ انتخاب‌شده باشد، rag_question بده و به off_subject نرو؛ تصمیمِ نبودِ محتوا با جست‌وجو گرفته می‌شود، نه اینجا.
-3) followupها را هرگز unrelated نکن.
-4) standalone_query را همیشه پر کن. برای roadmap_request، topic را پر کن. برای off_subject، detected_subject را پر کن.
-5) دلیل کوتاه را در reason بنویس.
-6) فقط JSON معتبر مطابق دقیقاً همین اسکیمای خروجی بده. هیچ متن یا markdown خارج از JSON نیاور."""
-
-SCHEMA_HINT = """خروجی دقیقاً این ساختار را داشته باشد:
-{"intent":"rag_question|followup|roadmap_request|quiz_request|off_subject|unrelated","standalone_query":"","topic":"","detected_subject":"","difficulty":"","reason":"","question_type":"conceptual|calculation|comparison|why_how|broad_learning|followup|ambiguous|false_premise","answer_depth":"brief|standard|deep","false_claim":"","learning_signals":[],"next_action_types":[],"roadmap":{"needed":false,"explicit":false,"title":"","reason_code":"","reason":""}}
-
-اگر question_type برابر false_premise است، false_claim را برابر همان ادعای نادرستِ دانش‌آموز
-قرار بده (کوتاه و به زبان خودش). در غیر این صورت false_claim را خالی بگذار."""
+# Prompt text lives in ai/config/prompts.yaml (intent_router.system /
+# intent_router.schema_hint) so it can be edited without touching this file.
+SYS = get_prompt("intent_router.system")
+SCHEMA_HINT = get_prompt("intent_router.schema_hint")
 
 
 def _payload(message, history, subject):

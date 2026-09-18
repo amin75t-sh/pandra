@@ -11,6 +11,7 @@ call sites keep working unchanged.
   books.py      multi-book registry + book lookup helpers
   subjects.py   subject <-> collection registry for the retrieval router
   glossary.py   glossary loading + chunk-derived fallback book index
+  prompts.py    loads prompts.yaml, the single source for every system prompt
 """
 from .constants import (
     BOOK_META, CHAPTERS, RTL_MAIN_ON_RIGHT, CALLOUT_HEADINGS,
@@ -24,6 +25,7 @@ from .subjects import (
     SUBJECTS, get_subject_record, get_collection_for_subject, get_available_collections,
 )
 from .glossary import get_glossary_terms, get_book_index
+from .prompts import get_prompt, render_prompt
 
 __all__ = [
     "BOOK_META", "CHAPTERS", "RTL_MAIN_ON_RIGHT", "CALLOUT_HEADINGS",
@@ -34,4 +36,5 @@ __all__ = [
     "SUBJECTS", "get_subject_record", "get_collection_for_subject",
     "get_available_collections",
     "get_glossary_terms", "get_book_index",
+    "get_prompt", "render_prompt",
 ]
