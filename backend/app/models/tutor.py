@@ -77,3 +77,10 @@ class TutorMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
     session: Mapped["TutorSession"] = relationship(back_populates="messages")
+    # This app never sets `PRAGMA foreign_keys=ON` (see TutorRepository.
+    # delete_session), so the FK's `ondelete="CASCADE"` never actually fires at
+    # the DB level. This relationship's `cascade="all, delete-orphan"` is what
+    # deletes attachments in practice, the same way TutorSession.messages
+    # cascades message deletes when a session is deleted via the ORM.
+    attachments: Mapped[list["TutorAttachment"]] = relationship(
+        back_populates="message", cascade="all, delete-orphan")

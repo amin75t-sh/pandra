@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.database import Base
 
@@ -39,3 +39,9 @@ class TutorAttachment(Base):
     height: Mapped[int] = mapped_column(Integer)
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)
+
+    # See TutorMessage.attachments: the ORM relationship's delete-orphan
+    # cascade is what removes this row when its message (and transitively its
+    # session) is deleted through TutorRepository — the FK's ondelete="CASCADE"
+    # is inert because this app never enables SQLite foreign key enforcement.
+    message: Mapped[Optional["TutorMessage"]] = relationship(back_populates="attachments")

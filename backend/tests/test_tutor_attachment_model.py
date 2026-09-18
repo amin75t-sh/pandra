@@ -1,7 +1,7 @@
 # backend/tests/test_tutor_attachment_model.py
 from datetime import datetime, timezone
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -9,16 +9,17 @@ from backend.app.database import Base
 import backend.app.models.auth  # noqa: F401  users (FK target)
 from backend.app.models.tutor import TutorMessage, TutorSession
 from backend.app.models.tutor_attachment import TutorAttachment
+from backend.app.repositories.tutor_repository import TutorRepository
 
 
 def _db() -> Session:
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                            poolclass=StaticPool, future=True)
-    # SQLite ignores foreign keys unless told otherwise per-connection; the
-    # session-delete cascade below (ondelete="CASCADE" on message_id/session_id)
-    # depends on the DB actually enforcing them.
-    event.listen(engine, "connect",
-                 lambda dbapi_conn, _: dbapi_conn.execute("PRAGMA foreign_keys=ON"))
+    # No PRAGMA foreign_keys=ON here on purpose: production never sets it
+    # either (see TutorRepository.delete_session), so this fixture must not
+    # enforce something the real app doesn't. The cascade under test is the
+    # ORM relationship's delete-orphan, exercised via the real repository call
+    # below — not the FK's ondelete="CASCADE", which is inert in this app.
     Base.metadata.create_all(bind=engine)
     return Session(bind=engine, future=True)
 
@@ -74,6 +75,5 @@ def test_deleting_a_session_cascades_to_its_attachments():
     db.add(a)
     db.commit()
     aid = a.id
-    db.delete(s)
-    db.commit()
+    TutorRepository(db).delete_session(s)
     assert db.get(TutorAttachment, aid) is None
