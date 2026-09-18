@@ -82,4 +82,16 @@ class Settings(BaseSettings):
     # session creation for any topic_id not listed
     ADAPTIVE_ALLOWED_TOPIC_IDS: list[str] = Field(default_factory=list)
 
+    # ---- Tutor image attachments -------------------------------------------
+    # Under ./output, which docker-compose already bind-mounts, so uploads
+    # survive a container rebuild without a new volume.
+    ATTACHMENT_DIR: str = "./output/uploads"
+    ATTACHMENT_MAX_BYTES: int = 5 * 1024 * 1024      # 5MB, matched by nginx
+    ATTACHMENT_MAX_EDGE: int = 1600                  # server-side downscale cap
+    ATTACHMENT_URL_TTL_SECONDS: int = 60 * 30        # signed <img> URL lifetime
+    ATTACHMENT_RETENTION_DAYS: int = 30              # then the file is deleted
+    # Empty means "generate a random one per process": signed URLs then stop
+    # working after a restart, which is a harmless re-fetch, never an open door.
+    ATTACHMENT_URL_SECRET: str = ""
+
 settings = Settings()
