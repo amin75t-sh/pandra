@@ -29,13 +29,30 @@ logging.basicConfig(level=logging.INFO,
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    sweep_orphan_uploads()
-    sweep_expired_uploads()
+    _sweep_uploads_at_startup()
     # Real RQ/Redis wiring only when the feature is explicitly enabled — a
     # default local/test run never attempts a live Redis connection.
     app.state.rq_queue = build_rq_queue() if settings.ADAPTIVE_LEARNING_ENABLED else None
     _recover_generation_jobs(app.state.rq_queue)
     yield
+
+
+def _sweep_uploads_at_startup() -> None:
+    """Best-effort, same shape as `_recover_generation_jobs` below: skipping a
+    sweep costs at most a few extra days of stale files — harmless, since the
+    plan already tolerates that (the backend restarts on every deploy) — but
+    a DB hiccup or an `output/uploads/` volume that hasn't mounted yet raising
+    here must not take the whole app down on every route just for housekeeping.
+    Do not remove this guard.
+    """
+    try:
+        sweep_orphan_uploads()
+    except Exception:
+        logging.getLogger("main").exception("orphan attachment sweep failed at startup")
+    try:
+        sweep_expired_uploads()
+    except Exception:
+        logging.getLogger("main").exception("expired attachment sweep failed at startup")
 
 
 def sweep_orphan_uploads(db=None) -> int:
