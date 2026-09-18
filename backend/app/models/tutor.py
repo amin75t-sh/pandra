@@ -67,6 +67,13 @@ class TutorMessage(Base):
     # of being classified as a fresh question. Null on every other message.
     quiz: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     quiz_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    # image reading state — the same shape as the quiz pair above.
+    # `image_reading` holds the validated reading from ai/rag/vision.py;
+    # `image_reading_status` runs pending -> confirmed | corrected | skipped.
+    # While the newest AI message is "pending", the student's next message is
+    # read as a CORRECTION of the reading rather than as a fresh question.
+    image_reading: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    image_reading_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
     session: Mapped["TutorSession"] = relationship(back_populates="messages")
