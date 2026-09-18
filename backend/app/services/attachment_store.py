@@ -57,7 +57,8 @@ def _dir() -> str:
 
 
 def path_for(attachment_id: str) -> str:
-    # The id is a server-generated uuid4, never client input, so no traversal.
+    # The id is server-generated via secrets.token_hex(16), never client
+    # input, so no traversal defense is needed here.
     return os.path.join(_dir(), f"{attachment_id}.jpg")
 
 
