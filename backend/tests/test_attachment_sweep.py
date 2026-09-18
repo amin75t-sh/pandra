@@ -124,11 +124,13 @@ def test_a_sweep_raising_at_startup_does_not_block_the_app(monkeypatch):
     throwaway `FastAPI(lifespan=main.lifespan)` probe app rather than the
     shared `backend.app.main.app` singleton: several other test files set
     `app.dependency_overrides[get_db]` on that singleton once at import time
-    and rely on it surviving untouched for their whole module's run — routing
+    and rely on it surviving untouched for their whole module's run. Routing
     a real request through the shared app here (even to an unrelated route)
-    was observed to disturb that state and made an unrelated, otherwise
-    always-passing test fail two files later. `main.lifespan` only reads
-    `app.state`, so a bare probe app exercises the exact same function.
+    was observed to perturb shared `app` state and flip an unrelated,
+    otherwise always-passing test to failing two files later — the exact
+    mechanism wasn't traced, but the shared-vs-probe app was confirmed as the
+    variable via a minimal repro. `main.lifespan` only reads `app.state`, so
+    a bare probe app exercises the exact same function without that risk.
 
     Both sweeps are patched — one raises, the other is a harmless stub — so
     nothing touches the real DB beyond `init_db()`'s additive, idempotent
