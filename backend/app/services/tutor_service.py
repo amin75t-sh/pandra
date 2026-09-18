@@ -15,6 +15,8 @@ from backend.app.models.auth import User
 from backend.app.models.tutor import TutorSession, TutorMessage
 from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.schemas.tutor import SubjectInfo, ChatSession, ChatMessage
+from backend.app.services.image_reading_service import (
+    ImageReadingService, ImageUnreadable)
 from backend.app.services.tutor_rag_service import TutorRagService
 from backend.app.services.tutor_title_service import fallback_title, generate_title
 
@@ -259,8 +261,9 @@ class TutorService:
             quiz=quiz, quiz_status="answered")
         return self._msg_out(user_row), self._msg_out(ai_row)
 
-    def post_message(self, user: User, session_id: str,
-                     text: str, background_tasks=None) -> Tuple[ChatMessage, ChatMessage]:
+    def post_message(self, user: User, session_id: str, text: str,
+                     attachment_id: str | None = None,
+                     background_tasks=None) -> Tuple[ChatMessage, ChatMessage]:
         """Classify the message's intent (follow-up vs standalone question vs
         roadmap request), then route accordingly. Generates the reply FIRST,
         then persists both messages atomically. On a provider failure nothing is
@@ -272,6 +275,15 @@ class TutorService:
         (the FastAPI BackgroundTasks handle)."""
         s = self._owned_session(user, session_id)
         clean = text.strip()
+        if attachment_id:
+            # An image never grades a pending quiz — a photo is not an answer to
+            # a multiple-choice question. Retire the quiz and treat the image as
+            # a new question.
+            pending_quiz = self._pending_quiz(session_id)
+            if pending_quiz is not None:
+                self.repo.set_quiz_status(pending_quiz.id, "skipped")
+            return self._post_image_message(user, s, clean, attachment_id,
+                                            background_tasks)
         # An open quiz claims the next message BEFORE any classification: the
         # student is answering, and routing «۲» or «نهاد» through retrieval is
         # exactly the failure this feature exists to remove.
@@ -345,6 +357,53 @@ class TutorService:
             self._schedule_roadmap_build(background_tasks, ai_row.id, user.id,
                                          suggestion["title"], s.subject)
         return self._msg_out(user_row), self._msg_out(ai_row)
+
+    def _post_image_message(self, user: User, s: TutorSession, clean: str,
+                            attachment_id: str, background_tasks):
+        """Read the image, then persist user message + pending reading together.
+
+        Nothing is written before the reading succeeds: a provider failure must
+        leave the conversation exactly as it was, so the frontend's optimistic
+        bubble rolls back cleanly.
+        """
+        attachment = self.repo.get_attachment(attachment_id)
+        if attachment is None or attachment.user_id != user.id:
+            raise ValueError("attachment not found")
+        if attachment.message_id is not None:
+            raise ValueError("attachment already used")
+        reading = ImageReadingService().read(
+            attachment, subject=s.subject, user_text=clean)
+
+        user_row = self.repo.add_message(
+            session_id=s.id, author="user", text=clean)
+        self.repo.link_attachment(attachment_id, user_row.id)
+        self._ensure_title(s, clean or reading["reading"], background_tasks)
+        ai_row = self.repo.add_message(
+            session_id=s.id, author="ai",
+            text=self._reading_card_text(reading),
+            image_reading=reading, image_reading_status="pending")
+        return self._msg_out(user_row), self._msg_out(ai_row)
+
+    @staticmethod
+    def _reading_card_text(reading: dict) -> str:
+        """Plain-text fallback for the card, so history stays readable in any
+        client that does not render `image_reading`."""
+        quoted = "، ".join(reading.get("verbatim") or [])
+        lines = [f"از تصویر خواندم: {reading['reading']}"]
+        if quoted:
+            lines.append(f"عیناً خواندم: {quoted}")
+        lines.append("درست است؟ اگر جایی اشتباه است، همین‌جا بنویس.")
+        return "\n\n".join(lines)
+
+    @staticmethod
+    def subject_mismatch(reading: dict, session_subject: str) -> str:
+        """Persian note when the image looks like a different subject than the
+        chat is locked to. Surfaced on the card so the student decides, rather
+        than having retrieval quietly search the wrong corpus slice."""
+        guess = (reading.get("subject") or "").strip()
+        if guess and session_subject and guess != session_subject:
+            return f"این تصویر به نظر «{guess}» است، نه «{session_subject}»."
+        return ""
 
     def post_message_stream(self, user: User, session_id: str, text: str,
                             background_tasks=None):
@@ -585,9 +644,8 @@ class TutorService:
         svc.decline(message_id, user.id)
 
     # ---- serializers --------------------------------------------------------
-    @staticmethod
-    def _msg_out(m: TutorMessage) -> ChatMessage:
-        return TutorRepository.to_chat_message(m)
+    def _msg_out(self, m: TutorMessage) -> ChatMessage:
+        return self.repo.to_chat_message(m)
 
     @staticmethod
     def session_out(s: TutorSession, message_count: int = 0,

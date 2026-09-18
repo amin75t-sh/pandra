@@ -22,12 +22,14 @@ from backend.app.errors import llm_error, retriever_error, rate_limited, APIErro
 from backend.app.api.routes.auth import get_current_user
 from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.services import attachment_store
+from backend.app.services.image_reading_service import ImageUnreadable
 from backend.app.services.roadmap_suggestion_service import RoadmapSuggestionService
 from backend.app.services.tutor_service import TutorService
 from backend.app.schemas.tutor import (
     SubjectsResponse, SessionsResponse, ChatSession, CreateSessionRequest,
     MessagesResponse, PostMessageRequest, PostMessageResponse, UploadResponse)
 from ai.rag.clients import RateLimitError
+from ai.rag.vision import VisionError
 
 log = logging.getLogger("tutor")
 router = APIRouter(prefix="/api/app/tutor", tags=["tutor"])
@@ -90,11 +92,17 @@ def post_message(session_id: str, req: PostMessageRequest,
     svc = _service(db)
     try:
         user_msg, ai_msg = svc.post_message(
-            user, session_id, req.text, background_tasks=background_tasks)
+            user, session_id, req.text, attachment_id=req.attachment_id,
+            background_tasks=background_tasks)
     except RateLimitError:
         raise rate_limited(_RATE_LIMIT_MSG)
     except URLError as e:
         raise retriever_error(f"retriever/LLM provider unreachable: {e}")
+    except ImageUnreadable as e:
+        raise HTTPException(status_code=422,
+                            detail={"code": "IMAGE_UNREADABLE", "message": e.message})
+    except VisionError as e:
+        raise llm_error(f"خواندن تصویر ناموفق بود: {e}")
     except (ValueError, TypeError) as e:
         raise llm_error(f"tutor answer generation failed: {e}")
     return PostMessageResponse(user=user_msg, ai=ai_msg)

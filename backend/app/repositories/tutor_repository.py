@@ -139,7 +139,9 @@ class TutorRepository:
                     roadmap_suggestion: Optional[dict] = None,
                     roadmap_suggestion_status: Optional[str] = None,
                     quiz: Optional[dict] = None,
-                    quiz_status: Optional[str] = None) -> TutorMessage:
+                    quiz_status: Optional[str] = None,
+                    image_reading: Optional[dict] = None,
+                    image_reading_status: Optional[str] = None) -> TutorMessage:
         m = TutorMessage(
             session_id=session_id, author=author, text=text,
             grounding_status=grounding_status,
@@ -148,7 +150,9 @@ class TutorRepository:
             next_actions=next_actions,
             roadmap_suggestion=roadmap_suggestion,
             roadmap_suggestion_status=roadmap_suggestion_status,
-            quiz=quiz, quiz_status=quiz_status)
+            quiz=quiz, quiz_status=quiz_status,
+            image_reading=image_reading,
+            image_reading_status=image_reading_status)
         self.db.add(m)
         # Touch the parent so history sorts by last use. `onupdate` fires only
         # on an UPDATE of the session row, which inserting a message is not.
@@ -187,14 +191,13 @@ class TutorRepository:
         self.db.refresh(m)
         return m
 
-    @staticmethod
-    def to_chat_message(m: TutorMessage):
+    def to_chat_message(self, m: TutorMessage):
         """Map a TutorMessage row to a ChatMessage schema, rehydrating the
         roadmap suggestion (if any) from its stored JSON + status + link."""
         # local import to avoid a circular import at module load time
         from backend.app.schemas.tutor import (
-            AnswerMeta, ChatMessage, Evidence, NextAction, QuizQuestion,
-            RoadmapSuggestion)
+            AnswerMeta, ChatMessage, Evidence, ImageReading, NextAction,
+            QuizQuestion, RoadmapSuggestion)
         suggested = None
         if m.roadmap_suggestion and m.roadmap_suggestion_status:
             suggested = RoadmapSuggestion(
@@ -216,13 +219,22 @@ class TutorRepository:
             quiz = QuizQuestion(**{k: v for k, v in m.quiz.items()
                                    if k in QuizQuestion.model_fields})
             quiz.status = m.quiz_status or quiz.status
+        from backend.app.services import attachment_store
+        reading = None
+        if m.image_reading and m.image_reading_status:
+            reading = ImageReading(**m.image_reading, status=m.image_reading_status)
+        attachment = self.attachment_for_message(m.id)
+        attachment_url = (attachment_store.signed_path(attachment.id)
+                          if attachment else None)
         return ChatMessage(author=m.author, text=m.text,
                            id=m.id, session_id=m.session_id,
                            answer_meta=answer_meta,
                            evidence=evidence,
                            next_actions=next_actions,
                            suggested_roadmap=suggested,
-                           quiz=quiz)
+                           quiz=quiz,
+                           attachment_url=attachment_url,
+                           image_reading=reading)
 
     # ---- attachments --------------------------------------------------------
     def add_attachment(self, *, user_id: str, meta: dict) -> "TutorAttachment":

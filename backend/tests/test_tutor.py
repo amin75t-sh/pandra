@@ -2,21 +2,27 @@
 # -*- coding: utf-8 -*-
 """Subject-scoped AI Tutor API tests. The AI/RAG boundary (TutorRagService) is
 mocked so there is no embedding/rerank/chat/network dependency."""
+import io
 from urllib.error import URLError
 
 import pytest
+from PIL import Image
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
+from backend.app.config import settings
 from backend.app.database import Base, get_db
 import backend.app.models.auth   # noqa: F401  register users/otp/tokens
 import backend.app.models.tutor  # noqa: F401  register tutor sessions/messages
+import backend.app.models.tutor_attachment  # noqa: F401  register tutor attachments
 from backend.app.services import tutor_service as tutor_service_mod
+from backend.app.services.image_reading_service import ImageReadingService, ImageUnreadable
 from backend.app.services.tutor_rag_service import TutorRagService
 from ai.rag.clients import RateLimitError
+from ai.rag.vision import VisionError
 
 # ---- in-memory DB shared across connections --------------------------------
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
@@ -58,7 +64,7 @@ def fake_reply_insufficient(self, subject, text, role="student", history=None,
 
 
 @pytest.fixture(autouse=True)
-def _setup(monkeypatch):
+def _setup(monkeypatch, tmp_path):
     # re-bind get_db to this module's engine (see test_auth/test_roadmaps note)
     app.dependency_overrides[get_db] = _override_db
     Base.metadata.drop_all(_engine)
@@ -66,6 +72,9 @@ def _setup(monkeypatch):
     CALLS.update(reply=0)
     # default: grounded AI reply. Individual tests override for other paths.
     monkeypatch.setattr(TutorRagService, "generate_reply", fake_reply_grounded)
+    # attachments write to a throwaway dir, never the repo's real upload folder
+    monkeypatch.setattr(settings, "ATTACHMENT_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "ATTACHMENT_URL_SECRET", "test-secret")
     yield
 
 
@@ -79,6 +88,34 @@ def _login(phone="09123456789") -> str:
 
 def _auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
+
+
+# ---- image-attachment helpers ------------------------------------------------
+READING = {"kind": "chart", "reading": "نمودار سرعت-زمان", "subject": "شیمی",
+          "data": {"x_axis": "زمان"}, "verbatim": ["زمان (s)", "10"],
+          "query": "نمودار سرعت زمان", "unclear": []}
+
+
+def _upload(h: dict) -> str:
+    """Upload a throwaway image and return its attachment id."""
+    buf = io.BytesIO()
+    Image.new("RGB", (200, 150), (10, 20, 30)).save(buf, format="PNG")
+    r = client.post("/api/app/tutor/uploads",
+                    files={"file": ("x.png", buf.getvalue(), "image/png")},
+                    headers=h)
+    assert r.status_code == 200, r.text
+    return r.json()["attachment_id"]
+
+
+def _fake_read(reading=None, raises=None):
+    """Stand in for ImageReadingService.read without touching vision.py — that
+    boundary has its own unit tests (test_vision_reader.py, test_image_reading_
+    service.py); here we only need the tutor-service wiring around it."""
+    def _read(self, attachment, *, subject, user_text):
+        if raises is not None:
+            raise raises
+        return dict(reading or READING)
+    return _read
 
 
 # ---- subjects ---------------------------------------------------------------
@@ -225,6 +262,134 @@ def test_missing_session_is_404():
     r = client.post("/api/app/tutor/sessions/does-not-exist/messages",
                     json={"text": "سلام"}, headers=h)
     assert r.status_code == 404 and r.json()["error"]["code"] == "SESSION_NOT_FOUND"
+
+
+# ---- image attachments -------------------------------------------------------
+def test_empty_text_with_no_attachment_is_rejected():
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages", json={"text": ""}, headers=h)
+    # request-body validation failures in this app are reported as 400 BAD_REQUEST
+    assert r.status_code == 400
+
+
+def test_image_with_no_caption_produces_a_pending_reading(monkeypatch):
+    """The main case («توضیحش بده») — an image with an empty caption must not
+    422 before the service runs, and must persist a pending reading card."""
+    calls = {"n": 0}
+
+    def counting_read(self, attachment, *, subject, user_text):
+        calls["n"] += 1
+        return dict(READING)
+
+    monkeypatch.setattr(ImageReadingService, "read", counting_read)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    attachment_id = _upload(h)
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "", "attachment_id": attachment_id}, headers=h)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["user"]["text"] == ""
+    assert body["user"]["attachment_url"] is not None
+    ai = body["ai"]
+    assert ai["image_reading"]["kind"] == "chart"
+    assert ai["image_reading"]["status"] == "pending"
+    assert "نمودار سرعت-زمان" in ai["text"]
+    assert calls["n"] == 1, "vision must run exactly once per image"
+
+
+def test_unreadable_image_returns_422_and_persists_nothing(monkeypatch):
+    monkeypatch.setattr(ImageReadingService, "read",
+                        _fake_read(raises=ImageUnreadable()))
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    attachment_id = _upload(h)
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "", "attachment_id": attachment_id}, headers=h)
+    assert r.status_code == 422
+    assert r.json()["detail"]["code"] == "IMAGE_UNREADABLE"
+    assert "خوانا" in r.json()["detail"]["message"]
+    # nothing persisted: only the ephemeral opener is left
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert all(m["author"] == "ai" and m.get("id") is None for m in msgs)
+
+
+def test_vision_error_maps_to_llm_provider_error_and_persists_nothing(monkeypatch):
+    monkeypatch.setattr(ImageReadingService, "read",
+                        _fake_read(raises=VisionError("finish_reason='length'")))
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    attachment_id = _upload(h)
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "", "attachment_id": attachment_id}, headers=h)
+    assert r.status_code == 502 and r.json()["error"]["code"] == "LLM_PROVIDER_ERROR"
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert all(m["author"] == "ai" and m.get("id") is None for m in msgs)
+
+
+def test_image_message_retires_a_pending_quiz_instead_of_grading_it(monkeypatch):
+    """An image is never graded as a quiz answer: the open quiz is retired as
+    'skipped' and the image is treated as a new question."""
+    monkeypatch.setattr(ImageReadingService, "read", _fake_read())
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    # seed an open quiz directly via the repository -- bypassing the (network
+    # -dependent) intent classifier, which is not what this test is about
+    repo = _repo()
+    quiz_msg = repo.add_message(
+        session_id=sid, author="ai", text="پایتخت ایران؟",
+        quiz={"question": "پایتخت ایران؟", "options": ["تهران", "قم"],
+              "correct_index": 0, "explanation": ""},
+        quiz_status="asked")
+    attachment_id = _upload(h)
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "", "attachment_id": attachment_id}, headers=h)
+    assert r.status_code == 200, r.text
+    # fresh repo/session: `repo`'s own identity map would otherwise still hold
+    # the pre-request Python object and never see the other session's commit
+    assert _repo().get_message(quiz_msg.id).quiz_status == "skipped"
+    # the image turn was NOT graded as an answer -> it produced a reading card
+    assert r.json()["ai"]["image_reading"]["status"] == "pending"
+    assert r.json()["ai"]["quiz"] is None
+
+
+def test_reusing_an_already_linked_attachment_is_rejected(monkeypatch):
+    monkeypatch.setattr(ImageReadingService, "read", _fake_read())
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    attachment_id = _upload(h)
+    r1 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                     json={"text": "", "attachment_id": attachment_id}, headers=h)
+    assert r1.status_code == 200, r1.text
+    r2 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                     json={"text": "", "attachment_id": attachment_id}, headers=h)
+    assert r2.status_code == 502, r2.text  # ValueError("attachment already used") -> LLM_PROVIDER_ERROR
+
+
+def test_second_user_cannot_attach_another_users_upload(monkeypatch):
+    """Ownership check on the linking path: `link_attachment` itself performs
+    no ownership check, so the guard has to live on the path that reaches it
+    (`_post_image_message`). A second user must not be able to attach a
+    stranger's upload to their own message."""
+    monkeypatch.setattr(ImageReadingService, "read", _fake_read())
+    ha = _auth(_login("09120000101"))
+    hb = _auth(_login("09120000102"))
+    attachment_id = _upload(ha)                     # owned by user A
+    sid_b = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"},
+                        headers=hb).json()["id"]      # user B's own session
+    r = client.post(f"/api/app/tutor/sessions/{sid_b}/messages",
+                    json={"text": "", "attachment_id": attachment_id}, headers=hb)
+    assert r.status_code == 502, r.text   # ValueError("attachment not found") -> LLM_PROVIDER_ERROR
+    # the attachment must remain unlinked -- user B's attempt left it untouched
+    msgs_b = client.get(f"/api/app/tutor/sessions/{sid_b}/messages", headers=hb).json()["messages"]
+    assert all(m.get("attachment_url") is None for m in msgs_b)
+    # and user A can still use their own attachment afterwards
+    sid_a = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"},
+                        headers=ha).json()["id"]
+    r2 = client.post(f"/api/app/tutor/sessions/{sid_a}/messages",
+                     json={"text": "", "attachment_id": attachment_id}, headers=ha)
+    assert r2.status_code == 200, r2.text
 
 
 # ---- the RAG boundary stays subject-scoped ----------------------------------

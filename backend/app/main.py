@@ -9,6 +9,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
@@ -64,13 +65,17 @@ app.add_exception_handler(APIError, api_error_handler)
 
 @app.exception_handler(RequestValidationError)
 async def _req_validation(_, exc: RequestValidationError):
+    # jsonable_encoder, not raw exc.errors(): a model_validator that raises a
+    # bare ValueError (e.g. PostMessageRequest) puts that exception object
+    # itself in errors()[i]['ctx']['error'], which plain json.dumps can't
+    # serialize — that would 500 instead of reporting the 400 it should be.
     return api_error_response(400, "BAD_REQUEST", "Invalid request body.",
-                              {"errors": exc.errors()})
+                              {"errors": jsonable_encoder(exc.errors())})
 
 @app.exception_handler(ValidationError)
 async def _resp_validation(_, exc: ValidationError):
     return api_error_response(422, "SCHEMA_VALIDATION_ERROR", "Output failed validation.",
-                              {"errors": exc.errors()})
+                              {"errors": jsonable_encoder(exc.errors())})
 
 @app.get("/health")
 def health():

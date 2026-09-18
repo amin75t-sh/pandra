@@ -7,7 +7,7 @@ These MIRROR the frontend contract already declared in
 for these shapes, so the field names/wrappers here match it exactly.
 """
 from typing import Optional, List, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ---- subjects ---------------------------------------------------------------
@@ -103,6 +103,18 @@ class QuizQuestion(BaseModel):
     selected_index: Optional[int] = None
 
 
+class ImageReading(BaseModel):
+    kind: str = "other"
+    reading: str = ""
+    subject: str = ""
+    data: dict = Field(default_factory=dict)
+    verbatim: List[str] = Field(default_factory=list)
+    query: str = ""
+    unclear: List[str] = Field(default_factory=list)
+    # pending | confirmed | corrected | skipped
+    status: str = "pending"
+
+
 class ChatMessage(BaseModel):
     author: Literal["ai", "user"]
     text: str
@@ -113,6 +125,8 @@ class ChatMessage(BaseModel):
     next_actions: List[NextAction] = Field(default_factory=list)
     suggested_roadmap: Optional[RoadmapSuggestion] = None
     quiz: Optional[QuizQuestion] = None
+    attachment_url: Optional[str] = None
+    image_reading: Optional[ImageReading] = None
 
 
 class MessagesResponse(BaseModel):
@@ -120,7 +134,14 @@ class MessagesResponse(BaseModel):
 
 
 class PostMessageRequest(BaseModel):
-    text: str = Field(min_length=1)
+    text: str = ""
+    attachment_id: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _needs_text_or_image(self):
+        if not self.text.strip() and not self.attachment_id:
+            raise ValueError("پیام خالی است.")
+        return self
 
 
 class PostMessageResponse(BaseModel):
