@@ -21,6 +21,7 @@
 - **On vision failure nothing is persisted** — not the user message either. This keeps the frontend's optimistic-bubble rollback correct.
 - **All user-facing copy is Persian.** Errors included.
 - **One image per message** in this version.
+- **Image files are deleted 30 days after upload.** The message, its reading and its answer stay; only the file goes, and `attachment_url` then serialises as `null`.
 - Image files live under `output/uploads/` (already bind-mounted at `./output:/app/output` in `docker-compose.yml`, so no compose change is needed for persistence).
 - Run tests with `python -m pytest backend/tests/... -v` from the repo root.
 
@@ -733,6 +734,7 @@ In `backend/app/config.py`, inside `Settings`:
     ATTACHMENT_MAX_BYTES: int = 5 * 1024 * 1024      # 5MB, matched by nginx
     ATTACHMENT_MAX_EDGE: int = 1600                  # server-side downscale cap
     ATTACHMENT_URL_TTL_SECONDS: int = 60 * 30        # signed <img> URL lifetime
+    ATTACHMENT_RETENTION_DAYS: int = 30              # then the file is deleted
     # Empty means "generate a random one per process": signed URLs then stop
     # working after a restart, which is a harmless re-fetch, never an open door.
     ATTACHMENT_URL_SECRET: str = ""
@@ -1132,6 +1134,22 @@ Append to `backend/app/repositories/tutor_repository.py`:
         from backend.app.models.tutor_attachment import TutorAttachment
         return (self.db.query(TutorAttachment)
                 .filter(TutorAttachment.message_id == message_id).first())
+
+    def sweep_expired_attachments(self, older_than_days: int = 30) -> List[str]:
+        """Ids of attachments past their retention window. The ROW is deleted so
+        `attachment_url` serialises as null, but the message, its reading and its
+        answer are untouched — the conversation stays readable, only the photo
+        goes."""
+        from datetime import timedelta
+        from backend.app.models.tutor_attachment import TutorAttachment
+        cutoff = _now() - timedelta(days=older_than_days)
+        rows = (self.db.query(TutorAttachment)
+                .filter(TutorAttachment.created_at < cutoff).all())
+        ids = [r.id for r in rows]
+        for r in rows:
+            self.db.delete(r)
+        self.db.commit()
+        return ids
 
     def sweep_orphan_attachments(self, older_than_hours: int = 24) -> List[str]:
         """Ids of uploads that were never attached to a message. The caller
@@ -1980,15 +1998,15 @@ git commit -m "feat: confirm or correct an image reading, then answer from it"
 
 ---
 
-### Task 8: Orphan upload sweep
+### Task 8: Attachment sweeps — orphans at 24h, retention at 30 days
 
 **Files:**
 - Modify: `backend/app/main.py` (startup hook)
 - Test: `backend/tests/test_attachment_sweep.py`
 
 **Interfaces:**
-- Consumes: `TutorRepository.sweep_orphan_attachments`, `attachment_store.delete_file`
-- Produces: `backend.app.main.sweep_orphan_uploads() -> int` (count removed)
+- Consumes: `TutorRepository.sweep_orphan_attachments`, `TutorRepository.sweep_expired_attachments`, `attachment_store.delete_file`
+- Produces: `backend.app.main.sweep_orphan_uploads(db=None) -> int`, `backend.app.main.sweep_expired_uploads(db=None) -> int`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2001,7 +2019,7 @@ import pytest
 from PIL import Image
 
 from backend.app.config import settings
-from backend.app.main import sweep_orphan_uploads
+from backend.app.main import sweep_expired_uploads, sweep_orphan_uploads
 from backend.app.services import attachment_store
 
 
@@ -2038,9 +2056,41 @@ def test_sweep_keeps_a_recent_upload(db_session, user_id):
     repo.add_attachment(user_id=user_id, meta=meta)
     assert sweep_orphan_uploads(db_session) == 0
     assert repo.get_attachment(meta["id"]) is not None
+
+
+def test_retention_sweep_deletes_a_linked_image_after_30_days(
+        db_session, user_id, linked_message_id):
+    from backend.app.repositories.tutor_repository import TutorRepository
+    repo = TutorRepository(db_session)
+    meta = attachment_store.save_upload(user_id, _png())
+    row = repo.add_attachment(user_id=user_id, meta=meta)
+    repo.link_attachment(meta["id"], linked_message_id)
+    row.created_at = datetime.now(timezone.utc) - timedelta(days=31)
+    db_session.commit()
+
+    assert sweep_expired_uploads(db_session) == 1
+    with pytest.raises(FileNotFoundError):
+        attachment_store.read_bytes(meta["id"])
+    # The conversation survives its photo.
+    assert repo.get_message(linked_message_id) is not None
+
+
+def test_retention_sweep_keeps_an_image_inside_the_window(
+        db_session, user_id, linked_message_id):
+    from backend.app.repositories.tutor_repository import TutorRepository
+    repo = TutorRepository(db_session)
+    meta = attachment_store.save_upload(user_id, _png())
+    row = repo.add_attachment(user_id=user_id, meta=meta)
+    repo.link_attachment(meta["id"], linked_message_id)
+    row.created_at = datetime.now(timezone.utc) - timedelta(days=29)
+    db_session.commit()
+    assert sweep_expired_uploads(db_session) == 0
+    assert repo.get_attachment(meta["id"]) is not None
 ```
 
-Add `db_session` / `user_id` fixtures locally, matching the model test in Task 3.
+Add `db_session`, `user_id` and `linked_message_id` fixtures locally, matching the
+model test in Task 3. `linked_message_id` creates a session plus one user message
+and yields that message's id.
 
 - [ ] **Step 2: Run the test to verify it fails**
 
@@ -2077,11 +2127,44 @@ def sweep_orphan_uploads(db=None) -> int:
             db.close()
 ```
 
-and call it once on startup, beside the existing `init_db()` call:
+```python
+def sweep_expired_uploads(db=None) -> int:
+    """Delete image files past the 30-day retention window.
+
+    Only the file and its row go. The message, the reading extracted from it and
+    the answer all stay, so the conversation remains readable — `attachment_url`
+    simply serialises as null and the client shows a placeholder. These are
+    photos minors took at home; keeping them forever is not something the
+    feature needs.
+    """
+    from backend.app.config import settings
+    from backend.app.database import SessionLocal
+    from backend.app.repositories.tutor_repository import TutorRepository
+    from backend.app.services import attachment_store
+
+    own = db is None
+    db = db or SessionLocal()
+    try:
+        ids = TutorRepository(db).sweep_expired_attachments(
+            older_than_days=settings.ATTACHMENT_RETENTION_DAYS)
+        for attachment_id in ids:
+            attachment_store.delete_file(attachment_id)
+        return len(ids)
+    finally:
+        if own:
+            db.close()
+```
+
+and call both once on startup, beside the existing `init_db()` call:
 
 ```python
     sweep_orphan_uploads()
+    sweep_expired_uploads()
 ```
+
+Startup-only is enough at this scale: the backend restarts on every deploy, and a
+file surviving a few extra days breaks nothing. If the process ever runs for
+months, move both calls onto the existing daily-challenge cron instead.
 
 - [ ] **Step 4: Run the test to verify it passes**
 
@@ -2089,11 +2172,13 @@ and call it once on startup, beside the existing `init_db()` call:
 python -m pytest backend/tests/test_attachment_sweep.py -v
 ```
 
+Expected: 4 passed.
+
 - [ ] **Step 5: Commit**
 
 ```bash
 git add -f backend/app/main.py backend/tests/test_attachment_sweep.py
-git commit -m "feat: sweep orphaned tutor uploads on startup"
+git commit -m "feat: sweep orphaned and expired tutor uploads on startup"
 ```
 
 ---
@@ -2390,10 +2475,18 @@ card. Keep `streamSessionMessage` for text-only sends.
 In the message map, for a user message:
 
 ```tsx
-{m.attachment_url && (
+{m.attachment_url ? (
   <img className="tutor-bubble__image" src={m.attachment_url} alt="عکس ارسالی" />
-)}
+) : m.image_reading || wasImageMessage(m) ? (
+  // Retention removed the file after 30 days; the reading and answer remain.
+  <p className="tutor-bubble__image-gone">تصویر پس از ۳۰ روز حذف شده است.</p>
+) : null}
 ```
+
+A user message carries no `image_reading` of its own, so detect the placeholder
+case from the AI card that follows it: when the next message in the list has an
+`image_reading`, this user message had an image. Implement `wasImageMessage` as a
+lookup over the already-fetched `messages` array — no extra request.
 
 and for an AI message, before the markdown body:
 
