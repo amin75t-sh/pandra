@@ -175,6 +175,20 @@ class TutorRepository:
         m.quiz_status = status
         self.db.commit()
 
+    def set_image_reading(self, message_id: str, reading: Optional[dict],
+                          status: str) -> None:
+        """Advance an image reading's state (pending -> confirmed | corrected |
+        skipped). `reading` replaces the stored JSON when given (a correction
+        re-derives the whole thing); `None` leaves it as-is so a plain
+        confirm/skip only flips the status column."""
+        m = self.db.get(TutorMessage, message_id)
+        if m is None:
+            return
+        if reading is not None:
+            m.image_reading = reading
+        m.image_reading_status = status
+        self.db.commit()
+
     def set_roadmap_suggestion_status(
         self, message_id: str, status: str,
         linked_roadmap_id: Optional[str] = None,

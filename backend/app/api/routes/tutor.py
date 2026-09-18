@@ -109,6 +109,38 @@ def post_message(session_id: str, req: PostMessageRequest,
     return PostMessageResponse(user=user_msg, ai=ai_msg)
 
 
+# ---- 6b. confirm / correct an image reading ----------------------------------
+@router.post("/sessions/{session_id}/messages/{message_id}/confirm-reading",
+             response_model=PostMessageResponse)
+def confirm_reading(session_id: str, message_id: str,
+                    background_tasks: BackgroundTasks,
+                    user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """Confirm an image reading and get the grounded answer built from it.
+
+    NOT streamed — it mirrors `post_message`, not `post_message_stream`.
+    Images stay off the streaming path deliberately.
+    """
+    svc = _service(db)
+    try:
+        user_msg, ai_msg = svc.confirm_reading(
+            user, session_id, message_id, background_tasks=background_tasks)
+    except RateLimitError:
+        raise rate_limited(_RATE_LIMIT_MSG)
+    except URLError as e:
+        raise retriever_error(f"retriever/LLM provider unreachable: {e}")
+    except (ValueError, TypeError) as e:
+        raise llm_error(f"tutor answer generation failed: {e}")
+    return PostMessageResponse(user=user_msg, ai=ai_msg)
+
+
+@router.post("/sessions/{session_id}/messages/{message_id}/skip-reading")
+def skip_reading(session_id: str, message_id: str,
+                 user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """Drop a pending image reading without answering from it."""
+    _service(db).skip_reading(user, session_id, message_id)
+    return {"status": "skipped"}
+
+
 # ---- 7. roadmap suggestion accept / decline -------------------------------
 @router.post("/sessions/{session_id}/messages/{message_id}/accept-roadmap")
 def accept_roadmap(session_id: str, message_id: str,

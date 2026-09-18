@@ -8,6 +8,7 @@ Tutor service — orchestrates the subject-scoped chat:
 The route layer only ever calls this service; it never touches the AI provider
 directly (that lives behind TutorRagService).
 """
+import json
 from typing import List, Optional, Tuple
 
 from backend.app.errors import APIError, bad_request, not_found
@@ -166,6 +167,18 @@ class TutorService:
             return None            # the newest AI turn is not an open quiz
         return None
 
+    def _pending_reading(self, session_id: str):
+        """The newest AI message if it is still waiting on the student to confirm
+        its image reading, else None. Mirrors `_pending_quiz`."""
+        rows = self.repo.list_messages(session_id)
+        for m in reversed(rows):
+            if m.author != "ai":
+                continue
+            if m.image_reading and m.image_reading_status == "pending":
+                return m
+            return None
+        return None
+
     @classmethod
     def _parse_option(cls, text: str, option_count: int):
         """Map a student's reply to a 0-based option index, or None.
@@ -285,6 +298,17 @@ class TutorService:
         graded = self._grade_pending_quiz(session_id, clean)
         if graded is not None:
             return graded
+        # A pending card claims the next message, exactly as an open quiz does.
+        # No intent classification: the router's «followup» means a rephrase or
+        # a simplification request, and a bare correction like «این آونگ است نه
+        # فنر» classifies as a standalone question — which would skip the card
+        # and answer the wrong topic, fluently and with sources. The student
+        # dismisses a card they no longer want with the explicit skip endpoint
+        # instead, so this branch never has to guess.
+        pending_reading = self._pending_reading(session_id)
+        if pending_reading is not None:
+            return self._apply_reading_correction(user, s, pending_reading, clean,
+                                                  background_tasks)
         history = self._history_for(session_id)
         decision = classify_intent(clean, history=history, subject=s.subject)
         intent = decision["intent"]
@@ -402,6 +426,124 @@ class TutorService:
             lines.append(f"عیناً خواندم: {quoted}")
         lines.append("درست است؟ اگر جایی اشتباه است، همین‌جا بنویس.")
         return "\n\n".join(lines)
+
+    def _apply_reading_correction(self, user: User, s: TutorSession, pending,
+                                  clean: str, background_tasks):
+        """The student answered a pending reading card. Re-derive the whole
+        reading from their correction — `query` included — then answer.
+
+        Rebuilding `query` is the point. Updating only the display text would
+        leave retrieval searching for whatever the model first misread, and the
+        answer would come back fluent, sourced, and about the wrong topic.
+        """
+        revised = ImageReadingService().revise(
+            pending.image_reading, clean, subject=s.subject)
+        self.repo.set_image_reading(pending.id, revised, "corrected")
+        user_row = self.repo.add_message(session_id=s.id, author="user", text=clean)
+        return self._answer_from_reading(user, s, revised, user_row,
+                                         background_tasks)
+
+    @staticmethod
+    def _effective_question(reading: dict, user_text: str) -> str:
+        """Turn a confirmed reading into the text the existing pipeline answers.
+
+        This is the whole architecture in one function: after confirmation the
+        image is gone and only text moves forward.
+        """
+        parts = []
+        if user_text.strip():
+            parts.append(user_text.strip())
+        parts.append(f"محتوای تصویر: {reading.get('reading', '')}")
+        quoted = "، ".join(reading.get("verbatim") or [])
+        if quoted:
+            parts.append(f"داده‌های خوانده‌شده از تصویر: {quoted}")
+        data = reading.get("data") or {}
+        if data:
+            parts.append(f"جزئیات: {json.dumps(data, ensure_ascii=False)}")
+        return "\n".join(parts)
+
+    @staticmethod
+    def _retrieval_query(reading: dict) -> str:
+        """What retrieval searches for, per the spec's routing table.
+
+        A photographed textbook page is the one case where the page's own text
+        beats a keyword guess: it is literally corpus text, so matching it
+        directly lands on the right chunks. Every other kind searches the
+        concept keywords the reader derived.
+        """
+        if reading.get("kind") == "textbook_page":
+            page_text = (reading.get("data") or {}).get("text") or ""
+            if page_text.strip():
+                return page_text.strip()
+        return reading.get("query") or ""
+
+    def _answer_from_reading(self, user: User, s: TutorSession, reading: dict,
+                             user_row, background_tasks):
+        """Answer a confirmed reading through the ordinary grounded path.
+
+        Retrieval runs on `reading['query']`; the model additionally sees the
+        image's own numbers via `original_text`. When retrieval comes back empty
+        the existing «not found in the books» reply stands — an image is never a
+        licence to answer ungrounded.
+        """
+        history = self._history_for(s.id)
+        question = self._effective_question(reading, user_row.text if user_row else "")
+        query = self._retrieval_query(reading) or question
+        result = self.rag.generate_reply(s.subject, query, history=history,
+                                         plan=None, original_text=question)
+        result = self._decorate_result(result, {})
+        ai_row = self.repo.add_message(
+            session_id=s.id, author="ai", text=result["text"],
+            grounding_status=result.get("grounding_status"),
+            answer_meta=result.get("answer_meta"),
+            evidence=result.get("evidence"),
+            next_actions=result.get("next_actions"))
+        return self._msg_out(user_row), self._msg_out(ai_row)
+
+    def _caption_for(self, session_id: str, card: TutorMessage):
+        """The user message that produced this specific reading card: the row
+        immediately before IT, not simply the newest user row in the session.
+
+        The two can diverge: `post_message` routes on `attachment_id` before
+        the pending-reading fork runs, so a second image uploaded while an
+        earlier card is still pending leaves BOTH cards pending. Confirming
+        the first one would then pick up the second image's caption if we
+        just grabbed the newest user row. Anchoring on the card's own position
+        keeps this correct even in that case.
+        """
+        rows = self.repo.list_messages(session_id)
+        # Search strictly before the card's own position. If the card isn't
+        # found, or a same-timestamp tie put it first (no id tiebreaker in
+        # list_messages' ORDER BY created_at), idx falls back to len(rows) —
+        # i.e. search the whole list — rather than finding nothing.
+        idx = next((i for i, r in enumerate(rows) if r.id == card.id), len(rows))
+        for r in reversed(rows[:idx]):
+            if r.author == "user":
+                return r
+        return next((r for r in reversed(rows) if r.author == "user"), None)
+
+    def confirm_reading(self, user: User, session_id: str, message_id: str,
+                        background_tasks=None):
+        """The student said the reading is right. Answer from it."""
+        s = self._owned_session(user, session_id)
+        m = self.repo.get_message(message_id)
+        if m is None or m.session_id != s.id or not m.image_reading:
+            raise ValueError("reading not found")
+        if m.image_reading_status != "pending":
+            raise ValueError("reading is not pending")
+        self.repo.set_image_reading(message_id, None, "confirmed")
+        user_row = self._caption_for(s.id, m)
+        return self._answer_from_reading(user, s, m.image_reading, user_row,
+                                         background_tasks)
+
+    def skip_reading(self, user: User, session_id: str, message_id: str) -> None:
+        """The student dropped the card without confirming it. Terminal."""
+        s = self._owned_session(user, session_id)
+        m = self.repo.get_message(message_id)
+        if m is None or m.session_id != s.id or not m.image_reading:
+            raise ValueError("reading not found")
+        if m.image_reading_status == "pending":
+            self.repo.set_image_reading(message_id, None, "skipped")
 
     @staticmethod
     def subject_mismatch(reading: dict, session_subject: str) -> str:
