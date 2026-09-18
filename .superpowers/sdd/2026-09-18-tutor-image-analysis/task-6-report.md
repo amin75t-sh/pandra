@@ -254,3 +254,346 @@ rtk proxy python -m pytest backend/tests -q                                     
 - `backend/app/main.py` (collateral fix, see above)
 - `backend/tests/test_image_reading_service.py` (new)
 - `backend/tests/test_tutor.py`
+
+---
+
+# Fix round 1 (review findings 1–5)
+
+## Finding 1 — quiz retirement moved inside `_post_image_message`, after `read()` succeeds
+
+`post_message`'s `attachment_id` branch no longer touches the quiz at all; it
+just dispatches to `_post_image_message`. The retire-the-quiz block moved
+inside `_post_image_message`, positioned after `ImageReadingService().read(...)`
+succeeds and before the message writes:
+
+```python
+reading = ImageReadingService().read(
+    attachment, subject=s.subject, user_text=clean)
+
+# An image never grades a pending quiz ... Done only now, once the read has
+# actually succeeded and we know a message pair is about to be written.
+pending_quiz = self._pending_quiz(s.id)
+if pending_quiz is not None:
+    self.repo.set_quiz_status(pending_quiz.id, "skipped")
+
+user_row = self.repo.add_message(session_id=s.id, author="user", text=clean)
+...
+```
+
+Now a foreign/reused/unreadable/rate-limited attachment leaves both the quiz
+AND the messages exactly as they were — everything-or-nothing, matching the
+"nothing is persisted before the image is read" contract the docstring
+already claimed but the code didn't deliver.
+
+Test added: `test_failed_image_read_leaves_a_pending_quiz_untouched` — seeds a
+pending quiz via the repository, makes `ImageReadingService.read` raise
+`ImageUnreadable`, posts the image message, asserts 422 AND
+`quiz_status == "asked"` (re-read via a fresh repo instance, same pattern as
+the sibling test above it).
+
+## Finding 2 — `/messages/stream` now rejects `attachment_id`
+
+`backend/app/api/routes/tutor.py`, `post_message_stream`:
+
+```python
+if req.attachment_id:
+    raise bad_request("ارسال عکس در حالت جاری‌سازی پیام پشتیبانی نمی‌شود.",
+                      {"field": "attachment_id"})
+```
+
+Placed before the call to `svc.post_message_stream(...)`, so the image is
+never read, never linked, and no stream is opened. `post_message_stream`
+itself was intentionally left without an `attachment_id` parameter — images
+stay off that path entirely, as instructed.
+
+Test added: `test_stream_endpoint_rejects_an_attachment_instead_of_answering_it`
+— posts `{"text": "", "attachment_id": <real id>}` to `/messages/stream`,
+asserts `400 BAD_REQUEST`, asserts the (monkeypatched, counting)
+`ImageReadingService.read` was called zero times, and asserts nothing was
+persisted.
+
+## Finding 3 — batched attachment resolution, no more N+1
+
+`TutorRepository` gained `attachments_for_messages(message_ids)` (one `IN
+(...)` query, same shape as `_last_texts`) and `to_chat_messages(messages)`
+(the batched sibling of `to_chat_message`). Both delegate the actual
+`ChatMessage` construction to a new shared `_build_chat_message(m,
+attachment)` that takes the already-resolved attachment as a parameter and
+never queries.
+
+`to_chat_message(self, m)` (single-row) still calls `attachment_for_message`
+directly — correct for the 1–2 rows a single request writes/returns
+(post_message, quiz grading, an image turn) — but `TutorService.list_messages`
+now calls `self.repo.to_chat_messages(rows)` instead of mapping
+`self._msg_out` over each row, so `GET /messages` on an N-message
+conversation issues one query for attachments, not N.
+
+Test added: `test_to_chat_messages_batches_attachment_lookups` — monkeypatches
+`TutorRepository.attachment_for_message` to raise `AssertionError` if called
+at all, then calls `to_chat_messages([m1, m2])` and asserts it succeeds. This
+proves the batched path never falls back to the per-row method, rather than
+just asserting a query count (no query-counting harness existed in this test
+suite, so this gets the same guarantee without new infrastructure).
+
+## Finding 4 — `image_reading` blob is now defended the same way `quiz` already is
+
+`_build_chat_message` in `tutor_repository.py`:
+
+```python
+reading = None
+if m.image_reading and m.image_reading_status:
+    reading = ImageReading(
+        **{k: v for k, v in m.image_reading.items() if k != "status"},
+        status=m.image_reading_status)
+```
+
+Mirrors the quiz filter three lines above it. The `image_reading_status`
+column is authoritative; a stray `status` key inside the JSON blob (e.g. from
+a future write path that round-trips a dumped `ImageReading` back into
+storage) is now dropped rather than colliding with the explicit `status=`
+kwarg.
+
+Test added: `test_image_reading_with_a_stray_status_key_still_deserializes` —
+writes an `image_reading` blob that includes `"status": "confirmed"` directly
+via the repository, calls `to_chat_message`, and asserts it returns
+`status == "pending"` (the column value) instead of raising
+`TypeError: got multiple values for keyword argument 'status'`.
+
+## Finding 5 — reconciling 36 vs. 37
+
+**The real baseline is 37, and my original 36 was an artifact of a shared,
+contaminated working directory — not a codebase difference.**
+
+While fixing findings 1–4 I found `git status` showing modifications to files
+I never touched (`backend/app/config.py`, `backend/app/models/auth.py`,
+`backend/app/main.py`'s CORS bits, `backend/requirements.txt`,
+`docker-compose.yml`, `backend/.env.example`) and untracked files
+(`backend/app/admin/`, `backend/scripts/grant_admin.py`,
+`backend/tests/test_admin_panel.py`) that belong to a completely unrelated
+"admin panel" feature. `git worktree list` then showed the shared working
+directory's checked-out branch had changed to `feat/admin-panel` (pointing at
+the same commit, `2a7a351`, as `feat/tutor-image-analysis` — some other
+process/agent is using this same working directory concurrently). I have
+switched back to `feat/tutor-image-analysis` (a no-op for the working tree,
+since both branches point at the identical commit) before writing this report
+or committing.
+
+To get an uncontaminated measurement I used `git worktree add` against
+specific commits, so nothing from the other process's uncommitted state could
+leak in:
+
+- **`/tmp/wt-pretask6`** — clean worktree at `251ab87` (the commit immediately
+  before task 6, i.e. "the pre-task commit" the coordinator's 37 was measured
+  against).
+- **`/tmp/wt-fixround1`** — clean worktree at `2a7a351` (my task-6 commit)
+  with ONLY my fix-round-1 diffs to the 4 files I touched copied in (verified
+  via `git status --short` in that worktree showing exactly those 4 files,
+  nothing else).
+
+Both run with the same interpreter (`venv/bin/python`, from the main repo,
+since `venv/` is gitignored and doesn't exist inside a fresh worktree).
+
+```
+$ cd /tmp/wt-pretask6 && venv/bin/python -m pytest backend/tests -q
+...
+37 failed, 463 passed in 10.99s
+
+$ cd /tmp/wt-fixround1 && venv/bin/python -m pytest backend/tests -q
+...
+37 failed, 478 passed in 9.90s
+```
+
+The name lists (sorted, `grep "^FAILED"`) are byte-identical — `diff` exit 0:
+
+```
+FAILED backend/tests/test_adaptive_security.py::test_other_user_cannot_hydrate_generate_or_read_lesson
+FAILED backend/tests/test_adaptive_security.py::test_owner_can_still_hydrate_own_node
+FAILED backend/tests/test_adaptive_security.py::test_unauthenticated_caller_is_rejected
+FAILED backend/tests/test_catalog.py::test_lists_books_with_chapters - sqlalc...
+FAILED backend/tests/test_intent_router.py::test_history_capped_to_max_turns
+FAILED backend/tests/test_intent_router.py::test_malformed_output_falls_back
+FAILED backend/tests/test_intent_router.py::test_non_roadmap_messages_unaffected_by_router_change
+FAILED backend/tests/test_intent_router.py::test_provider_error_falls_back - ...
+FAILED backend/tests/test_intent_router.py::test_service_picks_direct_branch_for_followup
+FAILED backend/tests/test_intent_router.py::test_service_schedules_build_and_skips_accept_step
+FAILED backend/tests/test_intent_router.py::test_service_threads_history_into_generate_reply
+FAILED backend/tests/test_intent_router.py::test_unknown_intent_falls_back - ...
+FAILED backend/tests/test_multibook.py::test_debug_book_index_endpoint - Asse...
+FAILED backend/tests/test_multibook.py::test_get_books_meta_returns_all_books
+FAILED backend/tests/test_multibook.py::test_planner_index_has_no_fake_books_or_grades
+FAILED backend/tests/test_multibook.py::test_query_normalizer_feeds_glossary_terms
+FAILED backend/tests/test_roadmap_auth.py::test_authenticated_create_is_owned_and_listed
+FAILED backend/tests/test_roadmap_auth.py::test_detail_ownership_enforced - K...
+FAILED backend/tests/test_roadmap_auth.py::test_list_scoped_per_user - Assert...
+FAILED backend/tests/test_roadmap_auth.py::test_unauthenticated_flow_still_works
+FAILED backend/tests/test_roadmap_coverage.py::test_benzene_discovery_is_cross_book_and_official_only
+FAILED backend/tests/test_subject_router.py::test_concept_for_unavailable_subject_unsupported
+FAILED backend/tests/test_subject_router.py::test_math_concept_now_available
+FAILED backend/tests/test_subject_router.py::test_math_subject_plus_grade_routes_to_math_collection
+FAILED backend/tests/test_subject_router.py::test_unavailable_subject_is_unsupported
+FAILED backend/tests/test_tutor.py::test_message_stream_emits_tokens_and_done
+FAILED backend/tests/test_tutor.py::test_post_message_includes_roadmap_suggestion
+FAILED backend/tests/test_tutor.py::test_subjects_reports_availability - asse...
+FAILED backend/tests/test_tutor.py::test_unavailable_subject_rejected - asser...
+FAILED backend/tests/test_tutor_rag.py::test_answer_depth_changes_the_shape_not_just_the_prompt_text
+FAILED backend/tests/test_tutor_rag.py::test_false_claim_reaches_the_answer_prompt_only_when_labelled
+FAILED backend/tests/test_tutor_rag.py::test_quiz_reply_builds_a_question_from_the_previous_answers_sources
+FAILED backend/tests/test_tutor_roadmap_suggestion.py::test_accept_after_created_is_conflict
+FAILED backend/tests/test_tutor_roadmap_suggestion.py::test_accept_triggers_build_and_marks_created
+FAILED backend/tests/test_tutor_roadmap_suggestion.py::test_cross_user_returns_404
+FAILED backend/tests/test_tutor_roadmap_suggestion.py::test_decline_marks_terminal
+FAILED backend/tests/test_tutor_roadmap_suggestion.py::test_suggestion_persisted_on_send_and_returned_in_list
+```
+(identical in both runs — `diff pretask6_failures.txt fixround1_failures.txt` exits 0)
+
+**The one name missing from my original 36:
+`test_catalog.py::test_lists_books_with_chapters`.**
+
+Root cause, confirmed directly: it is the *exact same* SQLAlchemy
+mapper-registration-order bug I already diagnosed and fixed in `test_tutor.py`
+during the original task (`TutorMessage.attachments` resolves `"TutorAttachment"`
+by string; a test module that never imports
+`backend.app.models.tutor_attachment` hits `InvalidRequestError` the moment it
+constructs a `TutorSession`/`TutorMessage`, if nothing collected before it
+already registered that model). `test_catalog.py` has this exact same gap —
+it imports `backend.app.models.auth` and others but never
+`backend.app.models.tutor_attachment` — and fails with the identical
+traceback when run in a session where nothing earlier registered that model:
+
+```
+sqlalchemy.exc.InvalidRequestError: When initializing mapper
+Mapper[TutorMessage(tutor_messages)], expression 'TutorAttachment' failed to
+locate a name ('TutorAttachment'). ...
+```
+
+It is **pre-existing on the branch**, reproduced identically on the clean
+`251ab87` worktree — nothing to do with my task.
+
+The reason my in-place "36" run never saw it: pytest collects test files
+alphabetically, and the untracked `backend/tests/test_admin_panel.py` (from
+the unrelated concurrent admin-panel work sitting in this shared working
+directory — confirmed absent from git history at `251ab87` and at `2a7a351`)
+sorts as `test_ad...`, ahead of both `test_attachment_store.py`
+(`test_at...`) and `test_catalog.py` (`test_c...`). That file's own imports
+include:
+
+```python
+import backend.app.models.tutor_attachment  # noqa: F401
+```
+
+So in my working directory's full-suite run, `TutorAttachment` gets
+registered incidentally before `test_catalog.py` is collected, masking the
+bug purely as a side effect of *which other test files happen to exist on
+disk* — not anything in the codebase state my task actually produced. This is
+a **collection-order artifact**, not a regression and not a fix: my task
+never touched `test_catalog.py`, never touched the admin-panel files, and the
+bug is exactly as pre-existing/latent there as the one I already fixed in
+`test_tutor.py` for the same underlying reason.
+
+Net effect on the real, uncontaminated numbers: **37 → 37 failed** (same 37
+names), **463 → 478 passed** (15 new: 4 in `test_image_reading_service.py` + 7
+tutor-service/route tests from the original task-6 round + 4 new tests from
+this fix round). No regressions, no coincidental swap — confirmed by name, not
+just count, on both ends this time.
+
+## Environment note (flagging, not fixing)
+
+This repo's working directory (`/Users/amin/programing/projact/ta-highschool/web-pwa`)
+is being used concurrently by at least one other process/agent doing
+unrelated "admin panel" work. Its uncommitted changes and untracked files were
+present throughout this fix round and its branch pointer was found switched to
+`feat/admin-panel` (harmlessly, since both branches point at the same commit)
+partway through. I switched back to `feat/tutor-image-analysis` before
+committing and staged/committed only the 4 files this fix round actually
+touched; none of the concurrent work was added, modified, or inspected beyond
+what was needed to diagnose finding 5. Surfacing this because any future
+"run the full suite in the current directory" measurement on this branch will
+keep being unreliable until that concurrent work is committed elsewhere or
+this directory is no longer shared.
+
+## Covering tests re-run (as requested)
+
+```
+$ rtk proxy python -m pytest backend/tests/test_image_reading_service.py backend/tests/test_tutor.py backend/tests/test_tutor_upload_api.py -v
+backend/tests/test_image_reading_service.py::test_read_passes_base64_and_subject_through PASSED
+backend/tests/test_image_reading_service.py::test_unreadable_kind_raises_a_persian_error PASSED
+backend/tests/test_image_reading_service.py::test_vision_error_propagates PASSED
+backend/tests/test_image_reading_service.py::test_revise_rebuilds_the_query PASSED
+backend/tests/test_tutor.py::test_subjects_requires_auth PASSED
+backend/tests/test_tutor.py::test_subjects_reports_availability FAILED     <- pre-existing (see Finding 5)
+backend/tests/test_tutor.py::test_all_tutor_endpoints_require_auth PASSED
+backend/tests/test_tutor.py::test_create_session_and_idempotency PASSED
+backend/tests/test_tutor.py::test_unavailable_subject_rejected FAILED      <- pre-existing
+backend/tests/test_tutor.py::test_invalid_subject_rejected PASSED
+backend/tests/test_tutor.py::test_session_ownership_isolation PASSED
+backend/tests/test_tutor.py::test_sessions_list_scoped_to_user PASSED
+backend/tests/test_tutor.py::test_empty_session_seeds_opener PASSED
+backend/tests/test_tutor.py::test_message_persistence_and_ai_success PASSED
+backend/tests/test_tutor.py::test_insufficient_context_returns_grounded_fallback PASSED
+backend/tests/test_tutor.py::test_provider_rate_limit_maps_to_429 PASSED
+backend/tests/test_tutor.py::test_provider_network_failure_maps_to_503 PASSED
+backend/tests/test_tutor.py::test_missing_session_is_404 PASSED
+backend/tests/test_tutor.py::test_empty_text_with_no_attachment_is_rejected PASSED
+backend/tests/test_tutor.py::test_image_with_no_caption_produces_a_pending_reading PASSED
+backend/tests/test_tutor.py::test_unreadable_image_returns_422_and_persists_nothing PASSED
+backend/tests/test_tutor.py::test_vision_error_maps_to_llm_provider_error_and_persists_nothing PASSED
+backend/tests/test_tutor.py::test_image_message_retires_a_pending_quiz_instead_of_grading_it PASSED
+backend/tests/test_tutor.py::test_failed_image_read_leaves_a_pending_quiz_untouched PASSED
+backend/tests/test_tutor.py::test_reusing_an_already_linked_attachment_is_rejected PASSED
+backend/tests/test_tutor.py::test_second_user_cannot_attach_another_users_upload PASSED
+backend/tests/test_tutor.py::test_reply_uses_session_subject PASSED
+backend/tests/test_tutor.py::test_post_message_includes_roadmap_suggestion FAILED   <- pre-existing
+backend/tests/test_tutor.py::test_post_message_no_suggestion_when_not_worthy PASSED
+backend/tests/test_tutor.py::test_message_stream_emits_tokens_and_done FAILED       <- pre-existing
+backend/tests/test_tutor.py::test_message_stream_provider_error_persists_nothing PASSED
+backend/tests/test_tutor.py::test_stream_endpoint_rejects_an_attachment_instead_of_answering_it PASSED
+backend/tests/test_tutor.py::test_option_text_beats_ordinal_parsing PASSED
+backend/tests/test_tutor.py::test_option_letter_is_matched_as_a_whole_token PASSED
+backend/tests/test_tutor.py::test_a_real_question_is_not_treated_as_an_answer PASSED
+backend/tests/test_tutor.py::test_to_chat_messages_batches_attachment_lookups PASSED
+backend/tests/test_tutor.py::test_image_reading_with_a_stray_status_key_still_deserializes PASSED
+backend/tests/test_tutor.py::test_two_sessions_can_share_a_subject PASSED
+backend/tests/test_tutor.py::test_adding_a_message_touches_the_session_updated_at PASSED
+backend/tests/test_tutor.py::test_latest_empty_session_ignores_a_session_with_a_user_message PASSED
+backend/tests/test_tutor.py::test_delete_session_removes_its_messages PASSED
+backend/tests/test_tutor.py::test_list_sessions_returns_counts_and_last_message PASSED
+backend/tests/test_tutor.py::test_list_sessions_orders_by_last_use_not_creation PASSED
+backend/tests/test_tutor.py::test_list_sessions_filters_by_subject_and_owner PASSED
+backend/tests/test_tutor.py::test_search_matches_title_or_message_text_without_duplicates PASSED
+backend/tests/test_tutor.py::test_list_sessions_paginates PASSED
+backend/tests/test_tutor.py::test_new_chat_reuses_an_empty_one_but_not_a_used_one PASSED
+backend/tests/test_tutor.py::test_session_list_carries_the_summary_fields PASSED
+backend/tests/test_tutor.py::test_session_list_filters_by_subject_and_query PASSED
+backend/tests/test_tutor.py::test_session_list_negative_limit_is_clamped_not_unbounded PASSED
+backend/tests/test_tutor.py::test_delete_session_is_owner_scoped_and_clears_messages PASSED
+backend/tests/test_tutor.py::test_delete_requires_auth PASSED
+backend/tests/test_tutor.py::test_fallback_title_truncates_on_a_word_boundary PASSED
+backend/tests/test_tutor.py::test_first_user_message_titles_the_chat PASSED
+backend/tests/test_tutor.py::test_a_later_message_does_not_retitle_the_chat PASSED
+backend/tests/test_tutor.py::test_generate_title_keeps_the_fallback_when_the_model_fails PASSED
+backend/tests/test_tutor.py::test_generate_title_replaces_the_fallback_and_normalizes_the_model_output PASSED
+backend/tests/test_tutor_upload_api.py::test_upload_returns_a_signed_url PASSED
+backend/tests/test_tutor_upload_api.py::test_upload_requires_auth PASSED
+backend/tests/test_tutor_upload_api.py::test_upload_rejects_a_non_image_with_persian_copy PASSED
+backend/tests/test_tutor_upload_api.py::test_signed_url_serves_the_image_without_a_bearer_token PASSED
+backend/tests/test_tutor_upload_api.py::test_unsigned_fetch_is_rejected PASSED
+backend/tests/test_tutor_upload_api.py::test_tampered_signature_is_rejected PASSED
+
+========================= 4 failed, 59 passed in 2.29s =========================
+```
+The 4 remaining failures are the same 4 already present in the real 37-name
+baseline (`test_subjects_reports_availability`, `test_unavailable_subject_rejected`,
+`test_post_message_includes_roadmap_suggestion`, `test_message_stream_emits_tokens_and_done`)
+— all confirmed pre-existing and unrelated to attachments/images.
+
+## Files changed (fix round 1)
+
+- `backend/app/services/tutor_service.py` — quiz retirement moved into
+  `_post_image_message`, after `read()`.
+- `backend/app/api/routes/tutor.py` — `/messages/stream` rejects `attachment_id`.
+- `backend/app/repositories/tutor_repository.py` — `attachments_for_messages`,
+  `to_chat_messages`, `_build_chat_message` (batching + the `status`-key guard).
+- `backend/tests/test_tutor.py` — 4 new tests (one per finding needing one).
+
+No changes to `main.py` or the `test_tutor.py` model-import line from round 1
+— the coordinator's ruling kept both as-is.

@@ -354,6 +354,29 @@ def test_image_message_retires_a_pending_quiz_instead_of_grading_it(monkeypatch)
     assert r.json()["ai"]["quiz"] is None
 
 
+def test_failed_image_read_leaves_a_pending_quiz_untouched(monkeypatch):
+    """If the read never succeeds (foreign/reused/unreadable/rate-limited
+    attachment), nothing may be written -- and that includes the quiz's
+    status. Retiring the quiz ahead of the read would silently discard a
+    student's still-open quick-check on a request that wrote nothing else."""
+    monkeypatch.setattr(ImageReadingService, "read",
+                        _fake_read(raises=ImageUnreadable()))
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    repo = _repo()
+    quiz_msg = repo.add_message(
+        session_id=sid, author="ai", text="پایتخت ایران؟",
+        quiz={"question": "پایتخت ایران؟", "options": ["تهران", "قم"],
+              "correct_index": 0, "explanation": ""},
+        quiz_status="asked")
+    attachment_id = _upload(h)
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "", "attachment_id": attachment_id}, headers=h)
+    assert r.status_code == 422
+    # fresh session/repo: see the note in the sibling test above
+    assert _repo().get_message(quiz_msg.id).quiz_status == "asked"
+
+
 def test_reusing_an_already_linked_attachment_is_rejected(monkeypatch):
     monkeypatch.setattr(ImageReadingService, "read", _fake_read())
     h = _auth(_login())
@@ -509,6 +532,31 @@ def test_message_stream_provider_error_persists_nothing(monkeypatch):
     assert all(m["author"] == "ai" for m in msgs)  # only ephemeral opener; nothing persisted
 
 
+def test_stream_endpoint_rejects_an_attachment_instead_of_answering_it(monkeypatch):
+    """Images never go through /messages/stream: a reading is short structured
+    JSON, nothing to stream, and the pending card comes from the non-streaming
+    endpoint. Posting `{"text": "", "attachment_id": ...}` here must be
+    rejected outright, not silently answered from an empty query while the
+    image goes unread and unlinked."""
+    calls = {"n": 0}
+
+    def counting_read(self, attachment, *, subject, user_text):
+        calls["n"] += 1
+        return dict(READING)
+
+    monkeypatch.setattr(ImageReadingService, "read", counting_read)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    attachment_id = _upload(h)
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages/stream",
+                    json={"text": "", "attachment_id": attachment_id}, headers=h)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "BAD_REQUEST"
+    assert calls["n"] == 0, "the image must never be read on the streaming path"
+    # nothing persisted, and the attachment stays unlinked
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert all(m["author"] == "ai" and m.get("id") is None for m in msgs)
+
+
 # ---- quick_check answer handling --------------------------------------------
 def test_option_text_beats_ordinal_parsing():
     """«دو اسبه آمدن» is an OPTION that begins with «دو» ("two"). Parsing the
@@ -550,6 +598,49 @@ def test_a_real_question_is_not_treated_as_an_answer():
 def _repo():
     from backend.app.repositories.tutor_repository import TutorRepository
     return TutorRepository(_TestSession())
+
+
+def test_to_chat_messages_batches_attachment_lookups(monkeypatch):
+    """The N+1 fix: `to_chat_messages` must resolve every row's attachment via
+    ONE batched query (`attachments_for_messages`), never one query per row
+    the way `attachment_for_message` alone would. `_last_texts` above batches
+    session previews the same way, for the same reason."""
+    from backend.app.repositories.tutor_repository import TutorRepository
+    repo = _repo()
+    s = repo.create_session(user_id="u1", subject="شیمی")
+    m1 = repo.add_message(session_id=s.id, author="user", text="اول")
+    m2 = repo.add_message(session_id=s.id, author="ai", text="دوم")
+
+    def boom(self, message_id):
+        raise AssertionError(
+            "attachment_for_message must not be called per row from to_chat_messages")
+
+    monkeypatch.setattr(TutorRepository, "attachment_for_message", boom)
+    out = repo.to_chat_messages([m1, m2])
+    assert [o.text for o in out] == ["اول", "دوم"]
+    assert all(o.attachment_url is None for o in out)
+
+
+def test_image_reading_with_a_stray_status_key_still_deserializes():
+    """The quiz rehydration two lines up already filters unknown keys so 'a
+    malformed quiz must never 500 the thread' -- the image_reading blob needs
+    the same defense. `status` lives in its own column
+    (`image_reading_status`); if the JSON blob ever also carries a `status`
+    key (plausible the moment a correction flow round-trips a dumped
+    ImageReading back into storage), deserializing must not blow up with
+    'got multiple values for keyword argument status'."""
+    repo = _repo()
+    s = repo.create_session(user_id="u1", subject="شیمی")
+    m = repo.add_message(
+        session_id=s.id, author="ai", text="خواندم",
+        image_reading={"kind": "chart", "reading": "x", "subject": "",
+                       "data": {}, "verbatim": ["a"], "query": "q",
+                       "unclear": [], "status": "confirmed"},  # stray key
+        image_reading_status="pending")
+    out = repo.to_chat_message(m)
+    # the column, not the stray blob key, is authoritative
+    assert out.image_reading.status == "pending"
+    assert out.image_reading.kind == "chart"
 
 
 def test_two_sessions_can_share_a_subject():

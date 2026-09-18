@@ -133,7 +133,8 @@ class TutorService:
             # seed an ephemeral, subject-scoped opener when the chat is empty
             return [ChatMessage(author="ai", text=_opener(s.subject),
                                 session_id=session_id)]
-        return [self._msg_out(m) for m in rows]
+        # batched: one query for every row's attachment, not one per row
+        return self.repo.to_chat_messages(rows)
 
     def _history_for(self, session_id: str) -> List[dict]:
         """Recent prior turns as OpenAI-shaped chat messages (oldest first),
@@ -276,12 +277,6 @@ class TutorService:
         s = self._owned_session(user, session_id)
         clean = text.strip()
         if attachment_id:
-            # An image never grades a pending quiz — a photo is not an answer to
-            # a multiple-choice question. Retire the quiz and treat the image as
-            # a new question.
-            pending_quiz = self._pending_quiz(session_id)
-            if pending_quiz is not None:
-                self.repo.set_quiz_status(pending_quiz.id, "skipped")
             return self._post_image_message(user, s, clean, attachment_id,
                                             background_tasks)
         # An open quiz claims the next message BEFORE any classification: the
@@ -364,7 +359,12 @@ class TutorService:
 
         Nothing is written before the reading succeeds: a provider failure must
         leave the conversation exactly as it was, so the frontend's optimistic
-        bubble rolls back cleanly.
+        bubble rolls back cleanly. That includes the pending quiz: retiring it
+        is deferred until AFTER `read()` succeeds, so a foreign/reused/
+        unreadable/rate-limited attachment leaves an open quiz exactly where it
+        was — the student's next correct answer still gets graded, rather than
+        routing through intent classification because we discarded the quiz on
+        a request that ultimately wrote nothing.
         """
         attachment = self.repo.get_attachment(attachment_id)
         if attachment is None or attachment.user_id != user.id:
@@ -373,6 +373,14 @@ class TutorService:
             raise ValueError("attachment already used")
         reading = ImageReadingService().read(
             attachment, subject=s.subject, user_text=clean)
+
+        # An image never grades a pending quiz — a photo is not an answer to a
+        # multiple-choice question. Retire the quiz and treat the image as a
+        # new question. Done only now, once the read has actually succeeded and
+        # we know a message pair is about to be written.
+        pending_quiz = self._pending_quiz(s.id)
+        if pending_quiz is not None:
+            self.repo.set_quiz_status(pending_quiz.id, "skipped")
 
         user_row = self.repo.add_message(
             session_id=s.id, author="user", text=clean)

@@ -18,7 +18,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
-from backend.app.errors import llm_error, retriever_error, rate_limited, APIError
+from backend.app.errors import (bad_request, llm_error, retriever_error,
+                                rate_limited, APIError)
 from backend.app.api.routes.auth import get_current_user
 from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.services import attachment_store
@@ -159,6 +160,15 @@ def _stream_message(gen):
 def post_message_stream(session_id: str, req: PostMessageRequest,
                         background_tasks: BackgroundTasks,
                         user=Depends(get_current_user), db: Session = Depends(get_db)):
+    # Images never go through the streaming path: a reading is short
+    # structured JSON with nothing to stream token-by-token, and the pending
+    # card is returned by the non-streaming endpoint. Reject explicitly rather
+    # than silently ignoring `attachment_id` and streaming an answer to
+    # whatever `text` happens to be (which the widened PostMessageRequest lets
+    # through empty when an attachment is present).
+    if req.attachment_id:
+        raise bad_request("ارسال عکس در حالت جاری‌سازی پیام پشتیبانی نمی‌شود.",
+                          {"field": "attachment_id"})
     gen = _service(db).post_message_stream(
         user, session_id, req.text, background_tasks=background_tasks)
     return StreamingResponse(_stream_message(gen), media_type="text/event-stream",

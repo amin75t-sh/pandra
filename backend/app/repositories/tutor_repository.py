@@ -192,8 +192,25 @@ class TutorRepository:
         return m
 
     def to_chat_message(self, m: TutorMessage):
-        """Map a TutorMessage row to a ChatMessage schema, rehydrating the
-        roadmap suggestion (if any) from its stored JSON + status + link."""
+        """Map a single TutorMessage row to a ChatMessage schema. Looks its
+        attachment up with its own query — fine for the handful of rows a
+        single request writes/returns (post_message, quiz grading, an image
+        turn), but see `to_chat_messages` for a whole conversation's worth."""
+        return self._build_chat_message(m, self.attachment_for_message(m.id))
+
+    def to_chat_messages(self, messages: List[TutorMessage]) -> List:
+        """Batch form of `to_chat_message` for a full message list: ONE query
+        for every linked attachment instead of one per row. `_last_texts`
+        above batches session previews the same way, for the same reason —
+        GET /messages on a long conversation must not issue N extra SELECTs."""
+        attachments = self.attachments_for_messages([m.id for m in messages])
+        return [self._build_chat_message(m, attachments.get(m.id))
+                for m in messages]
+
+    def _build_chat_message(self, m: TutorMessage, attachment):
+        """Shared construction for to_chat_message/to_chat_messages: `attachment`
+        is the already-resolved TutorAttachment row (or None), never queried
+        here, so this method itself never causes an N+1."""
         # local import to avoid a circular import at module load time
         from backend.app.schemas.tutor import (
             AnswerMeta, ChatMessage, Evidence, ImageReading, NextAction,
@@ -219,11 +236,17 @@ class TutorRepository:
             quiz = QuizQuestion(**{k: v for k, v in m.quiz.items()
                                    if k in QuizQuestion.model_fields})
             quiz.status = m.quiz_status or quiz.status
-        from backend.app.services import attachment_store
         reading = None
         if m.image_reading and m.image_reading_status:
-            reading = ImageReading(**m.image_reading, status=m.image_reading_status)
-        attachment = self.attachment_for_message(m.id)
+            # same tolerance as quiz above: `status` is stored in its own
+            # column, never inside the JSON blob, but if a future write path
+            # (e.g. the correction flow) ever round-trips a dumped ImageReading
+            # back in, a stray "status" key must not 500 the whole thread with
+            # "got multiple values for keyword argument 'status'".
+            reading = ImageReading(
+                **{k: v for k, v in m.image_reading.items() if k != "status"},
+                status=m.image_reading_status)
+        from backend.app.services import attachment_store
         attachment_url = (attachment_store.signed_path(attachment.id)
                           if attachment else None)
         return ChatMessage(author=m.author, text=m.text,
@@ -261,6 +284,18 @@ class TutorRepository:
         from backend.app.models.tutor_attachment import TutorAttachment
         return (self.db.query(TutorAttachment)
                 .filter(TutorAttachment.message_id == message_id).first())
+
+    def attachments_for_messages(self, message_ids: List[str]) -> dict:
+        """{message_id: TutorAttachment} for every id in ONE query — the batched
+        form of `attachment_for_message`, the same shape as `_last_texts` above.
+        Used by `to_chat_messages` so listing a conversation costs one query for
+        every linked image, not one per message."""
+        from backend.app.models.tutor_attachment import TutorAttachment
+        if not message_ids:
+            return {}
+        rows = (self.db.query(TutorAttachment)
+                .filter(TutorAttachment.message_id.in_(message_ids)).all())
+        return {r.message_id: r for r in rows}
 
     def sweep_expired_attachments(self, older_than_days: int = 30) -> List[str]:
         """Ids of attachments past their retention window. The ROW is deleted so
