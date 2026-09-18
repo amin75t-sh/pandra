@@ -1016,6 +1016,7 @@ git commit -m "feat: add sanitizing attachment store with signed short-lived URL
   - `TutorRepository.get_attachment(attachment_id) -> TutorAttachment | None`
   - `TutorRepository.link_attachment(attachment_id, message_id) -> None`
   - `TutorRepository.sweep_orphan_attachments(older_than_hours: int = 24) -> list[str]`
+  - `TutorRepository.sweep_expired_attachments(older_than_days: int = 30) -> list[str]`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1620,8 +1621,10 @@ git commit -m "feat: read an attached image into a pending tutor reading"
 
 **Interfaces:**
 - Produces:
-  - `POST /api/app/tutor/sessions/{sid}/messages/{mid}/confirm-reading` → SSE, same
-    event shape as `/messages/stream`
+  - `POST /api/app/tutor/sessions/{sid}/messages/{mid}/confirm-reading` →
+    `PostMessageResponse` (NOT streamed — it mirrors `post_message`, not
+    `post_message_stream`; the streaming path stays text-only)
+  - `POST /api/app/tutor/sessions/{sid}/messages/{mid}/skip-reading` → `{"status": "skipped"}`
   - `TutorService.confirm_reading(user, session_id, message_id, background_tasks=None)`
   - `TutorService._pending_reading(session_id) -> TutorMessage | None`
   - `TutorService._effective_question(reading, user_text) -> str`
