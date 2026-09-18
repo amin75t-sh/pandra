@@ -9,21 +9,24 @@ delegates grounded answering to the TutorRagService boundary.
 """
 import json
 import logging
+import os
 from urllib.error import URLError
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Response
-from fastapi.responses import StreamingResponse
+from fastapi import (APIRouter, BackgroundTasks, Depends, File, HTTPException,
+                     Query, Response, UploadFile)
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
 from backend.app.errors import llm_error, retriever_error, rate_limited, APIError
 from backend.app.api.routes.auth import get_current_user
 from backend.app.repositories.tutor_repository import TutorRepository
+from backend.app.services import attachment_store
 from backend.app.services.roadmap_suggestion_service import RoadmapSuggestionService
 from backend.app.services.tutor_service import TutorService
 from backend.app.schemas.tutor import (
     SubjectsResponse, SessionsResponse, ChatSession, CreateSessionRequest,
-    MessagesResponse, PostMessageRequest, PostMessageResponse)
+    MessagesResponse, PostMessageRequest, PostMessageResponse, UploadResponse)
 from ai.rag.clients import RateLimitError
 
 log = logging.getLogger("tutor")
@@ -152,3 +155,40 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
         user, session_id, req.text, background_tasks=background_tasks)
     return StreamingResponse(_stream_message(gen), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ---- 8. upload an image ------------------------------------------------------
+@router.post("/uploads", response_model=UploadResponse)
+def upload_image(file: UploadFile = File(...), user=Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    """Store one image and hand back a short-lived signed URL for it. The row is
+    unlinked until a message actually uses it; the sweep collects the rest."""
+    raw = file.file.read()
+    try:
+        meta = attachment_store.save_upload(user.id, raw)
+    except attachment_store.UploadRejected as e:
+        raise HTTPException(status_code=400,
+                            detail={"code": "UPLOAD_REJECTED", "message": e.message})
+    TutorRepository(db).add_attachment(user_id=user.id, meta=meta)
+    return UploadResponse(attachment_id=meta["id"],
+                          url=attachment_store.signed_path(meta["id"]),
+                          width=meta["width"], height=meta["height"])
+
+
+# ---- 9. serve an image (signature IS the auth: <img> sends no headers) --------
+@router.get("/attachments/{attachment_id}")
+def serve_attachment(attachment_id: str, exp: str | None = Query(default=None),
+                     sig: str | None = Query(default=None)):
+    # exp/sig are optional at the parameter level on purpose: a request missing
+    # either must fail verify() into our own 403, not FastAPI's global 400
+    # RequestValidationError handler (see main.py) — the accepted rejection
+    # codes for this endpoint are 403/404, nothing else.
+    if not attachment_store.verify(attachment_id, exp, sig):
+        raise HTTPException(status_code=403,
+                            detail={"code": "BAD_SIGNATURE",
+                                    "message": "لینک تصویر منقضی شده است."})
+    path = attachment_store.path_for(attachment_id)
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404,
+                            detail={"code": "NOT_FOUND", "message": "تصویر یافت نشد."})
+    return FileResponse(path, media_type="image/jpeg")

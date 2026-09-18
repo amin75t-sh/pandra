@@ -126,3 +126,11 @@ class PostMessageRequest(BaseModel):
 class PostMessageResponse(BaseModel):
     user: ChatMessage
     ai: ChatMessage
+
+
+# ---- attachments -------------------------------------------------------------
+class UploadResponse(BaseModel):
+    attachment_id: str
+    url: str
+    width: int
+    height: int

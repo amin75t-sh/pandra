@@ -223,3 +223,60 @@ class TutorRepository:
                            next_actions=next_actions,
                            suggested_roadmap=suggested,
                            quiz=quiz)
+
+    # ---- attachments --------------------------------------------------------
+    def add_attachment(self, *, user_id: str, meta: dict) -> "TutorAttachment":
+        from backend.app.models.tutor_attachment import TutorAttachment
+        a = TutorAttachment(id=meta["id"], user_id=user_id, mime=meta["mime"],
+                            bytes=meta["bytes"], width=meta["width"],
+                            height=meta["height"], sha256=meta["sha256"])
+        self.db.add(a)
+        self.db.commit()
+        self.db.refresh(a)
+        return a
+
+    def get_attachment(self, attachment_id: str):
+        from backend.app.models.tutor_attachment import TutorAttachment
+        return self.db.get(TutorAttachment, attachment_id)
+
+    def link_attachment(self, attachment_id: str, message_id: str) -> None:
+        a = self.get_attachment(attachment_id)
+        if a is not None:
+            a.message_id = message_id
+            self.db.commit()
+
+    def attachment_for_message(self, message_id: str):
+        from backend.app.models.tutor_attachment import TutorAttachment
+        return (self.db.query(TutorAttachment)
+                .filter(TutorAttachment.message_id == message_id).first())
+
+    def sweep_expired_attachments(self, older_than_days: int = 30) -> List[str]:
+        """Ids of attachments past their retention window. The ROW is deleted so
+        `attachment_url` serialises as null, but the message, its reading and its
+        answer are untouched — the conversation stays readable, only the photo
+        goes."""
+        from datetime import timedelta
+        from backend.app.models.tutor_attachment import TutorAttachment
+        cutoff = _now() - timedelta(days=older_than_days)
+        rows = (self.db.query(TutorAttachment)
+                .filter(TutorAttachment.created_at < cutoff).all())
+        ids = [r.id for r in rows]
+        for r in rows:
+            self.db.delete(r)
+        self.db.commit()
+        return ids
+
+    def sweep_orphan_attachments(self, older_than_hours: int = 24) -> List[str]:
+        """Ids of uploads that were never attached to a message. The caller
+        deletes the files; this only clears the rows."""
+        from datetime import timedelta
+        from backend.app.models.tutor_attachment import TutorAttachment
+        cutoff = _now() - timedelta(hours=older_than_hours)
+        rows = (self.db.query(TutorAttachment)
+                .filter(TutorAttachment.message_id.is_(None),
+                        TutorAttachment.created_at < cutoff).all())
+        ids = [r.id for r in rows]
+        for r in rows:
+            self.db.delete(r)
+        self.db.commit()
+        return ids
