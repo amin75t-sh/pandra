@@ -21,6 +21,7 @@ import time
 from typing import Dict
 
 from PIL import Image, UnidentifiedImageError
+from PIL.Image import DecompressionBombError
 
 from backend.app.config import settings
 
@@ -72,7 +73,8 @@ def save_upload(user_id: str, raw: bytes) -> Dict:
     try:
         img = Image.open(io.BytesIO(raw))
         img.load()
-    except (UnidentifiedImageError, OSError, ValueError) as e:
+    except (UnidentifiedImageError, OSError, ValueError,
+            DecompressionBombError) as e:
         raise UploadRejected("فایل ارسالی یک عکس معتبر نیست.") from e
 
     img = img.convert("RGB")  # also flattens alpha / palette modes
@@ -123,4 +125,7 @@ def verify(attachment_id: str, exp: str, sig: str) -> bool:
             return False
     except (TypeError, ValueError):
         return False
-    return hmac.compare_digest(_sign(attachment_id, exp), sig or "")
+    try:
+        return hmac.compare_digest(_sign(attachment_id, exp), sig or "")
+    except TypeError:
+        return False

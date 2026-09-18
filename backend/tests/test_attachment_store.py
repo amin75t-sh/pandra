@@ -51,16 +51,30 @@ def test_rejects_oversized_input(monkeypatch):
         store.save_upload("u1", _png())
 
 
+def test_rejects_a_decompression_bomb(monkeypatch):
+    """A highly-compressed image can declare pixel dimensions far past
+    Pillow's bomb threshold while staying tiny in bytes — under the 5MB cap.
+    That must become a Persian UploadRejected, not an unhandled 500."""
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100 * 100)
+    with pytest.raises(store.UploadRejected):
+        store.save_upload("u1", _png(2000, 2000))
+
+
 def test_exif_is_dropped():
     """Re-encoding must not carry EXIF through — student photos can hold GPS."""
     buf = io.BytesIO()
     img = Image.new("RGB", (800, 600), (1, 2, 3))
     exif = img.getexif()
     exif[271] = "TestCamera"
+    # GPS lives in the sub-IFD at 0x8825, not in IFD0 — populate it so the
+    # assertion actually covers the threat the docstring names.
+    exif.get_ifd(0x8825)[2] = (35.0, 41.0, 0.0)
     img.save(buf, format="JPEG", exif=exif)
     meta = store.save_upload("u1", buf.getvalue())
     stored = Image.open(io.BytesIO(store.read_bytes(meta["id"])))
     assert not dict(stored.getexif()), "EXIF must not survive the re-encode"
+    assert not dict(stored.getexif().get_ifd(0x8825)), \
+        "GPS sub-IFD must not survive the re-encode"
 
 
 def test_signed_url_round_trips():
@@ -84,6 +98,14 @@ def test_expired_signature_is_rejected():
     past = str(int(time.time()) - 5)
     sig = store._sign(meta["id"], past)
     assert store.verify(meta["id"], past, sig) is False
+
+
+def test_malformed_signature_is_denied_not_raised():
+    """hmac.compare_digest raises TypeError on a non-ASCII str; verify() must
+    swallow that into a plain False, since it is the access-control decision."""
+    meta = store.save_upload("u1", _png(400, 300))
+    exp = str(int(time.time()) + 60)
+    assert store.verify(meta["id"], exp, "Ω") is False  # "Ω"
 
 
 def test_delete_removes_the_file():
