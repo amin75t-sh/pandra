@@ -29,11 +29,59 @@ logging.basicConfig(level=logging.INFO,
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    sweep_orphan_uploads()
+    sweep_expired_uploads()
     # Real RQ/Redis wiring only when the feature is explicitly enabled — a
     # default local/test run never attempts a live Redis connection.
     app.state.rq_queue = build_rq_queue() if settings.ADAPTIVE_LEARNING_ENABLED else None
     _recover_generation_jobs(app.state.rq_queue)
     yield
+
+
+def sweep_orphan_uploads(db=None) -> int:
+    """Delete uploads that were never attached to a message.
+
+    A student can pick an image and never send it; without this the directory
+    grows forever with files no conversation references.
+    """
+    from backend.app.repositories.tutor_repository import TutorRepository
+    from backend.app.services import attachment_store
+
+    own = db is None
+    db = db or SessionLocal()
+    try:
+        ids = TutorRepository(db).sweep_orphan_attachments(older_than_hours=24)
+        for attachment_id in ids:
+            attachment_store.delete_file(attachment_id)
+        return len(ids)
+    finally:
+        if own:
+            db.close()
+
+
+def sweep_expired_uploads(db=None) -> int:
+    """Delete image files past the 30-day retention window.
+
+    Only the file and its row go. The message, the reading extracted from it and
+    the answer all stay, so the conversation remains readable — `attachment_url`
+    simply serialises as null and the client shows a placeholder. These are
+    photos minors took at home; keeping them forever is not something the
+    feature needs.
+    """
+    from backend.app.repositories.tutor_repository import TutorRepository
+    from backend.app.services import attachment_store
+
+    own = db is None
+    db = db or SessionLocal()
+    try:
+        ids = TutorRepository(db).sweep_expired_attachments(
+            older_than_days=settings.ATTACHMENT_RETENTION_DAYS)
+        for attachment_id in ids:
+            attachment_store.delete_file(attachment_id)
+        return len(ids)
+    finally:
+        if own:
+            db.close()
 
 
 def _recover_generation_jobs(rq_queue) -> None:
