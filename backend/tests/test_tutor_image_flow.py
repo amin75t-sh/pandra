@@ -6,6 +6,7 @@ and the vision boundary both stubbed.
 No shared `client` / `auth_headers` fixtures exist across test modules, so the
 app/client/auth wiring below mirrors test_tutor_upload_api.py."""
 import io
+import json as _json
 
 import pytest
 from PIL import Image
@@ -292,3 +293,135 @@ def test_no_corpus_hit_means_no_explanation(
                       headers=auth_headers).json()["messages"]
     answer = msgs[-1]
     assert answer["answer_meta"]["grounding_status"] == "insufficient"
+
+
+# ---- fix round 1: streaming-route correction, skip-reading error mapping, and
+# a regression lock for the _caption_for deviation ---------------------------
+def _parse_sse(body: str):
+    """Copied from test_tutor.py's helper of the same name — this file has no
+    shared fixtures with that module, so it's duplicated rather than imported."""
+    events = []
+    for block in body.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        ev = {}
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                ev["event"] = line[6:].strip()
+            elif line.startswith("data:"):
+                ev["data"] = _json.loads(line[5:].strip())
+        events.append(ev)
+    return events
+
+
+def test_correcting_via_the_streaming_route_still_rebuilds_the_query(
+        client, auth_headers, session_id, stub_rag, stub_vision):
+    """The pending-card guarantee is not scoped to the non-streaming endpoint:
+    the ordinary chat composer sends through /messages/stream, so a correction
+    typed there must also rebuild `query` before retrieval and resolve the
+    card to 'corrected' — not get intent-classified as a fresh question."""
+    stub_vision.reading = dict(READING)
+    stub_vision.revised = dict(READING, reading="آونگ ساده",
+                               query="آونگ ساده دورهٔ تناوب")
+    up = client.post("/api/app/tutor/uploads",
+                     files={"file": ("x.png", stub_vision.png, "image/png")},
+                     headers=auth_headers).json()
+    posted = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                         json={"text": "", "attachment_id": up["attachment_id"]},
+                         headers=auth_headers).json()
+    mid = posted["ai"]["id"]
+
+    with client.stream("POST",
+                       f"/api/app/tutor/sessions/{session_id}/messages/stream",
+                       json={"text": "این آونگ است نه فنر"},
+                       headers=auth_headers) as r:
+        assert r.status_code == 200
+        body = "".join(r.iter_text())
+    evs = _parse_sse(body)
+    assert any(e["event"] == "done" for e in evs), body
+    assert not any(e["event"] == "error" for e in evs), body
+
+    assert "آونگ" in stub_rag.last_query
+    assert "فنر" not in stub_rag.last_query
+
+    msgs = client.get(f"/api/app/tutor/sessions/{session_id}/messages",
+                      headers=auth_headers).json()["messages"]
+    card = next(m for m in msgs if m["id"] == mid)
+    assert card["image_reading"]["status"] == "corrected"
+
+
+def test_skip_reading_rejects_a_missing_message_id(client, auth_headers, session_id):
+    """A bad message_id must not 500 — confirm_reading and post_message map the
+    identical 'reading not found' ValueError to a controlled error; skip_reading
+    needs the same mapping, not an uncaught exception."""
+    r = client.post(
+        f"/api/app/tutor/sessions/{session_id}/messages/does-not-exist/skip-reading",
+        headers=auth_headers)
+    assert r.status_code == 502
+    assert r.json()["error"]["code"] == "LLM_PROVIDER_ERROR"
+
+
+def test_skip_reading_rejects_another_users_message_id(
+        client, auth_headers, session_id, stub_vision):
+    """A foreign message_id (belongs to a card in someone else's session) must
+    also fail in a controlled way, not 500."""
+    stub_vision.reading = dict(READING)
+    up = client.post("/api/app/tutor/uploads",
+                     files={"file": ("x.png", stub_vision.png, "image/png")},
+                     headers=auth_headers).json()
+    posted = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                         json={"text": "", "attachment_id": up["attachment_id"]},
+                         headers=auth_headers).json()
+    mid = posted["ai"]["id"]
+
+    other_code = client.post("/api/auth/request-otp",
+                             json={"phone": "09120000001"}).json()["dev_code"]
+    other_token = client.post("/api/auth/verify-otp",
+                              json={"phone": "09120000001", "code": other_code}
+                              ).json()["token"]
+    other_headers = {"Authorization": f"Bearer {other_token}"}
+    other_sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"},
+                            headers=other_headers).json()["id"]
+
+    r = client.post(
+        f"/api/app/tutor/sessions/{other_sid}/messages/{mid}/skip-reading",
+        headers=other_headers)
+    assert r.status_code == 502
+    assert r.json()["error"]["code"] == "LLM_PROVIDER_ERROR"
+
+
+def test_confirming_the_older_card_uses_its_own_caption_not_a_later_uploads(
+        client, auth_headers, session_id, stub_rag, stub_vision):
+    """Regression lock for the _caption_for deviation from the brief: two
+    cards can be pending at once, because post_message routes on
+    attachment_id BEFORE the pending-reading fork runs (uploading image B
+    while card A is still pending is never intercepted as a correction on
+    A). Confirming the older card must use ITS OWN caption, not the newest
+    upload's."""
+    stub_vision.reading = dict(READING)
+    up_a = client.post("/api/app/tutor/uploads",
+                       files={"file": ("a.png", stub_vision.png, "image/png")},
+                       headers=auth_headers).json()
+    posted_a = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                           json={"text": "توضیح تصویر اول",
+                                 "attachment_id": up_a["attachment_id"]},
+                           headers=auth_headers).json()
+    mid_a = posted_a["ai"]["id"]
+    assert posted_a["ai"]["image_reading"]["status"] == "pending"
+
+    up_b = client.post("/api/app/tutor/uploads",
+                       files={"file": ("b.png", stub_vision.png, "image/png")},
+                       headers=auth_headers).json()
+    posted_b = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                           json={"text": "توضیح تصویر دوم",
+                                 "attachment_id": up_b["attachment_id"]},
+                           headers=auth_headers).json()
+    # both cards pending at once -- the scenario the naive "newest user
+    # message" lookup gets wrong.
+    assert posted_b["ai"]["image_reading"]["status"] == "pending"
+
+    res = client.post(
+        f"/api/app/tutor/sessions/{session_id}/messages/{mid_a}/confirm-reading",
+        headers=auth_headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["user"]["text"] == "توضیح تصویر اول"

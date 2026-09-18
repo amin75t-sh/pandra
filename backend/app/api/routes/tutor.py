@@ -137,7 +137,12 @@ def confirm_reading(session_id: str, message_id: str,
 def skip_reading(session_id: str, message_id: str,
                  user=Depends(get_current_user), db: Session = Depends(get_db)):
     """Drop a pending image reading without answering from it."""
-    _service(db).skip_reading(user, session_id, message_id)
+    try:
+        _service(db).skip_reading(user, session_id, message_id)
+    except (ValueError, TypeError) as e:
+        # Same mapping confirm_reading uses for the identical "reading not
+        # found" failure — a bad or foreign message_id must not 500.
+        raise llm_error(f"tutor answer generation failed: {e}")
     return {"status": "skipped"}
 
 

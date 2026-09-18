@@ -576,6 +576,23 @@ class TutorService:
             yield {"event": "done", "user": user_out.model_dump(),
                    "ai": ai_out.model_dump()}
             return
+        # A pending card claims the next message here exactly as it does on
+        # `post_message` — the guarantee is not scoped to one endpoint. The
+        # normal chat composer sends through THIS route, so without this fork
+        # a correction typed here would reach `classify_intent` as ordinary
+        # text and answer the wrong topic, fluently and with sources, while
+        # the card sits pending forever. Text-only revise, then answer through
+        # the same shared path as post_message — emitted as a single token
+        # chunk rather than restructured to stream token-by-token.
+        pending_reading = self._pending_reading(session_id)
+        if pending_reading is not None:
+            yield {"event": "status", "phase": "checking"}
+            user_out, ai_out = self._apply_reading_correction(
+                user, s, pending_reading, clean, background_tasks)
+            yield {"event": "token", "delta": ai_out.text}
+            yield {"event": "done", "user": user_out.model_dump(),
+                   "ai": ai_out.model_dump()}
+            return
         history = self._history_for(session_id)
         decision = classify_intent(clean, history=history, subject=s.subject)
         intent = decision["intent"]
