@@ -17,7 +17,16 @@ services:
     image: sample-book-backend
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      # Bound to the loopback interface ON PURPOSE. A bare "8000:8000" publishes
+      # on 0.0.0.0, and Docker writes its own iptables rules ahead of ufw/firewalld
+      # — so on a server with a public IP that form exposes the whole API, admin
+      # panel included, no matter what the host firewall says.
+      #
+      # Nothing needs it from outside: nginx reaches the API as `backend:8000`
+      # over the compose network, the cron container the same way, and browsers
+      # go through :8680/api. Reach the panel over an SSH tunnel:
+      #   ssh -L 8000:127.0.0.1:8000 <user>@<server>   # then http://127.0.0.1:8000/admin
+      - "127.0.0.1:8000:8000"
     # RAG service endpoints + provider keys live in ai/.env and stay out of the
     # image. ai/rag/clients.py loads that file with os.environ.setdefault(), so
     # anything set below still wins over the file's value.
@@ -46,6 +55,18 @@ services:
       # daily-challenge-cron service below must be given the SAME value.
       XP_ENABLE_DAILY_CHALLENGE: "true"
       DAILY_CHALLENGE_INTERNAL_TOKEN: ${DAILY_CHALLENGE_INTERNAL_TOKEN:-}
+      # Staff admin panel (backend/app/admin). Reachable at
+      # http://<this service>:8000/admin only — nginx in the `frontend` service
+      # proxies /api and nothing else, so the learner-facing origin on :8680
+      # never serves the panel. Both values must be set or it refuses to mount:
+      #   export ADMIN_PANEL_PASSWORD=$(openssl rand -hex 24)
+      #   export ADMIN_PANEL_SECRET=$(openssl rand -hex 32)
+      # (or put them in the repo-root .env, which compose loads automatically,
+      # so staff sessions survive a restart). Grant a person access with:
+      #   docker compose exec backend python -m backend.scripts.grant_admin 0912...
+      ADMIN_PANEL_ENABLED: ${ADMIN_PANEL_ENABLED:-false}
+      ADMIN_PANEL_PASSWORD: ${ADMIN_PANEL_PASSWORD:-}
+      ADMIN_PANEL_SECRET: ${ADMIN_PANEL_SECRET:-}
     extra_hosts:
       # Docker Desktop resolves this already; the mapping is what makes it work
       # on Linux hosts too.

@@ -22,6 +22,11 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Staff flag for the admin panel (backend/app/admin). Nullable on purpose:
+    # `_sync_missing_columns` can only add nullable columns to an existing table,
+    # and NULL reads falsy — so every pre-existing row stays a non-admin without
+    # a migration, which is the safe default for a permission flag.
+    is_admin: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=False)
     # reserved for the (deferred) profile-setup step — nullable for now
     display_name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     grade: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)

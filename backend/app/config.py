@@ -94,4 +94,22 @@ class Settings(BaseSettings):
     # working after a restart, which is a harmless re-fetch, never an open door.
     ATTACHMENT_URL_SECRET: str = ""
 
+    # ---- staff admin panel (starlette-admin) --------------------------------
+    # Fail closed, the same way DAILY_CHALLENGE_INTERNAL_TOKEN does: the panel is
+    # mounted only when the flag is on AND a password is set, so an unconfigured
+    # deployment can never serve it by accident.
+    ADMIN_PANEL_ENABLED: bool = False
+    ADMIN_PANEL_PASSWORD: str = ""          # shared staff password; empty => never mounts
+    ADMIN_PANEL_BASE_URL: str = "/admin"
+    # Signs the admin session cookie. Empty means "random per process", which
+    # only costs a re-login after a restart — never an open door.
+    ADMIN_PANEL_SECRET: str = ""
+    ADMIN_PANEL_SESSION_TTL_SECONDS: int = 60 * 60 * 8   # one working day
+    # `Secure` on the admin session cookie. Off by default because the panel is
+    # meant to be reached over plain HTTP on the loopback interface (directly on
+    # the server, or through an SSH tunnel) — a Secure cookie is not guaranteed
+    # to be sent back over that, which shows up as an endless bounce to /login.
+    # Turn it on only when the panel is genuinely served over HTTPS.
+    ADMIN_PANEL_COOKIE_SECURE: bool = False
+
 settings = Settings()

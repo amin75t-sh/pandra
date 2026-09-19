@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
+from backend.app.admin import mount_admin
 from backend.app.config import settings
 from backend.app.database import SessionLocal, init_db
 from backend.app.errors import APIError, api_error_handler, api_error_response
@@ -145,6 +146,9 @@ async def _resp_validation(_, exc: ValidationError):
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+# Staff admin panel — a no-op unless ADMIN_PANEL_ENABLED and a password are set.
+mount_admin(app)
 
 app.include_router(roadmaps.router)
 app.include_router(auth.router)

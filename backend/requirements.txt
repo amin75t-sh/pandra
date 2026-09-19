@@ -19,6 +19,13 @@ sqlalchemy==2.0.44              # roadmap persistence (SQLite via app.database)
 redis==8.0.1
 rq==2.10.0
 
+# --- staff admin panel ---
+# starlette-admin 1.0.1 caps at starlette>=0.40 (no upper bound), so it installs
+# against fastapi 0.121's starlette<0.50 without moving a single pinned package.
+# (sqladmin >=0.25 requires starlette>=0.50 and would force a FastAPI bump.)
+starlette-admin==1.0.1
+babel==2.17.0                   # Persian catalog + locale-aware date rendering
+
 # --- tests ---
 httpx==0.27.2                   # required by fastapi TestClient
 pytest==9.1.1

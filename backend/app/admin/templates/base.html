@@ -1,0 +1,42 @@
+{# Persian/RTL shell for the admin panel.
+
+   Extends starlette-admin's own base through its "@core" prefix loader instead
+   of copying it, so a library upgrade carries its template changes over and only
+   these two blocks stay ours. `dir="rtl"` itself comes from PersianTheme. #}
+{% extends "@core/base.html" %}
+
+{% block fonts %}
+    <style>
+        /* Local-first Persian stack. The upstream block @imports Inter from
+           rsms.me; dropping that also drops a third-party request this panel
+           should not need to render. */
+        :root {
+            --tblr-font-sans-serif: Vazirmatn, "IRANSans", "Vazir", Tahoma, "Segoe UI", Roboto, sans-serif;
+        }
+    </style>
+{% endblock %}
+
+{% block head_css %}
+    <style>
+        /* Latin-in-Persian repair. Table cells here hold UUIDs, phone numbers,
+           URLs and JSON next to Persian labels; under dir="rtl" a bare "+98..."
+           or "a1b2-..." renders with its punctuation reordered. `plaintext`
+           gives every cell the direction of its own first strong character. */
+        td, th, .json-document, code, pre {
+            unicode-bidi: plaintext;
+        }
+        .json-document, code, pre {
+            direction: ltr;
+            text-align: left;
+        }
+
+        /* Bootstrap's LTR build resolves these to physical sides. */
+        .ms-auto { margin-left: 0 !important; margin-inline-start: auto !important; }
+        .me-auto { margin-right: 0 !important; margin-inline-end: auto !important; }
+        .ms-2 { margin-left: 0 !important; margin-inline-start: .5rem !important; }
+        .me-2 { margin-right: 0 !important; margin-inline-end: .5rem !important; }
+
+        /* Numbers read better unshaped in a data table. */
+        body { font-variant-numeric: tabular-nums; }
+    </style>
+{% endblock %}
