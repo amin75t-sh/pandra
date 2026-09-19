@@ -1,5 +1,6 @@
-import { apiFetch, BASE } from './client'
+import { apiFetch, ApiError, BASE } from './client'
 import { getToken } from '../../utils/storage'
+import { downscaleImage } from '../../utils/downscaleImage'
 
 /** A subject offered for chat scope, with an availability flag (true when the
  * backend corpus has at least one book of that subject). */
@@ -83,6 +84,26 @@ export interface QuizQuestion {
   selected_index?: number | null
 }
 
+/** What the vision boundary read out of an attached image, plus where the
+ * student left it. `pending` means the card is still waiting on them. */
+export interface ImageReading {
+  kind: 'chart' | 'problem' | 'textbook_page' | 'other' | 'unreadable'
+  reading: string
+  subject: string
+  data: Record<string, unknown>
+  verbatim: string[]
+  query: string
+  unclear: string[]
+  status: 'pending' | 'confirmed' | 'corrected' | 'skipped'
+}
+
+export interface TutorUpload {
+  attachment_id: string
+  url: string
+  width: number
+  height: number
+}
+
 export interface ChatMessage {
   author: 'ai' | 'user'
   text: string
@@ -93,6 +114,8 @@ export interface ChatMessage {
   next_actions?: NextAction[]
   suggested_roadmap?: RoadmapSuggestion | null
   quiz?: QuizQuestion | null
+  attachment_url?: string | null
+  image_reading?: ImageReading | null
 }
 
 /** Subjects the selector renders. */
@@ -137,15 +160,60 @@ export const fetchSessionMessages = (sessionId: string) =>
     { headers: { Authorization: `Bearer ${getToken() ?? ''}` } },
   )
 
-/** Send a message; the reply is scoped to the session's subject. */
-export const postSessionMessage = (sessionId: string, text: string) =>
+/** Send a message; the reply is scoped to the session's subject.
+ * `attachmentId` routes it through the image path — the caller uploads first
+ * via `uploadTutorImage()`, then sends the text (possibly empty) alongside
+ * the returned attachment id. */
+export const sendMessage = (sessionId: string, text: string, attachmentId?: string) =>
   apiFetch<{ user: ChatMessage; ai: ChatMessage }>(
     `/api/app/tutor/sessions/${sessionId}/messages`,
     {
       method: 'POST',
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, attachment_id: attachmentId }),
       headers: { Authorization: `Bearer ${getToken() ?? ''}` },
     },
+  )
+
+/** Upload one image. The caller downscales first — see downscaleImage(). */
+export async function uploadTutorImage(file: File): Promise<TutorUpload> {
+  const blob = await downscaleImage(file)
+  const body = new FormData()
+  body.append('file', blob, 'image.jpg')
+  const res = await fetch(`${BASE}/api/app/tutor/uploads`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+    body, // no Content-Type: the browser sets the multipart boundary
+  })
+  if (!res.ok) {
+    // /uploads raises a raw HTTPException (not the APIError the rest of the
+    // API uses), which FastAPI serializes as {"detail": {"code","message"}} —
+    // not the {"error": {...}} envelope apiFetch unwraps elsewhere. Repackage
+    // as ApiError so callers can use the shared errorMessage() helper like
+    // every other request in the app.
+    const errBody = (await res.json().catch(() => null)) as
+      | { detail?: { code?: string; message?: string } }
+      | null
+    throw new ApiError(
+      res.status,
+      errBody?.detail?.code ?? 'UPLOAD_REJECTED',
+      errBody?.detail?.message ?? 'آپلود عکس ناموفق بود.',
+    )
+  }
+  return (await res.json()) as TutorUpload
+}
+
+/** Confirm a pending reading and receive the grounded answer. */
+export const confirmReading = (sessionId: string, messageId: string) =>
+  apiFetch<{ user: ChatMessage; ai: ChatMessage }>(
+    `/api/app/tutor/sessions/${sessionId}/messages/${messageId}/confirm-reading`,
+    { method: 'POST', headers: { Authorization: `Bearer ${getToken() ?? ''}` } },
+  )
+
+/** Drop a pending reading without answering from it. */
+export const skipReading = (sessionId: string, messageId: string) =>
+  apiFetch<{ status: string }>(
+    `/api/app/tutor/sessions/${sessionId}/messages/${messageId}/skip-reading`,
+    { method: 'POST', headers: { Authorization: `Bearer ${getToken() ?? ''}` } },
   )
 
 /** POST accept-roadmap — kick off the background roadmap build. */
