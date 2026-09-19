@@ -17,15 +17,20 @@ import { TypingDots } from './components/TypingDots'
 import { RoadmapSuggestionCard } from './components/RoadmapSuggestionCard'
 import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
+import { ImageReadingCard } from './ImageReadingCard'
 import {
   fetchSubjects,
   listSessions,
   createSession,
   fetchSessionMessages,
   streamSessionMessage,
+  sendMessage,
+  uploadTutorImage,
+  confirmReading,
+  skipReading,
 } from '../../shared/api/tutorApi'
 import { errorMessage } from '../../shared/api/client'
-import type { SubjectInfo, ChatMessage, EvidenceSource } from '../../shared/api/tutorApi'
+import type { SubjectInfo, ChatMessage, EvidenceSource, TutorUpload } from '../../shared/api/tutorApi'
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { useAsync } from '../../shared/hooks/useAsync'
@@ -90,6 +95,12 @@ export function TutorPage() {
   const [draft, setDraft] = useState('')
   const [loadingSession, setLoadingSession] = useState(true)
   const [sending, setSending] = useState(false)
+  // The staged attachment (uploaded, not yet sent) plus its in-flight upload
+  // flag, and which pending reading card is mid confirm-reading request.
+  const [pendingImage, setPendingImage] = useState<TutorUpload | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [activeSources, setActiveSources] = useState<EvidenceSource[]>([])
   const [sourcesOpen, setSourcesOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -220,6 +231,17 @@ export function TutorPage() {
     }
   }, [toast])
 
+  /** Refetch this session's messages from the server. Used after an action
+   * whose effect on the transcript is easier to re-fetch than to patch onto
+   * local state by hand — a confirmed/skipped image reading changes the
+   * card's own status *and* appends a new answer message in one round trip,
+   * same shape `openSession`/`startChat` already fetch on load. */
+  const reloadMessages = useCallback(async () => {
+    if (!sessionId) return
+    const { messages: msgs } = await fetchSessionMessages(sessionId)
+    setMessages(msgs)
+  }, [sessionId])
+
   // First thing the student sees on entering the chat page: the subject
   // picker, so every visit starts a blank chat instead of resuming wherever
   // they left off. Older conversations stay reachable through the history
@@ -296,11 +318,59 @@ export function TutorPage() {
     }
   }
 
+  /** Send the staged image (plus optional caption) through the non-streaming
+   * path — the reading is short structured JSON, not a token stream, and
+   * `/messages/stream` rejects `attachment_id` outright. An empty caption is
+   * valid: it means «توضیحش بده». */
+  async function sendImage(text: string) {
+    if (!sessionId || !pendingImage || sending) return
+    if (offline) {
+      toast.show('برای ارسال پیام باید آنلاین باشی.')
+      return
+    }
+    const clean = text.trim()
+    const image = pendingImage
+    setPendingImage(null)
+    updateDraft('')
+    setSending(true)
+    // Optimistic pair, same shape as send(): the image (from the upload we
+    // already have) plus a typing placeholder while the reading comes back.
+    const streamId = `s-${Date.now()}`
+    const userMsg: UiMsg = {
+      author: 'user', text: clean, attachment_url: image.url,
+      sentAt: new Date().toISOString(),
+    }
+    const aiMsg: UiMsg = { author: 'ai', text: '', streaming: true, session_id: streamId }
+    setMessages((prev) => [...prev, userMsg, aiMsg])
+    try {
+      await sendMessage(sessionId, clean, image.attachment_id)
+      // The response is the pending reading card, not a token stream — refetch
+      // rather than trying to patch the optimistic pair by hand.
+      await reloadMessages()
+      setHistoryKey((k) => k + 1)
+    } catch (e: unknown) {
+      setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
+      // Give the image and caption back rather than losing the upload.
+      setPendingImage(image)
+      updateDraft(clean)
+      toast.show(errorMessage(e, 'ارسال عکس ناموفق بود.'))
+    } finally {
+      setSending(false)
+    }
+  }
+
   const quickActions = [
     { label: 'مثال‌های بیشتر', prompt: 'مثال‌های بیشتری بزن' },
     { label: 'آسون‌تر توضیح بده', prompt: 'آسون‌تر توضیح بده' },
     { label: 'نمونه سوال بده', prompt: 'یک نمونه سؤال از این مبحث بده' },
   ]
+
+  // A user message carries no `image_reading` of its own — only the AI card
+  // that follows it does. Detect "this user message had an image" from that
+  // neighbour so the 30-day-expired placeholder can render without a request.
+  function wasImageMessage(index: number): boolean {
+    return Boolean(messages[index + 1]?.image_reading)
+  }
 
   return (
     // AppLayout wraps this route in <main> with pt:20px + pb:140px (see the
@@ -529,14 +599,74 @@ export function TutorPage() {
                   )}
                   {m.author === 'ai' && m.streaming && !m.text ? (
                     <TypingDots />
+                  ) : m.author === 'ai' && m.image_reading ? (
+                    // m.text is a plain-text fallback of this same card, kept
+                    // for clients that don't render image_reading — shown here
+                    // it would just repeat the reading, so skip it.
+                    <ImageReadingCard
+                      reading={m.image_reading}
+                      sessionSubject={selectedSubject ?? ''}
+                      busy={confirming === m.id}
+                      onSkip={async () => {
+                        if (!sessionId || !m.id) return
+                        try {
+                          await skipReading(sessionId, m.id)
+                          await reloadMessages()
+                        } catch (e: unknown) {
+                          toast.show(errorMessage(e, 'رد کردن خوانش ناموفق بود.'))
+                        }
+                      }}
+                      onConfirm={async () => {
+                        if (!sessionId || !m.id) return
+                        setConfirming(m.id)
+                        try {
+                          await confirmReading(sessionId, m.id)
+                          // Status changed server-side and a new answer
+                          // message was appended — refetch rather than
+                          // patching two messages by hand.
+                          await reloadMessages()
+                        } catch (e: unknown) {
+                          toast.show(errorMessage(e, 'تأیید خوانش ناموفق بود.'))
+                        } finally {
+                          setConfirming(null)
+                        }
+                      }}
+                    />
                   ) : m.author === 'ai' ? (
                     <MarkdownText sx={{ fontSize: 13 }}>
                       {[m.text, m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
                     </MarkdownText>
                   ) : (
-                    <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
-                      {m.text}
-                    </Typography>
+                    <>
+                      {m.attachment_url ? (
+                        <Box
+                          component="img"
+                          src={m.attachment_url}
+                          alt="عکس ارسالی"
+                          sx={{
+                            display: 'block', maxWidth: '100%', maxHeight: 220,
+                            borderRadius: '10px', objectFit: 'cover',
+                            mb: m.text ? '8px' : 0,
+                          }}
+                        />
+                      ) : wasImageMessage(i) ? (
+                        // Retention removed the file after 30 days; the
+                        // reading and its answer stay.
+                        <Typography
+                          sx={{
+                            m: 0, mb: m.text ? '8px' : 0, fontSize: 11.5,
+                            fontStyle: 'italic', opacity: 0.75,
+                          }}
+                        >
+                          تصویر پس از ۳۰ روز حذف شده است.
+                        </Typography>
+                      ) : null}
+                      {m.text && (
+                        <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
+                          {m.text}
+                        </Typography>
+                      )}
+                    </>
                   )}
                 </Box>
                 {m.author === 'ai' && m.quiz?.options?.length ? (
@@ -703,7 +833,8 @@ export function TutorPage() {
         className="ta-chat-composer"
         onSubmit={(e) => {
           e.preventDefault()
-          send(draft)
+          if (pendingImage) void sendImage(draft)
+          else send(draft)
         }}
         sx={{
           // Sized and centred like the app column itself — full page width up
@@ -772,22 +903,99 @@ export function TutorPage() {
 
         <Box sx={{ height: '1px', flexShrink: 0, backgroundColor: tokens.primaryLow }} />
 
-        <Box sx={{ display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) 42px', gap: '8px', alignItems: 'center' }}>
+        {pendingImage && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Box sx={{ position: 'relative', flex: 'none', lineHeight: 0 }}>
+              <Box
+                component="img"
+                src={pendingImage.url}
+                alt=""
+                sx={{
+                  width: 52, height: 52, borderRadius: '10px', objectFit: 'cover',
+                  border: `1px solid ${tokens.border}`,
+                }}
+              />
+              <Box
+                component="button"
+                type="button"
+                aria-label="حذف عکس"
+                onClick={() => setPendingImage(null)}
+                sx={{
+                  position: 'absolute', top: -6, insetInlineEnd: -6,
+                  width: 20, height: 20, borderRadius: '50%', border: 'none', p: 0,
+                  display: 'grid', placeItems: 'center', lineHeight: 1,
+                  backgroundColor: tokens.surfaceInverse, color: tokens.onSurfaceInverse,
+                  fontSize: 13, cursor: 'pointer',
+                }}
+              >
+                ×
+              </Box>
+            </Box>
+            <Typography sx={{ m: 0, fontSize: 11.5, color: tokens.muted }}>
+              عکس آماده ارسال است
+            </Typography>
+          </Box>
+        )}
+
+        <Box sx={{ display: 'grid', gridTemplateColumns: '40px 40px minmax(0, 1fr) 42px', gap: '8px', alignItems: 'center' }}>
           <Box
             component="img"
             src={composerAvatar.image}
             alt=""
             sx={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', border: `1px solid ${tokens.primaryLow}` }}
           />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={async (e) => {
+              const file = e.target.files?.[0]
+              e.target.value = '' // let the same file be picked twice
+              if (!file) return
+              setUploading(true)
+              try {
+                setPendingImage(await uploadTutorImage(file))
+              } catch (err: unknown) {
+                toast.show(errorMessage(err, 'آپلود عکس ناموفق بود.'))
+              } finally {
+                setUploading(false)
+              }
+            }}
+          />
+          <Box
+            component="button"
+            type="button"
+            aria-label="افزودن عکس"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={!sessionId || uploading || sending}
+            sx={{
+              width: 40,
+              height: 40,
+              border: `1px solid ${tokens.border}`,
+              borderRadius: '10px',
+              display: 'grid',
+              placeItems: 'center',
+              color: tokens.fg,
+              backgroundColor: tokens.surface,
+              boxShadow: 'none',
+              cursor: !sessionId || uploading || sending ? 'not-allowed' : 'pointer',
+              opacity: uploading ? 0.6 : 1,
+            }}
+          >
+            <AppIcon name="camera" sx={{ '& svg': { width: 19, height: 19 } }} />
+          </Box>
           <Box
             component="input"
             aria-label="پیام"
             placeholder={
               offline
                 ? 'اتصال قطع است — متن ذخیره می‌شود'
-                : sessionId
-                  ? 'اینجا بنویس...'
-                  : 'ابتدا یک درس انتخاب کنید'
+                : !sessionId
+                  ? 'ابتدا یک درس انتخاب کنید'
+                  : pendingImage
+                    ? 'توضیح عکس (اختیاری)...'
+                    : 'اینجا بنویس...'
             }
             autoComplete="off"
             value={draft}
@@ -813,7 +1021,7 @@ export function TutorPage() {
             component="button"
             type="submit"
             aria-label="ارسال"
-            disabled={!sessionId || sending || offline}
+            disabled={!sessionId || sending || offline || (!pendingImage && !draft.trim())}
             sx={{
               width: 42,
               height: 42,
