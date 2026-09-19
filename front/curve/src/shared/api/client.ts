@@ -84,12 +84,17 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
 
   const text = await res.text()
   const data = parseBody(text, res.headers.get('content-type')) as
-    | { error?: { code?: string; message?: string } }
+    | { error?: { code?: string; message?: string }; detail?: { code?: string; message?: string } }
     | null
 
   if (!res.ok) {
     if (res.status === 401) window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT))
-    const err = data?.error ?? {}
+    // Most routes raise the app's APIError, serialized as {error: {...}}. A
+    // few tutor routes (e.g. an unreadable image on POST /messages) raise a
+    // raw fastapi.HTTPException(detail={code, message}) instead, which comes
+    // back as {detail: {...}} — fall back to that shape too, so those
+    // Persian messages aren't swallowed into the generic "خطایی رخ داد.".
+    const err = data?.error ?? data?.detail ?? {}
     throw new ApiError(
       res.status,
       err.code ?? 'ERROR',

@@ -275,6 +275,11 @@ export function TutorPage() {
       toast.show('برای ارسال پیام باید آنلاین باشی.')
       return
     }
+    // A pending reading card claims the next message server-side (see
+    // TutorService._apply_reading_correction): this text may be a correction
+    // that just resolved it. Captured before the send so the closure isn't
+    // reading stale state once the request comes back.
+    const hadPendingReading = messages.some((m) => m.image_reading?.status === 'pending')
     // optimistic user bubble + a streaming AI placeholder (tracked by streamId)
     const streamId = `s-${Date.now()}`
     const userMsg: UiMsg = { author: 'user', text: clean, sentAt: new Date().toISOString() }
@@ -305,6 +310,11 @@ export function TutorPage() {
           // Message persisted — the history sheet's ordering/title/preview
           // are now stale; bump so it refetches next time it opens.
           setHistoryKey((k) => k + 1)
+          // This text resolved a pending reading card server-side (it was a
+          // correction) — the card's own status changed beyond what the
+          // streamed `ai` message carries, so refetch the whole transcript
+          // rather than leaving the old card's confirm/skip buttons live.
+          if (hadPendingReading) void reloadMessages()
         },
         onError: (msg) => {
           setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
@@ -644,8 +654,13 @@ export function TutorPage() {
                           src={m.attachment_url}
                           alt="عکس ارسالی"
                           sx={{
-                            display: 'block', maxWidth: '100%', maxHeight: 220,
-                            borderRadius: '10px', objectFit: 'cover',
+                            // Tall enough that a photographed textbook page or
+                            // chart is scannable against its own verbatim
+                            // chips in the reading card below — the whole
+                            // point of showing those chips is to check them
+                            // against a picture the student can actually read.
+                            display: 'block', maxWidth: '100%', maxHeight: 360,
+                            borderRadius: '10px',
                             mb: m.text ? '8px' : 0,
                           }}
                         />

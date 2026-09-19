@@ -50,10 +50,10 @@ export function ImageReadingCard({ reading, sessionSubject, onConfirm, onSkip, b
           component="ul"
           sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px', m: '9px 0 0', p: 0, listStyle: 'none' }}
         >
-          {reading.verbatim.map((v) => (
+          {reading.verbatim.map((v, idx) => (
             <Box
               component="li"
-              key={v}
+              key={`${idx}-${v}`}
               sx={{
                 px: '8px',
                 py: '4px',

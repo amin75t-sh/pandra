@@ -10,7 +10,12 @@
  *    are photos teenagers take at home.
  */
 export async function downscaleImage(file: File, maxEdge = 1600): Promise<Blob> {
-  const bitmap = await createImageBitmap(file)
+  // Phone photos carry an EXIF orientation tag rather than pre-rotated pixel
+  // data; without this, a portrait photo taken sideways decodes sideways and
+  // stays sideways once the re-encode strips the tag that would have fixed
+  // it on the other end. Unsupported browsers ignore the option rather than
+  // failing.
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
   const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
   const width = Math.round(bitmap.width * scale)
   const height = Math.round(bitmap.height * scale)
