@@ -46,19 +46,6 @@ ROUTE_GATING: dict[tuple[str, str], object] = {
     ("POST", f"{_TUTOR}/uploads"): HANDLER_RESOLVED,
     ("POST", f"{_TUTOR}/sessions/{{session_id}}/messages/{{message_id}}/accept-roadmap"):
         ROADMAP_GENERATE,
-    # NOT the "nothing generates" route the task-5 brief's Step 4 grouping
-    # says it is. TutorService.confirm_reading -> _answer_from_reading calls
-    # self.rag.generate_reply(...) on the same TutorRagService post_message
-    # uses, and the handler catches RateLimitError/URLError/VisionError and
-    # raises llm_error on failure — this is a real LLM/RAG answer generation,
-    # not a status flip like skip-reading/decline-roadmap. Gated here
-    # (HANDLER_RESOLVED, not EXEMPT_ROUTES) as the default-deny-safe call
-    # pending a human ruling on which feature key it should consume in
-    # Tasks 6/7 (most likely tutor.image_read, since it's the second half of
-    # the image-read flow started at POST .../messages). Flip to
-    # EXEMPT_ROUTES only if that ruling overturns this reading of the code.
-    ("POST", f"{_TUTOR}/sessions/{{session_id}}/messages/{{message_id}}/confirm-reading"):
-        HANDLER_RESOLVED,
 
     # -- roadmaps ------------------------------------------------------------
     ("POST", f"{_ROADMAPS}/generate"): ROADMAP_GENERATE,
@@ -133,8 +120,27 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     # happened at upload/confirm time
     ("GET", "/api/app/tutor/attachments/{attachment_id}"),
     # skip_reading only flips image_reading_status to "skipped" — terminal,
-    # no answer is generated (unlike confirm-reading, see ROUTE_GATING above)
+    # no answer is generated
     ("POST", "/api/app/tutor/sessions/{session_id}/messages/{message_id}/skip-reading"),
+    # Exempt on purpose, NOT because it's cheap: TutorService.confirm_reading
+    # -> _answer_from_reading DOES call self.rag.generate_reply(...), the
+    # same RAG/LLM pipeline post_message uses (tutor_service.py:525), and the
+    # handler catches RateLimitError/URLError and raises llm_error on
+    # failure. Ruled exempt anyway for two reasons, so this isn't
+    # re-litigated from the LLM-call fact alone:
+    #   1. It's strictly one-shot — set_image_reading(..., "confirmed") flips
+    #      the pending guard BEFORE the LLM call, so a retry/replay hits
+    #      "reading is not pending" (ValueError) rather than a second free
+    #      generation. There is no way to call this twice for one paid read.
+    #   2. The unit a learner buys is "one image question answered", not
+    #      "one OCR" — it's already charged as tutor.image_read at
+    #      POST .../messages (the attachment_id branch). Charging a second
+    #      key here would strand a learner with image quota left but chat
+    #      quota spent: pay for the reading, confirm it, then 402 instead of
+    #      the answer already paid for. Admins compensate for the cost
+    #      asymmetry by setting tutor.image_read caps lower than
+    #      tutor.message ones.
+    ("POST", "/api/app/tutor/sessions/{session_id}/messages/{message_id}/confirm-reading"),
     # decline_roadmap_suggestion only flips a status column — terminal
     ("POST", "/api/app/tutor/sessions/{session_id}/messages/{message_id}/decline-roadmap"),
 
