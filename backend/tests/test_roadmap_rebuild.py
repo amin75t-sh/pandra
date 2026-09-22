@@ -11,6 +11,9 @@ from backend.app.database import Base, get_db
 from backend.app.errors import APIError
 from backend.app.main import app
 from backend.app.models.roadmaps import Roadmap, RoadmapNode, RoadmapReplacement
+import backend.app.models.billing  # noqa: F401  register plans/subscriptions
+from backend.app.models.billing import Plan
+from backend.app.services.billing.features import FEATURE_KEYS
 from backend.app.repositories.roadmap_repository import RoadmapRepository
 from backend.app.schemas.roadmap_coverage import CoverageManifest, EvidenceGroup, SourceAnchor
 from backend.app.schemas.roadmaps import GenerateRoadmapRequest
@@ -88,6 +91,14 @@ def _setup(monkeypatch):
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
     app.dependency_overrides[get_db] = _db_override
+    # A generous free plan: this module tests rebuild ownership/state
+    # transitions, not billing caps, so the gated rebuild route needs a plan
+    # that never locks.
+    db = _Session()
+    db.add(Plan(key="free", title_fa="رایگان", is_free=True,
+               limits={k: {"daily": 9999, "monthly": 99999} for k in FEATURE_KEYS}))
+    db.commit()
+    db.close()
     monkeypatch.setattr(roadmap_routes.settings, "ROADMAP_EVIDENCE_FIRST_ENABLED", True)
     monkeypatch.setattr(roadmap_routes, "_evidence_service", lambda db: _RebuildService(db))
     yield

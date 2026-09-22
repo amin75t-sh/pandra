@@ -18,6 +18,9 @@ from backend.app.database import Base, get_db
 import backend.app.models.auth   # noqa: F401  register users/otp/tokens
 import backend.app.models.tutor  # noqa: F401  register tutor sessions/messages
 import backend.app.models.tutor_attachment  # noqa: F401  register tutor attachments
+import backend.app.models.billing  # noqa: F401  register plans/subscriptions
+from backend.app.models.billing import Plan
+from backend.app.services.billing.features import FEATURE_KEYS
 from backend.app.services import tutor_service as tutor_service_mod
 from backend.app.services.image_reading_service import ImageReadingService, ImageUnreadable
 from backend.app.services.tutor_rag_service import TutorRagService
@@ -69,6 +72,13 @@ def _setup(monkeypatch, tmp_path):
     app.dependency_overrides[get_db] = _override_db
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
+    # A generous free plan: this module tests tutor behavior, not billing caps,
+    # so every gated route needs a plan that never actually locks anything.
+    db = _TestSession()
+    db.add(Plan(key="free", title_fa="رایگان", is_free=True,
+               limits={k: {"daily": 9999, "monthly": 99999} for k in FEATURE_KEYS}))
+    db.commit()
+    db.close()
     CALLS.update(reply=0)
     # default: grounded AI reply. Individual tests override for other paths.
     monkeypatch.setattr(TutorRagService, "generate_reply", fake_reply_grounded)

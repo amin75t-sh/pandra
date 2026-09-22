@@ -11,6 +11,9 @@ from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
 from backend.app.api.routes.auth import get_optional_user, get_current_user
+from backend.app.api.routes.billing_gate import entitlements, gate
+from backend.app.services.billing.entitlement_service import EntitlementService
+from backend.app.services.billing import features as billing_features
 from backend.app.services.learning_reward_service import LearningRewardService
 from backend.app.schemas.progress import (
     QuizAnswerRequest, QuizAnswerResponse, LessonCompleteResponse)
@@ -208,9 +211,16 @@ def debug_roadmap_runtime():
 # ---- 1. generate roadmap ----------------------------------------------------
 @router.post("/generate", response_model=RoadmapResponse)
 def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
-                     user=Depends(get_optional_user)):
+                     user=Depends(get_optional_user),
+                     billing: EntitlementService = Depends(entitlements)):
     if user is not None:
         req.user_id = user.id          # associate with the authenticated user
+    # This route accepts unauthenticated (dev/legacy) callers via
+    # get_optional_user, so gate()/consume can only run for a real user —
+    # there is no account to check a quota against otherwise. Anonymous
+    # generation stays unmetered, unchanged from before this task.
+    if user is not None:
+        billing.check(user.id, billing_features.ROADMAP_GENERATE)
     repo = RoadmapRepository(db)
     try:
         if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
@@ -226,6 +236,8 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
         raise llm_error(f"invalid roadmap from planner: {e}")
     except URLError as e:
         raise llm_error(f"planner provider unreachable: {e}")
+    if user is not None:
+        billing.consume(user.id, billing_features.ROADMAP_GENERATE)
     log.info("roadmap_created id=%s nodes=%d", rm.id, len(rm.nodes))
     return _roadmap_resp(rm, repo)
 
@@ -307,9 +319,17 @@ def _stream_roadmap(req: GenerateRoadmapRequest, db: Session):
 
 @router.post("/generate/stream")
 def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
-                            user=Depends(get_optional_user)):
+                            user=Depends(get_optional_user),
+                            billing: EntitlementService = Depends(entitlements)):
     if user is not None:
         req.user_id = user.id
+        # Charge BEFORE the stream opens, here in the handler — never inside
+        # _stream_roadmap. That function is a generator: it only starts
+        # running once the response body is read, by which point the only
+        # error channel left is an SSE `error` event, not a normal 402.
+        # Anonymous callers (get_optional_user) have no account to charge,
+        # same as /generate — unmetered, unchanged from before this task.
+        billing.consume(user.id, billing_features.ROADMAP_GENERATE)
     return StreamingResponse(_stream_roadmap(req, db),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",
@@ -325,9 +345,14 @@ def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(g
 @router.post("/generate/structure", response_model=RoadmapStructureResponse)
 def generate_roadmap_structure(req: GenerateRoadmapRequest,
                                db: Session = Depends(get_db),
-                               user=Depends(get_optional_user)):
+                               user=Depends(get_optional_user),
+                               billing: EntitlementService = Depends(entitlements)):
     if user is not None:
         req.user_id = user.id
+    # Same optional-auth shape as /generate: only a real user has a quota to
+    # check. Anonymous generation stays unmetered.
+    if user is not None:
+        billing.check(user.id, billing_features.ROADMAP_GENERATE)
     repo = RoadmapRepository(db)
     try:
         if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
@@ -350,6 +375,8 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
         raise llm_error(f"invalid structure from planner: {e}")
     except URLError as e:
         raise llm_error(f"planner provider unreachable: {e}")
+    if user is not None:
+        billing.consume(user.id, billing_features.ROADMAP_GENERATE)
     log.info("roadmap_structure_created id=%s nodes=%d (pending detail)", rm.id, len(rm.nodes))
     return _structure_resp(rm, repo)
 
@@ -361,7 +388,8 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
 # node is already ready, returns it as-is (no LLM call).
 @router.post("/{roadmap_id}/items/{node_id}/detail", response_model=RoadmapNodeResponse)
 def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get_db),
-                        user=Depends(get_current_user)):
+                        user=Depends(gate(billing_features.ROADMAP_NODE)),
+                        billing: EntitlementService = Depends(entitlements)):
     repo = RoadmapRepository(db)
     rm = repo.get_owned_roadmap(roadmap_id, user.id)
     if not rm:
@@ -370,6 +398,7 @@ def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
     if getattr(node, "detail_status", "ready") == "ready":
+        # Idempotent cache hit: no LLM call, so no charge.
         log.info("node_detail_cache_hit roadmap=%s node=%s", roadmap_id, node_id)
         return _node_resp(node)
     try:
@@ -384,6 +413,7 @@ def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get
     except URLError as e:
         raise llm_error(f"detail provider unreachable: {e}")
     saved = repo.hydrate_node_detail(node, detail)
+    billing.consume(user.id, billing_features.ROADMAP_NODE)
     log.info("node_detail_hydrated roadmap=%s node=%s", roadmap_id, node_id)
     return _node_resp(saved)
 
@@ -391,7 +421,8 @@ def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get
 # ---- 1e. rebuild a legacy roadmap as a new evidence-backed version ---------
 @router.post("/{roadmap_id}/rebuild", response_model=RoadmapRebuildResponse)
 def rebuild_roadmap(roadmap_id: str, db: Session = Depends(get_db),
-                    user=Depends(get_current_user)):
+                    user=Depends(gate(billing_features.ROADMAP_GENERATE)),
+                    billing: EntitlementService = Depends(entitlements)):
     repo = RoadmapRepository(db)
     legacy = repo.get_owned_roadmap(roadmap_id, user.id)
     if legacy is None:
@@ -441,6 +472,10 @@ def rebuild_roadmap(roadmap_id: str, db: Session = Depends(get_db),
     except Exception as exc:
         repo.mark_rebuild_failed(legacy.id, type(exc).__name__)
         raise llm_error(f"roadmap rebuild failed: {exc}")
+    # Only the path that actually calls the planner charges. Every early
+    # return above (no rebuild needed, an existing completed replacement, a
+    # rebuild already in flight) does no generative work and must not charge.
+    billing.consume(user.id, billing_features.ROADMAP_GENERATE)
     return RoadmapRebuildResponse(
         legacy_roadmap_id=legacy.id,
         replacement_roadmap_id=rebuilt.id,
@@ -503,7 +538,9 @@ def list_roadmaps(session_id: str | None = None, user_id: str | None = None,
 # ---- 4. generate lesson for clicked item -----------------------------------
 @router.post("/{roadmap_id}/items/{node_id}/lesson", response_model=LessonResponse)
 def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonRequest,
-                         db: Session = Depends(get_db), user=Depends(get_current_user)):
+                         db: Session = Depends(get_db),
+                         user=Depends(gate(billing_features.ROADMAP_NODE)),
+                         billing: EntitlementService = Depends(entitlements)):
     repo = RoadmapRepository(db)
     rm = repo.get_owned_roadmap(roadmap_id, user.id)
     if not rm:
@@ -515,6 +552,7 @@ def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonReque
     if not req.regenerate:
         existing = repo.get_lesson(roadmap_id, node.id)
         if existing:
+            # Cache hit: no LLM call, so no charge.
             log.info("lesson_cache_hit roadmap=%s node=%s", roadmap_id, node.id)
             return _lesson_resp(existing)
 
@@ -527,6 +565,7 @@ def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonReque
         raise retriever_error(f"retriever/LLM provider unreachable: {e}")
     except (ValidationError, ValueError) as e:
         raise llm_error(f"invalid/ungrounded lesson from LLM: {e}")
+    billing.consume(user.id, billing_features.ROADMAP_NODE)
     rc = result["rag_context"]
     log.info("lesson_generated roadmap=%s node=%s status=%s chunks=%d",
              roadmap_id, node.id, rc["retrieval_status"], len(rc["chunks"]))
@@ -555,7 +594,9 @@ def _quiz_resp(saved) -> QuizOutput:
 
 @router.post("/{roadmap_id}/items/{node_id}/quiz", response_model=QuizOutput)
 def generate_item_quiz(roadmap_id: str, node_id: str, req: GenerateLessonRequest,
-                       db: Session = Depends(get_db), user=Depends(get_current_user)):
+                       db: Session = Depends(get_db),
+                       user=Depends(gate(billing_features.ROADMAP_NODE)),
+                       billing: EntitlementService = Depends(entitlements)):
     repo = RoadmapRepository(db)
     rm = repo.get_owned_roadmap(roadmap_id, user.id)
     if not rm:
@@ -567,6 +608,7 @@ def generate_item_quiz(roadmap_id: str, node_id: str, req: GenerateLessonRequest
     if not req.regenerate:
         existing = repo.get_quiz(roadmap_id, node.id)
         if existing:
+            # Cache hit: no LLM call, so no charge.
             log.info("quiz_cache_hit roadmap=%s node=%s", roadmap_id, node.id)
             return _quiz_resp(existing)
 
@@ -578,6 +620,7 @@ def generate_item_quiz(roadmap_id: str, node_id: str, req: GenerateLessonRequest
         raise retriever_error(f"retriever/LLM provider unreachable: {e}")
     except (ValidationError, ValueError) as e:
         raise llm_error(f"invalid/ungrounded quiz from LLM: {e}")
+    billing.consume(user.id, billing_features.ROADMAP_NODE)
     rc = result["rag_context"]
     log.info("quiz_generated roadmap=%s node=%s status=%s chunks=%d",
              roadmap_id, node.id, rc["retrieval_status"], len(rc["chunks"]))

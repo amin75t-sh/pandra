@@ -8,6 +8,9 @@ from backend.app.api.routes import roadmaps as roadmap_routes
 from backend.app.database import Base, get_db
 from backend.app.main import app
 from backend.app.models.roadmaps import RoadmapRagContextSnapshot
+import backend.app.models.billing  # noqa: F401  register plans/subscriptions
+from backend.app.models.billing import Plan
+from backend.app.services.billing.features import FEATURE_KEYS
 from backend.app.repositories.roadmap_repository import RoadmapRepository
 from backend.app.schemas.roadmap_coverage import CoverageManifest, EvidenceGroup, SourceAnchor
 from backend.app.services.evidence_first_roadmap_service import EvidenceFirstRoadmapService
@@ -135,6 +138,12 @@ def _setup(monkeypatch):
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
     app.dependency_overrides[get_db] = _db_override
+    # A generous free plan: this is an evidence-anchoring e2e test, not a
+    # billing test, so the gated roadmap routes need a plan that never locks.
+    with _Session() as db:
+        db.add(Plan(key="free", title_fa="رایگان", is_free=True,
+                    limits={k: {"daily": 9999, "monthly": 99999} for k in FEATURE_KEYS}))
+        db.commit()
     monkeypatch.setattr(roadmap_routes.settings, "ROADMAP_EVIDENCE_FIRST_ENABLED", True)
     monkeypatch.setattr(roadmap_routes.settings, "ROADMAP_ENABLE_RERANKER", False)
     monkeypatch.setattr(

@@ -12,6 +12,9 @@ from fastapi.testclient import TestClient
 from backend.app.main import app
 from backend.app.database import Base, get_db
 import backend.app.models.roadmaps  # noqa: F401  register models
+import backend.app.models.billing  # noqa: F401  register plans/subscriptions
+from backend.app.models.billing import Plan
+from backend.app.services.billing.features import FEATURE_KEYS
 from backend.app.services import roadmap_planner_service as planner_mod
 from backend.app.services import roadmap_lesson_service as lesson_mod
 from backend.app.services import quiz_service as quiz_mod
@@ -24,6 +27,15 @@ _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
 _TestSession = sessionmaker(bind=_engine, autoflush=False, autocommit=False)
 Base.metadata.create_all(_engine)
+
+# A generous free plan, seeded once: this module's DB is NOT reset between
+# tests (see the _mocks note below), and this module tests roadmap generation
+# behavior, not billing caps, so every gated route needs a plan that never
+# actually locks.
+with _TestSession() as _db:
+    _db.add(Plan(key="free", title_fa="رایگان", is_free=True,
+                limits={k: {"daily": 9999, "monthly": 99999} for k in FEATURE_KEYS}))
+    _db.commit()
 
 def _override_db():
     db = _TestSession()

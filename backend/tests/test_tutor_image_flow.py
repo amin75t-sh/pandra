@@ -21,6 +21,9 @@ from backend.app.config import settings
 import backend.app.models.auth              # noqa: F401
 import backend.app.models.tutor              # noqa: F401
 import backend.app.models.tutor_attachment   # noqa: F401
+import backend.app.models.billing            # noqa: F401
+from backend.app.models.billing import Plan
+from backend.app.services.billing.features import FEATURE_KEYS
 from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.services.tutor_rag_service import TutorRagService
 from ai.rag import vision
@@ -51,6 +54,13 @@ def _reset_db():
     app.dependency_overrides[get_db] = _override_db
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
+    # A generous free plan: this module tests the confirm/correct image flow,
+    # not billing caps, so every gated route needs a plan that never locks.
+    db = _TestSession()
+    db.add(Plan(key="free", title_fa="رایگان", is_free=True,
+               limits={k: {"daily": 9999, "monthly": 99999} for k in FEATURE_KEYS}))
+    db.commit()
+    db.close()
     yield
 
 

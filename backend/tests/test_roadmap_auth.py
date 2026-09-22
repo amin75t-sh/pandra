@@ -17,6 +17,9 @@ from backend.app.main import app
 from backend.app.database import Base, get_db
 import backend.app.models.auth       # noqa: F401
 import backend.app.models.roadmaps   # noqa: F401
+import backend.app.models.billing    # noqa: F401
+from backend.app.models.billing import Plan
+from backend.app.services.billing.features import FEATURE_KEYS
 from backend.app.services import roadmap_planner_service as planner_mod
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
@@ -58,6 +61,13 @@ def _setup(monkeypatch):
     app.dependency_overrides[get_db] = _override_db
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
+    # A generous free plan: this module tests ownership/association, not
+    # billing caps, so the gated roadmap routes need a plan that never locks.
+    db = _TestSession()
+    db.add(Plan(key="free", title_fa="رایگان", is_free=True,
+               limits={k: {"daily": 9999, "monthly": 99999} for k in FEATURE_KEYS}))
+    db.commit()
+    db.close()
     monkeypatch.setattr(planner_mod, "plan_roadmap", _fake_roadmap)
     yield
 

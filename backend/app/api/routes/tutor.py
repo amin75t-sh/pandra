@@ -21,6 +21,9 @@ from backend.app.database import get_db
 from backend.app.errors import (bad_request, llm_error, retriever_error,
                                 rate_limited, APIError)
 from backend.app.api.routes.auth import get_current_user
+from backend.app.api.routes.billing_gate import entitlements, gate
+from backend.app.services.billing.entitlement_service import EntitlementService
+from backend.app.services.billing import features as billing_features
 from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.services import attachment_store
 from backend.app.services.image_reading_service import ImageUnreadable
@@ -89,7 +92,15 @@ def get_messages(session_id: str, user=Depends(get_current_user),
 @router.post("/sessions/{session_id}/messages", response_model=PostMessageResponse)
 def post_message(session_id: str, req: PostMessageRequest,
                  background_tasks: BackgroundTasks,
-                 user=Depends(get_current_user), db: Session = Depends(get_db)):
+                 user=Depends(get_current_user), db: Session = Depends(get_db),
+                 billing: EntitlementService = Depends(entitlements)):
+    # HANDLER_RESOLVED: an attachment makes this an image read, not a chat
+    # turn — the key depends on the request body, so it cannot live in the
+    # static ROUTE_GATING map and gate() cannot be used here (it only takes a
+    # static key). Resolve once, reuse for both the check and the charge.
+    feature = (billing_features.TUTOR_IMAGE_READ if req.attachment_id
+              else billing_features.TUTOR_MESSAGE)
+    billing.check(user.id, feature)
     svc = _service(db)
     try:
         user_msg, ai_msg = svc.post_message(
@@ -106,6 +117,9 @@ def post_message(session_id: str, req: PostMessageRequest,
         raise llm_error(f"خواندن تصویر ناموفق بود: {e}")
     except (ValueError, TypeError) as e:
         raise llm_error(f"tutor answer generation failed: {e}")
+    # Only reached if the service call above did not raise: a provider
+    # failure must not burn the learner's quota.
+    billing.consume(user.id, feature)
     return PostMessageResponse(user=user_msg, ai=ai_msg)
 
 
@@ -150,7 +164,9 @@ def skip_reading(session_id: str, message_id: str,
 @router.post("/sessions/{session_id}/messages/{message_id}/accept-roadmap")
 def accept_roadmap(session_id: str, message_id: str,
                    background_tasks: BackgroundTasks,
-                   user=Depends(get_current_user), db: Session = Depends(get_db)):
+                   user=Depends(gate(billing_features.ROADMAP_GENERATE)),
+                   db: Session = Depends(get_db),
+                   billing: EntitlementService = Depends(entitlements)):
     """Accept a roadmap suggestion: flip status to accepted and kick off the
     background two-phase build. Returns 200 immediately."""
     svc = _service(db)
@@ -158,6 +174,10 @@ def accept_roadmap(session_id: str, message_id: str,
     build_svc = RoadmapSuggestionService(TutorRepository(db))
     background_tasks.add_task(
         build_svc._build_roadmap, mid, user.id, title, subject)
+    # Charged when the build is queued, not when it completes — the build
+    # itself runs in the background task above. A refund path for a failed
+    # background build is out of scope for this task.
+    billing.consume(user.id, billing_features.ROADMAP_GENERATE)
     return {"status": "accepted"}
 
 
@@ -196,7 +216,8 @@ def _stream_message(gen):
 @router.post("/sessions/{session_id}/messages/stream")
 def post_message_stream(session_id: str, req: PostMessageRequest,
                         background_tasks: BackgroundTasks,
-                        user=Depends(get_current_user), db: Session = Depends(get_db)):
+                        user=Depends(get_current_user), db: Session = Depends(get_db),
+                        billing: EntitlementService = Depends(entitlements)):
     # Images never go through the streaming path: a reading is short
     # structured JSON with nothing to stream token-by-token, and the pending
     # card is returned by the non-streaming endpoint. Reject explicitly rather
@@ -206,6 +227,11 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
     if req.attachment_id:
         raise bad_request("ارسال عکس در حالت جاری‌سازی پیام پشتیبانی نمی‌شود.",
                           {"field": "attachment_id"})
+    # Charge BEFORE the stream opens, not after: once StreamingResponse is
+    # returned, the only channel left is an SSE error frame, which the
+    # frontend's manual reader never sees as a normal error response. A spent
+    # quota must come back as a plain JSON 402 here, before generation starts.
+    billing.consume(user.id, billing_features.TUTOR_MESSAGE)
     gen = _service(db).post_message_stream(
         user, session_id, req.text, background_tasks=background_tasks)
     return StreamingResponse(_stream_message(gen), media_type="text/event-stream",
@@ -214,10 +240,18 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
 
 # ---- 8. upload an image ------------------------------------------------------
 @router.post("/uploads", response_model=UploadResponse)
-def upload_image(file: UploadFile = File(...), user=Depends(get_current_user),
+def upload_image(file: UploadFile = File(...),
+                 user=Depends(gate(billing_features.TUTOR_IMAGE_READ)),
                  db: Session = Depends(get_db)):
     """Store one image and hand back a short-lived signed URL for it. The row is
-    unlinked until a message actually uses it; the sweep collects the rest."""
+    unlinked until a message actually uses it; the sweep collects the rest.
+
+    CheckOnly: `gate()` only checks the plan/quota, it never charges — the
+    unit is spent when the image is actually read (see `post_message`'s
+    attachment_id branch), so a learner who uploads and changes their mind
+    pays nothing. There is deliberately no `EntitlementService.consume` call
+    anywhere in this function.
+    """
     raw = file.file.read()
     try:
         meta = attachment_store.save_upload(user.id, raw)

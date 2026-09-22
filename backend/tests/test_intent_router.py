@@ -206,8 +206,38 @@ def test_direct_msgs_has_no_grounding_clamp():
 # We reuse the test_tutor harness (in-memory DB + TestClient + auth helpers)
 # rather than re-setting up the FastAPI app. Importing the module applies the
 # dependency override once at module load.
-from backend.tests.test_tutor import client, _auth, _login  # noqa: E402
+from backend.tests.test_tutor import (  # noqa: E402
+    client, _auth, _login, _TestSession, _override_db)
 from backend.app.services.tutor_rag_service import TutorRagService  # noqa: E402
+from backend.app.models.billing import Plan  # noqa: E402
+from backend.app.services.billing.features import FEATURE_KEYS  # noqa: E402
+from backend.app.main import app  # noqa: E402
+from backend.app.database import get_db  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _ensure_free_plan():
+    """This file reuses test_tutor's shared engine/client without running
+    test_tutor's own per-test fixture (autouse fixtures only apply within
+    their defining module). In a full-suite run other test modules' fixtures
+    run between collection and here and leave `app.dependency_overrides[get_db]`
+    pointing at THEIR OWN engine (last-writer-wins, it's a shared global), so
+    this must both re-bind the override back to test_tutor's engine AND seed
+    that engine's free plan — seeding alone silently seeds a database the
+    request never touches. Idempotent: test_tutor's own fixture may have
+    already seeded (and later wiped/reseeded) the same row depending on
+    collection order, so check before inserting rather than assuming order."""
+    app.dependency_overrides[get_db] = _override_db
+    db = _TestSession()
+    try:
+        if not db.query(Plan).filter_by(key="free").first():
+            db.add(Plan(key="free", title_fa="رایگان", is_free=True,
+                        limits={k: {"daily": 9999, "monthly": 99999}
+                                for k in FEATURE_KEYS}))
+            db.commit()
+    finally:
+        db.close()
+    yield
 
 
 def test_service_picks_direct_branch_for_followup(monkeypatch):

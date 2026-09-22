@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""The paywall as a learner meets it on the tutor and roadmap surfaces."""
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from backend.app.main import app
+from backend.app.database import Base, get_db
+import backend.app.models.auth  # noqa: F401
+import backend.app.models.tutor  # noqa: F401
+import backend.app.models.billing  # noqa: F401
+from backend.app.models.billing import Plan
+
+_engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                        poolclass=StaticPool)
+_Session = sessionmaker(bind=_engine, autoflush=False, autocommit=False)
+Base.metadata.create_all(_engine)
+
+
+def _override_db():
+    db = _Session()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+app.dependency_overrides[get_db] = _override_db
+client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _reset():
+    app.dependency_overrides[get_db] = _override_db
+    Base.metadata.drop_all(_engine)
+    Base.metadata.create_all(_engine)
+    db = _Session()
+    db.add(Plan(id="free1", key="free", title_fa="رایگان", is_free=True,
+                limits={"tutor.message": {"daily": 1, "monthly": 5},
+                        "roadmap.generate": {"daily": 1, "monthly": 5},
+                        "roadmap.node": {"daily": 1, "monthly": 5}}))
+    db.commit()
+    db.close()
+    yield
+
+
+def _login(phone="09123456789") -> dict:
+    code = client.post("/api/auth/request-otp", json={"phone": phone}).json()["dev_code"]
+    token = client.post("/api/auth/verify-otp",
+                        json={"phone": phone, "code": code}).json()["token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _session_id(auth) -> str:
+    return client.post("/api/app/tutor/sessions", json={"subject": "شیمی"},
+                       headers=auth).json()["id"]
+
+
+# TutorService.post_message returns Tuple[ChatMessage, ChatMessage] (user, ai),
+# not the {"reply": ...} shape the original scaffold guessed — that shape
+# unpacks into a ValueError (1 dict key into 2 targets) and every mocked call
+# 502s before the paywall gets a chance to run. Two plain dicts satisfy both
+# the tuple-unpack in post_message() and PostMessageResponse's ChatMessage
+# validation.
+_MOCK_REPLY = ({"author": "user", "text": "سلام", "id": "u1"},
+              {"author": "ai", "text": "سلام", "id": "m1"})
+
+
+def test_image_upload_is_402_when_the_plan_has_no_image_key():
+    auth = _login()
+    res = client.post("/api/app/tutor/uploads",
+                      files={"file": ("a.png", b"not-a-real-png", "image/png")},
+                      headers=auth)
+    assert res.status_code == 402
+    assert res.json()["error"]["code"] == "PLAN_REQUIRED"
+
+
+def test_second_tutor_message_is_402_on_a_cap_of_one():
+    auth = _login()
+    sid = _session_id(auth)
+    with patch("backend.app.services.tutor_service.TutorService.post_message",
+               return_value=_MOCK_REPLY):
+        first = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                            json={"text": "سلام"}, headers=auth)
+        assert first.status_code == 200
+        second = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                             json={"text": "باز هم"}, headers=auth)
+    assert second.status_code == 402
+    body = second.json()["error"]
+    assert body["code"] == "QUOTA_EXCEEDED"
+    assert body["details"]["scope"] == "daily"
+    assert body["details"]["limit"] == 1
+    assert body["details"]["resets_at"]
+
+
+def test_the_402_arrives_before_the_stream_opens():
+    """A spent quota must be a plain JSON 402, not an SSE error frame — the
+    frontend reads the stream with a manual reader that never sees res.ok."""
+    auth = _login()
+    sid = _session_id(auth)
+    with patch("backend.app.services.tutor_service.TutorService.post_message",
+               return_value=_MOCK_REPLY):
+        client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "سلام"}, headers=auth)
+    res = client.post(f"/api/app/tutor/sessions/{sid}/messages/stream",
+                      json={"text": "باز هم"}, headers=auth)
+    assert res.status_code == 402
+    assert "text/event-stream" not in res.headers.get("content-type", "")
+    assert res.json()["error"]["code"] == "QUOTA_EXCEEDED"
+
+
+def test_a_402_never_reports_itself_as_retryable_429():
+    auth = _login()
+    sid = _session_id(auth)
+    with patch("backend.app.services.tutor_service.TutorService.post_message",
+               return_value=_MOCK_REPLY):
+        client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "س"}, headers=auth)
+        res = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                          json={"text": "س"}, headers=auth)
+    assert res.status_code != 429
+
+
+def test_a_failed_generation_does_not_burn_the_quota():
+    """The unit is charged for work done. A provider blowing up is not work."""
+    auth = _login()
+    sid = _session_id(auth)
+    with patch("backend.app.services.tutor_service.TutorService.post_message",
+               side_effect=RuntimeError("provider exploded")):
+        with pytest.raises(RuntimeError):
+            client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                        json={"text": "سلام"}, headers=auth)
+    with patch("backend.app.services.tutor_service.TutorService.post_message",
+               return_value=_MOCK_REPLY):
+        again = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                            json={"text": "سلام"}, headers=auth)
+    assert again.status_code == 200
+
+
+def test_reading_an_already_generated_lesson_is_free():
+    """GET is exempt: re-reading content the learner already paid for must not
+    charge again."""
+    auth = _login()
+    res = client.get("/api/roadmaps/does-not-exist/items/n1/lesson", headers=auth)
+    assert res.status_code != 402
