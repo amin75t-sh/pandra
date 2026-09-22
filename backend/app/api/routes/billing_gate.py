@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""The paywall gate, and the map that makes it default-deny.
+
+`ROUTE_GATING` answers one question: is this route gated? Which *key* it
+charges is sometimes a property of the request body rather than the path —
+POST /tutor/sessions/{id}/messages is `tutor.message` or `tutor.image_read`
+depending on `attachment_id` — so a route may be mapped to HANDLER_RESOLVED and
+resolve its own key. A purely path-keyed map could not express that.
+
+The companion test in test_billing_route_coverage.py walks `app.routes` and
+fails if any route is in neither table. That is what keeps the next expensive
+endpoint from being silently free.
+"""
+from fastapi import Depends
+from sqlalchemy.orm import Session
+
+from backend.app.database import get_db
+from backend.app.api.routes.auth import get_current_user
+from backend.app.services.billing.entitlement_service import EntitlementService
+from backend.app.services.billing.features import (
+    ADAPTIVE_GENERATE, ROADMAP_GENERATE, ROADMAP_NODE, TUTOR_MESSAGE)
+
+
+class _HandlerResolved:
+    """Sentinel: gated, but the handler picks the key."""
+    def __repr__(self) -> str:
+        return "HANDLER_RESOLVED"
+
+
+HANDLER_RESOLVED = _HandlerResolved()
+
+# Verified against app.routes — the spec appendix guessed these wrong.
+_TUTOR = "/api/app/tutor"
+_ROADMAPS = "/api/roadmaps"
+_LEARN = "/api/adaptive-sessions"
+
+ROUTE_GATING: dict[tuple[str, str], object] = {
+    # -- tutor ---------------------------------------------------------------
+    # body-dependent: an attachment makes this an image read, not a message
+    ("POST", f"{_TUTOR}/sessions/{{session_id}}/messages"): HANDLER_RESOLVED,
+    ("POST", f"{_TUTOR}/sessions/{{session_id}}/messages/stream"): TUTOR_MESSAGE,
+    # check only, charged at the read: a learner who uploads and then changes
+    # their mind should not pay, but one with no image entitlement at all should
+    # be told here rather than after the upload
+    ("POST", f"{_TUTOR}/uploads"): HANDLER_RESOLVED,
+    ("POST", f"{_TUTOR}/sessions/{{session_id}}/messages/{{message_id}}/accept-roadmap"):
+        ROADMAP_GENERATE,
+    # NOT the "nothing generates" route the task-5 brief's Step 4 grouping
+    # says it is. TutorService.confirm_reading -> _answer_from_reading calls
+    # self.rag.generate_reply(...) on the same TutorRagService post_message
+    # uses, and the handler catches RateLimitError/URLError/VisionError and
+    # raises llm_error on failure — this is a real LLM/RAG answer generation,
+    # not a status flip like skip-reading/decline-roadmap. Gated here
+    # (HANDLER_RESOLVED, not EXEMPT_ROUTES) as the default-deny-safe call
+    # pending a human ruling on which feature key it should consume in
+    # Tasks 6/7 (most likely tutor.image_read, since it's the second half of
+    # the image-read flow started at POST .../messages). Flip to
+    # EXEMPT_ROUTES only if that ruling overturns this reading of the code.
+    ("POST", f"{_TUTOR}/sessions/{{session_id}}/messages/{{message_id}}/confirm-reading"):
+        HANDLER_RESOLVED,
+
+    # -- roadmaps ------------------------------------------------------------
+    ("POST", f"{_ROADMAPS}/generate"): ROADMAP_GENERATE,
+    ("POST", f"{_ROADMAPS}/generate/stream"): ROADMAP_GENERATE,
+    ("POST", f"{_ROADMAPS}/generate/structure"): ROADMAP_GENERATE,
+    ("POST", f"{_ROADMAPS}/{{roadmap_id}}/rebuild"): ROADMAP_GENERATE,
+    ("POST", f"{_ROADMAPS}/{{roadmap_id}}/items/{{node_id}}/detail"): ROADMAP_NODE,
+    ("POST", f"{_ROADMAPS}/{{roadmap_id}}/items/{{node_id}}/lesson"): ROADMAP_NODE,
+    ("POST", f"{_ROADMAPS}/{{roadmap_id}}/items/{{node_id}}/quiz"): ROADMAP_NODE,
+
+    # -- adaptive learning ---------------------------------------------------
+    # only the two routes that actually queue a generation job are charged.
+    # Starting a session is a fixed three-call sequence (create, diagnostic
+    # start, diagnostic submit); charging each would make a plan with a small
+    # cap unable to finish a diagnostic at all — a fixed entry toll, not a cost
+    # proportional to value. The rest check access without charging.
+    ("POST", f"{_LEARN}/{{session_id}}/roadmap/generate"): ADAPTIVE_GENERATE,
+    ("POST", f"{_LEARN}/{{session_id}}/nodes/{{node_id}}/lesson"): ADAPTIVE_GENERATE,
+    ("POST", _LEARN): HANDLER_RESOLVED,
+    ("POST", f"{_LEARN}/{{session_id}}/diagnostic/start"): HANDLER_RESOLVED,
+    ("POST", f"{_LEARN}/{{session_id}}/diagnostic/submit"): HANDLER_RESOLVED,
+    ("POST", f"{_LEARN}/{{session_id}}/adaptation-proposals/generate"): HANDLER_RESOLVED,
+
+    # -- daily challenge -----------------------------------------------------
+    # check only: the worker pre-generates it, so charging per GET would bill a
+    # learner for refreshing the page
+    ("GET", "/api/daily-challenge"): HANDLER_RESOLVED,
+}
+
+EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
+    # -- auth: unauthenticated or account plumbing, not app features --------
+    ("GET", "/api/auth/me"),
+    ("PATCH", "/api/auth/me"),
+    ("POST", "/api/auth/request-otp"),
+    ("POST", "/api/auth/verify-otp"),
+
+    # -- catalog: static book list ------------------------------------------
+    ("GET", "/api/catalog/books"),
+
+    # -- account: settings/focus/notifications/achievements/quiz-results/
+    #    profile — read/write of the learner's own account state, no LLM ---
+    ("GET", "/api/app/settings"),
+    ("PATCH", "/api/app/settings"),
+    ("GET", "/api/app/focus/sessions"),
+    ("POST", "/api/app/focus/sessions"),
+    ("PATCH", "/api/app/focus/sessions/{session_id}"),
+    ("GET", "/api/app/focus/summary"),
+    ("GET", "/api/app/notifications"),
+    ("POST", "/api/app/notifications/read-all"),
+    ("DELETE", "/api/app/notifications/{notification_id}"),
+    ("POST", "/api/app/notifications/{notification_id}/read"),
+    ("GET", "/api/app/achievements"),
+    ("GET", "/api/app/quiz-results"),
+    ("POST", "/api/app/quiz-results"),
+    ("GET", "/api/app/profile"),
+
+    # -- progress: XP ledger, not a generative feature -----------------------
+    ("GET", "/api/progress"),
+    ("GET", "/api/progress/events"),
+    ("POST", "/api/progress/xp-events"),
+
+    # -- tutor: session/attachment CRUD and reads, no LLM (verified against
+    #    tutor.py: list_subjects/list_sessions/create_session/delete_session/
+    #    get_messages/serve_attachment are all plain repo reads or writes) --
+    ("GET", "/api/app/tutor/subjects"),
+    ("GET", "/api/app/tutor/sessions"),
+    ("POST", "/api/app/tutor/sessions"),
+    ("DELETE", "/api/app/tutor/sessions/{session_id}"),
+    ("GET", "/api/app/tutor/sessions/{session_id}/messages"),
+    # serves a previously-stored image by signed URL — no LLM, no re-read of
+    # anything gated; the read that matters (the vision call) already
+    # happened at upload/confirm time
+    ("GET", "/api/app/tutor/attachments/{attachment_id}"),
+    # skip_reading only flips image_reading_status to "skipped" — terminal,
+    # no answer is generated (unlike confirm-reading, see ROUTE_GATING above)
+    ("POST", "/api/app/tutor/sessions/{session_id}/messages/{message_id}/skip-reading"),
+    # decline_roadmap_suggestion only flips a status column — terminal
+    ("POST", "/api/app/tutor/sessions/{session_id}/messages/{message_id}/decline-roadmap"),
+
+    # -- daily challenge: worker-only generation, cheap reads/grading -------
+    # worker calls this, not the user (require_internal_token, no learner auth)
+    ("POST", "/internal/daily-challenge/generate"),
+    # DailyChallengeService.submit_answer only grades against a stored
+    # correct_index and awards XP — no generation
+    ("POST", "/api/daily-challenge/{challenge_id}/answers"),
+
+    # -- generation jobs: quota-ing the poll would kill a job mid-flight ----
+    ("GET", "/api/generation-jobs/{job_id}"),
+    ("GET", "/api/generation-jobs/{job_id}/events"),
+
+    # -- health probe ---------------------------------------------------------
+    ("GET", "/health"),
+
+    # -- roadmaps: reads of already-generated content, grading, and debug ---
+    ("GET", "/api/roadmaps"),
+    ("GET", "/api/roadmaps/{roadmap_id}"),
+    ("DELETE", "/api/roadmaps/{roadmap_id}"),
+    ("GET", "/api/roadmaps/{roadmap_id}/items/{node_id}/lesson"),
+    ("GET", "/api/roadmaps/{roadmap_id}/items/{node_id}/quiz"),
+    # LearningRewardService: server-graded quiz answer / lesson completion,
+    # no generation
+    ("POST", "/api/roadmaps/{roadmap_id}/items/{node_id}/quiz/answer"),
+    ("POST", "/api/roadmaps/{roadmap_id}/items/{node_id}/complete"),
+    # RoadmapRagContextService.retrieve is retrieval-only (no LLM call) and is
+    # a debug/preview tool, not a learner-facing feature
+    ("POST", "/api/roadmaps/{roadmap_id}/items/{node_id}/rag-context"),
+    ("GET", "/api/roadmaps/debug/book-index"),
+    ("GET", "/api/roadmaps/debug/runtime"),
+
+    # -- adaptive learning: reads of already-generated content, grading -----
+    ("GET", "/api/adaptive-sessions/{session_id}"),
+    ("GET", "/api/adaptive-sessions/{session_id}/roadmap/preview"),
+    ("GET", "/api/adaptive-sessions/{session_id}/roadmap/active"),
+    ("GET", "/api/adaptive-sessions/{session_id}/lesson/current"),
+    ("GET", "/api/adaptive-sessions/{session_id}/adaptation-proposals/current"),
+    # skip_diagnostic only records a self-declared level, no generation
+    ("POST", "/api/adaptive-sessions/{session_id}/diagnostic/skip"),
+    ("POST", "/api/adaptive-sessions/{session_id}/roadmap/activate"),
+    ("POST", "/api/adaptive-sessions/{session_id}/stages/{stage_id}/attempts"),
+    ("POST", "/api/adaptive-sessions/{session_id}/stages/{stage_id}/complete"),
+    # AdaptationService.apply_proposal activates an already-built proposal —
+    # AdaptationService.build_proposal (the route that creates it) is
+    # deterministic rule-based scoring too, no LLM call anywhere in this file
+    ("POST", "/api/adaptive-sessions/{session_id}/adaptation-proposals/{proposal_id}/apply"),
+})
+
+
+def entitlements(db: Session = Depends(get_db)) -> EntitlementService:
+    return EntitlementService(db)
+
+
+def gate(feature_key: str):
+    """FastAPI dependency that refuses with 402 — and never charges.
+
+    Charging belongs in the handler, after the work succeeded: a dependency
+    runs *before* the endpoint, so charging here would bill a learner for a
+    request that then died in the provider. Use this on the check-only routes
+    (the pre-generated daily challenge, the adaptive calls that queue nothing)
+    and call `EntitlementService.consume` by hand everywhere else.
+    """
+    def _dep(user=Depends(get_current_user),
+             svc: EntitlementService = Depends(entitlements)):
+        svc.check(user.id, feature_key)
+        return user
+    return _dep
