@@ -2,16 +2,36 @@
 # -*- coding: utf-8 -*-
 """The paywall gate, and the map that makes it default-deny.
 
-`ROUTE_GATING` answers one question: is this route gated? Which *key* it
-charges is sometimes a property of the request body rather than the path —
-POST /tutor/sessions/{id}/messages is `tutor.message` or `tutor.image_read`
-depending on `attachment_id` — so a route may be mapped to HANDLER_RESOLVED and
-resolve its own key. A purely path-keyed map could not express that.
+`ROUTE_GATING` answers one question: is this route gated? A route's value is
+one of three shapes, and the shape is the contract Tasks 6/7 build against —
+do not pattern-match one onto another:
+
+- a plain feature-key string (from `features.py`) — gated AND chargeable.
+  The handler calls `EntitlementService.consume(user.id, key)` itself, after
+  the work succeeds, never from a dependency (see `gate()` below).
+- `HANDLER_RESOLVED` — gated, but which key applies is a property of the
+  REQUEST BODY, not the path, so the map cannot name it. Right now exactly
+  one route needs this: POST .../messages is `tutor.message` or
+  `tutor.image_read` depending on whether `attachment_id` is set. The
+  handler resolves the key itself and is responsible for charging it.
+- `CheckOnly(feature_key)` — gated with a FIXED key known from the path
+  alone, but this specific route must NEVER charge it. `gate(feature_key)`
+  is the right (and only) dependency for these — checked before the
+  request, consumed nowhere. Conflating this with HANDLER_RESOLVED is the
+  bug this split exists to prevent: an implementer who sees "the handler
+  resolves it" on `uploads` and pattern-matches the messages route's
+  resolve-then-consume shape onto it would start charging at upload time,
+  directly contradicting the comment on that entry (a learner who uploads
+  and changes their mind must not pay). `CheckOnly` makes that impossible
+  to do by accident — there's no key for the handler to "resolve" because
+  it's already sitting right there, unconsumable by construction.
 
 The companion test in test_billing_route_coverage.py walks `app.routes` and
 fails if any route is in neither table. That is what keeps the next expensive
 endpoint from being silently free.
 """
+from dataclasses import dataclass
+
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
@@ -19,16 +39,29 @@ from backend.app.database import get_db
 from backend.app.api.routes.auth import get_current_user
 from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.services.billing.features import (
-    ADAPTIVE_GENERATE, ROADMAP_GENERATE, ROADMAP_NODE, TUTOR_MESSAGE)
+    ADAPTIVE_GENERATE, DAILY_CHALLENGE, ROADMAP_GENERATE, ROADMAP_NODE,
+    TUTOR_IMAGE_READ, TUTOR_MESSAGE)
 
 
 class _HandlerResolved:
-    """Sentinel: gated, but the handler picks the key."""
+    """Sentinel: gated, and the handler decides which key — because the
+    request BODY decides, not the path. If you know the key from the path
+    alone, this is the wrong marker; use `CheckOnly` instead."""
     def __repr__(self) -> str:
         return "HANDLER_RESOLVED"
 
 
 HANDLER_RESOLVED = _HandlerResolved()
+
+
+@dataclass(frozen=True)
+class CheckOnly:
+    """Gated with a FIXED, known-from-the-path key that this route must
+    never charge. Use `gate(feature_key)` here; never call
+    `EntitlementService.consume` on a CheckOnly route — the charge belongs
+    to whichever other route actually does the billable work (or nothing
+    ever consumes it, as with the pre-generated daily challenge)."""
+    feature_key: str
 
 # Verified against app.routes — the spec appendix guessed these wrong.
 _TUTOR = "/api/app/tutor"
@@ -43,7 +76,7 @@ ROUTE_GATING: dict[tuple[str, str], object] = {
     # check only, charged at the read: a learner who uploads and then changes
     # their mind should not pay, but one with no image entitlement at all should
     # be told here rather than after the upload
-    ("POST", f"{_TUTOR}/uploads"): HANDLER_RESOLVED,
+    ("POST", f"{_TUTOR}/uploads"): CheckOnly(TUTOR_IMAGE_READ),
     ("POST", f"{_TUTOR}/sessions/{{session_id}}/messages/{{message_id}}/accept-roadmap"):
         ROADMAP_GENERATE,
 
@@ -64,15 +97,15 @@ ROUTE_GATING: dict[tuple[str, str], object] = {
     # proportional to value. The rest check access without charging.
     ("POST", f"{_LEARN}/{{session_id}}/roadmap/generate"): ADAPTIVE_GENERATE,
     ("POST", f"{_LEARN}/{{session_id}}/nodes/{{node_id}}/lesson"): ADAPTIVE_GENERATE,
-    ("POST", _LEARN): HANDLER_RESOLVED,
-    ("POST", f"{_LEARN}/{{session_id}}/diagnostic/start"): HANDLER_RESOLVED,
-    ("POST", f"{_LEARN}/{{session_id}}/diagnostic/submit"): HANDLER_RESOLVED,
-    ("POST", f"{_LEARN}/{{session_id}}/adaptation-proposals/generate"): HANDLER_RESOLVED,
+    ("POST", _LEARN): CheckOnly(ADAPTIVE_GENERATE),
+    ("POST", f"{_LEARN}/{{session_id}}/diagnostic/start"): CheckOnly(ADAPTIVE_GENERATE),
+    ("POST", f"{_LEARN}/{{session_id}}/diagnostic/submit"): CheckOnly(ADAPTIVE_GENERATE),
+    ("POST", f"{_LEARN}/{{session_id}}/adaptation-proposals/generate"): CheckOnly(ADAPTIVE_GENERATE),
 
     # -- daily challenge -----------------------------------------------------
     # check only: the worker pre-generates it, so charging per GET would bill a
     # learner for refreshing the page
-    ("GET", "/api/daily-challenge"): HANDLER_RESOLVED,
+    ("GET", "/api/daily-challenge"): CheckOnly(DAILY_CHALLENGE),
 }
 
 EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
@@ -201,9 +234,13 @@ def gate(feature_key: str):
 
     Charging belongs in the handler, after the work succeeded: a dependency
     runs *before* the endpoint, so charging here would bill a learner for a
-    request that then died in the provider. Use this on the check-only routes
-    (the pre-generated daily challenge, the adaptive calls that queue nothing)
-    and call `EntitlementService.consume` by hand everywhere else.
+    request that then died in the provider. This is the ONLY dependency a
+    `CheckOnly(key)` route should use — pass its `feature_key` straight
+    through and never follow it with `EntitlementService.consume`. Routes
+    mapped to a plain feature-key string, or that resolve one via
+    `HANDLER_RESOLVED`, still call `gate()` for the pre-check but ALSO call
+    `EntitlementService.consume` by hand in the handler after the work
+    succeeds.
     """
     def _dep(user=Depends(get_current_user),
              svc: EntitlementService = Depends(entitlements)):
