@@ -128,43 +128,98 @@ class _FakeBind:
         self.dialect = type("Dialect", (), {"name": name})()
 
 
-class _FakeSession:
-    """A stand-in exposing only `get_bind().dialect.name`, which is all
-    `_insert`/`_floor0` read. No engine or connection is needed: the point is
-    to compile the statement for a dialect this SQLite-only suite never
-    connects to."""
+class _StubResult:
+    """Return value for the capturing fake session's `execute()`. `bump()`
+    never reads the UPSERT's result, and only calls `.scalar_one()` on the
+    trailing SELECT's result — that's the only method that needs to exist
+    here."""
+    def scalar_one(self):
+        return 0
+
+
+class _CapturingFakeSession:
+    """A stand-in exposing `get_bind().dialect.name` (all `_insert`/`_floor0`
+    read to dispatch) and a capturing `execute()`. There is no live
+    PostgreSQL connection available to this suite, so `bump()` cannot
+    actually run its PostgreSQL branch against a real database — this lets
+    `bump()`'s real code still choose `pg_insert`/`func.greatest` and build
+    its real statement, without needing one. The first statement passed to
+    `execute()` (the UPSERT) is recorded; every call, including the trailing
+    SELECT, returns a stub so `bump()` runs to completion instead of raising
+    on a missing table."""
     def __init__(self, dialect_name):
         self._bind = _FakeBind(dialect_name)
+        self.captured = None
 
     def get_bind(self):
         return self._bind
 
+    def execute(self, stmt):
+        if self.captured is None:
+            self.captured = stmt
+        return _StubResult()
 
-def test_bump_floors_with_the_dialect_correct_function():
+    def commit(self):
+        pass
+
+
+def test_bump_floors_with_the_dialect_correct_function(db):
     """`func.max(a, b)` is a valid scalar call in SQLite but not in PostgreSQL,
     where `max` is aggregate-only and the two-argument floor must be spelled
     `greatest`. SQLAlchemy does not validate function arity against the
     dialect, so the wrong choice compiles without error and only fails against
     a live PostgreSQL connection — which this SQLite-only suite cannot run.
-    The only signal available here is the compiled SQL text, so that is what
-    this test asserts on, for both dialects, rather than executing anything.
+    The only signal available for the PostgreSQL side is the compiled SQL
+    text, so that is what this test asserts on there, rather than on
+    anything a live PostgreSQL connection would return.
+
+    Critically, this must assert on the statement `bump()` itself builds, not
+    on a statement hand-rebuilt by calling `repo._insert()`/`repo._floor0()`
+    directly — that would only prove those two helpers work in isolation,
+    not that `bump()` actually calls them. So each statement below is
+    captured by spying on `execute()` while `bump()` runs for real: for the
+    SQLite side, on the real `db` fixture's session (so `bump()` truly
+    executes and returns a real count); for the PostgreSQL side, on a fake
+    session that only fakes the dialect name and stubs `execute()`, since no
+    live PostgreSQL connection exists here. Both captured statements come
+    from `bump()`'s own code path — a reverted `bump()` that hardcodes
+    `func.max(..., 0)` again would make the PostgreSQL-side capture compile
+    to `max(...)` instead of `greatest(...)`, and this test would fail.
+
+    (A single captured statement cannot be compiled under both dialects: a
+    SQLite `ON CONFLICT` construct raises `AttributeError` when compiled
+    under `postgresql.dialect()`, since PostgreSQL's `OnConflictDoUpdate`
+    expects attributes SQLite's doesn't set. So each dialect's statement is
+    captured from its own `bump()` call and compiled only under its own
+    dialect.)
     """
     from sqlalchemy.dialects import postgresql, sqlite
 
-    def _upsert_sql(repo, dialect):
-        stmt = repo._insert()(UsageCounter).values(
-            user_id="u1", feature_key="tutor.message",
-            day=date(2026, 10, 1), count=1)
-        stmt = stmt.on_conflict_do_update(
-            index_elements=[UsageCounter.user_id, UsageCounter.feature_key,
-                            UsageCounter.day],
-            set_={"count": repo._floor0(UsageCounter.count + 1)})
-        return str(stmt.compile(dialect=dialect)).lower()
+    # --- SQLite side: real session, real execution, real bump() ----------
+    repo = BillingRepository(db)
+    real_execute = db.execute
+    captured_sqlite = {}
 
-    pg_sql = _upsert_sql(BillingRepository(_FakeSession("postgresql")),
-                         postgresql.dialect())
-    sqlite_sql = _upsert_sql(BillingRepository(_FakeSession("sqlite")),
-                             sqlite.dialect())
+    def _spy_execute(stmt, *args, **kwargs):
+        captured_sqlite.setdefault("first", stmt)
+        return real_execute(stmt, *args, **kwargs)
+
+    db.execute = _spy_execute
+    try:
+        assert repo.bump("u1", "tutor.message", date(2026, 10, 1), 1) == 1
+    finally:
+        del db.execute  # drop the instance-level shadow; don't leak the spy
+
+    sqlite_sql = str(
+        captured_sqlite["first"].compile(dialect=sqlite.dialect())).lower()
+
+    # --- PostgreSQL side: fake dialect, fake execute, real bump() ---------
+    fake_session = _CapturingFakeSession("postgresql")
+    BillingRepository(fake_session).bump(
+        "u1", "tutor.message", date(2026, 10, 1), 1)
+
+    pg_sql = str(
+        fake_session.captured.compile(dialect=postgresql.dialect())).lower()
 
     assert "greatest" in pg_sql
     assert "max(" not in pg_sql
