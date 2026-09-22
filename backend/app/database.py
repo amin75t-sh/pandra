@@ -140,9 +140,21 @@ def init_db() -> None:
     import backend.app.models.adaptive_learning  # noqa: F401  adaptive learning sessions
     import backend.app.models.daily_challenge  # noqa: F401  daily_challenges
     import backend.app.models.tutor_attachment  # noqa: F401  tutor image attachments
+    import backend.app.models.billing  # noqa: F401  plans / subscriptions / payments / usage
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
     _drop_legacy_tutor_session_unique(engine)
+    _seed_free_plan()
+
+
+def _seed_free_plan() -> None:
+    """The free plan must exist before the first request reads entitlement."""
+    from backend.app.services.billing.seed import seed_free_plan
+    db = SessionLocal()
+    try:
+        seed_free_plan(db)
+    finally:
+        db.close()
 
 def get_db() -> Session:
     """FastAPI dependency yielding a session and always closing it."""

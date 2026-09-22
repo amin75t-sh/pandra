@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""SQLAlchemy models for the paywall: plans, subscriptions, payments, usage.
+
+Four new tables and deliberately no new column on `users`. The project has no
+Alembic — `create_all()` builds a brand-new table in full, while
+`_sync_missing_columns` can only add *nullable* columns to a live one. New
+tables are therefore the safe shape, and `payments` is needed for idempotency
+regardless.
+"""
+import uuid
+from datetime import date, datetime, timezone
+from typing import Any, Optional
+
+from sqlalchemy import (String, Integer, Boolean, DateTime, Date, JSON,
+                        ForeignKey, UniqueConstraint, Index)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from backend.app.database import Base
+
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Plan(Base):
+    """A purchasable (or free) plan. Rows are authored by staff in the admin
+    panel, so this table is product configuration, not code.
+
+    `limits` maps a feature key to its caps. Three rules, no exceptions:
+      * key absent          -> hard lock (PLAN_REQUIRED)
+      * {"daily": n, ...}   -> cap for that window
+      * value null          -> unlimited
+    The legal key set is the closed registry in services/billing/features.py;
+    PlanView validates against it so a typo cannot silently become a hard lock.
+    """
+    __tablename__ = "plans"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    key: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    title_fa: Mapped[str] = mapped_column(String(80))
+    is_free: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # For bazaar/myket the store console owns the price; this stays display-only
+    # there and the authoritative amount is whatever the store reports back.
+    price_rials: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    limits: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    gateway_skus: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class Subscription(Base):
+    """One learner's entitlement window.
+
+    The three `*_snapshot` columns are the point of this table: entitlement
+    reads them, never the live Plan row, so editing a plan in the panel cannot
+    retroactively shrink what somebody already paid for — and archiving a plan
+    cannot orphan its subscribers.
+
+    `status` is a label, not the source of truth. Nothing sweeps it, so the
+    predicate is always `status == "active" AND ends_at > now`.
+    """
+    __tablename__ = "subscriptions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    plan_id: Mapped[str] = mapped_column(String(36), index=True)
+    status: Mapped[str] = mapped_column(String(12), default="active", nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    ends_at: Mapped[datetime] = mapped_column(DateTime)
+    source: Mapped[str] = mapped_column(String(16), default="payment", nullable=False)
+    plan_key_snapshot: Mapped[str] = mapped_column(String(40))
+    price_rials_snapshot: Mapped[int] = mapped_column(Integer, default=0)
+    limits_snapshot: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+    __table_args__ = (Index("subscriptions_user_status_idx", "user_id", "status"),)
+
+
+class Payment(Base):
+    """One purchase attempt. A financial record: read-only in the panel.
+
+    `gateway_ref` is nullable until the gateway hands one back (redirect
+    gateways issue it in `start`; store gateways bring it with the receipt).
+    The uniqueness is per gateway, because two providers can hand out the same
+    opaque string with no relation to each other.
+    """
+    __tablename__ = "payments"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    plan_id: Mapped[str] = mapped_column(String(36), index=True)
+    amount_rials: Mapped[int] = mapped_column(Integer, nullable=False)
+    gateway: Mapped[str] = mapped_column(String(16), nullable=False)
+    gateway_ref: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    channel: Mapped[str] = mapped_column(String(16), default="web", nullable=False)
+    status: Mapped[str] = mapped_column(String(12), default="pending", nullable=False)
+    subscription_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    raw: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("gateway", "gateway_ref", name="uq_payment_gateway_ref"),
+    )
+
+
+class UsageCounter(Base):
+    """One (learner, feature, Tehran day) tally.
+
+    Day is the only stored window. The monthly cap is a SUM over the Jalali
+    month's rows, which means no second table and no reset job: the window
+    rolls over because the date does.
+    """
+    __tablename__ = "usage_counters"
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    feature_key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
