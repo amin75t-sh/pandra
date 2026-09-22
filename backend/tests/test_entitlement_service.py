@@ -13,6 +13,8 @@ from backend.app.errors import APIError
 import backend.app.models.auth  # noqa: F401
 from backend.app.models.auth import User
 from backend.app.models.billing import Plan, Subscription
+from backend.app.repositories.billing_repository import BillingRepository
+from backend.app.services.billing import windows
 from backend.app.services.billing.entitlement_service import EntitlementService
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
@@ -44,6 +46,23 @@ def _subscribe(db, limits):
                         plan_key_snapshot="pro-1m", price_rials_snapshot=1,
                         limits_snapshot=limits))
     db.commit()
+
+
+def _other_month_days(exclude: date, count: int) -> list[date]:
+    """`count` distinct Tehran-calendar days in `exclude`'s Jalali month, none
+    of them `exclude` itself. The monthly sum is `day BETWEEN start AND end`
+    with no past/future distinction, so picking days from anywhere else in the
+    month — not necessarily before `exclude` — is enough to build up monthly
+    usage without touching `exclude`'s own daily counter."""
+    start, end = windows.jalali_month_bounds(exclude)
+    days = []
+    d = start
+    while d <= end and len(days) < count:
+        if d != exclude:
+            days.append(d)
+        d += timedelta(days=1)
+    assert len(days) == count, "Jalali month too short for this test's fixture"
+    return days
 
 
 def test_unsubscribed_user_reads_the_live_free_plan(db):
@@ -95,6 +114,54 @@ def test_daily_cap_raises_quota_exceeded_with_details(db):
     assert err.details["resets_at"]
 
 
+def test_monthly_cap_raises_quota_exceeded_with_details(db):
+    # tutor.message: daily=2, monthly=3. Spend 3 units on three OTHER days in
+    # the same Jalali month, keeping today's own daily counter at 0, so only
+    # the monthly window is over cap.
+    repo = BillingRepository(db)
+    today = windows.tehran_today()
+    for d in _other_month_days(today, 3):
+        repo.bump("u1", "tutor.message", d, 1)
+
+    svc = EntitlementService(db)
+    with pytest.raises(APIError) as e:
+        svc.check("u1", "tutor.message")
+    err = e.value
+    assert err.status_code == 402
+    assert err.code == "QUOTA_EXCEEDED"
+    assert err.details["feature"] == "tutor.message"
+    assert err.details["scope"] == "monthly"
+    assert err.details["limit"] == 3
+    assert err.details["used"] == 3
+    assert err.details["resets_at"] == windows.next_monthly_reset().isoformat()
+    # Not asserting resets_at != next_daily_reset(): on the last day of the
+    # Jalali month the two instants coincide exactly, so that comparison
+    # would be flaky depending on the run date rather than wrong.
+
+
+def test_both_caps_exhausted_reports_the_scope_that_actually_governs(db):
+    # daily=2, monthly=3. Spend the daily cap today (2), then one more unit on
+    # a different day in the same month so the monthly sum also reaches 3.
+    # Both windows are now spent on the same check() call. Reporting the
+    # first-exceeded scope (daily, "back tomorrow") would be false: tomorrow
+    # the daily counter resets, but the monthly one is still spent for weeks.
+    # The correct answer is the scope whose reset is LATEST — monthly.
+    repo = BillingRepository(db)
+    today = windows.tehran_today()
+    svc = EntitlementService(db)
+    svc.consume("u1", "tutor.message")
+    svc.consume("u1", "tutor.message")
+    other_day = _other_month_days(today, 1)[0]
+    repo.bump("u1", "tutor.message", other_day, 1)
+
+    with pytest.raises(APIError) as e:
+        svc.check("u1", "tutor.message")
+    err = e.value
+    assert err.code == "QUOTA_EXCEEDED"
+    assert err.details["scope"] == "monthly"
+    assert err.details["resets_at"] == windows.next_monthly_reset().isoformat()
+
+
 def test_a_failed_check_does_not_consume(db):
     svc = EntitlementService(db)
     svc.consume("u1", "tutor.message")
@@ -128,3 +195,8 @@ def test_snapshot_reports_every_registry_key(db):
     assert snap["features"]["tutor.message"]["locked"] is False
     assert snap["features"]["tutor.message"]["daily"]["limit"] == 2
     assert snap["plan"]["key"] == "free"
+    # roadmap.generate has null caps in the fixture — "unlimited" and "locked"
+    # must be provably different shapes to the frontend.
+    assert snap["features"]["roadmap.generate"]["locked"] is False
+    assert snap["features"]["roadmap.generate"]["daily"]["limit"] is None
+    assert snap["features"]["roadmap.generate"]["monthly"]["limit"] is None

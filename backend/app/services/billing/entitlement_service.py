@@ -9,7 +9,6 @@ row, because they have no subscription to snapshot — which is also what makes
 free-tier tuning in the panel take effect immediately.
 """
 import logging
-from typing import Optional
 
 from sqlalchemy.orm import Session
 
@@ -47,6 +46,10 @@ class EntitlementService:
                     "title_fa": plan.title_fa if plan else sub.plan_key_snapshot,
                     "ends_at": sub.ends_at.isoformat()}
         free = self.repo.free_plan()
+        if free is None:
+            # Same broken-deployment condition as limits_for — log it here too
+            # rather than let this path fail silently with a bare "—".
+            log.error("billing: no free plan row — plan_label has nothing to report")
         return {"key": free.key if free else None,
                 "title_fa": free.title_fa if free else "—",
                 "ends_at": None}
@@ -69,6 +72,7 @@ class EntitlementService:
 
         day = windows.tehran_today()
         daily_used, monthly_used = self.repo.used(user_id, feature_key, day)
+        exceeded = []
         for scope, used, reset in (
             ("daily", daily_used, windows.next_daily_reset),
             ("monthly", monthly_used, windows.next_monthly_reset),
@@ -77,12 +81,28 @@ class EntitlementService:
             if limit is None:
                 continue
             if used >= limit:
-                period = "امروز" if scope == "daily" else "این ماه"
-                raise quota_exceeded(
-                    f"سهمیهٔ «{label}» برای {period} تمام شد. "
-                    f"برای ادامه، پلن خود را ارتقا دهید.",
-                    {"feature": feature_key, "scope": scope, "limit": limit,
-                     "used": used, "resets_at": reset().isoformat()})
+                exceeded.append((scope, used, limit, reset()))
+
+        if exceeded:
+            # Declaration order (daily, then monthly) is not binding order.
+            # When both windows are spent in the same call, the daily counter
+            # resets first but the learner stays locked out by the monthly one
+            # right after — reporting the first-exceeded scope would tell them
+            # "back tomorrow" when the real wait is weeks away. Report whichever
+            # reset is *latest*: that is the constraint actually governing when
+            # access returns. Monthly's reset is never earlier than daily's, so
+            # this always resolves to monthly when both are exceeded — except on
+            # the last day of the Jalali month, where the two instants coincide
+            # exactly; the `e[0] == "monthly"` tiebreaker makes that case
+            # deterministic too, rather than leaving it to declaration order.
+            scope, used, limit, resets_at = max(
+                exceeded, key=lambda e: (e[3], e[0] == "monthly"))
+            period = "امروز" if scope == "daily" else "این ماه"
+            raise quota_exceeded(
+                f"سهمیهٔ «{label}» برای {period} تمام شد. "
+                f"برای ادامه، پلن خود را ارتقا دهید.",
+                {"feature": feature_key, "scope": scope, "limit": limit,
+                 "used": used, "resets_at": resets_at.isoformat()})
 
     def consume(self, user_id: str, feature_key: str, amount: int = 1) -> None:
         """Check, then charge. A failed check charges nothing."""
