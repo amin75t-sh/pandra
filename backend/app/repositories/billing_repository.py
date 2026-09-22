@@ -83,6 +83,20 @@ class BillingRepository:
             return sqlite_insert
         raise RuntimeError(f"billing: unsupported dialect {name!r} for usage UPSERT")
 
+    def _floor0(self, expr):
+        """`GREATEST(expr, 0)` on PostgreSQL, `MAX(expr, 0)` on SQLite.
+
+        Postgres has no scalar two-argument `max()` — there it is an aggregate,
+        so the SQLite spelling compiles without error and then raises on the
+        first real bump. Dispatched per bind for the same reason `_insert` is.
+        """
+        name = self.db.get_bind().dialect.name
+        if name == "postgresql":
+            return func.greatest(expr, 0)
+        if name == "sqlite":
+            return func.max(expr, 0)
+        raise RuntimeError(f"billing: unsupported dialect {name!r} for usage UPSERT")
+
     def bump(self, user_id: str, feature_key: str, day: date, delta: int) -> int:
         """Atomically add `delta` and return the new daily count.
 
@@ -96,7 +110,7 @@ class BillingRepository:
         stmt = stmt.on_conflict_do_update(
             index_elements=[UsageCounter.user_id, UsageCounter.feature_key,
                             UsageCounter.day],
-            set_={"count": func.max(UsageCounter.count + delta, 0)})
+            set_={"count": self._floor0(UsageCounter.count + delta)})
         self.db.execute(stmt)
         self.db.commit()
         return self.db.execute(

@@ -121,3 +121,51 @@ def test_two_sessions_bumping_the_same_counter_compose(db):
 def test_bump_picks_the_upsert_construct_for_the_live_dialect(db):
     from sqlalchemy.dialects.sqlite import insert as sqlite_insert
     assert BillingRepository(db)._insert() is sqlite_insert
+
+
+class _FakeBind:
+    def __init__(self, name):
+        self.dialect = type("Dialect", (), {"name": name})()
+
+
+class _FakeSession:
+    """A stand-in exposing only `get_bind().dialect.name`, which is all
+    `_insert`/`_floor0` read. No engine or connection is needed: the point is
+    to compile the statement for a dialect this SQLite-only suite never
+    connects to."""
+    def __init__(self, dialect_name):
+        self._bind = _FakeBind(dialect_name)
+
+    def get_bind(self):
+        return self._bind
+
+
+def test_bump_floors_with_the_dialect_correct_function():
+    """`func.max(a, b)` is a valid scalar call in SQLite but not in PostgreSQL,
+    where `max` is aggregate-only and the two-argument floor must be spelled
+    `greatest`. SQLAlchemy does not validate function arity against the
+    dialect, so the wrong choice compiles without error and only fails against
+    a live PostgreSQL connection — which this SQLite-only suite cannot run.
+    The only signal available here is the compiled SQL text, so that is what
+    this test asserts on, for both dialects, rather than executing anything.
+    """
+    from sqlalchemy.dialects import postgresql, sqlite
+
+    def _upsert_sql(repo, dialect):
+        stmt = repo._insert()(UsageCounter).values(
+            user_id="u1", feature_key="tutor.message",
+            day=date(2026, 10, 1), count=1)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[UsageCounter.user_id, UsageCounter.feature_key,
+                            UsageCounter.day],
+            set_={"count": repo._floor0(UsageCounter.count + 1)})
+        return str(stmt.compile(dialect=dialect)).lower()
+
+    pg_sql = _upsert_sql(BillingRepository(_FakeSession("postgresql")),
+                         postgresql.dialect())
+    sqlite_sql = _upsert_sql(BillingRepository(_FakeSession("sqlite")),
+                             sqlite.dialect())
+
+    assert "greatest" in pg_sql
+    assert "max(" not in pg_sql
+    assert "max(" in sqlite_sql
