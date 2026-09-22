@@ -70,3 +70,16 @@ def test_next_monthly_reset_is_the_day_after_the_jalali_month_ends():
     # مهر ends 2026-10-22 Tehran, so the window reopens at Tehran midnight
     # starting 2026-10-23 — which is 2026-10-22 20:30 UTC.
     assert reset == datetime(2026, 10, 22, 20, 30)
+
+
+def test_jalali_month_bounds_cross_the_year_at_esfand():
+    """`used()` sums a Jalali month, so a wrong year-wraparound at Esfand would
+    silently mis-bill every learner once a year. Esfand 1404 (the `j.month ==
+    12` branch) must land on 1405-01-01, not overflow within 1404."""
+    start, end = windows.jalali_month_bounds(date(2026, 3, 1))
+    assert (start, end) == (date(2026, 2, 20), date(2026, 3, 20))
+    # the very next day must start its own month, contiguous with no gap or
+    # overlap
+    next_start, next_end = windows.jalali_month_bounds(date(2026, 3, 21))
+    assert next_start == date(2026, 3, 21)
+    assert next_end == date(2026, 4, 20)
