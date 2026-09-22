@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Who may use what, and how much of it is left.
+
+Two read paths, and only two. A learner with a live subscription reads that
+subscription's `limits_snapshot`, so a plan edited in the panel cannot shrink
+what they already paid for. A learner without one reads the *live* free plan
+row, because they have no subscription to snapshot — which is also what makes
+free-tier tuning in the panel take effect immediately.
+"""
+import logging
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from backend.app.errors import plan_required, quota_exceeded
+from backend.app.repositories.billing_repository import BillingRepository
+from backend.app.services.billing import windows
+from backend.app.services.billing.features import FEATURE_KEYS, FEATURE_LABELS_FA
+
+log = logging.getLogger("billing")
+
+
+class EntitlementService:
+    def __init__(self, db: Session):
+        self.db = db
+        self.repo = BillingRepository(db)
+
+    # ---- plan resolution -------------------------------------------------
+    def limits_for(self, user_id: str) -> dict:
+        sub = self.repo.active_subscription(user_id)
+        if sub is not None:
+            return sub.limits_snapshot or {}
+        free = self.repo.free_plan()
+        if free is None:
+            # Seeding runs in init_db, so this means a broken deployment rather
+            # than a new user. Locking everything is the safe read.
+            log.error("billing: no free plan row — everything is locked")
+            return {}
+        return free.limits or {}
+
+    def plan_label(self, user_id: str) -> dict:
+        sub = self.repo.active_subscription(user_id)
+        if sub is not None:
+            plan = self.repo.plan_by_id(sub.plan_id)
+            return {"key": sub.plan_key_snapshot,
+                    "title_fa": plan.title_fa if plan else sub.plan_key_snapshot,
+                    "ends_at": sub.ends_at.isoformat()}
+        free = self.repo.free_plan()
+        return {"key": free.key if free else None,
+                "title_fa": free.title_fa if free else "—",
+                "ends_at": None}
+
+    # ---- checks ----------------------------------------------------------
+    @staticmethod
+    def _validate(feature_key: str) -> None:
+        if feature_key not in FEATURE_KEYS:
+            raise ValueError(f"unknown feature key: {feature_key!r}")
+
+    def check(self, user_id: str, feature_key: str) -> None:
+        """Raise a 402 if the feature is locked or its quota is spent."""
+        self._validate(feature_key)
+        caps = self.limits_for(user_id).get(feature_key)
+        label = FEATURE_LABELS_FA[feature_key]
+        if caps is None:
+            raise plan_required(
+                f"«{label}» در پلن فعلی شما نیست. برای استفاده، پلن خود را ارتقا دهید.",
+                {"feature": feature_key})
+
+        day = windows.tehran_today()
+        daily_used, monthly_used = self.repo.used(user_id, feature_key, day)
+        for scope, used, reset in (
+            ("daily", daily_used, windows.next_daily_reset),
+            ("monthly", monthly_used, windows.next_monthly_reset),
+        ):
+            limit = caps.get(scope)
+            if limit is None:
+                continue
+            if used >= limit:
+                period = "امروز" if scope == "daily" else "این ماه"
+                raise quota_exceeded(
+                    f"سهمیهٔ «{label}» برای {period} تمام شد. "
+                    f"برای ادامه، پلن خود را ارتقا دهید.",
+                    {"feature": feature_key, "scope": scope, "limit": limit,
+                     "used": used, "resets_at": reset().isoformat()})
+
+    def consume(self, user_id: str, feature_key: str, amount: int = 1) -> None:
+        """Check, then charge. A failed check charges nothing."""
+        self.check(user_id, feature_key)
+        self.repo.bump(user_id, feature_key, windows.tehran_today(), amount)
+
+    def refund(self, user_id: str, feature_key: str, amount: int = 1) -> None:
+        """Give a reserved unit back — the worker calls this when a job fails."""
+        self._validate(feature_key)
+        self.repo.bump(user_id, feature_key, windows.tehran_today(), -amount)
+
+    # ---- reporting -------------------------------------------------------
+    def snapshot(self, user_id: str) -> dict:
+        """What `GET /billing/me` returns: enough for the UI to show a lock
+        *before* the learner walks into a 402."""
+        limits = self.limits_for(user_id)
+        day = windows.tehran_today()
+        features = {}
+        for key in sorted(FEATURE_KEYS):
+            caps = limits.get(key)
+            if caps is None:
+                features[key] = {"locked": True, "label_fa": FEATURE_LABELS_FA[key]}
+                continue
+            daily_used, monthly_used = self.repo.used(user_id, key, day)
+            features[key] = {
+                "locked": False,
+                "label_fa": FEATURE_LABELS_FA[key],
+                "daily": {"limit": caps.get("daily"), "used": daily_used},
+                "monthly": {"limit": caps.get("monthly"), "used": monthly_used},
+            }
+        return {"plan": self.plan_label(user_id), "features": features}
