@@ -3,19 +3,40 @@ export const BASE = import.meta.env.VITE_API_BASE ?? 'http://localhost:8000'
 /** Requests that outlive this are aborted, so a hung backend can't wedge a screen. */
 const DEFAULT_TIMEOUT_MS = 30_000
 
+/** The backend's `error.details` envelope. A 402 carries either
+ * `{feature, scope, limit, used, resets_at}` (QUOTA_EXCEEDED) or `{feature}`
+ * alone (PLAN_REQUIRED) — callers narrow on `code` before reading the rest. */
+export interface ApiErrorDetails {
+  feature?: string
+  scope?: 'daily' | 'monthly'
+  limit?: number | null
+  used?: number
+  resets_at?: string | null
+  [key: string]: unknown
+}
+
 /** Error carrying the backend's structured {code, message} envelope. */
 export class ApiError extends Error {
   code: string
   status: number
   /** Whether retrying the exact same request could plausibly succeed. */
   retryable: boolean
+  /** The backend's `error.details` — a 402 carries {feature, scope, limit, used, resets_at}. */
+  details: ApiErrorDetails
 
-  constructor(status: number, code: string, message: string, retryable = false) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    retryable = false,
+    details: ApiErrorDetails = {},
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.retryable = retryable
+    this.details = details
   }
 }
 
@@ -25,6 +46,42 @@ export class ApiError extends Error {
  * of every screen inventing its own handling.
  */
 export const UNAUTHORIZED_EVENT = 'api:unauthorized'
+
+/**
+ * Fired when any request comes back 402. One listener opens the upgrade sheet,
+ * so a spent quota is handled in one place rather than re-invented per screen —
+ * the same shape as UNAUTHORIZED_EVENT above.
+ */
+export const PAYMENT_REQUIRED_EVENT = 'api:payment-required'
+
+/** Payload carried by PAYMENT_REQUIRED_EVENT: the error code plus whatever
+ * `error.details` the backend sent (see ApiErrorDetails). */
+export interface PaymentRequiredDetail extends ApiErrorDetails {
+  code?: string
+  message?: string
+}
+
+/** A parsed `{error: {...}}` / `{detail: {...}}` envelope, pre-narrowed to the
+ * fields PAYMENT_REQUIRED_EVENT cares about. */
+export interface ErrorEnvelope {
+  code?: string
+  message?: string
+  details?: ApiErrorDetails
+}
+
+/**
+ * Build and fire PAYMENT_REQUIRED_EVENT from a parsed error envelope. Shared by
+ * `apiFetch` and the tutor's manual SSE reader (which never passes through
+ * `apiFetch`) so the two 402 call sites can't drift into different payload
+ * shapes.
+ */
+export function dispatchPaymentRequired(err: ErrorEnvelope): void {
+  window.dispatchEvent(
+    new CustomEvent<PaymentRequiredDetail>(PAYMENT_REQUIRED_EVENT, {
+      detail: { code: err.code, message: err.message, ...(err.details ?? {}) },
+    }),
+  )
+}
 
 export interface ApiOptions extends RequestInit {
   /** Abort after this many ms. Defaults to 30s. */
@@ -84,7 +141,7 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
 
   const text = await res.text()
   const data = parseBody(text, res.headers.get('content-type')) as
-    | { error?: { code?: string; message?: string }; detail?: { code?: string; message?: string } }
+    | { error?: ErrorEnvelope; detail?: ErrorEnvelope }
     | null
 
   if (!res.ok) {
@@ -95,11 +152,15 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
     // back as {detail: {...}} — fall back to that shape too, so those
     // Persian messages aren't swallowed into the generic "خطایی رخ داد.".
     const err = data?.error ?? data?.detail ?? {}
+    // A spent quota or an out-of-plan feature — one event so the upgrade
+    // sheet is wired up once instead of re-invented per screen.
+    if (res.status === 402) dispatchPaymentRequired(err)
     throw new ApiError(
       res.status,
       err.code ?? 'ERROR',
       err.message ?? 'خطایی رخ داد.',
       isRetryable(res.status),
+      err.details ?? {},
     )
   }
   return data as T

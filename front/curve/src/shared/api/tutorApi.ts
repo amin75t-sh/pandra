@@ -1,4 +1,4 @@
-import { apiFetch, ApiError, BASE } from './client'
+import { apiFetch, ApiError, BASE, dispatchPaymentRequired, type ErrorEnvelope } from './client'
 import { getToken } from '../../utils/storage'
 import { downscaleImage } from '../../utils/downscaleImage'
 
@@ -271,7 +271,25 @@ export async function streamSessionMessage(
     h.onError('ارتباط با سرور برقرار نشد.')
     return
   }
-  if (!res.ok || !res.body) {
+  if (!res.ok) {
+    // This path never passes through apiFetch, so without this check a 402
+    // body would fall straight into the SSE reader below and be parsed as a
+    // token stream. The backend charges the quota before opening the stream
+    // precisely so a spent quota arrives here as a plain JSON error, readable
+    // before any reader.read() call — not as an SSE error frame.
+    const body = (await res.json().catch(() => null)) as
+      | { error?: ErrorEnvelope; detail?: ErrorEnvelope }
+      | null
+    const err = body?.error ?? body?.detail ?? {}
+    if (res.status === 402) dispatchPaymentRequired(err)
+    // Deliberately not thrown: streamSessionMessage never throws (see the
+    // network-failure branch above) — TutorPage.send() awaits this without a
+    // catch and relies on onError to drop the optimistic bubbles, restore the
+    // draft, and offer a retry. Throwing here would silently orphan the UI.
+    h.onError(err.message ?? 'ارسال پیام ناموفق بود.')
+    return
+  }
+  if (!res.body) {
     h.onError('ارسال پیام ناموفق بود.')
     return
   }
