@@ -9,6 +9,7 @@ a raw gateway response walking out through CSV export.
 """
 import asyncio
 import re
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi import FastAPI
@@ -35,6 +36,12 @@ import backend.app.models.tutor_attachment  # noqa: F401
 
 PASSWORD = "staff-password-for-tests"
 ADMIN_PHONE = "+989121112233"
+LEARNER_PHONE = "+989124445566"
+
+# A distinctive marker planted in a seeded Payment.raw, so the "raw never
+# leaks" check proves something about actual row content, not just an absent
+# column name that would also be absent from an empty table.
+RAW_MARKER = "gateway-secret-should-never-render-xyz123"
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
@@ -94,6 +101,17 @@ def test_subscriptions_can_be_granted_but_not_deleted():
     assert view.can_delete(_request()) is False
 
 
+def test_subscription_snapshot_fields_are_excluded_from_edit():
+    """The three `*_snapshot` columns are filled once, at purchase, from
+    whatever the plan looked like at that moment. A hand-typed snapshot would
+    silently become the learner's entitlement — editing `limits_snapshot` in
+    the panel is indistinguishable, to `entitlement_service`, from having
+    actually paid for those caps."""
+    view = _view_for(Subscription)
+    assert {"plan_key_snapshot", "price_rials_snapshot", "limits_snapshot"} \
+        <= set(view.exclude_fields_from_edit)
+
+
 def test_the_raw_gateway_response_never_leaves_the_panel():
     """Same posture as code_hash and token_hash: excluded from list, detail AND
     export, not merely left off the list columns."""
@@ -129,6 +147,23 @@ def test_a_plan_with_a_non_integer_cap_is_rejected():
         view.validate_limits({"tutor.message": {"daily": "1", "monthly": 1}})
 
 
+def test_a_plan_with_a_boolean_cap_is_rejected():
+    """`isinstance(True, int)` is `True` in Python, so the `isinstance(value,
+    int)` check alone would silently accept a checkbox-shaped cap; the guard
+    explicitly excludes `bool` before that check."""
+    view = _view_for(Plan)
+    with pytest.raises(Exception):
+        view.validate_limits({"tutor.message": {"daily": True, "monthly": 1}})
+
+
+def test_a_non_dict_limits_payload_is_rejected():
+    """Only the JSON-parse failure path was covered before; a syntactically
+    valid JSON value that isn't an object (a list) must also be rejected."""
+    view = _view_for(Plan)
+    with pytest.raises(Exception):
+        view.validate_limits(["tutor.message"])
+
+
 def test_the_free_plan_cannot_be_archived_through_the_panel():
     """A learner with no subscription reads the live `is_free` row directly —
     there is no snapshot to fall back to — so archiving it would lock every
@@ -153,7 +188,9 @@ def test_a_non_free_plan_can_still_be_archived():
 # The converter's per-model field mapping only executes at render time, and
 # `UsageCounter` has a composite primary key (user_id, feature_key, day) — the
 # first such key among this panel's views — so `can_edit() is False` passing
-# proves nothing about whether its list page actually renders.
+# proves nothing about whether its list page actually renders. Each model is
+# therefore seeded with one row, not left as an empty table, so the row-level
+# serialization path (composite PK included) actually runs.
 @pytest.fixture
 def panel():
     original = (settings.ADMIN_PANEL_ENABLED, settings.ADMIN_PANEL_PASSWORD,
@@ -166,6 +203,28 @@ def panel():
     Base.metadata.create_all(_engine)
     db = _TestSession()
     db.add(User(phone=ADMIN_PHONE, display_name="مدیر تست", is_admin=True))
+    learner = User(phone=LEARNER_PHONE, display_name="دانش‌آموز", is_admin=False)
+    db.add(learner)
+    db.flush()
+
+    plan = Plan(key="free", title_fa="رایگان", is_free=True, is_archived=False,
+                price_rials=0, duration_days=30, sort_order=0,
+                limits={}, gateway_skus={})
+    db.add(plan)
+    db.flush()
+
+    db.add(Subscription(
+        user_id=learner.id, plan_id=plan.id, status="active",
+        starts_at=datetime.now(timezone.utc),
+        ends_at=datetime.now(timezone.utc) + timedelta(days=30),
+        source="grant", plan_key_snapshot=plan.key,
+        price_rials_snapshot=plan.price_rials, limits_snapshot={}))
+    db.add(Payment(
+        user_id=learner.id, plan_id=plan.id, amount_rials=100000,
+        gateway="zarinpal", gateway_ref="ref-1", channel="web",
+        status="verified", raw={"marker": RAW_MARKER}))
+    db.add(UsageCounter(
+        user_id=learner.id, feature_key="tutor.message", day=date.today(), count=1))
     db.commit()
     db.close()
 
@@ -194,6 +253,50 @@ def test_every_billing_list_page_renders(panel, slug):
 
 def test_raw_is_absent_from_the_rendered_payment_list(panel):
     """The exclusion lists are asserted above; this checks they took effect,
-    the same pairing test_admin_panel.py uses for code_hash and token_hash."""
+    the same pairing test_admin_panel.py uses for code_hash and token_hash —
+    against a row that actually carries a `raw` value, not an empty table."""
     _login(panel)
-    assert "raw" not in panel.get("/admin/payment/list").text
+    text = panel.get("/admin/payment/list").text
+    assert "raw" not in text
+    assert RAW_MARKER not in text
+
+
+def test_editing_the_free_plan_while_unchecking_is_free_and_archiving_is_refused(panel):
+    """`validate()` runs before the row is loaded, so it can only compare the
+    *submitted* is_free against the submitted is_archived: a staff member who
+    unchecks "free" and checks "archived" in the same submit reaches exactly
+    the forbidden end state (no live free plan) without ever tripping that
+    check. `PlanView.edit()` closes this by loading the row first and
+    checking its persisted is_free."""
+    _login(panel)
+    db = _TestSession()
+    plan = db.query(Plan).filter_by(key="free").first()
+    plan_id = plan.id
+    db.close()
+
+    edit_page = panel.get("/admin/plan/edit", params={"pk": plan_id})
+    assert edit_page.status_code == 200
+    token = re.search(r'name="csrftoken"\s+value="([^"]+)"', edit_page.text).group(1)
+
+    response = panel.post("/admin/plan/edit", params={"pk": plan_id}, data={
+        "csrftoken": token,
+        "key": "free",
+        "title_fa": "رایگان",
+        "price_rials": "0",
+        "duration_days": "30",
+        "sort_order": "0",
+        "limits": "{}",
+        "gateway_skus": "{}",
+        "is_archived": "on",
+        # is_free intentionally omitted: an unchecked checkbox is simply
+        # absent from form data, which is exactly the bypass being closed.
+    }, follow_redirects=False)
+
+    assert response.status_code == 422
+    assert "پلن رایگان را نمی‌توان بایگانی کرد" in response.text
+
+    db = _TestSession()
+    reloaded = db.query(Plan).filter_by(key="free").first()
+    assert reloaded.is_free is True
+    assert reloaded.is_archived is False
+    db.close()

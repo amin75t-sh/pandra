@@ -288,6 +288,31 @@ class PlanView(BaseView):
     def can_delete(self, request: Request) -> bool:
         return False
 
+    async def edit(self, request: Request, pk, data: dict):
+        """Closes what `validate()` structurally cannot: `validate()` runs
+        before `edit()` loads the row (see `ModelView.edit` in
+        starlette_admin's sqla backend), so it can only compare the
+        *submitted* `is_free` against the submitted `is_archived` — a staff
+        member who unchecks "free" and checks "archived" in the same submit
+        slips straight past it, because the submitted `is_free` reads False
+        and the guard in `validate` never fires.
+
+        By the time this method runs the row is still unmodified (the write
+        happens inside `super().edit`), so `current.is_free` is the row's
+        real, persisted value regardless of what was submitted alongside it.
+
+        This still does not — cannot, from a single row's own edit — enforce
+        "exactly one live free plan exists"; that invariant, if it matters,
+        has to live somewhere that sees every plan at once, not here.
+        """
+        current = await self.find_by_pk(request, pk)
+        if current is not None and current.is_free and data.get("is_archived"):
+            raise FormValidationError({
+                "is_archived": "پلن رایگان را نمی‌توان بایگانی کرد: کاربرِ بدون "
+                               "اشتراک همیشه همین ردیف زنده را می‌خواند.",
+            })
+        return await super().edit(request, pk, data)
+
 
 class SubscriptionView(BaseView):
     """Manual grants and extensions. Snapshots are filled at purchase and are
