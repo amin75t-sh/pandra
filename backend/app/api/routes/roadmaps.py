@@ -18,7 +18,7 @@ from backend.app.services.learning_reward_service import LearningRewardService
 from backend.app.schemas.progress import (
     QuizAnswerRequest, QuizAnswerResponse, LessonCompleteResponse)
 from backend.app.errors import (APIError, not_found, llm_error, retriever_error,
-                                 bad_request, rate_limited)
+                                 bad_request, rate_limited, unauthorized)
 from ai.rag.clients import RateLimitError
 from backend.app.repositories.roadmap_repository import RoadmapRepository
 from backend.app.services.roadmap_planner_service import roadmap_planner_service
@@ -217,9 +217,16 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
         req.user_id = user.id          # associate with the authenticated user
     # This route accepts unauthenticated (dev/legacy) callers via
     # get_optional_user, so gate()/consume can only run for a real user —
-    # there is no account to check a quota against otherwise. Anonymous
-    # generation stays unmetered, unchanged from before this task.
-    if user is not None:
+    # there is no account to check a quota against otherwise. Leaving
+    # anonymous generation reachable in production would make the roadmap
+    # paywall bypassable by simply omitting the Authorization header, so it
+    # is a flag-gated dev/legacy escape hatch, off by default, rather than an
+    # ambient hole.
+    if user is None:
+        if not settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION:
+            raise unauthorized("برای ساخت نقشهٔ راه باید وارد شوید.")
+        # else: the dev/legacy escape hatch, off by default in production
+    else:
         billing.check(user.id, billing_features.ROADMAP_GENERATE)
     repo = RoadmapRepository(db)
     try:
@@ -321,14 +328,16 @@ def _stream_roadmap(req: GenerateRoadmapRequest, db: Session):
 def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
                             user=Depends(get_optional_user),
                             billing: EntitlementService = Depends(entitlements)):
-    if user is not None:
+    if user is None:
+        if not settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION:
+            raise unauthorized("برای ساخت نقشهٔ راه باید وارد شوید.")
+        # else: the dev/legacy escape hatch, off by default in production
+    else:
         req.user_id = user.id
         # Charge BEFORE the stream opens, here in the handler — never inside
         # _stream_roadmap. That function is a generator: it only starts
         # running once the response body is read, by which point the only
         # error channel left is an SSE `error` event, not a normal 402.
-        # Anonymous callers (get_optional_user) have no account to charge,
-        # same as /generate — unmetered, unchanged from before this task.
         billing.consume(user.id, billing_features.ROADMAP_GENERATE)
     return StreamingResponse(_stream_roadmap(req, db),
                              media_type="text/event-stream",
@@ -349,9 +358,13 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
                                billing: EntitlementService = Depends(entitlements)):
     if user is not None:
         req.user_id = user.id
-    # Same optional-auth shape as /generate: only a real user has a quota to
-    # check. Anonymous generation stays unmetered.
-    if user is not None:
+    # Same optional-auth shape as /generate: an anonymous caller is only
+    # allowed through the flag-gated dev/legacy escape hatch, never silently.
+    if user is None:
+        if not settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION:
+            raise unauthorized("برای ساخت نقشهٔ راه باید وارد شوید.")
+        # else: the dev/legacy escape hatch, off by default in production
+    else:
         billing.check(user.id, billing_features.ROADMAP_GENERATE)
     repo = RoadmapRepository(db)
     try:

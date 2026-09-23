@@ -102,6 +102,13 @@ def _setup(monkeypatch):
     app.dependency_overrides[get_db] = _db_override
     calls = []
     monkeypatch.setattr(roadmap_routes.settings, "ROADMAP_EVIDENCE_FIRST_ENABLED", True)
+    # These tests call /generate, /generate/structure and /generate/stream with
+    # no Authorization header on purpose (anonymous/dev/legacy flow). That path
+    # is now a flag-gated escape hatch, off by default in production — flip it
+    # on here (monkeypatch auto-restores after each test, same as the flag
+    # above) so this file documents anonymous generation as an explicit dev
+    # affordance rather than ambient default behavior.
+    monkeypatch.setattr(roadmap_routes.settings, "ROADMAP_ALLOW_ANONYMOUS_GENERATION", True)
     monkeypatch.setattr(
         roadmap_routes, "_evidence_service",
         lambda db: _EvidenceAPIService(db, calls), raising=False)

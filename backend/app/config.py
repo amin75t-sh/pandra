@@ -56,6 +56,13 @@ class Settings(BaseSettings):
     ROADMAP_COVERAGE_DENSE_MIN_SCORE: float = 0.45
     ROADMAP_COVERAGE_LEXICAL_MIN_SCORE: float = 0.20
     ROADMAP_COVERAGE_MAX_ANCHORS: int = 30
+    # dev/legacy only; prod requires an account to meter against. Roadmap
+    # generation is the most expensive endpoint in the product, and the
+    # generate/generate-stream/generate-structure routes accept an optional
+    # bearer token — leaving anonymous generation reachable in production
+    # would make the roadmap paywall bypassable by simply omitting the
+    # Authorization header, since there is no account to charge a quota to.
+    ROADMAP_ALLOW_ANONYMOUS_GENERATION: bool = False
 
     # ---- Level & XP system (spec §16: these must be configurable, not baked into
     # the client). The level curve + per-event XP table live in xp_config.py; the

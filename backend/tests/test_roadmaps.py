@@ -171,6 +171,12 @@ def _mocks(monkeypatch):
     _AUTH.clear()  # force a fresh login (own phone/token) per test
     CALLS.update(planner=0, lesson=0, retrieve=0, quiz=0)
     monkeypatch.setattr(roadmap_routes.settings, "ROADMAP_EVIDENCE_FIRST_ENABLED", False)
+    # This module calls /generate, /generate/stream and /generate/structure
+    # with no Authorization header throughout (the legacy/dev flow this file
+    # was written to test). That path is now a flag-gated escape hatch, off
+    # by default in production — flip it on here so this file documents
+    # anonymous generation as an explicit dev affordance.
+    monkeypatch.setattr(roadmap_routes.settings, "ROADMAP_ALLOW_ANONYMOUS_GENERATION", True)
     monkeypatch.setattr(planner_mod, "plan_roadmap", fake_roadmap)
     monkeypatch.setattr(lesson_mod, "generate_lesson", fake_generate_lesson)
     monkeypatch.setattr(quiz_mod, "generate_quiz", fake_generate_quiz)

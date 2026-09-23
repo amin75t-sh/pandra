@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend.app.main import app
+from backend.app.config import settings
 from backend.app.database import Base, get_db
 import backend.app.models.auth  # noqa: F401
 import backend.app.models.tutor  # noqa: F401
@@ -148,3 +149,31 @@ def test_reading_an_already_generated_lesson_is_free():
     auth = _login()
     res = client.get("/api/roadmaps/does-not-exist/items/n1/lesson", headers=auth)
     assert res.status_code != 402
+
+
+def test_dropping_the_auth_header_does_not_bypass_the_roadmap_paywall():
+    """/generate takes an optional bearer token, so a naive gate that only
+    checks-when-authenticated is a paywall anyone can skip by simply omitting
+    the Authorization header — the most expensive endpoint in the product
+    would then have no quota at all. With ROADMAP_ALLOW_ANONYMOUS_GENERATION
+    at its default (False), an anonymous caller must be rejected outright,
+    not silently let through unmetered."""
+    assert settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION is False
+    res = client.post("/api/roadmaps/generate",
+                      json={"user_request": "بنزن را توضیح بده", "role": "student"})
+    assert res.status_code == 401
+    assert res.status_code != 200
+
+
+def test_the_anonymous_escape_hatch_still_works_when_explicitly_enabled():
+    """The flag exists for dev/legacy use, not as a hidden bypass: with it
+    explicitly turned on, an anonymous caller is still let through (and stays
+    unmetered, since there is no account to charge)."""
+    original = settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION
+    settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION = True
+    try:
+        res = client.post("/api/roadmaps/generate",
+                          json={"user_request": "بنزن را توضیح بده", "role": "student"})
+        assert res.status_code != 401
+    finally:
+        settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION = original
