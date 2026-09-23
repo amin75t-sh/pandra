@@ -23,12 +23,28 @@ from backend.app.repositories.adaptive_learning_repository import AdaptiveLearni
 from backend.app.services.adaptive_lesson_service import AdaptiveLessonService
 from backend.app.services.adaptive_metrics import metrics
 from backend.app.services.adaptive_roadmap_service import AdaptiveRoadmapService
+from backend.app.services.billing.entitlement_service import EntitlementService
+from backend.app.services.billing import features as billing_features
 
 log = logging.getLogger("adaptive_jobs")
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _refund_reserved_unit(job: GenerationJob, db) -> None:
+    """Give back the unit reserved at enqueue time. Lives here, not in the
+    route: by the time a job fails the request that reserved the unit has
+    long returned. Called only after the job's `failed` status is already
+    committed, so a refund failure here must never turn a failed job into a
+    crashed worker — it only gets logged."""
+    try:
+        EntitlementService(db).refund(job.owner_id, billing_features.ADAPTIVE_GENERATE)
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.exception("billing: refund failed for job %s", job.id)
 
 
 def _run_roadmap_job(db, repo: AdaptiveLearningRepository, job: GenerationJob) -> None:
@@ -91,6 +107,7 @@ def run_generation_job(job_id: str) -> None:
             db.commit()
             metrics.emit("generation_failed", job_id=job.id, session_id=job.session_id,
                          kind=job.kind, error_code=job.error_code)
+            _refund_reserved_unit(job, db)
             return
         try:
             handler(db, repo, job)
@@ -112,5 +129,6 @@ def run_generation_job(job_id: str) -> None:
             db.commit()
             metrics.emit("generation_failed", job_id=job.id, session_id=job.session_id,
                          kind=job.kind, error_code=job.error_code)
+            _refund_reserved_unit(job, db)
     finally:
         db.close()

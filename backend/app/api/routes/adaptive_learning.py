@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.api.routes.auth import get_current_user
+from backend.app.api.routes.billing_gate import entitlements, gate
 from backend.app.errors import APIError, conflict, forbidden, not_found
 from backend.app.models.adaptive_learning import AdaptiveRoadmapNode, LearningSession, RoadmapVersion
 from backend.app.repositories.adaptive_learning_repository import (
@@ -32,6 +33,8 @@ from backend.app.services.adaptation_service import AdaptationService, InvalidSe
 from backend.app.services.adaptive_learning_service import AdaptiveLearningService
 from backend.app.services.adaptive_lesson_service import AdaptiveLessonService
 from backend.app.services.adaptive_metrics import metrics
+from backend.app.services.billing.entitlement_service import EntitlementService
+from backend.app.services.billing import features as billing_features
 from backend.app.services.diagnostic_service import DiagnosticService
 from backend.app.services.generation_queue import GenerationQueue
 from ai.rag.roadmap_planner import PlannerOutputError
@@ -103,7 +106,7 @@ def _generation_queue(request: Request, db: Session = Depends(get_db)) -> Genera
 
 @router.post("", response_model=SessionResponse, status_code=201)
 def create_session(req: CreateSessionRequest, db: Session = Depends(get_db),
-                   user=Depends(get_current_user)):
+                   user=Depends(gate(billing_features.ADAPTIVE_GENERATE))):
     if (settings.ADAPTIVE_ALLOWED_TOPIC_IDS
             and req.topic_id not in settings.ADAPTIVE_ALLOWED_TOPIC_IDS):
         raise forbidden("TOPIC_NOT_IN_ROLLOUT", "This topic isn't available yet.")
@@ -125,7 +128,7 @@ def get_session(session_id: str, db: Session = Depends(get_db), user=Depends(get
 
 @router.post("/{session_id}/diagnostic/start", response_model=DiagnosticResponse)
 def start_diagnostic(session_id: str, db: Session = Depends(get_db),
-                     user=Depends(get_current_user)):
+                     user=Depends(gate(billing_features.ADAPTIVE_GENERATE))):
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
     try:
@@ -140,7 +143,8 @@ def start_diagnostic(session_id: str, db: Session = Depends(get_db),
 
 @router.post("/{session_id}/diagnostic/submit", response_model=DiagnosticResultResponse)
 def submit_diagnostic(session_id: str, req: DiagnosticSubmitRequest,
-                      db: Session = Depends(get_db), user=Depends(get_current_user)):
+                      db: Session = Depends(get_db),
+                      user=Depends(gate(billing_features.ADAPTIVE_GENERATE))):
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
     return DiagnosticService(repo).submit(session, req.answers)
@@ -159,15 +163,24 @@ def skip_diagnostic(session_id: str, req: DiagnosticSkipRequest,
 @router.post("/{session_id}/roadmap/generate", response_model=GenerationJobResponse,
             status_code=202)
 def generate_roadmap(session_id: str, db: Session = Depends(get_db),
-                     user=Depends(get_current_user),
+                     user=Depends(gate(billing_features.ADAPTIVE_GENERATE)),
                      queue: GenerationQueue = Depends(_generation_queue),
+                     billing: EntitlementService = Depends(entitlements),
                      idempotency_key: Optional[str] = Header(default=None,
                                                              alias="Idempotency-Key")):
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
     # No key from the caller means "no retry-dedup requested" — still safe,
     # just creates a fresh job instead of reusing one from an earlier retry.
-    job = queue.enqueue("roadmap", user.id, session.id, idempotency_key or str(uuid4()), {})
+    job, created = queue.enqueue("roadmap", user.id, session.id,
+                                 idempotency_key or str(uuid4()), {})
+    if created and job.status != "failed":
+        # Reserve at enqueue, not at completion: counting on completion lets a
+        # client fan out N concurrent jobs for free. `created` is False for a
+        # retry carrying the same Idempotency-Key, which hands back the
+        # original job and must not pay twice; a job that failed to reach the
+        # broker never got real work done, so it is not charged either.
+        billing.consume(user.id, billing_features.ADAPTIVE_GENERATE)
     # A job that failed to reach the broker is already terminal — moving the
     # session to "roadmap_generating" would claim work that will never start.
     if job.status != "failed":
@@ -242,8 +255,9 @@ def _lesson_version_resp(repo: AdaptiveLearningRepository, version) -> LessonVer
 @router.post("/{session_id}/nodes/{node_id}/lesson", response_model=GenerationJobResponse,
             status_code=202)
 def generate_node_lesson(session_id: str, node_id: str, db: Session = Depends(get_db),
-                         user=Depends(get_current_user),
+                         user=Depends(gate(billing_features.ADAPTIVE_GENERATE)),
                          queue: GenerationQueue = Depends(_generation_queue),
+                         billing: EntitlementService = Depends(entitlements),
                          idempotency_key: Optional[str] = Header(default=None,
                                                                  alias="Idempotency-Key")):
     repo = AdaptiveLearningRepository(db)
@@ -255,8 +269,11 @@ def generate_node_lesson(session_id: str, node_id: str, db: Session = Depends(ge
         raise conflict("ROADMAP_NODE_NOT_ACTIVE", "This node is not in the active roadmap.")
     if node.status == "locked":
         raise conflict("ROADMAP_NODE_LOCKED", "Complete the previous node first.")
-    job = queue.enqueue("lesson_stage", user.id, session.id,
-                        idempotency_key or str(uuid4()), {"node_id": node.id})
+    job, created = queue.enqueue("lesson_stage", user.id, session.id,
+                                 idempotency_key or str(uuid4()), {"node_id": node.id})
+    if created and job.status != "failed":
+        # Same reserve-at-enqueue rule as roadmap/generate above.
+        billing.consume(user.id, billing_features.ADAPTIVE_GENERATE)
     log.info("adaptive_lesson_job_enqueued session=%s node=%s job=%s",
              session.id, node.id, job.id)
     return _job_resp(job)
@@ -343,7 +360,7 @@ def _proposal_resp(proposal) -> AdaptationProposalResponse:
 @router.post("/{session_id}/adaptation-proposals/generate",
             response_model=AdaptationProposalResponse)
 def generate_adaptation_proposal(session_id: str, db: Session = Depends(get_db),
-                                 user=Depends(get_current_user)):
+                                 user=Depends(gate(billing_features.ADAPTIVE_GENERATE))):
     if not settings.ADAPTIVE_ADAPTATION_ENABLED:
         # kill switch: lessons/staging stay reachable, only proposal generation stops
         raise not_found("ADAPTATION_DISABLED", "Adaptation proposals aren't available right now.")

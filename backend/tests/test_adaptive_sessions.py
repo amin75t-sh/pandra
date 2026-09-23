@@ -12,7 +12,9 @@ from backend.app.main import app
 from backend.app.database import Base, get_db
 import backend.app.models.auth              # noqa: F401
 import backend.app.models.adaptive_learning  # noqa: F401
+import backend.app.models.billing            # noqa: F401
 from backend.app.models.adaptive_learning import LearningSession
+from backend.app.models.billing import Plan
 from backend.app.services import diagnostic_service as diag_mod
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
 
@@ -83,6 +85,14 @@ def _mocks(monkeypatch):
     app.dependency_overrides[get_db] = _override_db
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
+    db = _TestSession()
+    # Session creation and the diagnostic routes are check-only gated
+    # (adaptive.generate) as of Task 7 — a generous free plan keeps this
+    # file's flows unmetered.
+    db.add(Plan(id="free1", key="free", title_fa="رایگان", is_free=True,
+               limits={"adaptive.generate": {"daily": 1000, "monthly": 10000}}))
+    db.commit()
+    db.close()
     monkeypatch.setattr(RoadmapRagContextService, "retrieve", _fake_retrieve)
     monkeypatch.setattr(diag_mod, "generate_quiz", _fake_generate_quiz)
     monkeypatch.setattr(diag_mod, "plan_roadmap_structure", _fake_structure, raising=False)

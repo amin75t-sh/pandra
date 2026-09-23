@@ -17,7 +17,7 @@ from fastapi import (APIRouter, BackgroundTasks, Depends, File, HTTPException,
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
-from backend.app.database import get_db
+from backend.app.database import SessionLocal, get_db
 from backend.app.errors import (bad_request, llm_error, retriever_error,
                                 rate_limited, APIError)
 from backend.app.api.routes.auth import get_current_user
@@ -161,6 +161,34 @@ def skip_reading(session_id: str, message_id: str,
 
 
 # ---- 7. roadmap suggestion accept / decline -------------------------------
+def _build_roadmap_and_refund_on_failure(build_svc: RoadmapSuggestionService,
+                                         message_id: str, user_id: str,
+                                         title: str, subject: str) -> None:
+    """BackgroundTasks entry point for the accepted-roadmap build.
+
+    The unit was charged when the build was queued (see `accept_roadmap`
+    below), not when it completes, so a build that later fails must give it
+    back. `_build_roadmap` swallows its own exception — it marks the message
+    'failed' rather than raising — so the only way to know whether to refund
+    is to re-read the persisted status afterward, in a fresh session: the
+    request's session (and the `EntitlementService` bound to it) is long gone
+    by the time a background task runs, the same reason the worker's refund
+    lives in the worker and not in the route. Wrapped the same way: a refund
+    must never turn a failed build into a crashed background task."""
+    build_svc._build_roadmap(message_id, user_id, title, subject)
+    db = SessionLocal()
+    try:
+        message = TutorRepository(db).get_message(message_id)
+        if message is not None and message.roadmap_suggestion_status == "failed":
+            EntitlementService(db).refund(user_id, billing_features.ROADMAP_GENERATE)
+            db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.exception("billing: refund failed for roadmap build message=%s", message_id)
+    finally:
+        db.close()
+
+
 @router.post("/sessions/{session_id}/messages/{message_id}/accept-roadmap")
 def accept_roadmap(session_id: str, message_id: str,
                    background_tasks: BackgroundTasks,
@@ -173,10 +201,10 @@ def accept_roadmap(session_id: str, message_id: str,
     title, subject, mid = svc.accept_roadmap_suggestion(user, session_id, message_id)
     build_svc = RoadmapSuggestionService(TutorRepository(db))
     background_tasks.add_task(
-        build_svc._build_roadmap, mid, user.id, title, subject)
+        _build_roadmap_and_refund_on_failure, build_svc, mid, user.id, title, subject)
     # Charged when the build is queued, not when it completes — the build
-    # itself runs in the background task above. A refund path for a failed
-    # background build is out of scope for this task.
+    # itself runs in the background task above. A build that later fails is
+    # refunded by _build_roadmap_and_refund_on_failure once it's done.
     billing.consume(user.id, billing_features.ROADMAP_GENERATE)
     return {"status": "accepted"}
 

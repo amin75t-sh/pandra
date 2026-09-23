@@ -69,25 +69,28 @@ def queue(db):
 
 
 def test_same_idempotency_key_returns_same_job(queue, user, session):
-    first = queue.enqueue("roadmap", user.id, session.id, "key-1", {})
-    second = queue.enqueue("roadmap", user.id, session.id, "key-1", {})
+    first, first_created = queue.enqueue("roadmap", user.id, session.id, "key-1", {})
+    second, second_created = queue.enqueue("roadmap", user.id, session.id, "key-1", {})
     assert first.id == second.id
+    assert first_created is True
+    assert second_created is False
 
 
 def test_different_idempotency_keys_create_different_jobs(queue, user, session):
-    first = queue.enqueue("roadmap", user.id, session.id, "key-1", {})
-    second = queue.enqueue("roadmap", user.id, session.id, "key-2", {})
+    first, _ = queue.enqueue("roadmap", user.id, session.id, "key-1", {})
+    second, _ = queue.enqueue("roadmap", user.id, session.id, "key-2", {})
     assert first.id != second.id
 
 
 def test_enqueued_job_starts_queued(queue, user, session):
-    job = queue.enqueue("roadmap", user.id, session.id, "key-1", {"a": 1})
+    job, created = queue.enqueue("roadmap", user.id, session.id, "key-1", {"a": 1})
     assert job.status == "queued"
     assert job.payload == {"a": 1}
+    assert created is True
 
 
 def test_get_owned_job_is_scoped_to_owner(queue, user, session):
-    job = queue.enqueue("roadmap", user.id, session.id, "key-1", {})
+    job, _ = queue.enqueue("roadmap", user.id, session.id, "key-1", {})
     assert queue.get_owned_job(job.id, user.id) is not None
     assert queue.get_owned_job(job.id, "someone-else") is None
 
@@ -175,17 +178,20 @@ class _FakeQueue:
 
 def test_dispatched_job_gets_a_lease(db, user, session):
     rq = _FakeQueue()
-    job = GenerationQueue(db, rq_queue=rq).enqueue("roadmap", user.id, session.id, "key-1", {})
+    job, created = GenerationQueue(db, rq_queue=rq).enqueue(
+        "roadmap", user.id, session.id, "key-1", {})
     assert rq.calls == [job.id]
     assert job.lease_expires_at is not None
+    assert created is True
 
 
 def test_broker_outage_fails_the_job_instead_of_leaving_it_queued(db, user, session):
-    job = GenerationQueue(db, rq_queue=_FakeQueue(broken=True)).enqueue(
+    job, created = GenerationQueue(db, rq_queue=_FakeQueue(broken=True)).enqueue(
         "roadmap", user.id, session.id, "key-1", {})
     assert job.status == "failed"
     assert job.error_code == "QUEUE_UNAVAILABLE"
     assert job.lease_expires_at is None
+    assert created is True
 
 
 def test_reused_key_redispatches_a_job_the_broker_never_received(db, user, session):
@@ -202,18 +208,19 @@ def test_reused_key_redispatches_a_job_the_broker_never_received(db, user, sessi
     db.commit()
 
     rq = _FakeQueue()
-    retried = GenerationQueue(db, rq_queue=rq).enqueue(
+    retried, retried_created = GenerationQueue(db, rq_queue=rq).enqueue(
         "roadmap", user.id, session.id, "key-1", {})
 
     assert retried.id == orphan.id, "idempotency still holds"
     assert rq.calls == [orphan.id], "the orphan reached the broker this time"
     assert retried.lease_expires_at is not None
+    assert retried_created is False, "a re-dispatched retry must not be billed again"
 
 
 def test_ensure_dispatched_leaves_an_already_dispatched_job_alone(db, user, session):
     rq = _FakeQueue()
     queue = GenerationQueue(db, rq_queue=rq)
-    job = queue.enqueue("roadmap", user.id, session.id, "key-1", {})
+    job, _ = queue.enqueue("roadmap", user.id, session.id, "key-1", {})
     queue.ensure_dispatched(job)
     assert rq.calls == [job.id], "no duplicate hand-off"
 
@@ -251,7 +258,7 @@ def _worker_session_local(monkeypatch):
 def test_worker_runs_roadmap_job_end_to_end(monkeypatch, db, queue, user, session):
     monkeypatch.setattr(RoadmapRagContextService, "retrieve", _fake_retrieve)
     monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", _fake_structure)
-    job = queue.enqueue("roadmap", user.id, session.id, "job-1", {})
+    job, _ = queue.enqueue("roadmap", user.id, session.id, "job-1", {})
 
     jobs_mod.run_generation_job(job.id)
 
@@ -267,7 +274,7 @@ def test_worker_runs_roadmap_job_end_to_end(monkeypatch, db, queue, user, sessio
 
 
 def test_worker_marks_unknown_kind_failed(db, queue, user, session):
-    job = queue.enqueue("not_a_real_kind", user.id, session.id, "job-2", {})
+    job, _ = queue.enqueue("not_a_real_kind", user.id, session.id, "job-2", {})
     jobs_mod.run_generation_job(job.id)
     db.expire_all()
     refreshed = db.get(GenerationJob, job.id)
@@ -281,7 +288,7 @@ def test_worker_sanitizes_failure_and_never_leaks_exception_text(monkeypatch, db
         raise RuntimeError("super secret internal detail")
     monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", boom)
     monkeypatch.setattr(RoadmapRagContextService, "retrieve", _fake_retrieve)
-    job = queue.enqueue("roadmap", user.id, session.id, "job-3", {})
+    job, _ = queue.enqueue("roadmap", user.id, session.id, "job-3", {})
 
     jobs_mod.run_generation_job(job.id)
 
@@ -300,7 +307,7 @@ def test_worker_preserves_safe_planner_error_code(monkeypatch, db, queue, user,
 
     monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", fail)
     monkeypatch.setattr(RoadmapRagContextService, "retrieve", _fake_retrieve)
-    job = queue.enqueue("roadmap", user.id, session.id, f"job-{code}", {})
+    job, _ = queue.enqueue("roadmap", user.id, session.id, f"job-{code}", {})
 
     jobs_mod.run_generation_job(job.id)
 

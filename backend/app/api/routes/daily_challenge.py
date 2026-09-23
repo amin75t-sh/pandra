@@ -18,6 +18,8 @@ from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.errors import forbidden, not_found
 from backend.app.api.routes.auth import get_current_user
+from backend.app.api.routes.billing_gate import gate
+from backend.app.services.billing import features as billing_features
 from backend.app.services.daily_challenge_service import DailyChallengeService
 from backend.app.schemas.daily_challenge import (
     DailyChallengeOut, DailyChallengeAnswerRequest, DailyChallengeAnswerResponse,
@@ -39,7 +41,11 @@ router = APIRouter(
 
 
 @router.get("", response_model=DailyChallengeOut)
-def get_today_challenge(db: Session = Depends(get_db), user=Depends(get_current_user)):
+def get_today_challenge(db: Session = Depends(get_db),
+                        user=Depends(gate(billing_features.DAILY_CHALLENGE))):
+    # Check, never charge: the worker pre-generates the challenge, so billing
+    # a unit per GET would charge the learner for refreshing the page. There
+    # is deliberately no EntitlementService.consume call anywhere here.
     return DailyChallengeService(db).get_today(user.id)
 
 

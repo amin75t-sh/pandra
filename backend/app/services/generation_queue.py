@@ -51,13 +51,20 @@ class GenerationQueue:
         self.rq_queue = rq_queue
 
     def enqueue(self, kind: str, owner_id: str, session_id: str, idempotency_key: str,
-               payload: dict) -> GenerationJob:
+               payload: dict) -> tuple[GenerationJob, bool]:
+        """Return `(job, created)`.
+
+        The flag exists for the paywall: a reservation belongs to a job id,
+        not to a call. A retry carrying the same idempotency key hands back
+        the original job (`created=False`) and must not charge a second
+        unit — see the two adaptive routes that call this and then consume a
+        unit only `if created`."""
         existing = self._find(owner_id, idempotency_key)
         if existing is not None:
             # An earlier request may have persisted this row and then failed to
             # hand it to RQ (Redis down mid-request). Returning it unchecked is
             # what strands a session on "queued" forever, so re-dispatch it.
-            return self.ensure_dispatched(existing)
+            return self.ensure_dispatched(existing), False
 
         job = GenerationJob(owner_id=owner_id, session_id=session_id, kind=kind,
                             status="queued", idempotency_key=idempotency_key, payload=payload)
@@ -70,9 +77,9 @@ class GenerationQueue:
             found = self._find(owner_id, idempotency_key)
             if found is None:
                 raise
-            return self.ensure_dispatched(found)
+            return self.ensure_dispatched(found), False
         self.db.refresh(job)
-        return self.ensure_dispatched(job)
+        return self.ensure_dispatched(job), True
 
     def ensure_dispatched(self, job: GenerationJob) -> GenerationJob:
         """Guarantee that a non-terminal job is actually known to RQ.

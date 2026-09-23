@@ -12,6 +12,8 @@ from backend.app.main import app
 from backend.app.database import Base, get_db
 import backend.app.models.auth              # noqa: F401
 import backend.app.models.adaptive_learning  # noqa: F401
+import backend.app.models.billing            # noqa: F401
+from backend.app.models.billing import Plan
 from backend.app.services.adaptive_roadmap_service import (
     InvalidRoadmap, validate_candidate)
 from backend.app.services import adaptive_roadmap_service as roadmap_mod
@@ -124,6 +126,13 @@ def _mocks(monkeypatch):
     app.dependency_overrides[get_db] = _override_db
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
+    db = _TestSession()
+    # Session creation and roadmap/generate are gated (adaptive.generate) as
+    # of Task 7 — a generous free plan keeps this file's API flow unmetered.
+    db.add(Plan(id="free1", key="free", title_fa="رایگان", is_free=True,
+               limits={"adaptive.generate": {"daily": 1000, "monthly": 10000}}))
+    db.commit()
+    db.close()
     monkeypatch.setattr(RoadmapRagContextService, "retrieve", _fake_retrieve)
     monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", _fake_structure)
     # the worker opens its own DB session (SessionLocal) — point it at the

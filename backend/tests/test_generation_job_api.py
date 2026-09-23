@@ -12,7 +12,9 @@ from backend.app.main import app
 from backend.app.database import Base, get_db
 import backend.app.models.auth               # noqa: F401
 import backend.app.models.adaptive_learning   # noqa: F401
+import backend.app.models.billing             # noqa: F401
 from backend.app.models.adaptive_learning import GenerationJob
+from backend.app.models.billing import Plan
 from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
 from backend.app.schemas.adaptive_learning import CreateSessionRequest
 
@@ -48,6 +50,14 @@ def _reset_db():
     app.dependency_overrides[get_db] = _override_db
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
+    db = _TestSession()
+    # POST /api/adaptive-sessions is check-only gated (adaptive.generate) as
+    # of Task 7 — a generous free plan keeps session creation in _make_job
+    # unmetered for this file's job-polling tests.
+    db.add(Plan(id="free1", key="free", title_fa="رایگان", is_free=True,
+               limits={"adaptive.generate": {"daily": 1000, "monthly": 10000}}))
+    db.commit()
+    db.close()
     yield
 
 

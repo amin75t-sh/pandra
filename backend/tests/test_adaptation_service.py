@@ -13,7 +13,9 @@ from backend.app.main import app
 from backend.app.database import Base, get_db
 import backend.app.models.auth               # noqa: F401
 import backend.app.models.adaptive_learning   # noqa: F401
+import backend.app.models.billing             # noqa: F401
 from backend.app.models.auth import User
+from backend.app.models.billing import Plan
 from backend.app.repositories.adaptive_learning_repository import AdaptiveLearningRepository
 from backend.app.schemas.adaptive_learning import CreateSessionRequest
 from backend.app.services.adaptation_service import (
@@ -29,6 +31,13 @@ _TestSession = sessionmaker(bind=_engine, autoflush=False, autocommit=False)
 def _reset_db():
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
+    db = _TestSession()
+    # adaptation-proposals/generate is check-only gated (adaptive.generate)
+    # as of Task 7 — a generous free plan keeps the API flow unmetered.
+    db.add(Plan(id="free1", key="free", title_fa="رایگان", is_free=True,
+               limits={"adaptive.generate": {"daily": 1000, "monthly": 10000}}))
+    db.commit()
+    db.close()
     yield
 
 

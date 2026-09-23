@@ -17,8 +17,10 @@ from backend.app.config import settings
 import backend.app.models.auth              # noqa: F401
 import backend.app.models.progress          # noqa: F401
 import backend.app.models.daily_challenge   # noqa: F401
+import backend.app.models.billing           # noqa: F401
 from backend.app.models.roadmaps import Roadmap, RoadmapNode, RoadmapItemQuiz
 from backend.app.models.progress import XpEvent, QuizAnswerAttempt
+from backend.app.models.billing import Plan
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
@@ -43,6 +45,13 @@ def _reset():
     app.dependency_overrides[get_db] = _override_db
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
+    db = _TestSession()
+    # GET /api/daily-challenge is check-only gated (daily_challenge) as of
+    # Task 7 — a generous free plan keeps this file's flows unmetered.
+    db.add(Plan(id="free1", key="free", title_fa="رایگان", is_free=True,
+               limits={"daily_challenge": {"daily": 1000, "monthly": 10000}}))
+    db.commit()
+    db.close()
     original_flag = settings.XP_ENABLE_DAILY_CHALLENGE
     original_token = settings.DAILY_CHALLENGE_INTERNAL_TOKEN
     settings.XP_ENABLE_DAILY_CHALLENGE = True
