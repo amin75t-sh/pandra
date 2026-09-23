@@ -138,6 +138,36 @@ def test_zarinpal_verify_reports_pending_on_unparsable_response():
     assert v.status == "pending"
 
 
+def test_zarinpal_verify_reports_pending_on_undecodable_bytes():
+    """A truncated multi-byte body or unexpected content-encoding raises
+    UnicodeDecodeError out of `res.read().decode()` inside `_post` -- not a
+    subclass of json.JSONDecodeError, so it needs its own catch. Same
+    contract as every other transport hole: "we don't know", not an
+    exception escaping verify() and not "failed"."""
+    gw = gateways.ZarinpalGateway("merchant-1", sandbox=True)
+
+    def _undecodable(path, body):
+        b"\xff\xfe".decode("utf-8")  # raises UnicodeDecodeError
+
+    gw._post = _undecodable
+    p = _payment(gateway_ref="auth1")
+    v = gw.verify(p, {"Status": "OK", "Authority": "auth1"})
+    assert v.status == "pending"
+
+
+def test_zarinpal_verify_reports_pending_on_a_bare_list_response():
+    """A proxy or WAF can return valid JSON whose TOP level is not an object
+    at all -- a bare array or string. `.get("data")` is called on that
+    top-level value before the inner isinstance(data, dict) guard is ever
+    reached, so this must be caught earlier or it raises AttributeError
+    straight out of verify()."""
+    gw = gateways.ZarinpalGateway("merchant-1", sandbox=True)
+    gw._post = lambda path, body: [1, 2, 3]
+    p = _payment(gateway_ref="auth1")
+    v = gw.verify(p, {"Status": "OK", "Authority": "auth1"})
+    assert v.status == "pending"
+
+
 def test_unknown_gateway_name_raises():
     with pytest.raises(RuntimeError):
         gateways.get_redirect_gateway("paypal")

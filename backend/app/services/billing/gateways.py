@@ -119,16 +119,22 @@ class ZarinpalGateway:
     (blocked) rather than fail-open (wrongly accepted), but the real key name
     is still needed before the cross-check does anything useful.
 
-    A transport failure in `verify()` (timeout, network error, unparsable
-    response) returns `Verdict(status="pending")` — never `"failed"` and
-    never a raised exception. The charge may already have gone through on
-    Zarinpal's side, so "we do not know yet" is the only honest answer: it
-    must not read as a decline (Task 9 would then treat the money as safely
-    unpaid) and must not abort the caller before `payment.status` is written
-    (the row would then stay `pending` forever with no record of what
-    happened). `start()`'s failures are left to propagate instead — nothing
-    has been charged before `start()` returns, so there is nothing at risk in
-    letting that raise.
+    A transport failure in `verify()` (timeout, network error, undecodable
+    response bytes, unparsable JSON, or JSON whose top level or "data" field
+    is the wrong shape — a bare list/string instead of an object, which a
+    proxy or WAF can produce) returns `Verdict(status="pending")` — never
+    `"failed"` and never a raised exception. The charge may already have gone
+    through on Zarinpal's side, so "we do not know yet" is the only honest
+    answer: it must not read as a decline (Task 9 would then treat the money
+    as safely unpaid) and must not abort the caller before `payment.status`
+    is written (the row would then stay `pending` forever with no record of
+    what happened). `start()`'s failures — including the same unguarded
+    `.get("data")` shape assumption `verify()` used to have — are left to
+    propagate instead: nothing has been charged before `start()` returns, so
+    there is nothing at risk in letting that raise. Task 9's caller around
+    `start()` should therefore catch broadly (not just `URLError`/
+    `TimeoutError`), since a malformed response there can still surface as a
+    plain `AttributeError`.
     """
     name = "zarinpal"
 
@@ -178,8 +184,16 @@ class ZarinpalGateway:
         body = {"merchant_id": self.merchant_id, "amount": payment.amount_rials,
                 "authority": payment.gateway_ref}
         try:
-            data = self._post("verify.json", body).get("data") or {}
-        except (URLError, HTTPError, TimeoutError, json.JSONDecodeError) as exc:
+            # HTTPError is a subclass of URLError; both are listed anyway,
+            # deliberately, so the exception this guards against is legible
+            # at the call site without following the class hierarchy.
+            # UnicodeDecodeError is not a subclass of json.JSONDecodeError --
+            # it comes from `res.read().decode()` inside `_post`, before JSON
+            # parsing is even attempted (a truncated multi-byte body or an
+            # unexpected content-encoding) -- so it needs its own entry here.
+            top = self._post("verify.json", body)
+        except (URLError, HTTPError, TimeoutError, UnicodeDecodeError,
+                json.JSONDecodeError) as exc:
             # We could not reach Zarinpal, or could not parse what it sent
             # back. That is NOT the gateway saying no -- the charge may well
             # have succeeded on its side and we simply don't know yet. See
@@ -188,15 +202,25 @@ class ZarinpalGateway:
             log.warning("billing: zarinpal verify transport failure: %s", exc)
             return Verdict(status="pending", gateway_ref=payment.gateway_ref or "",
                            raw={"error": str(exc)})
+        if not isinstance(top, dict):
+            # Valid JSON, but the TOP level isn't an object at all -- a proxy
+            # or WAF can hand back a bare array or string. `.get("data")`
+            # below would raise AttributeError on that before the inner
+            # shape is even reached, so this has to be checked first.
+            log.warning("billing: zarinpal verify returned a non-dict "
+                        "top-level response: %r", top)
+            return Verdict(status="pending", gateway_ref=payment.gateway_ref or "",
+                           raw={"error": "unexpected verify.json top-level shape"})
+        data = top.get("data") or {}
         if not isinstance(data, dict):
-            # Valid JSON, unexpected shape (e.g. "data" came back as a string
-            # or a list). json.JSONDecodeError only catches unparsable bytes,
-            # not this -- without the guard, `.get("code")` below raises
-            # AttributeError, which is exactly the "exception escapes
-            # verify()" failure mode this method exists to prevent.
+            # Valid JSON, top level is an object, but "data" itself is the
+            # wrong shape (e.g. a string or a list). Without this guard,
+            # `.get("code")` below raises AttributeError, which is exactly
+            # the "exception escapes verify()" failure mode this method
+            # exists to prevent.
             log.warning("billing: zarinpal verify returned non-dict data: %r", data)
             return Verdict(status="pending", gateway_ref=payment.gateway_ref or "",
-                           raw={"error": "unexpected verify.json shape"})
+                           raw={"error": "unexpected verify.json data shape"})
         code = data.get("code")
         # 100 = verified, 101 = already verified. Both mean paid; 101 is exactly
         # the replayed callback we must not turn into a second month.
