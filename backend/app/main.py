@@ -31,12 +31,31 @@ logging.basicConfig(level=logging.INFO,
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    _warn_if_payment_gateway_is_mock()
     _sweep_uploads_at_startup()
     # Real RQ/Redis wiring only when the feature is explicitly enabled — a
     # default local/test run never attempts a live Redis connection.
     app.state.rq_queue = build_rq_queue() if settings.ADAPTIVE_LEARNING_ENABLED else None
     _recover_generation_jobs(app.state.rq_queue)
     yield
+
+
+def _warn_if_payment_gateway_is_mock() -> None:
+    """`PAYMENT_GATEWAY` defaults to "mock" -- the only fail-OPEN decision on
+    the paywall: `ZarinpalGateway` refuses to even construct without a
+    merchant id (see gateways.py), but `MockGateway` has no such guard --
+    it happily activates a subscription for free, no bank behind it, and
+    says nothing. A deployment that simply forgets to set
+    PAYMENT_GATEWAY=zarinpal gives every plan away silently. Not changing
+    the default -- the spec chose "mock" deliberately, for dev/test -- but a
+    production boot on it must not go unnoticed.
+    """
+    if settings.PAYMENT_GATEWAY == "mock":
+        logging.getLogger("billing").warning(
+            "billing: PAYMENT_GATEWAY=mock -- NO REAL PAYMENT IS BEING TAKEN. "
+            "Every checkout will activate a subscription for free. If this is "
+            "not a dev/test environment, set PAYMENT_GATEWAY=zarinpal (and "
+            "ZARINPAL_MERCHANT_ID) before learners can reach /billing/checkout.")
 
 
 def _sweep_uploads_at_startup() -> None:

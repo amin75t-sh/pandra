@@ -395,3 +395,47 @@ def test_checkout_fails_cleanly_when_the_gateway_start_call_raises(monkeypatch):
     assert pay.status == "failed"
     assert "no authority" in pay.raw.get("error", "")
     db.close()
+
+
+# ---- PAYMENT_GATEWAY=mock is the one fail-OPEN default on the branch ------
+# Zarinpal refuses to even construct without a merchant id (fails closed);
+# mock has no such guard and activates subscriptions for free. A deployment
+# that forgets the env var must not find out silently.
+def test_startup_warns_loudly_when_payment_gateway_is_mock(caplog):
+    import logging
+    import backend.app.main as main
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    original = settings.PAYMENT_GATEWAY
+    settings.PAYMENT_GATEWAY = "mock"
+    try:
+        probe = FastAPI(lifespan=main.lifespan)
+        with caplog.at_level(logging.WARNING, logger="billing"):
+            with TestClient(probe):
+                pass  # entering/exiting runs lifespan(), same as
+                      # test_attachment_sweep.py's startup probe pattern
+        assert any("PAYMENT_GATEWAY=mock" in r.message for r in caplog.records)
+    finally:
+        settings.PAYMENT_GATEWAY = original
+
+
+def test_startup_is_quiet_when_payment_gateway_is_not_mock(caplog):
+    """The warning must be specific to `mock`, not a blanket "payments are
+    configured" notice on every boot -- a real deployment with a gateway
+    actually set should not have to filter noise out of its logs."""
+    import logging
+    import backend.app.main as main
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    original = settings.PAYMENT_GATEWAY
+    settings.PAYMENT_GATEWAY = "zarinpal"
+    try:
+        probe = FastAPI(lifespan=main.lifespan)
+        with caplog.at_level(logging.WARNING, logger="billing"):
+            with TestClient(probe):
+                pass
+        assert not any("PAYMENT_GATEWAY=mock" in r.message for r in caplog.records)
+    finally:
+        settings.PAYMENT_GATEWAY = original
