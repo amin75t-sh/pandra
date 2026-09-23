@@ -182,6 +182,74 @@ def test_refund_gives_the_unit_back(db):
     svc.check("u1", "tutor.message")   # must not raise
 
 
+def test_consume_bump_first_closes_the_race_check_then_bump_had(db, monkeypatch):
+    """The spec's §6 concurrency scenario, and why this is NOT that test.
+
+    A real TOCTOU race needs two overlapping calls where BOTH read the
+    pre-write state before EITHER writes (e.g. check_A, check_B, bump_A,
+    bump_B). That interleaving requires genuine concurrent execution to
+    produce honestly. This suite runs every test against one SQLite
+    connection (`StaticPool`, one physical connection shared by every
+    session), which serializes every statement regardless of what Python
+    code drives it — the same limitation `payment_by_ref_for_update`'s
+    docstring already documents for its `FOR UPDATE` lock (only real
+    concurrency on PostgreSQL proves that one). Two *sequential* calls to
+    either the old `consume()` or the new one enforce a cap identically —
+    for a single caller, "used_before >= limit" (the old check) and
+    "used_before + 1 > limit" (the new post-bump compare) are the same
+    boolean for any integer `used_before` — so no sequential test can show
+    daily/monthly enforcement differing between them. Writing one that
+    merely calls `consume()` twice and asserts the second is denied would
+    pass against the OLD code too; that is a test that only looks like a
+    concurrency regression test, which the brief explicitly asked not to
+    write. Saying so plainly here, instead.
+
+    What this test proves instead is the actual structural change that
+    closes the window: the old `consume()` delegated its enforcement
+    decision to `check()` — a plain read with no write, wide open to being
+    called twice by two racers before either commits. The new `consume()`
+    must not do that at all; it decides from `bump()`'s own return value,
+    which is already durable. Make `check()` explode if called, and confirm
+    `consume()` still works — proving it no longer goes through the
+    vulnerable read.
+    """
+    def _must_not_be_called(*a, **k):
+        raise AssertionError(
+            "consume() must not call check() -- that reintroduces the "
+            "read-then-write gap two racers could both pass through")
+
+    monkeypatch.setattr(EntitlementService, "check", _must_not_be_called)
+    svc = EntitlementService(db)
+    svc.consume("u1", "tutor.message")   # must not raise AssertionError
+
+
+def test_consume_refunds_a_monthly_overrun_after_the_bump(db):
+    """The monthly scope is a SUM re-read after the daily bump already
+    landed, not a second atomic UPSERT — see `consume()`'s docstring for why
+    that can over-deny (never over-grant) under real concurrency. This
+    exercises the one side of that path a single-connection test CAN show
+    deterministically: a monthly total already at cap from other days, plus
+    this call's own (individually fine) daily bump, is detected after the
+    fact and refunded rather than silently let through."""
+    plan = db.query(Plan).filter_by(key="free").one()
+    plan.limits = {"tutor.message": {"daily": 100, "monthly": 2}}
+    db.commit()
+    repo = BillingRepository(db)
+    today = windows.tehran_today()
+    other_day = _other_month_days(today, 1)[0]
+    repo.bump("u1", "tutor.message", other_day, 2)  # monthly already at cap
+
+    svc = EntitlementService(db)
+    with pytest.raises(APIError) as e:
+        svc.consume("u1", "tutor.message")
+    err = e.value
+    assert err.code == "QUOTA_EXCEEDED"
+    assert err.details["scope"] == "monthly"
+    assert err.details["limit"] == 2
+    # refunded: today's daily counter must be back to 0, not left at 1
+    assert repo.used("u1", "tutor.message", today)[0] == 0
+
+
 def test_an_unknown_feature_key_raises_rather_than_locking_silently(db):
     with pytest.raises(ValueError):
         EntitlementService(db).check("u1", "tutor.mesage")

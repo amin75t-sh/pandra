@@ -107,9 +107,60 @@ class EntitlementService:
                  "used": used, "resets_at": resets_at.isoformat()})
 
     def consume(self, user_id: str, feature_key: str, amount: int = 1) -> None:
-        """Check, then charge. A failed check charges nothing."""
-        self.check(user_id, feature_key)
-        self.repo.bump(user_id, feature_key, windows.tehran_today(), amount)
+        """Charge first, then compare the result to the cap.
+
+        `check()` followed by `repo.bump()` (the old shape) is read-then-write:
+        N concurrent requests against a cap of 1 can all read 0 in `check()`
+        and all proceed, because nothing stops them reading the same stale
+        count. `bump()`'s UPSERT is the atomic step; this method now uses it
+        as one — bump first, then look at what it returned — instead of
+        wasting that atomicity behind a plain read.
+
+        Two things this is honest about rather than actually solving:
+
+        - `bump()` commits internally (see its docstring), so the refund
+          below is a COMPENSATING decrement, not the spec's rollback: an
+          overrun is briefly recorded as consumed before being corrected
+          back down. `bump()`'s floor-at-zero makes that decrement safe
+          against a concurrent refund undershooting.
+        - The DAILY scope is exact: the UPSERT `bump()` runs is atomic, so
+          two racers against a daily cap of 1 cannot both see a post-bump
+          count of 1. The MONTHLY scope is NOT exact: it is a SUM re-read
+          after the daily write is already durable, so two racers can each
+          land within the daily cap, each re-read a monthly sum that already
+          includes the other's write, and each independently decide they are
+          over and refund — over-denying (both refuse) rather than
+          over-granting. That fails closed, which is the direction that
+          matters here, but it is not the same guarantee the daily scope has.
+        """
+        self._validate(feature_key)
+        caps = self.limits_for(user_id).get(feature_key)
+        label = FEATURE_LABELS_FA[feature_key]
+        if caps is None:
+            raise plan_required(
+                f"«{label}» در پلن فعلی شما نیست. برای استفاده، پلن خود را ارتقا دهید.",
+                {"feature": feature_key})
+
+        day = windows.tehran_today()
+        new_daily = self.repo.bump(user_id, feature_key, day, amount)
+
+        daily_limit = caps.get("daily")
+        if daily_limit is not None and new_daily > daily_limit:
+            self.repo.bump(user_id, feature_key, day, -amount)
+            raise quota_exceeded(
+                f"سهمیهٔ «{label}» برای امروز تمام شد. برای ادامه، پلن خود را ارتقا دهید.",
+                {"feature": feature_key, "scope": "daily", "limit": daily_limit,
+                 "used": new_daily, "resets_at": windows.next_daily_reset().isoformat()})
+
+        monthly_limit = caps.get("monthly")
+        if monthly_limit is not None:
+            _, monthly_used = self.repo.used(user_id, feature_key, day)
+            if monthly_used > monthly_limit:
+                self.repo.bump(user_id, feature_key, day, -amount)
+                raise quota_exceeded(
+                    f"سهمیهٔ «{label}» برای این ماه تمام شد. برای ادامه، پلن خود را ارتقا دهید.",
+                    {"feature": feature_key, "scope": "monthly", "limit": monthly_limit,
+                     "used": monthly_used, "resets_at": windows.next_monthly_reset().isoformat()})
 
     def refund(self, user_id: str, feature_key: str, amount: int = 1,
               day: Optional[date] = None) -> None:

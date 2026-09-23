@@ -100,9 +100,18 @@ class BillingRepository:
     def bump(self, user_id: str, feature_key: str, day: date, delta: int) -> int:
         """Atomically add `delta` and return the new daily count.
 
-        An UPSERT rather than read-add-write: two concurrent requests on a cap of
-        one must not both read zero and both be allowed. A refund (negative
-        delta) floors at zero so a double refund cannot mint quota.
+        An UPSERT rather than read-add-write, so the returned value reflects
+        every concurrent bump already committed at the moment this one lands
+        — no lost updates, no two racers both reading the same stale count.
+
+        This method does NOT by itself enforce any cap — it has no cap to
+        enforce; a `delta` is applied unconditionally and the new total is
+        just handed back. Two concurrent calls against a cap of one both
+        land here (the counter goes to 2); it is `EntitlementService.
+        consume()`'s job to compare what this returns against the cap and
+        issue a compensating decrement (another call here, with a negative
+        `delta`) when it's over. A refund floors at zero so a double refund
+        cannot mint quota.
         """
         stmt = self._insert()(UsageCounter).values(
             user_id=user_id, feature_key=feature_key, day=day,
