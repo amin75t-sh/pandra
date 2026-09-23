@@ -45,6 +45,20 @@ class DiagnosticService:
         self.rag = rag or RoadmapRagContextService()
 
     def start(self, session: LearningSession) -> DiagnosticResponse:
+        # `diagnostic/start` is CheckOnly-gated (checked, never charged) on
+        # the premise that starting a session is a FIXED three-call sequence
+        # (create, diagnostic start, diagnostic submit) — see the comment on
+        # ROUTE_GATING in billing_gate.py. That premise is only true if this
+        # method is idempotent: without this guard, a caller with
+        # adaptive.generate access could loop this single endpoint for
+        # unbounded free `generate_quiz`/`plan_roadmap_structure` calls, since
+        # `create_diagnostic_attempt` below is an unconditional INSERT. If a
+        # pending (unsubmitted) attempt already exists for this session,
+        # hand it back instead of generating a new one.
+        existing = self.repo.get_latest_diagnostic_attempt(session.id)
+        if existing is not None and existing.status != "submitted":
+            return self._to_response(existing)
+
         blueprint = list(session.skill_blueprint or [])
         if not blueprint:
             structure = plan_roadmap_structure(

@@ -163,6 +163,33 @@ def test_submit_diagnostic_returns_skill_results():
     assert payload["skills"][0]["score"] > 0
 
 
+def test_diagnostic_start_twice_returns_the_same_attempt_and_generates_once(monkeypatch):
+    """`diagnostic/start` is CheckOnly-gated (checked, never charged) on the
+    premise that starting a session is a fixed three-call sequence. Without
+    an idempotency guard, DiagnosticService.start calls generate_quiz (a real
+    RAG+LLM call) on every invocation, so a subscriber could loop this one
+    endpoint for unbounded free generation. Calling it twice must generate
+    once and hand back the same pending attempt the second time."""
+    calls = {"n": 0}
+
+    def _counting_generate_quiz(payload):
+        calls["n"] += 1
+        return _fake_generate_quiz(payload)
+
+    monkeypatch.setattr(diag_mod, "generate_quiz", _counting_generate_quiz)
+
+    headers = _auth()
+    session_id = _create_session(headers).json()["id"]
+    first = client.post(f"/api/adaptive-sessions/{session_id}/diagnostic/start",
+                        headers=headers)
+    second = client.post(f"/api/adaptive-sessions/{session_id}/diagnostic/start",
+                         headers=headers)
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["id"] == second.json()["id"]
+    assert calls["n"] == 1
+
+
 def test_diagnostic_questions_are_distributed_across_blueprint_skills():
     headers = _auth()
     session_id = _create_session(headers).json()["id"]
