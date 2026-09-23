@@ -2,6 +2,8 @@ const TOKEN_KEY = 'auth.token'
 const PENDING_PHONE_KEY = 'auth.pendingPhone'
 const BOTTOM_NAV_HIDDEN_KEY = 'ta.bottomNavHidden'
 const IN_APP_HOST_KEY = 'ta.inAppHost'
+const DEVICE_CLAIM_KEY = 'ta.push.deviceClaim'
+const DEVICE_ID_KEY = 'ta.push.deviceId'
 const CHAT_DRAFT_PREFIX = 'tutor.draft.'
 const LAST_TUTOR_SESSION_KEY = 'ta.tutor.lastSession'
 const DIAGNOSTIC_PROGRESS_PREFIX = 'adaptive.diagnostic.'
@@ -77,6 +79,23 @@ export const getBottomNavHidden = (): boolean => safeGet(sessionStorage, BOTTOM_
 export const saveInAppHost = (inApp: boolean): void =>
   inApp ? safeSet(localStorage, IN_APP_HOST_KEY, '1') : safeRemove(localStorage, IN_APP_HOST_KEY)
 export const getInAppHost = (): boolean => safeGet(localStorage, IN_APP_HOST_KEY) === '1'
+
+/**
+ * The Android app's device claim, waiting for a logged-in session to present
+ * it (see shared/push/deviceLink.ts).
+ *
+ * localStorage for the same reason as the in-app marker above: the claim only
+ * arrives on a cold launch's start URL, and the student may take several app
+ * resumes to get through OTP before there is a session to bind it to.
+ */
+export const saveDeviceClaim = (claim: string): void => safeSet(localStorage, DEVICE_CLAIM_KEY, claim)
+export const getDeviceClaim = (): string | null => safeGet(localStorage, DEVICE_CLAIM_KEY)
+export const clearDeviceClaim = (): void => safeRemove(localStorage, DEVICE_CLAIM_KEY)
+
+/** Which install this session bound, so logout can release that one. */
+export const saveDeviceId = (id: string): void => safeSet(localStorage, DEVICE_ID_KEY, id)
+export const getDeviceId = (): string | null => safeGet(localStorage, DEVICE_ID_KEY)
+export const clearDeviceId = (): void => safeRemove(localStorage, DEVICE_ID_KEY)
 
 /**
  * Unsent chat text, kept per tutor session so switching subjects (or leaving

@@ -8,6 +8,7 @@ import {
   getPendingPhone, savePendingPhone, clearPendingPhone,
 } from '../../utils/storage'
 import { AuthContext, type AuthState } from './auth-context'
+import { claimThisDevice, unlinkThisDevice } from '../push/deviceLink'
 
 /** Holds auth state (phone in-flight, token, user) for the onboarding flow. */
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -22,13 +23,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     savePendingPhone(p)
   }, [])
 
-  const logout = useCallback(() => {
+  const clearSession = useCallback(() => {
     clearToken()
     clearPendingPhone()
     setToken(null)
     setUser(null)
     setPhoneState('')
   }, [])
+
+  // A deliberate logout also releases this phone's pushes. The 401 path below
+  // does not: its token is already dead, so the call could only fail — and
+  // whoever logs in next claims the phone anyway.
+  const logout = useCallback(() => {
+    unlinkThisDevice(getToken())
+    clearSession()
+  }, [clearSession])
+
+  // Inside the Android app, bind this phone's push notifications to the
+  // session as soon as there is one. A no-op in a browser tab.
+  useEffect(() => {
+    if (token) void claimThisDevice()
+  }, [token])
 
   // Validate a stored token once on boot. An expired token is cleared here, so
   // the guard sees the truth rather than trusting whatever is in localStorage.
@@ -57,10 +72,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // One place handles an expired/invalid token for the whole app.
   useEffect(() => {
-    const onUnauthorized = () => logout()
+    const onUnauthorized = () => clearSession()
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
-  }, [logout])
+  }, [clearSession])
 
   const value = useMemo<AuthState>(
     () => ({

@@ -1,0 +1,29 @@
+{# Overrides starlette-admin's form footer (same name, found first because
+   `templates_dir` precedes the package's own). Two changes, both driven by the
+   view rather than hard-coded here:
+
+   - "Save and continue editing" only where the view allows editing. On a
+     create-only view such as PushMessageView it would save and then land on
+     an edit page the view refuses.
+   - The submit button reads `view.submit_label` when a view sets one, so a
+     form whose save *does* something — sending a push — says so. #}
+<div class="card-footer text-black">
+    <div class="btn-list ms-auto justify-content-end">
+        <a href="{{ back_url(request, view.key) }}"
+           class="{{ cls('form.cancel_button') }}">
+            <i class="{{ icon('form.cancel') }} sa-animate-icon me-1"></i>{{ _("Cancel") }}
+        </a>
+        <button type="submit"
+                name="_add_another"
+                class="{{ cls('form.save_add_button') }}">{{ _("Save and add another") }}</button>
+        {% if view.can_edit(request) %}
+        <button type="submit"
+                name="_continue_editing"
+                class="{{ cls('form.save_continue_button') }}">{{ _("Save and continue editing") }}</button>
+        {% endif %}
+        <button type="submit" class="{{ cls('form.save_button') }}">
+            {{ view.submit_label or _("Save") }}
+            <i class="{{ icon('form.save') }} sa-animate-icon ms-1"></i>
+        </button>
+    </div>
+</div>

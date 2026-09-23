@@ -1,3 +1,5 @@
+// First, before anything that builds the router: see the module's comment.
+import './shared/push/captureDeviceClaim'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 // Vazirmatn only: the Figma type variables resolve to it for every role, so the

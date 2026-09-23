@@ -223,6 +223,13 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/app/billing/callback/{gateway}"),
     ("GET", "/api/app/billing/me"),
 
+    # -- push devices: plumbing, not a feature anyone pays for. `register` has
+    # no session to meter against at all, and gating `claim` would mean a
+    # learner on the free plan could never receive a targeted push -----------
+    ("POST", "/api/app/devices/register"),
+    ("POST", "/api/app/devices/claim"),
+    ("POST", "/api/app/devices/unlink"),
+
     # -- adaptive learning: reads of already-generated content, grading -----
     ("GET", "/api/adaptive-sessions/{session_id}"),
     ("GET", "/api/adaptive-sessions/{session_id}/roadmap/preview"),

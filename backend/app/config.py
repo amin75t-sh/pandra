@@ -130,4 +130,15 @@ class Settings(BaseSettings):
     ZARINPAL_MERCHANT_ID: str = ""          # empty keeps zarinpal fail-closed
     ZARINPAL_SANDBOX: bool = True
 
+    # --- push notifications (Firebase Cloud Messaging) ---
+    # Path to the Firebase project's service-account JSON (console → Project
+    # settings → Service accounts → Generate new private key). Empty keeps push
+    # fail-closed: devices still register and bind, the panel refuses to send.
+    FCM_SERVICE_ACCOUNT_FILE: str = ""
+    # How long a device claim minted by the app stays presentable by the web
+    # app. It is only ever read off the app's own start URL, so the window is
+    # about a student who opens the app logged out and signs in days later.
+    DEVICE_CLAIM_MAX_AGE_SECONDS: int = 60 * 60 * 24 * 7
+    FCM_TIMEOUT_SECONDS: int = 15
+
 settings = Settings()

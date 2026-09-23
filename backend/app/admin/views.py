@@ -26,7 +26,7 @@ leaves a row in `admin_audit_log`. A new view without an explicit tier inherits
 `LEARNER_CONTENT`, so forgetting to classify one fails closed.
 """
 from starlette.requests import Request
-from starlette_admin import DropDown
+from starlette_admin import DropDown, EnumField, StringField, TextAreaField
 from starlette_admin.contrib.sqla import ModelView
 from starlette_admin.exceptions import FormValidationError
 
@@ -34,7 +34,7 @@ from backend.app.admin import audit
 from backend.app.admin.roles import (AUDITED_READ_TIERS, Role, Tier,
                                      can_read, can_write)
 from backend.app.models import account, adaptive_learning, auth, billing, daily_challenge
-from backend.app.models import admin_audit, notification, progress, roadmaps, tutor
+from backend.app.models import admin_audit, notification, progress, push, roadmaps, tutor
 from backend.app.models import tutor_attachment
 
 # Column name -> Persian label, applied to every view by `BaseView`. Column names
@@ -146,6 +146,21 @@ COLUMN_LABELS: dict[str, str] = {
     "limits": "سقف‌ها",
     "count": "تعداد",
     "day": "روز",
+    # push notifications
+    "body": "متن",
+    "path": "صفحهٔ مقصد",
+    "target": "گیرنده",
+    "target_phone": "شمارهٔ گیرنده",
+    "sent_count": "ارسال‌شده",
+    "failed_count": "ناموفق",
+    "error": "خطا",
+    "sent_by": "فرستنده",
+    "install_id": "شناسهٔ نصب",
+    "fcm_token": "توکن FCM",
+    "platform": "سکو",
+    "app_version": "نسخهٔ اپ",
+    "linked_at": "زمان اتصال",
+    "last_seen_at": "آخرین حضور",
 }
 
 
@@ -548,6 +563,102 @@ class AuditLogView(ReadOnlyView):
         return self._role(request) is Role.OWNER
 
 
+
+class DeviceView(ReadOnlyView):
+    """Which installs exist and whose phone each one is — the thing to look at
+    when a targeted push says "no phone is linked to this number".
+
+    `secret` signs the install's claims (services/push/claims.py): a
+    credential, so excluded from every surface like `otp_codes.code_hash`.
+    The FCM token is a delivery address rather than a credential, and support
+    needs to see whether one is present at all."""
+
+    exclude_fields_from_list = ["secret", "fcm_token"]
+    exclude_fields_from_detail = ["secret"]
+    exclude_fields_from_export = ["secret", "fcm_token"]
+    searchable_fields = ["user_id", "install_id", "app_version"]
+    sortable_fields = ["last_seen_at", "linked_at", "created_at"]
+    fields_default_sort = [("last_seen_at", True)]
+
+
+class PushMessageView(BaseView):
+    """Sending a push. Saving the form sends it; the saved row is the record
+    of what went out and how it went.
+
+    That makes it create-only: an edit would rewrite history about a message
+    already on people's phones, and a delete would erase it. The outcome
+    columns are filled by `before_create`, never typed.
+
+    IDENTITY, because a targeted push is addressed by phone number — the same
+    tier as the users list — and writing it is limited to the roles that may
+    write IDENTITY, which is `owner` and `support`.
+    """
+
+    fields = [
+        "id",
+        StringField("title", required=True, maxlength=120),
+        TextAreaField("body", required=True),
+        EnumField("target", choices=[("all", "همهٔ کاربران"), ("phone", "یک شماره")]),
+        StringField("target_phone", placeholder="مثلاً 09121234567 — فقط برای «یک شماره»"),
+        StringField("path", placeholder="مثلاً /app/roadmap — خالی یعنی صفحهٔ اول"),
+        "status", "sent_count", "failed_count", "error", "sent_by", "created_at",
+    ]
+    exclude_fields_from_create = ["id", "status", "sent_count", "failed_count",
+                                  "error", "sent_by", "created_at"]
+    searchable_fields = ["title", "target_phone"]
+    sortable_fields = ["created_at"]
+    fields_default_sort = [("created_at", True)]
+
+    # A seam for the tests: the real one needs a Firebase service account.
+    sender_factory = None
+
+    # Read by templates/_form_footer.html: saving this form sends a push, so
+    # the button says that rather than "ذخیره".
+    submit_label = "ارسال اعلان"
+
+    def can_edit(self, request: Request) -> bool:
+        return False
+
+    def can_delete(self, request: Request) -> bool:
+        return False
+
+    async def validate(self, request: Request, data: dict) -> None:
+        errors: dict[str, str] = {}
+        target = data.get("target") or "all"
+        if target not in ("all", "phone"):
+            errors["target"] = "گیرنده باید «همه» یا «یک شماره» باشد."
+        if target == "phone":
+            from backend.app.utils.phone import normalize_phone
+            try:
+                normalize_phone(data.get("target_phone") or "")
+            except ValueError:
+                errors["target_phone"] = "شمارهٔ موبایل معتبر نیست."
+        path = (data.get("path") or "").strip()
+        # The app opens only same-site paths (TwaUrls.webPathUrl) and quietly
+        # falls back to the start page for anything else — so say it here,
+        # where the person typing it can still fix it.
+        if path and (not path.startswith("/") or path.startswith("//")):
+            errors["path"] = "مسیر باید با «/» شروع شود، مثل /app/roadmap."
+        if errors:
+            raise FormValidationError(errors)
+        await super().validate(request, data)
+
+    async def before_create(self, request: Request, data: dict, obj) -> None:
+        """Send, then let the row be written with the outcome. Runs before the
+        INSERT (see `SubscriptionView.before_create`), so the result lands in
+        the same write — and a send that raised would leave no row claiming a
+        push went out."""
+        from backend.app.services.push.push_service import PushService, default_sender
+        from backend.app.utils.phone import normalize_phone
+
+        obj.target = obj.target or "all"
+        obj.path = (obj.path or "").strip() or None
+        obj.target_phone = (normalize_phone(obj.target_phone)
+                            if obj.target == "phone" else None)
+        obj.sent_by = getattr(request.state, "admin_user_id", None)
+        PushService(request.state.session).deliver(
+            obj, self.sender_factory or default_sender)
+
 def build_views() -> list:
     """Every view the panel registers, grouped for the sidebar.
 
@@ -631,6 +742,12 @@ def build_views() -> list:
                         display_name="پرداخت", tier=Tier.BILLING),
             UsageCounterView(billing.UsageCounter, menu_label="مصرف",
                              display_name="مصرف", tier=Tier.BILLING),
+        ]),
+        DropDown("اعلان‌ها", icon="fa fa-bell", views=[
+            PushMessageView(push.PushMessage, menu_label="ارسال اعلان",
+                            display_name="اعلان", tier=Tier.IDENTITY),
+            DeviceView(push.Device, menu_label="دستگاه‌ها",
+                       display_name="دستگاه", tier=Tier.IDENTITY),
         ]),
         DropDown("حسابرسی", icon="fa fa-clipboard-list", views=[
             AuditLogView(admin_audit.AdminAuditLog, menu_label="گزارش دسترسی",
