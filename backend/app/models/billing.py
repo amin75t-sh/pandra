@@ -59,9 +59,17 @@ class Subscription(Base):
     """One learner's entitlement window.
 
     The three `*_snapshot` columns are the point of this table: entitlement
-    reads them, never the live Plan row, so editing a plan in the panel cannot
-    retroactively shrink what somebody already paid for — and archiving a plan
-    cannot orphan its subscribers.
+    reads them, never the live Plan row, so editing a plan in the panel holds
+    no power over a subscription's remaining term by itself — and archiving a
+    plan cannot orphan its subscribers. That protection lasts until the
+    subscription's NEXT RENEWAL, not for the term's whole remaining life: a
+    renewal is priced at that day's `price_rials` (see `BillingService.
+    checkout`) and re-snapshots all three fields to match (see `BillingService
+    .activate`'s same-plan extend branch), on the ruling that a renewal is a
+    new purchase of today's terms at today's price. So a learner who renews
+    on day 5 of a 30-day term has their remaining 25 paid days moved to
+    whatever the plan's caps are that day — including downward, if staff
+    lowered them since the last purchase.
 
     `status` is a label, not the source of truth. Nothing sweeps it, so the
     predicate is always `status == "active" AND ends_at > now`.
