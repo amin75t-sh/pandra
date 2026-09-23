@@ -13,17 +13,23 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.models.billing import Plan
+from backend.app.services.billing.features import (
+    ROADMAP_GENERATE, ROADMAP_NODE, TUTOR_MESSAGE)
 
 log = logging.getLogger("billing")
 
 FREE_PLAN_KEY = "free"
 
 # Starting caps. Staff retunes these in the panel; they are only the values a
-# brand-new database begins with.
+# brand-new database begins with. Keyed off the registry in features.py, not
+# string literals — the only other place in the backend that spelled these
+# out by hand — so a registry rename can't leave the seeded free plan
+# carrying an unregistered key, which reads as "absent" and hard-locks every
+# unsubscribed learner out of that feature.
 _FREE_LIMITS = {
-    "tutor.message":    {"daily": 10, "monthly": 150},
-    "roadmap.generate": {"daily": 1,  "monthly": 10},
-    "roadmap.node":     {"daily": 3,  "monthly": 30},
+    TUTOR_MESSAGE:    {"daily": 10, "monthly": 150},
+    ROADMAP_GENERATE: {"daily": 1,  "monthly": 10},
+    ROADMAP_NODE:     {"daily": 3,  "monthly": 30},
 }
 
 

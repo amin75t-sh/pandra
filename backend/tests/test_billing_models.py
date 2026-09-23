@@ -47,6 +47,23 @@ def test_seeded_free_plan_grants_chat_and_roadmap_only():
     db.close()
 
 
+def test_seeded_free_plan_keys_come_from_the_feature_registry_not_literals():
+    """`_FREE_LIMITS` used to spell its keys out as string literals -- the
+    only string-literal leak of the registry in the backend. A registry
+    rename in features.py would then leave the seeded free plan carrying
+    unregistered keys, which `EntitlementService` reads as "absent" -- a
+    hard lock for every unsubscribed learner. Now that the seed imports the
+    same constants `PlanView.validate_limits` checks plan edits against,
+    this can only ever hold or fail together with the registry."""
+    from backend.app.services.billing.features import (
+        FEATURE_KEYS, ROADMAP_GENERATE, ROADMAP_NODE, TUTOR_MESSAGE)
+    db = _Session()
+    plan = seed_free_plan(db)
+    assert set(plan.limits) == {TUTOR_MESSAGE, ROADMAP_GENERATE, ROADMAP_NODE}
+    assert set(plan.limits) <= FEATURE_KEYS
+    db.close()
+
+
 def test_payment_gateway_ref_is_unique_per_gateway():
     db = _Session()
     db.add(User(id="u1", phone="+989120000001"))
