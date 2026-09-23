@@ -62,9 +62,19 @@ def _view_for(model):
     raise AssertionError(f"no admin view registered for {model.__name__}")
 
 
-def _request() -> Request:
-    return Request({"type": "http", "method": "GET", "path": "/admin",
-                    "headers": [], "query_string": b""})
+def _request(role=None) -> Request:
+    """A bare request as the auth provider would leave it for `role`.
+
+    Defaults to `owner` — the full access every admin had before RBAC — so these
+    tests keep asserting what each view structurally allows. A write the view
+    forbids (deleting a plan, editing a payment) stays forbidden even for owner.
+    """
+    from backend.app.admin.roles import Role
+
+    req = Request({"type": "http", "method": "GET", "path": "/admin",
+                   "headers": [], "query_string": b""})
+    req.state.admin_role = Role.OWNER if role is None else role
+    return req
 
 
 def test_all_four_billing_models_have_a_view():
@@ -99,6 +109,15 @@ def test_subscriptions_can_be_granted_but_not_deleted():
     view = _view_for(Subscription)
     assert view.can_create(_request()) is True
     assert view.can_delete(_request()) is False
+
+
+def test_support_grants_subscriptions_but_cannot_author_plans():
+    """Support answers billing tickets; pricing is the owner's call."""
+    from backend.app.admin.roles import Role
+
+    assert _view_for(Subscription).can_create(_request(Role.SUPPORT)) is True
+    assert _view_for(Plan).can_edit(_request(Role.SUPPORT)) is False
+    assert _view_for(Subscription).can_create(_request(Role.QUALITY)) is False
 
 
 def test_subscription_snapshot_fields_are_excluded_from_edit():
@@ -202,7 +221,10 @@ def panel():
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
     db = _TestSession()
-    db.add(User(phone=ADMIN_PHONE, display_name="مدیر تست", is_admin=True))
+    # `owner`: a role-less admin reads nothing since RBAC (backend/app/admin/roles.py),
+    # and these tests exercise the billing views, not the role matrix.
+    db.add(User(phone=ADMIN_PHONE, display_name="مدیر تست", is_admin=True,
+                admin_role="owner"))
     learner = User(phone=LEARNER_PHONE, display_name="دانش‌آموز", is_admin=False)
     db.add(learner)
     db.flush()

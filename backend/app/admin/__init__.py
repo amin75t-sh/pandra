@@ -20,6 +20,7 @@ from starlette_admin.contrib.sqla import Admin
 from starlette_admin.i18n import I18nConfig, TimezoneConfig
 
 from backend.app.admin import i18n_fa
+from backend.app.admin import audit
 from backend.app.admin.auth import AdminAuthProvider
 from backend.app.admin.theme import PersianTheme
 from backend.app.admin.views import build_views
@@ -67,6 +68,9 @@ def build_admin(session_factory=None) -> Admin:
         timezone_config=TimezoneConfig(default_timezone=settings.XP_TIMEZONE,
                                        database_timezone="UTC"),
     )
+    # The audit writer uses its own session (see backend/app/admin/audit.py),
+    # so it needs the factory the panel was built with.
+    audit.configure(session_factory)
     for view in build_views():
         admin.add_view(view)
     return admin

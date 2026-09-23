@@ -17,14 +17,25 @@ while deletion, an unregistered feature key, and archiving the free plan do not.
 *Secrets never reach a template.* `otp_codes.code_hash` and
 `auth_tokens.token_hash` are excluded from list, detail AND export rather than
 merely left out of the list columns.
+
+A third rule joined them: *every view declares the sensitivity of what it shows.*
+`BaseView.tier` drives both halves of PRD §8.2 — `is_accessible` refuses the
+route to a role whose tiers do not include it (hiding it from the sidebar is not
+a control; the URL still resolves), and a read of an `AUDITED_READ_TIERS` view
+leaves a row in `admin_audit_log`. A new view without an explicit tier inherits
+`LEARNER_CONTENT`, so forgetting to classify one fails closed.
 """
 from starlette.requests import Request
 from starlette_admin import DropDown
 from starlette_admin.contrib.sqla import ModelView
 from starlette_admin.exceptions import FormValidationError
 
+from backend.app.admin import audit
+from backend.app.admin.roles import (AUDITED_READ_TIERS, Role, Tier,
+                                     can_read, can_write)
 from backend.app.models import account, adaptive_learning, auth, billing, daily_challenge
-from backend.app.models import notification, progress, roadmaps, tutor, tutor_attachment
+from backend.app.models import admin_audit, notification, progress, roadmaps, tutor
+from backend.app.models import tutor_attachment
 
 # Column name -> Persian label, applied to every view by `BaseView`. Column names
 # repeat across the schema (`id`, `user_id`, `created_at`, `status`, ...), so one
@@ -139,22 +150,129 @@ COLUMN_LABELS: dict[str, str] = {
 
 
 class BaseView(ModelView):
-    """Applies `COLUMN_LABELS` to whatever the SQLAlchemy converter produced.
+    """Persian labels, plus the tier check every view inherits.
 
     The converter names each field after its column, so relabelling happens in
     one pass here instead of a Persian `fields = [...]` list per model. A column
     the dict does not cover keeps the converter's own label.
+
+    `tier` defaults to the most sensitive value rather than the least. A view
+    added without a tier is then invisible to everyone but `owner` and `quality`
+    and audited on every read — noisy and over-restricted, which someone notices
+    and fixes. The opposite default leaks quietly.
     """
 
-    def __init__(self, *args, **kwargs) -> None:
+    tier: Tier = Tier.LEARNER_CONTENT
+
+    def __init__(self, *args, tier: Tier | None = None, **kwargs) -> None:
         super().__init__(*args, **kwargs)
+        if tier is not None:
+            self.tier = tier
         for field in self.fields:
             if field.name in COLUMN_LABELS:
                 field.label = COLUMN_LABELS[field.name]
 
+    # ---- permissions -------------------------------------------------------
+    # `_role` reads what `AdminAuthProvider.authenticate` published on this
+    # request. It is absent only when the provider did not run (an unauthenticated
+    # request, which the panel redirects before it reaches a view), and `None`
+    # resolves to no tiers in `can_read`/`can_write`.
+    @staticmethod
+    def _role(request: Request):
+        # Tolerates a request without `state` (and `None`) so a permission probe
+        # outside a live request resolves to "no role" instead of AttributeError.
+        # No role means no tiers, so the defensive path is also the closed one.
+        return getattr(getattr(request, "state", None), "admin_role", None)
+
+    def is_accessible(self, request: Request) -> bool:
+        """Route-level gate, not a sidebar filter.
+
+        starlette_admin calls this on the list, detail, create, edit, delete,
+        export and API routes (see `starlette_admin/base.py`), so a role that
+        fails here cannot reach the data by typing the URL either.
+        """
+        return can_read(self._role(request), self.tier)
+
+    def can_view_detail(self, request: Request) -> bool:
+        return can_read(self._role(request), self.tier)
+
+    def can_export(self, request: Request) -> bool:
+        """Export is its own leak channel — a CSV of every transcript walks out
+        in one click — so it is gated on WRITE authority over the tier, not read.
+        Reading a row on screen and dumping the table are not the same act."""
+        return can_write(self._role(request), self.tier)
+
+    def can_create(self, request: Request) -> bool:
+        return can_write(self._role(request), self.tier)
+
+    def can_edit(self, request: Request) -> bool:
+        return can_write(self._role(request), self.tier)
+
+    def can_delete(self, request: Request) -> bool:
+        return can_write(self._role(request), self.tier)
+
+    # ---- audit -------------------------------------------------------------
+    async def find_by_pk(self, request: Request, pk):
+        """Detail-view read. Audited for the sensitive tiers only: logging every
+        list page would bury the rows that matter under pagination noise."""
+        row = await super().find_by_pk(request, pk)
+        if row is not None and self.tier in AUDITED_READ_TIERS:
+            audit.record(request, "read", view_identity=self.key,
+                         tier=self.tier, row_pk=pk)
+        return row
+
+    async def find_by_pks(self, request: Request, pks):
+        """Batch read: row selections for actions (export included) and the
+        relation-lookup widget materialize rows here, not through `find_by_pk`.
+        Without this override, selecting 50 transcripts would read 50 rows and
+        leave no trace. One row per call, carrying the count and the leading pks.
+        """
+        rows = await super().find_by_pks(request, pks)
+        if rows and self.tier in AUDITED_READ_TIERS:
+            audit.record(request, "read", view_identity=self.key, tier=self.tier,
+                         row_pk=",".join(str(p) for p in pks)[:64],
+                         detail=f"batch:{len(rows)}")
+        return rows
+
+    async def create(self, request: Request, data):
+        row = await super().create(request, data)
+        audit.record(request, "create", view_identity=self.key,
+                     tier=self.tier, row_pk=getattr(row, "id", None))
+        return row
+
+    async def edit(self, request: Request, pk, data):
+        row = await super().edit(request, pk, data)
+        audit.record(request, "edit", view_identity=self.key, tier=self.tier,
+                     row_pk=pk, detail=",".join(sorted(data.keys()))[:500])
+        return row
+
+    async def delete(self, request: Request, pks):
+        count = await super().delete(request, pks)
+        audit.record(request, "delete", view_identity=self.key,
+                     tier=self.tier, row_pk=",".join(str(p) for p in pks)[:64])
+        return count
+
+    async def handle_action(self, request: Request, selection, name: str):
+        """Every batch action, export included, passes through here.
+
+        Exports are audited on EVERY tier, not just the sensitive ones: a CSV of
+        all phone numbers leaks as much as a transcript, and exports are rare
+        enough that logging each one adds no noise. Recorded after `super()`
+        returns so a refused or failed export is not logged as one that happened.
+        """
+        response = await super().handle_action(request, selection, name)
+        if name == "export":
+            audit.record(request, "export", view_identity=self.key, tier=self.tier)
+        return response
+
 
 class ReadOnlyView(BaseView):
-    """Browsable and exportable; never writable. See this module's docstring."""
+    """Browsable and exportable; never writable. See this module's docstring.
+
+    Independent of the tier matrix on purpose: these views are read-only because
+    of the derived invariants described above, not because of who is looking. An
+    `owner` holding write authority over the tier still cannot edit them.
+    """
 
     def can_create(self, request: Request) -> bool:
         return False
@@ -164,6 +282,17 @@ class ReadOnlyView(BaseView):
 
     def can_delete(self, request: Request) -> bool:
         return False
+
+    def can_export(self, request: Request) -> bool:
+        """`BaseView` gates export on write authority, which no one has here.
+        Export is a read of data already on screen, so it follows the read tier —
+        except for the sensitive tiers, where a bulk dump stays owner-only: a
+        `quality` reviewer reads transcripts one at a time, audited, and never
+        walks out with the whole table."""
+        role = self._role(request)
+        if self.tier in AUDITED_READ_TIERS:
+            return role is Role.OWNER
+        return can_read(role, self.tier)
 
 
 class UserView(BaseView):
@@ -389,71 +518,122 @@ class UsageCounterView(ReadOnlyView):
     fields_default_sort = [("day", True)]
 
 
+class AuditLogView(ReadOnlyView):
+    """The audit trail itself (PRD §8.2), owner-only.
+
+    Not tiered like the rest: this table names which staff member read which
+    learner's transcript, so `support` reading it would learn about `quality`'s
+    work and vice versa. Least privilege means the audit is visible to the person
+    accountable for granting the roles, and to no one else.
+
+    Immutable by construction — `ReadOnlyView` blocks create/edit/delete, and an
+    audit someone can edit is not an audit.
+    """
+
+    fields = ["created_at", "actor_phone", "actor_role", "action",
+              "view_identity", "tier", "row_pk", "client_ip", "detail",
+              "actor_user_id", "id"]
+    searchable_fields = ["actor_phone", "actor_user_id", "view_identity", "row_pk"]
+    sortable_fields = ["created_at", "action", "view_identity"]
+    fields_default_sort = [("created_at", True)]
+    page_size = 50
+
+    def is_accessible(self, request: Request) -> bool:
+        return self._role(request) is Role.OWNER
+
+    def can_view_detail(self, request: Request) -> bool:
+        return self._role(request) is Role.OWNER
+
+    def can_export(self, request: Request) -> bool:
+        return self._role(request) is Role.OWNER
+
+
 def build_views() -> list:
-    """Every view the panel registers, grouped for the sidebar."""
+    """Every view the panel registers, grouped for the sidebar.
+
+    The `tier=` on each view is the access-control declaration, not documentation:
+    `BaseView.is_accessible` resolves it against the viewer's role on every
+    request. The rule applied below is "what would a wrong grant leak" — anything
+    carrying words a learner wrote, or generated for one specific learner from
+    their own input, is LEARNER_CONTENT even when the row itself is just scores.
+    """
     return [
         DropDown("کاربران", icon="fa fa-users", views=[
-            UserView(auth.User, menu_label="کاربران", display_name="کاربر"),
+            UserView(auth.User, menu_label="کاربران", display_name="کاربر",
+                     tier=Tier.IDENTITY),
             ReadOnlyView(progress.UserProgress, menu_label="پیشرفت و امتیاز",
-                         display_name="پیشرفت کاربر"),
+                         display_name="پیشرفت کاربر", tier=Tier.OPERATIONAL),
             ReadOnlyView(account.UserSettings, menu_label="تنظیمات کاربر",
-                         display_name="تنظیمات"),
+                         display_name="تنظیمات", tier=Tier.IDENTITY),
             OtpCodeView(auth.OtpCode, menu_label="کدهای ورود",
-                        display_name="کد ورود"),
+                        display_name="کد ورود", tier=Tier.IDENTITY),
             AuthTokenView(auth.AuthToken, menu_label="نشست‌های ورود",
-                          display_name="نشست ورود"),
+                          display_name="نشست ورود", tier=Tier.IDENTITY),
         ]),
         DropDown("همدرس", icon="fa fa-comments", views=[
+            # The session title is derived from the learner's first question, so
+            # the list page alone leaks what they asked about.
             TutorSessionView(tutor.TutorSession, menu_label="گفتگوها",
-                             display_name="گفتگو"),
+                             display_name="گفتگو", tier=Tier.LEARNER_CONTENT),
             TutorMessageView(tutor.TutorMessage, menu_label="پیام‌ها",
-                             display_name="پیام"),
+                             display_name="پیام", tier=Tier.LEARNER_CONTENT),
+            # Files the learner uploaded — the tier I-17's private documents land
+            # on, tagged now so that plane arrives already gated.
             ReadOnlyView(tutor_attachment.TutorAttachment, menu_label="تصاویر ارسالی",
-                         display_name="تصویر"),
+                         display_name="تصویر", tier=Tier.PRIVATE_DOCS),
         ]),
         DropDown("مسیر یادگیری", icon="fa fa-route", views=[
             ReadOnlyView(roadmaps.Roadmap, menu_label="مسیرها",
-                         display_name="مسیر"),
+                         display_name="مسیر", tier=Tier.LEARNER_CONTENT),
             ReadOnlyView(roadmaps.RoadmapNode, menu_label="گره‌های مسیر",
-                         display_name="گره"),
+                         display_name="گره", tier=Tier.LEARNER_CONTENT),
             ReadOnlyView(roadmaps.RoadmapItemLesson, menu_label="درس‌های مسیر",
-                         display_name="درس"),
+                         display_name="درس", tier=Tier.LEARNER_CONTENT),
             ReadOnlyView(roadmaps.RoadmapItemQuiz, menu_label="آزمون‌های مسیر",
-                         display_name="آزمون"),
+                         display_name="آزمون", tier=Tier.LEARNER_CONTENT),
         ]),
         DropDown("یادگیری تطبیقی", icon="fa fa-diagram-project", views=[
             ReadOnlyView(adaptive_learning.LearningSession, menu_label="نشست‌های یادگیری",
-                         display_name="نشست یادگیری"),
+                         display_name="نشست یادگیری", tier=Tier.LEARNER_CONTENT),
+            # Book-derived lesson text, not learner-derived: the one row in this
+            # group a content reviewer legitimately needs.
             ReadOnlyView(adaptive_learning.LessonVersion, menu_label="نسخه‌های درس",
-                         display_name="نسخهٔ درس"),
+                         display_name="نسخهٔ درس", tier=Tier.OPERATIONAL),
             ReadOnlyView(adaptive_learning.SkillMastery, menu_label="تسلط مهارت",
-                         display_name="تسلط"),
+                         display_name="تسلط", tier=Tier.LEARNER_CONTENT),
             ReadOnlyView(adaptive_learning.AdaptationProposal, menu_label="پیشنهادهای تطبیق",
-                         display_name="پیشنهاد"),
+                         display_name="پیشنهاد", tier=Tier.LEARNER_CONTENT),
             ReadOnlyView(adaptive_learning.GenerationJob, menu_label="کارهای تولید",
-                         display_name="کار تولید"),
+                         display_name="کار تولید", tier=Tier.OPERATIONAL),
         ]),
         DropDown("امتیاز و انگیزش", icon="fa fa-trophy", views=[
             ReadOnlyView(progress.XpEvent, menu_label="رویدادهای امتیاز",
-                         display_name="رویداد امتیاز"),
+                         display_name="رویداد امتیاز", tier=Tier.OPERATIONAL),
             ReadOnlyView(progress.UserBadge, menu_label="نشان‌ها",
-                         display_name="نشان"),
+                         display_name="نشان", tier=Tier.OPERATIONAL),
             ReadOnlyView(daily_challenge.DailyChallenge, menu_label="چالش روزانه",
-                         display_name="چالش"),
+                         display_name="چالش", tier=Tier.OPERATIONAL),
             ReadOnlyView(notification.Notification, menu_label="اعلان‌ها",
-                         display_name="اعلان"),
+                         display_name="اعلان", tier=Tier.LEARNER_CONTENT),
             ReadOnlyView(account.FocusSession, menu_label="نشست‌های تمرکز",
-                         display_name="نشست تمرکز"),
+                         display_name="نشست تمرکز", tier=Tier.OPERATIONAL),
             ReadOnlyView(account.QuizResult, menu_label="نتایج آزمون",
-                         display_name="نتیجه"),
+                         display_name="نتیجه", tier=Tier.LEARNER_CONTENT),
         ]),
         DropDown("اشتراک و پرداخت", icon="fa fa-credit-card", views=[
-            PlanView(billing.Plan, menu_label="پلن‌ها", display_name="پلن"),
+            # Pricing configuration, not a learner's money: OPERATIONAL keeps it
+            # owner-writable while `support` still edits the subscriptions below.
+            PlanView(billing.Plan, menu_label="پلن‌ها", display_name="پلن",
+                     tier=Tier.OPERATIONAL),
             SubscriptionView(billing.Subscription, menu_label="اشتراک‌ها",
-                             display_name="اشتراک"),
+                             display_name="اشتراک", tier=Tier.BILLING),
             PaymentView(billing.Payment, menu_label="پرداخت‌ها",
-                        display_name="پرداخت"),
+                        display_name="پرداخت", tier=Tier.BILLING),
             UsageCounterView(billing.UsageCounter, menu_label="مصرف",
-                             display_name="مصرف"),
+                             display_name="مصرف", tier=Tier.BILLING),
+        ]),
+        DropDown("حسابرسی", icon="fa fa-clipboard-list", views=[
+            AuditLogView(admin_audit.AdminAuditLog, menu_label="گزارش دسترسی",
+                         display_name="رویداد حسابرسی"),
         ]),
     ]

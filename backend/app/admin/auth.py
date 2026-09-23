@@ -12,6 +12,12 @@ cannot obtain by signing up. So a staff login is two independent facts:
 Neither alone opens the panel, and the `is_admin` check runs on every request —
 clearing the flag logs that person out on their next click, with no token to
 revoke.
+
+`users.admin_role` is re-read on that same request for the same reason. It is
+deliberately NOT copied into the session cookie: a role in the cookie would
+outlive a demotion until the session expired, which is precisely the property the
+per-request `is_admin` read exists to avoid. The resolved role is published on
+`request.state` for the views to read (see `backend/app/admin/views.py`).
 """
 import logging
 import secrets
@@ -22,6 +28,7 @@ from starlette.responses import Response
 from starlette_admin.auth import AdminUser, AuthProvider
 from starlette_admin.exceptions import LoginFailed
 
+from backend.app.admin.roles import parse_role
 from backend.app.config import settings
 from backend.app.models.auth import User
 from backend.app.utils.phone import normalize_phone
@@ -89,9 +96,10 @@ class AdminAuthProvider(AuthProvider):
         return None
 
     async def authenticate(self, request: Request) -> AdminUser | None:
-        """Re-read the flag from the database on every request.
+        """Re-read the flag AND the role from the database on every request.
 
-        The session cookie proves who logged in, never that they are still staff.
+        The session cookie proves who logged in, never that they are still staff
+        and never what they are still allowed to see.
         """
         user_id = request.session.get(_SESSION_KEY)
         if not user_id:
@@ -100,4 +108,10 @@ class AdminAuthProvider(AuthProvider):
         if not (user and user.is_admin and user.is_active):
             request.session.clear()
             return None
+        # `AdminUser` has no slot for anything but a display name, so the fields
+        # the views need travel on the request scope instead. Set here, read by
+        # `BaseView.is_accessible` — same request, so no lifetime question.
+        request.state.admin_user_id = user.id
+        request.state.admin_phone = user.phone
+        request.state.admin_role = parse_role(user.admin_role)
         return AdminUser(username=user.display_name or user.phone)

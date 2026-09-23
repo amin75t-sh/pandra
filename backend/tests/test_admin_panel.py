@@ -31,6 +31,9 @@ import backend.app.models.tutor_attachment  # noqa: F401
 PASSWORD = "staff-password-for-tests"
 ADMIN_PHONE = "+989121112233"
 LEARNER_PHONE = "+989124445566"
+SUPPORT_PHONE = "+989125556677"
+QUALITY_PHONE = "+989126667788"
+ROLELESS_PHONE = "+989127778899"
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
@@ -49,7 +52,13 @@ def panel():
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
     db = _TestSession()
-    db.add(User(phone=ADMIN_PHONE, display_name="مدیر تست", is_admin=True))
+    db.add(User(phone=ADMIN_PHONE, display_name="مدیر تست", is_admin=True,
+                admin_role="owner"))
+    db.add(User(phone=SUPPORT_PHONE, display_name="پشتیبان", is_admin=True,
+                admin_role="support"))
+    db.add(User(phone=QUALITY_PHONE, display_name="کیفیت", is_admin=True,
+                admin_role="quality"))
+    db.add(User(phone=ROLELESS_PHONE, display_name="بی‌نقش", is_admin=True))
     db.add(User(phone=LEARNER_PHONE, display_name="دانش‌آموز", is_admin=False))
     db.commit()
     db.close()
@@ -240,9 +249,306 @@ def test_derived_tables_reject_writes(panel):
 
 
 def test_users_cannot_be_created_or_deleted_from_the_panel(panel):
+    from backend.app.admin.roles import Role, Tier
     from backend.app.admin.views import UserView
 
-    view = UserView(User)
-    assert view.can_create(None) is False
-    assert view.can_delete(None) is False
-    assert view.can_edit(None) is True
+    view = UserView(User, tier=Tier.IDENTITY)
+    assert view.can_create(_as(Role.OWNER)) is False
+    assert view.can_delete(_as(Role.OWNER)) is False
+    # Editing is what the view is FOR, but it is now a function of the role.
+    assert view.can_edit(_as(Role.OWNER)) is True
+    assert view.can_edit(_as(Role.QUALITY)) is False
+
+
+# ---- RBAC: roles, tiers, and the URL behind a hidden menu -------------------
+class _FakeState:
+    def __init__(self, role):
+        self.admin_role = role
+
+
+class _FakeRequest:
+    def __init__(self, role):
+        self.state = _FakeState(role)
+
+
+def _as(role):
+    """A stand-in request carrying just the attribute the views read."""
+    return _FakeRequest(role)
+
+
+def test_role_matrix_matches_the_prd_least_privilege_rule():
+    """§8.2: quality reads transcripts, never the identity behind them; support
+    runs accounts and billing, never what a learner wrote."""
+    from backend.app.admin.roles import Role, Tier, can_read, can_write
+
+    assert can_read(Role.QUALITY, Tier.LEARNER_CONTENT) is True
+    assert can_read(Role.QUALITY, Tier.PRIVATE_DOCS) is True
+    assert can_read(Role.QUALITY, Tier.IDENTITY) is False
+    assert can_read(Role.QUALITY, Tier.BILLING) is False
+
+    assert can_read(Role.SUPPORT, Tier.IDENTITY) is True
+    assert can_read(Role.SUPPORT, Tier.BILLING) is True
+    assert can_read(Role.SUPPORT, Tier.LEARNER_CONTENT) is False
+    assert can_read(Role.SUPPORT, Tier.PRIVATE_DOCS) is False
+
+    assert can_read(Role.CONTENT, Tier.LEARNER_CONTENT) is False
+    assert can_read(Role.CONTENT, Tier.IDENTITY) is False
+
+    # Nobody edits a learner's own words.
+    for role in Role:
+        assert can_write(role, Tier.LEARNER_CONTENT) is False
+        assert can_write(role, Tier.PRIVATE_DOCS) is False
+
+
+def test_an_unset_or_unknown_role_grants_nothing():
+    from backend.app.admin.roles import Tier, can_read, can_write, parse_role
+
+    assert parse_role(None) is None
+    assert parse_role("") is None
+    assert parse_role("typo-role") is None
+    for tier in Tier:
+        assert can_read(None, tier) is False
+        assert can_write(None, tier) is False
+
+
+def test_a_new_view_without_a_tier_fails_closed():
+    """The default must be the most sensitive tier, so forgetting to classify a
+    view over-restricts instead of leaking."""
+    from backend.app.admin.roles import Tier
+    from backend.app.admin.views import BaseView
+
+    assert BaseView.tier is Tier.LEARNER_CONTENT
+
+
+def test_support_cannot_reach_transcripts_by_url(panel):
+    """The menu hiding the view is not the control; the route refusing it is."""
+    _login(panel, phone=SUPPORT_PHONE)
+    for path in ("/admin/tutor-message/list", "/admin/tutor-session/list",
+                 "/admin/tutor-attachment/list"):
+        assert panel.get(path).status_code in (403, 404), path
+    # ...while the tiers support DOES hold still work.
+    assert panel.get("/admin/user/list").status_code == 200
+    assert panel.get("/admin/subscription/list").status_code == 200
+
+
+def test_quality_reaches_transcripts_but_not_identity(panel):
+    _login(panel, phone=QUALITY_PHONE)
+    assert panel.get("/admin/tutor-message/list").status_code == 200
+    for path in ("/admin/user/list", "/admin/otp-code/list",
+                 "/admin/auth-token/list", "/admin/payment/list"):
+        assert panel.get(path).status_code in (403, 404), path
+
+
+def test_a_roleless_admin_can_log_in_and_read_nothing(panel):
+    """`is_admin` opens the door; the role furnishes the room."""
+    assert _login(panel, phone=ROLELESS_PHONE).status_code in (302, 303)
+    for path in ("/admin/user/list", "/admin/tutor-message/list",
+                 "/admin/plan/list"):
+        assert panel.get(path).status_code in (403, 404), path
+
+
+def test_only_the_owner_sees_the_audit_log(panel):
+    for phone in (SUPPORT_PHONE, QUALITY_PHONE, ROLELESS_PHONE):
+        panel.cookies.clear()
+        _login(panel, phone=phone)
+        assert panel.get("/admin/admin-audit-log/list").status_code in (403, 404), phone
+    panel.cookies.clear()
+    _login(panel)
+    assert panel.get("/admin/admin-audit-log/list").status_code == 200
+
+
+def test_reading_a_transcript_writes_an_audit_row(panel):
+    """§8.2 audits ACCESS, not only mutation: a reviewer paging through
+    transcripts must leave a trail."""
+    from backend.app.models.admin_audit import AdminAuditLog
+    from backend.app.models.tutor import TutorMessage, TutorSession
+
+    db = _TestSession()
+    learner = db.execute(
+        select_user_by_phone(LEARNER_PHONE)).scalar_one()
+    session_row = TutorSession(user_id=learner.id, subject="شیمی", title="اسید و باز")
+    db.add(session_row)
+    db.flush()
+    msg = TutorMessage(session_id=session_row.id, author="user", text="مول چیه؟")
+    db.add(msg)
+    db.commit()
+    msg_id, sess_id = msg.id, session_row.id
+    db.close()
+
+    _login(panel, phone=QUALITY_PHONE)
+    # starlette_admin takes the pk as a query param, not a path segment.
+    assert panel.get(f"/admin/tutor-message/detail?pk={msg_id}").status_code == 200
+
+    db = _TestSession()
+    rows = db.execute(
+        select_audit_for(msg_id)).scalars().all()
+    db.close()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.action == "read"
+    assert row.actor_role == "quality"
+    assert row.actor_phone == QUALITY_PHONE
+    assert row.tier == "learner_content"
+    assert row.view_identity == "tutor-message"
+    assert sess_id  # the session the message belonged to still exists
+
+
+def test_an_operational_read_is_not_audited(panel):
+    """Auditing every list page buries the rows that matter."""
+    from backend.app.models.admin_audit import AdminAuditLog
+
+    _login(panel)
+    panel.get("/admin/xp-event/list")
+    db = _TestSession()
+    count = db.query(AdminAuditLog).count()
+    db.close()
+    assert count == 0
+
+
+def test_revoking_a_role_takes_effect_on_the_next_request(panel):
+    """The role is re-read from the database per request, never trusted from the
+    session cookie — same property the `is_admin` check already had."""
+    _login(panel, phone=QUALITY_PHONE)
+    assert panel.get("/admin/tutor-message/list").status_code == 200
+
+    db = _TestSession()
+    user = db.execute(select_user_by_phone(QUALITY_PHONE)).scalar_one()
+    user.admin_role = "support"
+    db.commit()
+    db.close()
+
+    assert panel.get("/admin/tutor-message/list").status_code in (403, 404)
+    assert panel.get("/admin/user/list").status_code == 200
+
+
+def test_backfill_promotes_admins_that_predate_the_role_column():
+    """Deploying RBAC must not lock out the people who already had the panel."""
+    from sqlalchemy import text
+
+    from backend.app.database import _backfill_admin_roles, _sync_missing_columns
+
+    eng = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                        poolclass=StaticPool)
+    Base.metadata.create_all(eng)
+    with eng.begin() as c:
+        c.execute(text("DELETE FROM users"))
+        c.execute(text("INSERT INTO users (id, phone, is_active, is_admin, created_at) "
+                       "VALUES ('a1', '+989120000001', 1, 1, '2026-01-01 00:00:00')"))
+        c.execute(text("INSERT INTO users "
+                       "(id, phone, is_active, is_admin, admin_role, created_at) "
+                       "VALUES ('a2', '+989120000002', 1, 1, 'support', '2026-01-01 00:00:00')"))
+        c.execute(text("INSERT INTO users (id, phone, is_active, is_admin, created_at) "
+                       "VALUES ('l1', '+989120000003', 1, 0, '2026-01-01 00:00:00')"))
+    _sync_missing_columns(eng)
+    _backfill_admin_roles(eng)
+
+    s = sessionmaker(bind=eng)()
+    assert s.get(User, "a1").admin_role == "owner"    # promoted
+    assert s.get(User, "a2").admin_role == "support"  # left alone
+    assert s.get(User, "l1").admin_role is None       # not staff, untouched
+
+
+def select_user_by_phone(phone):
+    from sqlalchemy import select as _select
+    return _select(User).where(User.phone == phone)
+
+
+def select_audit_for(row_pk):
+    from sqlalchemy import select as _select
+
+    from backend.app.models.admin_audit import AdminAuditLog
+    return _select(AdminAuditLog).where(AdminAuditLog.row_pk == str(row_pk))
+
+
+def test_bulk_export_of_transcripts_is_owner_only():
+    """Quality reads transcripts one at a time, audited; it never dumps the table."""
+    from backend.app.admin.roles import Role, Tier
+    from backend.app.admin.views import ReadOnlyView
+    from backend.app.models.tutor import TutorMessage
+
+    view = ReadOnlyView(TutorMessage, tier=Tier.LEARNER_CONTENT)
+    assert view.can_export(_as(Role.OWNER)) is True
+    assert view.can_export(_as(Role.QUALITY)) is False
+    assert view.can_export(_as(Role.SUPPORT)) is False
+
+
+def test_an_export_writes_an_audit_row(panel):
+    """Exports are audited on every tier: a CSV of phone numbers leaks as much
+    as a transcript does."""
+    import asyncio
+
+    from backend.app.admin.roles import Role, Tier
+    from backend.app.admin.views import BaseView
+    from backend.app.models.admin_audit import AdminAuditLog
+
+    view = BaseView(User, tier=Tier.IDENTITY)
+    # Stub the library's handler (it needs a real selection); only the audit
+    # hook on the way out is under test here.
+    import starlette_admin.contrib.sqla as _sqla
+    original = _sqla.ModelView.handle_action
+
+    async def _noop(self, request, selection, name):
+        return None
+
+    _sqla.ModelView.handle_action = _noop
+    try:
+        req = _as(Role.OWNER)
+        req.headers = {}
+        req.client = None
+        req.state.admin_user_id = "owner-id"
+        req.state.admin_phone = ADMIN_PHONE
+        asyncio.run(view.handle_action(req, None, "export"))
+        asyncio.run(view.handle_action(req, None, "delete"))
+    finally:
+        _sqla.ModelView.handle_action = original
+
+    db = _TestSession()
+    rows = db.query(AdminAuditLog).filter(AdminAuditLog.action == "export").all()
+    db.close()
+    assert len(rows) == 1
+    assert rows[0].tier == "identity"
+    assert rows[0].actor_role == "owner"
+
+
+def test_a_batch_read_of_transcripts_is_audited(panel):
+    """Row selections go through `find_by_pks`, not `find_by_pk`; reading many
+    transcripts at once must leave a trail too."""
+    import asyncio
+
+    from backend.app.admin.roles import Role, Tier
+    from backend.app.admin.views import BaseView
+    from backend.app.models.admin_audit import AdminAuditLog
+    from backend.app.models.tutor import TutorMessage, TutorSession
+
+    db = _TestSession()
+    learner = db.execute(select_user_by_phone(LEARNER_PHONE)).scalar_one()
+    sess = TutorSession(user_id=learner.id, subject="شیمی", title="t")
+    db.add(sess)
+    db.flush()
+    msgs = [TutorMessage(session_id=sess.id, author="user", text=f"q{i}") for i in range(3)]
+    db.add_all(msgs)
+    db.commit()
+    pks = [m.id for m in msgs]
+
+    from starlette.requests import Request
+    from starlette_admin.types import RequestAction
+
+    view = BaseView(TutorMessage, tier=Tier.LEARNER_CONTENT)
+    # A real Request: the library's query path reads `state.action` too.
+    req = Request({"type": "http", "method": "POST", "path": "/admin",
+                   "headers": [], "query_string": b""})
+    req.state.action = RequestAction.EXPORT
+    req.state.session = db
+    req.state.admin_role = Role.QUALITY
+    req.state.admin_user_id = "quality-id"
+    req.state.admin_phone = QUALITY_PHONE
+    rows = asyncio.run(view.find_by_pks(req, pks))
+    db.close()
+    assert len(rows) == 3
+
+    db = _TestSession()
+    audit_rows = db.query(AdminAuditLog).filter(AdminAuditLog.action == "read").all()
+    db.close()
+    assert len(audit_rows) == 1
+    assert audit_rows[0].detail == "batch:3"
+    assert audit_rows[0].actor_role == "quality"

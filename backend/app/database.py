@@ -3,7 +3,8 @@
 """SQLAlchemy 2.x engine/session. SQLite for local dev, PostgreSQL via DATABASE_URL."""
 import logging
 import os
-from sqlalchemy import create_engine, inspect as sa_inspect, text as sa_text
+from sqlalchemy import (create_engine, inspect as sa_inspect, or_ as sa_or,
+                        text as sa_text, update as sa_update)
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
 from backend.app.config import settings
 
@@ -141,10 +142,37 @@ def init_db() -> None:
     import backend.app.models.daily_challenge  # noqa: F401  daily_challenges
     import backend.app.models.tutor_attachment  # noqa: F401  tutor image attachments
     import backend.app.models.billing  # noqa: F401  plans / subscriptions / payments / usage
+    import backend.app.models.admin_audit  # noqa: F401  staff audit trail
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
     _drop_legacy_tutor_session_unique(engine)
+    _backfill_admin_roles(engine)
     _seed_free_plan()
+
+
+def _backfill_admin_roles(bind) -> None:
+    """Give admins that predate `users.admin_role` the `owner` role, once.
+
+    Without this, deploying RBAC locks every existing staff member out of the
+    panel, because an unset role resolves to no tiers. Backfilling to `owner`
+    keeps their access exactly as it was the day before — the migration changes
+    what the system *can* express, not what anyone currently holds.
+
+    It only ever fills NULLs, so demoting an owner later sticks: the next boot
+    sees a non-NULL value and leaves it alone.
+    """
+    from backend.app.models.auth import User
+    # Built as a Core expression rather than raw SQL: `is_admin = 1` is valid on
+    # SQLite and a type error on PostgreSQL, where the column is a real boolean.
+    stmt = (sa_update(User)
+            .where(User.is_admin.is_(True))
+            .where(sa_or(User.admin_role.is_(None), User.admin_role == ""))
+            .values(admin_role="owner"))
+    with bind.begin() as conn:
+        result = conn.execute(stmt)
+        if result.rowcount:
+            log.warning("init_db: backfilled admin_role='owner' for %s pre-RBAC admin(s)",
+                        result.rowcount)
 
 
 def _seed_free_plan() -> None:
