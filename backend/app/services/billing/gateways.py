@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Payment adapters — two families, one shared destination.
+
+Zarinpal is a web gateway: the server opens a transaction, the learner is
+redirected away, comes back to a callback, and the server confirms
+server-to-server. Bazaar and Myket are Android in-app billing: the *client*
+buys through the store SDK, receives a purchase token, and the server only
+adjudicates the receipt. There is no redirect and no callback.
+
+So the shared seam is not `start` — it is what happens afterwards. Both
+families produce a `Verdict`, and one `activate()` (Task 9) turns a Verdict
+into a subscription. Forcing `start` into a single Protocol would leave a
+NotImplementedError sitting in the store adapters, which is the seam telling
+you it was cut in the wrong place.
+"""
+import json
+import logging
+import secrets
+import urllib.request
+from dataclasses import dataclass, field
+from typing import Protocol, runtime_checkable
+from urllib.parse import urlencode
+
+from backend.app.config import settings
+from backend.app.models.billing import Payment
+
+log = logging.getLogger("billing")
+
+_ZARINPAL_TIMEOUT = 20
+
+
+@dataclass
+class StartResult:
+    gateway_ref: str
+    redirect_url: str
+
+
+@dataclass
+class Verdict:
+    status: str                 # paid | failed | pending
+    amount_rials: int = 0
+    gateway_ref: str = ""
+    raw: dict = field(default_factory=dict)
+
+
+@runtime_checkable
+class RedirectGateway(Protocol):
+    name: str
+    def start(self, payment: Payment, callback_url: str) -> StartResult: ...
+    def verify(self, payment: Payment, params: dict) -> Verdict: ...
+
+
+@runtime_checkable
+class StoreBillingGateway(Protocol):
+    """Deliberately has no `start`. See the module docstring."""
+    name: str
+    def verify_receipt(self, payment: Payment, purchase_token: str) -> Verdict: ...
+
+
+class MockGateway:
+    """A gateway with no bank behind it, for development and for the suite.
+
+    Its idempotency and amount checks are real on purpose: the tests that prove
+    a callback cannot be replayed into a second month run against this class,
+    so a convenient mock would prove nothing.
+    """
+    name = "mock"
+
+    def start(self, payment: Payment, callback_url: str) -> StartResult:
+        ref = f"mock-{secrets.token_hex(8)}"
+        query = urlencode({"ref": ref, "callback": callback_url,
+                           "amount": payment.amount_rials})
+        return StartResult(gateway_ref=ref,
+                           redirect_url=f"/app/plans/mock-pay?{query}")
+
+    def verify(self, payment: Payment, params: dict) -> Verdict:
+        if params.get("result") != "ok":
+            return Verdict(status="failed", gateway_ref=payment.gateway_ref or "",
+                           raw=dict(params))
+        reported = int(params.get("amount", payment.amount_rials))
+        if reported != payment.amount_rials:
+            log.warning("billing: mock amount mismatch %s != %s",
+                        reported, payment.amount_rials)
+            return Verdict(status="failed", amount_rials=reported,
+                           gateway_ref=payment.gateway_ref or "", raw=dict(params))
+        return Verdict(status="paid", amount_rials=reported,
+                       gateway_ref=params.get("ref") or payment.gateway_ref or "",
+                       raw=dict(params))
+
+
+class ZarinpalGateway:
+    """Zarinpal REST v4.
+
+    UNVERIFIED UNIT — DO NOT CONFIGURE A REAL MERCHANT ID UNTIL THIS IS CHECKED.
+    `amount_rials` is stored and sent to Zarinpal as-is (no conversion applied).
+    Zarinpal's v4 docs have, at different times, described `amount` in
+    `request.json`/`verify.json` as Rial in one version and Toman in another,
+    and this implementation was written without network access to confirm
+    which is current. If Rial is in fact expected and this sends Toman (or
+    vice versa), the result is a silent 10x mismatch: either every real
+    payment fails at the bank (amount off by 10x), or — worse — a payment is
+    accepted for 1/10th or 10x the intended price, because both `start` and
+    `verify` use the same (possibly wrong) constant, so no test that only
+    compares this module against itself can catch it. Confirm the current
+    unit against live Zarinpal docs and, if a conversion is required, apply it
+    here at this boundary (not upstream) before any real ZARINPAL_MERCHANT_ID
+    is configured in a non-sandbox environment.
+    """
+    name = "zarinpal"
+
+    def __init__(self, merchant_id: str, sandbox: bool = True):
+        if not merchant_id:
+            raise RuntimeError("zarinpal: ZARINPAL_MERCHANT_ID is not configured")
+        self.merchant_id = merchant_id
+        host = "sandbox.zarinpal.com" if sandbox else "payment.zarinpal.com"
+        self.api = f"https://{host}/pg/v4/payment"
+        self.startpay = f"https://{host}/pg/StartPay"
+
+    def _post(self, path: str, body: dict) -> dict:
+        req = urllib.request.Request(
+            f"{self.api}/{path}", method="POST",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=_ZARINPAL_TIMEOUT) as res:
+            return json.loads(res.read().decode())
+
+    def start(self, payment: Payment, callback_url: str) -> StartResult:
+        # See the UNVERIFIED UNIT note in the class docstring: `amount` below
+        # is payment.amount_rials, unconverted.
+        body = {"merchant_id": self.merchant_id, "amount": payment.amount_rials,
+                "callback_url": callback_url, "description": "اشتراک همدرس"}
+        data = self._post("request.json", body).get("data") or {}
+        authority = data.get("authority")
+        if not authority:
+            raise RuntimeError(f"zarinpal: no authority in response: {data}")
+        return StartResult(gateway_ref=authority,
+                           redirect_url=f"{self.startpay}/{authority}")
+
+    def verify(self, payment: Payment, params: dict) -> Verdict:
+        # The query string is never proof — it only tells us which transaction
+        # to ask the gateway about.
+        if params.get("Status") != "OK":
+            return Verdict(status="failed", gateway_ref=payment.gateway_ref or "",
+                           raw=dict(params))
+        # See the UNVERIFIED UNIT note in the class docstring: `amount` below
+        # is payment.amount_rials, unconverted.
+        body = {"merchant_id": self.merchant_id, "amount": payment.amount_rials,
+                "authority": payment.gateway_ref}
+        data = self._post("verify.json", body).get("data") or {}
+        code = data.get("code")
+        # 100 = verified, 101 = already verified. Both mean paid; 101 is exactly
+        # the replayed callback we must not turn into a second month.
+        if code not in (100, 101):
+            return Verdict(status="failed", gateway_ref=payment.gateway_ref or "",
+                           raw=data)
+        return Verdict(status="paid", amount_rials=payment.amount_rials,
+                       gateway_ref=payment.gateway_ref or "", raw=data)
+
+
+def get_redirect_gateway(name: str) -> RedirectGateway:
+    if name == "mock":
+        return MockGateway()
+    if name == "zarinpal":
+        return ZarinpalGateway(settings.ZARINPAL_MERCHANT_ID,
+                               settings.ZARINPAL_SANDBOX)
+    raise RuntimeError(f"billing: unknown gateway {name!r}")
+
+
+def available_gateways(channel: str) -> list[str]:
+    """Which gateways a client on `channel` may use.
+
+    A browser cannot do in-app billing, and the stores forbid selling digital
+    goods through any other route from inside their app — so this is a policy
+    filter, not a convenience.
+    """
+    if channel in ("bazaar", "myket"):
+        return []          # store billing is not built this round
+    return [settings.PAYMENT_GATEWAY]

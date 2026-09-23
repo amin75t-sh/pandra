@@ -119,4 +119,10 @@ class Settings(BaseSettings):
     # Turn it on only when the panel is genuinely served over HTTPS.
     ADMIN_PANEL_COOKIE_SECURE: bool = False
 
+    # --- paywall / payments ---
+    PAYMENT_GATEWAY: str = "mock"           # mock | zarinpal
+    PAYMENT_CALLBACK_BASE_URL: str = ""     # empty => PUBLIC_BASE_URL
+    ZARINPAL_MERCHANT_ID: str = ""          # empty keeps zarinpal fail-closed
+    ZARINPAL_SANDBOX: bool = True
+
 settings = Settings()
