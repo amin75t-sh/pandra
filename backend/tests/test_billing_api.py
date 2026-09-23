@@ -168,6 +168,43 @@ def test_an_amount_mismatch_fails_rather_than_activating():
     db.close()
 
 
+def test_a_gateway_reported_amount_mismatch_fails_at_the_service_level(monkeypatch):
+    """The test above drives MockGateway.verify(), which already rejects a
+    mismatched amount before BillingService ever sees it (`reported !=
+    payment.amount_rials` inside verify() itself) — so it cannot tell whether
+    the service's OWN `verdict.amount_rials != payment.amount_rials` guard in
+    handle_callback() is what's doing the work, or whether it could be
+    deleted without either test noticing. This drives a gateway whose
+    verify() reports "paid" with the wrong amount, so BillingService's guard
+    is what has to catch it.
+    """
+    from backend.app.services.billing import gateways as gateways_module
+    from backend.app.services.billing.gateways import Verdict
+
+    auth = _auth()
+    client.post("/api/app/billing/checkout",
+                json={"plan_id": "pro1", "channel": "web"}, headers=auth)
+    db = _Session()
+    ref = db.query(Payment).one().gateway_ref
+    db.close()
+
+    class _WrongAmountGateway:
+        name = "mock"
+
+        def verify(self, payment, params):
+            return Verdict(status="paid", amount_rials=1,
+                           gateway_ref=ref, raw=dict(params))
+
+    monkeypatch.setattr(gateways_module, "get_redirect_gateway",
+                        lambda name: _WrongAmountGateway())
+    client.get("/api/app/billing/callback/mock",
+               params={"result": "ok", "ref": ref}, follow_redirects=False)
+    db = _Session()
+    assert db.query(Subscription).count() == 0
+    assert db.query(Payment).one().status == "failed"
+    db.close()
+
+
 def test_buying_again_while_active_extends_rather_than_duplicating():
     auth = _auth()
     _buy(auth)

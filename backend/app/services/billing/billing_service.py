@@ -148,11 +148,16 @@ class BillingService:
         # 101 for a transaction it itself already verified as paid, so an
         # already-verified verdict skips the amount cross-check entirely
         # rather than trusting a possibly-zeroed figure. Gated on the
-        # Zarinpal gateway specifically: on Zarinpal `verdict.raw` is the
-        # server-to-server `data` dict, so `code` is gateway-owned, but on
-        # MockGateway's paid branch `raw` is just `dict(params)` — the
-        # callback query string, which is caller-supplied and must never be
-        # allowed to switch off the amount guard.
+        # Zarinpal gateway specifically: on Zarinpal's PAID branch
+        # `verdict.raw` is the server-to-server `data` dict, so `code` is
+        # gateway-owned there. This read only happens here, past the
+        # `verdict.status == "failed"` return above — on Zarinpal's failed
+        # branch `raw` is `dict(params)`, the caller-supplied query string,
+        # same as MockGateway's paid branch below. Keep this check below that
+        # return if this method is ever restructured; moving it earlier would
+        # let caller-supplied params switch off the amount guard. On
+        # MockGateway's paid branch `raw` is likewise just `dict(params)`,
+        # which is why the gateway-name gate above is required, not optional.
         already_verified = gateway == "zarinpal" and verdict.raw.get("code") == 101
         if not already_verified and verdict.amount_rials != payment.amount_rials:
             log.warning("billing: amount mismatch on %s: %s != %s",
