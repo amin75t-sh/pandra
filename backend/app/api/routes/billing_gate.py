@@ -207,6 +207,13 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/roadmaps/debug/book-index"),
     ("GET", "/api/roadmaps/debug/runtime"),
 
+    # -- billing: the paywall's own endpoints — gating them would lock a
+    #    learner out of the very screen that sells them a way in -----------
+    ("GET", "/api/app/billing/plans"),
+    ("POST", "/api/app/billing/checkout"),
+    ("GET", "/api/app/billing/callback/{gateway}"),
+    ("GET", "/api/app/billing/me"),
+
     # -- adaptive learning: reads of already-generated content, grading -----
     ("GET", "/api/adaptive-sessions/{session_id}"),
     ("GET", "/api/adaptive-sessions/{session_id}/roadmap/preview"),

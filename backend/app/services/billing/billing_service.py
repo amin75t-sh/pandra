@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Purchase → verdict → subscription.
+
+`activate` is the one place a Verdict becomes access, which is why both gateway
+families converge here rather than on how a purchase begins.
+"""
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from backend.app.config import settings
+from backend.app.errors import APIError, bad_request, not_found
+from backend.app.models.billing import Payment, Plan, Subscription
+from backend.app.repositories.billing_repository import BillingRepository
+from backend.app.services.billing import gateways
+
+log = logging.getLogger("billing")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class BillingService:
+    def __init__(self, db: Session):
+        self.db = db
+        self.repo = BillingRepository(db)
+
+    def _callback_url(self, gateway: str) -> str:
+        base = settings.PAYMENT_CALLBACK_BASE_URL or settings.PUBLIC_BASE_URL
+        return f"{base.rstrip('/')}/api/app/billing/callback/{gateway}"
+
+    def checkout(self, user_id: str, plan_id: str, channel: str) -> tuple[Payment, str]:
+        plan = self.repo.plan_by_id(plan_id)
+        if plan is None:
+            raise not_found("PLAN_NOT_FOUND", "این پلن پیدا نشد.")
+        if plan.is_archived or plan.is_free:
+            raise bad_request("این پلن قابل خریداری نیست.")
+        allowed = gateways.available_gateways(channel)
+        if not allowed:
+            raise bad_request("پرداخت از این نسخه فعلاً در دسترس نیست.")
+        name = allowed[0]
+
+        # `available_gateways` is only a channel policy filter (browser vs.
+        # store); it says nothing about whether `name` is actually usable —
+        # Zarinpal fails closed here (RuntimeError) when its merchant id is
+        # unset, a plausible partial misconfiguration. Resolve the gateway
+        # BEFORE writing any row, so that failure never strands a `pending`
+        # Payment with no `gateway_ref` and no way forward.
+        try:
+            gw = gateways.get_redirect_gateway(name)
+        except Exception as exc:
+            log.error("billing: gateway %r unavailable at checkout: %s", name, exc)
+            raise APIError(503, "PAYMENT_GATEWAY_UNAVAILABLE",
+                           "درگاه پرداخت موقتاً در دسترس نیست. لطفاً بعداً دوباره تلاش کنید.")
+
+        payment = Payment(user_id=user_id, plan_id=plan.id,
+                          # snapshot: editing the plan later must not rewrite
+                          # what this learner was asked to pay
+                          amount_rials=plan.price_rials,
+                          gateway=name, channel=channel, status="pending")
+        self.db.add(payment)
+        self.db.commit()
+        self.db.refresh(payment)
+
+        # `start()` can still fail broadly once the row exists — Zarinpal's
+        # `start()` has the same unguarded `.get("data")` shape assumption its
+        # `verify()` used to have, left deliberately propagating, so this can
+        # surface as a plain AttributeError, not just a network error. Catch
+        # broadly, not just URLError/TimeoutError. Nothing has been charged
+        # yet, so the failure is safe to report, but the row must not be left
+        # `pending` behind a redirect that will never exist: mark it `failed`
+        # and keep it — Payment rows are financial records and are never
+        # deleted, so the row still serves as the audit trail of the attempt.
+        try:
+            started = gw.start(payment, self._callback_url(name))
+        except Exception as exc:
+            log.error("billing: gateway %r start failed for payment %s: %s",
+                      name, payment.id, exc)
+            payment.status = "failed"
+            payment.raw = {"error": str(exc)}
+            self.db.commit()
+            raise APIError(503, "PAYMENT_GATEWAY_UNAVAILABLE",
+                           "شروع پرداخت با خطا مواجه شد. لطفاً دوباره تلاش کنید.")
+
+        payment.gateway_ref = started.gateway_ref
+        self.db.commit()
+        return payment, started.redirect_url
+
+    def handle_callback(self, gateway: str, params: dict) -> Payment:
+        ref = (params.get("ref") or params.get("Authority")
+               or params.get("authority") or params.get("trackId"))
+        if not ref:
+            raise bad_request("پاسخ درگاه ناقص بود.")
+        payment = self.repo.payment_by_ref(gateway, ref)
+        if payment is None:
+            raise not_found("PAYMENT_NOT_FOUND", "این پرداخت پیدا نشد.")
+        # Already settled on our side: the PSP retries and learners refresh
+        # this page, and neither is a second purchase. Paired with the
+        # `uq_payment_gateway_ref` unique constraint, this is what makes a
+        # replay safe even though MockGateway.verify() is stateless (it
+        # returns "paid" every time for the same ref, so this short-circuit —
+        # not the gateway — is what stops a second activation).
+        if payment.status == "paid":
+            return payment
+
+        gw = gateways.get_redirect_gateway(gateway)
+        verdict = gw.verify(payment, params)
+        payment.raw = verdict.raw
+        payment.verified_at = _now()
+
+        if verdict.status == "failed":
+            payment.status = "failed"
+            self.db.commit()
+            return payment
+
+        if verdict.status == "pending":
+            # Transport failure inside verify() (timeout, network error,
+            # malformed response) — see ZarinpalGateway.verify's docstring.
+            # The charge may already have gone through on the gateway's side,
+            # so this must not read as a decline: leave `payment.status` at
+            # "pending" rather than "failed", so a retried callback (the PSP
+            # retries, or the learner refreshes) calls verify() again instead
+            # of being permanently written off for a charge that may have
+            # succeeded. It also must not abort before anything is written:
+            # `raw` and `verified_at` are persisted above regardless, so the
+            # row carries a record of this attempt even though the outcome
+            # is still unknown.
+            self.db.commit()
+            return payment
+
+        # verdict.status == "paid" from here on.
+        #
+        # Zarinpal code 101 ("already verified") is the other replay path,
+        # distinct from the `payment.status == "paid"` short-circuit above:
+        # our own first verify() call succeeded at the bank (money moved),
+        # but this process died before persisting `status = "paid"`, so the
+        # row is still "pending" when the retried callback lands and calls
+        # verify() again. Zarinpal's 101 response is documented to sometimes
+        # omit `amount`; the adapter then reads it back as 0, and a naive
+        # `verdict.amount_rials != payment.amount_rials` check would reject a
+        # payment that genuinely succeeded — denying a paying learner, which
+        # is worse than the fraud this check exists to catch. There is no
+        # fraud scenario being given up here either: Zarinpal only returns
+        # 101 for a transaction it itself already verified as paid, so an
+        # already-verified verdict skips the amount cross-check entirely
+        # rather than trusting a possibly-zeroed figure. Gated on the
+        # Zarinpal gateway specifically: on Zarinpal `verdict.raw` is the
+        # server-to-server `data` dict, so `code` is gateway-owned, but on
+        # MockGateway's paid branch `raw` is just `dict(params)` — the
+        # callback query string, which is caller-supplied and must never be
+        # allowed to switch off the amount guard.
+        already_verified = gateway == "zarinpal" and verdict.raw.get("code") == 101
+        if not already_verified and verdict.amount_rials != payment.amount_rials:
+            log.warning("billing: amount mismatch on %s: %s != %s",
+                        payment.id, verdict.amount_rials, payment.amount_rials)
+            payment.status = "failed"
+            self.db.commit()
+            return payment
+
+        sub = self.activate(payment)
+        payment.status = "paid"
+        payment.subscription_id = sub.id
+        self.db.commit()
+        return payment
+
+    def activate(self, payment: Payment) -> Subscription:
+        """Turn a settled payment into access. Shared by every gateway family."""
+        plan = self.repo.plan_by_id(payment.plan_id)
+        if plan is None:
+            raise not_found("PLAN_NOT_FOUND", "این پلن پیدا نشد.")
+        now = _now()
+        current = self.repo.active_subscription(payment.user_id, now)
+
+        if current is not None and current.plan_key_snapshot == plan.key:
+            # Same plan while still active: extend from whichever is later, so
+            # buying early never costs the learner the days they had left.
+            # Snapshot fields are untouched on purpose here — the row already
+            # has all three from when it was first created (never a bare
+            # `Subscription(...)` without them), so there is nothing to
+            # re-snapshot, and this path can never leave `limits_snapshot`
+            # empty. A plan edited between the two purchases also does not
+            # retroactively change what this subscription grants; the next
+            # snapshot only happens on a fresh Subscription row, below.
+            current.ends_at = max(now, current.ends_at) + timedelta(days=plan.duration_days)
+            self.db.commit()
+            return current
+
+        if current is not None:
+            current.status = "expired"
+
+        sub = Subscription(
+            user_id=payment.user_id, plan_id=plan.id, status="active",
+            starts_at=now, ends_at=now + timedelta(days=plan.duration_days),
+            source="payment", plan_key_snapshot=plan.key,
+            price_rials_snapshot=plan.price_rials,
+            # `limits_snapshot` has `default=dict` on the model, so leaving
+            # this out would silently hard-lock every feature for a paying
+            # subscriber. All three snapshot fields are set explicitly here,
+            # every time a new row is created — this is the only place a
+            # Subscription row is constructed.
+            limits_snapshot=dict(plan.limits or {}))
+        self.db.add(sub)
+        self.db.commit()
+        self.db.refresh(sub)
+        return sub
