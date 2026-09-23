@@ -95,7 +95,16 @@ class BillingService:
                or params.get("authority") or params.get("trackId"))
         if not ref:
             raise bad_request("پاسخ درگاه ناقص بود.")
-        payment = self.repo.payment_by_ref(gateway, ref)
+        # `FOR UPDATE`: `gw.verify()` below is a live HTTP round-trip (up to
+        # Zarinpal's 20s timeout), so two callbacks for the same ref -- a
+        # PSP retry racing a learner's refresh -- can both reach the
+        # `status == "paid"` check below before either has committed a
+        # verdict. This lock makes the second one block on the first's
+        # transaction and then re-read a settled row instead of racing it.
+        # See `payment_by_ref_for_update`'s docstring: this is a no-op on
+        # SQLite, so it is not exercised by this test suite -- only real
+        # concurrency on PostgreSQL proves it.
+        payment = self.repo.payment_by_ref_for_update(gateway, ref)
         if payment is None:
             raise not_found("PAYMENT_NOT_FOUND", "این پرداخت پیدا نشد.")
         # Already settled on our side: the PSP retries and learners refresh
@@ -107,7 +116,20 @@ class BillingService:
         if payment.status == "paid":
             return payment
 
-        gw = gateways.get_redirect_gateway(gateway)
+        # Resolved the same way, and for the same reason, as in checkout():
+        # a channel/gateway mismatch or a misconfiguration (e.g. Zarinpal
+        # with no merchant id) must not surface as a raw 500 to a learner
+        # who is mid-callback. Nothing has been written yet at this point --
+        # the row stays exactly as `payment_by_ref_for_update` found it -- so
+        # there is nothing to unwind, just a clean error to report.
+        try:
+            gw = gateways.get_redirect_gateway(gateway)
+        except Exception as exc:
+            log.error("billing: gateway %r unavailable at callback for payment %s: %s",
+                      gateway, payment.id, exc)
+            raise APIError(503, "PAYMENT_GATEWAY_UNAVAILABLE",
+                           "تأیید پرداخت موقتاً امکان‌پذیر نیست. لطفاً دوباره تلاش کنید.")
+
         verdict = gw.verify(payment, params)
         payment.raw = verdict.raw
         payment.verified_at = _now()
@@ -166,6 +188,18 @@ class BillingService:
             self.db.commit()
             return payment
 
+        # `activate()` no longer commits on its own (see its docstring) --
+        # its Subscription write and this Payment write land in the SAME
+        # transaction, committed together right here. Before this fix,
+        # `activate()` committed internally and `handle_callback` committed
+        # again afterwards: a crash in between (process kill, DB failover, a
+        # deploy) left the Subscription durable while the Payment stayed
+        # "pending" forever, so a retried callback would not short-circuit
+        # and would call `activate()` a second time -- extending (or, on a
+        # first purchase, duplicating) the subscription it had just created.
+        # One commit means one atomic outcome: either both rows land, or
+        # neither does, and a retry after a real crash starts completely
+        # fresh instead of finding a half-applied prior attempt.
         sub = self.activate(payment)
         payment.status = "paid"
         payment.subscription_id = sub.id
@@ -173,7 +207,15 @@ class BillingService:
         return payment
 
     def activate(self, payment: Payment) -> Subscription:
-        """Turn a settled payment into access. Shared by every gateway family."""
+        """Turn a settled payment into access. Shared by every gateway family.
+
+        Deliberately does not commit -- the caller (`handle_callback`) commits
+        this together with `payment.status = "paid"` in one transaction. See
+        the comment above that call for why: a caller that committed this on
+        its own could leave a durable Subscription behind a Payment that
+        never got marked "paid", which is exactly the double-activation
+        window this method used to open.
+        """
         plan = self.repo.plan_by_id(payment.plan_id)
         if plan is None:
             raise not_found("PLAN_NOT_FOUND", "این پلن پیدا نشد.")
@@ -191,7 +233,7 @@ class BillingService:
             # retroactively change what this subscription grants; the next
             # snapshot only happens on a fresh Subscription row, below.
             current.ends_at = max(now, current.ends_at) + timedelta(days=plan.duration_days)
-            self.db.commit()
+            self.db.flush()
             return current
 
         if current is not None:
@@ -209,6 +251,8 @@ class BillingService:
             # Subscription row is constructed.
             limits_snapshot=dict(plan.limits or {}))
         self.db.add(sub)
-        self.db.commit()
-        self.db.refresh(sub)
+        # `flush()`, not `commit()`: this assigns `sub.id` (a Python-side
+        # default, populated on flush) and makes the row visible to the rest
+        # of THIS transaction without ending it. The caller commits.
+        self.db.flush()
         return sub

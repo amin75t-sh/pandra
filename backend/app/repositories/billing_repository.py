@@ -124,3 +124,27 @@ class BillingRepository:
         return self.db.execute(
             select(Payment).where(Payment.gateway == gateway,
                                   Payment.gateway_ref == ref)).scalar_one_or_none()
+
+    def payment_by_ref_for_update(self, gateway: str, ref: str) -> Optional[Payment]:
+        """Same row as `payment_by_ref`, but with `SELECT ... FOR UPDATE`.
+
+        `gw.verify()` is a live HTTP round-trip (Zarinpal's timeout is 20s),
+        so two callbacks for the same ref -- the PSP's own retry racing a
+        learner's page refresh -- can both read `status == "pending"` before
+        either has committed a verdict. This lock makes the second caller
+        block until the first transaction commits or rolls back, so it then
+        re-reads a settled row instead of racing it.
+
+        NOTE: `with_for_update()` is a documented no-op on SQLite (SQLite has
+        no row-level locking -- the whole database is locked at the file
+        level instead, and even that only applies once a write actually
+        starts). This app's dev/test environment runs on SQLite, so no test
+        in this codebase can exercise or prove this lock actually blocks a
+        second transaction; the guarantee only holds where this ships to
+        production, on PostgreSQL. Do not read passing tests as coverage of
+        the locking behavior itself.
+        """
+        return self.db.execute(
+            select(Payment).where(Payment.gateway == gateway,
+                                  Payment.gateway_ref == ref)
+            .with_for_update()).scalar_one_or_none()

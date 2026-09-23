@@ -239,3 +239,128 @@ def test_me_reports_the_paid_plan_and_unlocks_after_purchase():
     assert body["plan"]["ends_at"]
     assert body["features"]["tutor.image_read"]["locked"] is False
     assert body["features"]["tutor.message"]["daily"]["limit"] == 100
+
+
+def test_a_crash_between_activate_and_marking_the_payment_paid_does_not_double_credit():
+    """Reproduces the exact crash window Fix Round 1 closes.
+
+    `activate()` used to commit its own Subscription write, separately from
+    and before `handle_callback` committed `payment.status = "paid"`. A
+    process dying in between -- a kill, a DB failover, a deploy -- left a
+    durable, active Subscription behind while the Payment stayed "pending"
+    forever from the database's point of view. The retried callback then did
+    NOT short-circuit on `status == "paid"` (it was never set), called
+    `verify()` again, and -- paid verdict, amount matches -- called
+    `activate()` a second time, extending the very Subscription its first,
+    crashed run had just created.
+
+    This is built by calling `BillingService.activate()` directly and then
+    closing the session WITHOUT an explicit commit -- exactly what a crash
+    right there would leave behind:
+      - Against the pre-fix code, `activate()` commits internally, so this
+        step alone durably persists the Subscription (payment.status is
+        never touched by activate(), so it stays "pending").
+      - Against the fixed code, `activate()` no longer commits on its own,
+        so this same step leaves nothing durable at all -- closing the
+        session rolls the uncommitted INSERT back. There is no longer any
+        way to reach this half-applied state through normal operation,
+        which is the point of the fix.
+
+    The assertions therefore check the OUTCOME after replaying the callback,
+    not a pre-captured "first_end" (which may or may not exist depending on
+    which of the two behaviors above actually happened): exactly one
+    Subscription must exist, and it must reflect exactly one activation's
+    worth of `duration_days` -- not two.
+    """
+    from backend.app.services.billing.billing_service import BillingService
+
+    auth = _auth()
+    res = client.post("/api/app/billing/checkout",
+                      json={"plan_id": "pro1", "channel": "web"}, headers=auth)
+    payment_id = res.json()["payment_id"]
+
+    db = _Session()
+    payment = db.get(Payment, payment_id)
+    ref = payment.gateway_ref
+    user_id = payment.user_id
+    started_at = datetime.utcnow()
+    BillingService(db).activate(payment)
+    db.close()  # no explicit commit -- simulates the process dying right here
+
+    # The retried callback: the PSP retries, or the learner refreshes.
+    client.get("/api/app/billing/callback/mock",
+               params={"result": "ok", "ref": ref}, follow_redirects=False)
+
+    db = _Session()
+    subs = db.query(Subscription).filter_by(user_id=user_id).all()
+    assert len(subs) == 1, "activate() ran twice for one payment"
+    # One activation grants 30 days (pro1's duration_days); two would grant
+    # ~60. A generous bound (31 days) rules out double-crediting without
+    # hardcoding an exact timestamp this test doesn't control.
+    assert subs[0].ends_at < started_at + timedelta(days=31)
+    assert db.get(Payment, payment_id).status == "paid"
+    db.close()
+
+
+def test_a_pending_verdict_leaves_the_payment_pending_not_failed(monkeypatch):
+    """ZarinpalGateway.verify() returns status="pending" on a transport
+    failure (timeout, network error, malformed response) -- the charge may
+    already have gone through, so "we don't know yet" must not read as a
+    decline. MockGateway never returns "pending" on its own, so this drives
+    a fake gateway that does, to prove `handle_callback` leaves the row
+    `pending` (not `failed`) and activates nothing.
+    """
+    from backend.app.services.billing import gateways as gateways_module
+    from backend.app.services.billing.gateways import Verdict
+
+    auth = _auth()
+    client.post("/api/app/billing/checkout",
+                json={"plan_id": "pro1", "channel": "web"}, headers=auth)
+    db = _Session()
+    ref = db.query(Payment).one().gateway_ref
+    db.close()
+
+    class _PendingGateway:
+        name = "mock"
+
+        def verify(self, payment, params):
+            return Verdict(status="pending", gateway_ref=ref, raw={"error": "timeout"})
+
+    monkeypatch.setattr(gateways_module, "get_redirect_gateway",
+                        lambda name: _PendingGateway())
+    client.get("/api/app/billing/callback/mock",
+               params={"result": "ok", "ref": ref}, follow_redirects=False)
+
+    db = _Session()
+    assert db.query(Payment).one().status == "pending"
+    assert db.query(Subscription).count() == 0
+    db.close()
+
+
+def test_checkout_fails_cleanly_when_the_gateway_start_call_raises(monkeypatch):
+    """Zarinpal's `start()` can raise broadly -- the same unguarded
+    `.get("data")` shape assumption its `verify()` used to have -- and it can
+    do so AFTER the Payment row already exists. `checkout()` must not 500:
+    the row is marked `failed` with the error recorded (never deleted --
+    Payment rows are financial records), and the client gets a clean 503.
+    """
+    from backend.app.services.billing import gateways as gateways_module
+
+    class _BrokenStartGateway:
+        name = "mock"
+
+        def start(self, payment, callback_url):
+            raise RuntimeError("no authority in response")
+
+    monkeypatch.setattr(gateways_module, "get_redirect_gateway",
+                        lambda name: _BrokenStartGateway())
+    auth = _auth()
+    res = client.post("/api/app/billing/checkout",
+                      json={"plan_id": "pro1", "channel": "web"}, headers=auth)
+    assert res.status_code == 503
+
+    db = _Session()
+    pay = db.query(Payment).one()
+    assert pay.status == "failed"
+    assert "no authority" in pay.raw.get("error", "")
+    db.close()
