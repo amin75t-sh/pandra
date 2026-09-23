@@ -24,6 +24,7 @@ from backend.app.api.routes.auth import get_current_user
 from backend.app.api.routes.billing_gate import entitlements, gate
 from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.services.billing import features as billing_features
+from backend.app.services.billing import windows as billing_windows
 from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.services import attachment_store
 from backend.app.services.image_reading_service import ImageUnreadable
@@ -163,7 +164,8 @@ def skip_reading(session_id: str, message_id: str,
 # ---- 7. roadmap suggestion accept / decline -------------------------------
 def _build_roadmap_and_refund_on_failure(build_svc: RoadmapSuggestionService,
                                          message_id: str, user_id: str,
-                                         title: str, subject: str) -> None:
+                                         title: str, subject: str,
+                                         charge_day) -> None:
     """BackgroundTasks entry point for the accepted-roadmap build.
 
     The unit was charged when the build was queued (see `accept_roadmap`
@@ -174,13 +176,22 @@ def _build_roadmap_and_refund_on_failure(build_svc: RoadmapSuggestionService,
     request's session (and the `EntitlementService` bound to it) is long gone
     by the time a background task runs, the same reason the worker's refund
     lives in the worker and not in the route. Wrapped the same way: a refund
-    must never turn a failed build into a crashed background task."""
+    must never turn a failed build into a crashed background task.
+
+    `charge_day` is captured by the caller at `consume` time, in the request
+    handler, and closed over here — not recomputed as "today" once this
+    background task finally runs. `_build_roadmap` makes an LLM call with no
+    visible timeout, so a build straddling local midnight is entirely
+    plausible; re-deriving the day here would under-refund the day that was
+    actually charged and could decrement a new day's counter the learner has
+    already earned legitimate usage on."""
     build_svc._build_roadmap(message_id, user_id, title, subject)
     db = SessionLocal()
     try:
         message = TutorRepository(db).get_message(message_id)
         if message is not None and message.roadmap_suggestion_status == "failed":
-            EntitlementService(db).refund(user_id, billing_features.ROADMAP_GENERATE)
+            EntitlementService(db).refund(user_id, billing_features.ROADMAP_GENERATE,
+                                          day=charge_day)
             db.commit()
     except Exception:  # noqa: BLE001
         db.rollback()
@@ -200,8 +211,13 @@ def accept_roadmap(session_id: str, message_id: str,
     svc = _service(db)
     title, subject, mid = svc.accept_roadmap_suggestion(user, session_id, message_id)
     build_svc = RoadmapSuggestionService(TutorRepository(db))
+    # Captured here, at consume time, and closed over by the background task
+    # rather than recomputed once it finally runs — see
+    # _build_roadmap_and_refund_on_failure's docstring.
+    charge_day = billing_windows.tehran_today()
     background_tasks.add_task(
-        _build_roadmap_and_refund_on_failure, build_svc, mid, user.id, title, subject)
+        _build_roadmap_and_refund_on_failure, build_svc, mid, user.id, title, subject,
+        charge_day)
     # Charged when the build is queued, not when it completes — the build
     # itself runs in the background task above. A build that later fails is
     # refunded by _build_roadmap_and_refund_on_failure once it's done.

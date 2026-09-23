@@ -9,6 +9,8 @@ row, because they have no subscription to snapshot — which is also what makes
 free-tier tuning in the panel take effect immediately.
 """
 import logging
+from datetime import date
+from typing import Optional
 
 from sqlalchemy.orm import Session
 
@@ -109,10 +111,19 @@ class EntitlementService:
         self.check(user_id, feature_key)
         self.repo.bump(user_id, feature_key, windows.tehran_today(), amount)
 
-    def refund(self, user_id: str, feature_key: str, amount: int = 1) -> None:
-        """Give a reserved unit back — the worker calls this when a job fails."""
+    def refund(self, user_id: str, feature_key: str, amount: int = 1,
+              day: Optional[date] = None) -> None:
+        """Give back a unit charged on `day`.
+
+        `day` is the Tehran date the charge landed on, not today. A job
+        enqueued before local midnight and failing after it would otherwise
+        credit the wrong counter — under-refunding the day that was charged
+        and, worse, silently topping up the new day's quota if the learner
+        has already used it. Keep the `None` default so existing same-day
+        callers stay correct.
+        """
         self._validate(feature_key)
-        self.repo.bump(user_id, feature_key, windows.tehran_today(), -amount)
+        self.repo.bump(user_id, feature_key, day or windows.tehran_today(), -amount)
 
     # ---- reporting -------------------------------------------------------
     def snapshot(self, user_id: str) -> dict:

@@ -25,6 +25,7 @@ from backend.app.services.adaptive_metrics import metrics
 from backend.app.services.adaptive_roadmap_service import AdaptiveRoadmapService
 from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.services.billing import features as billing_features
+from backend.app.services.billing import windows as billing_windows
 
 log = logging.getLogger("adaptive_jobs")
 
@@ -38,9 +39,18 @@ def _refund_reserved_unit(job: GenerationJob, db) -> None:
     route: by the time a job fails the request that reserved the unit has
     long returned. Called only after the job's `failed` status is already
     committed, so a refund failure here must never turn a failed job into a
-    crashed worker — it only gets logged."""
+    crashed worker — it only gets logged.
+
+    Refunds `job.created_at`'s Tehran day, not "today": the unit was reserved
+    (and the daily counter bumped) when the job was created, so a job that
+    straddles local midnight before failing must credit back the day it was
+    actually charged on. Re-deriving "today" at refund time would silently
+    under-refund the charged day and, worse, decrement a new day's counter
+    the learner may have already earned legitimate usage on."""
     try:
-        EntitlementService(db).refund(job.owner_id, billing_features.ADAPTIVE_GENERATE)
+        charge_day = billing_windows.tehran_today(job.created_at)
+        EntitlementService(db).refund(job.owner_id, billing_features.ADAPTIVE_GENERATE,
+                                      day=charge_day)
         db.commit()
     except Exception:  # noqa: BLE001
         db.rollback()
