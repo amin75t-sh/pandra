@@ -20,18 +20,25 @@ import { router } from '../router'
  * documents for code outside the component tree.
  */
 export function UpgradeSheet() {
+  // `open` and `detail` are deliberately separate: MUI's `Drawer` keeps
+  // rendering its children through its own exit transition, so if `close()`
+  // cleared `detail` too, the sheet would visibly blank out mid-slide-away
+  // on a backdrop tap. Keeping the last `detail` around after close (like
+  // `ProgressSheet`'s `progress` prop, which outlives its own `open` flag)
+  // means the sheet still shows real copy while it animates shut.
   const [detail, setDetail] = useState<PaymentRequiredDetail | null>(null)
+  const [open, setOpen] = useState(false)
 
   useEffect(() => {
     const onPaymentRequired = (e: Event) => {
       setDetail((e as CustomEvent<PaymentRequiredDetail>).detail)
+      setOpen(true)
     }
     window.addEventListener(PAYMENT_REQUIRED_EVENT, onPaymentRequired)
     return () => window.removeEventListener(PAYMENT_REQUIRED_EVENT, onPaymentRequired)
   }, [])
 
-  const open = detail != null
-  const close = () => setDetail(null)
+  const close = () => setOpen(false)
 
   // Narrow on `code` before trusting `resets_at` — it's only populated for
   // QUOTA_EXCEEDED (PLAN_REQUIRED only ever carries {feature}).

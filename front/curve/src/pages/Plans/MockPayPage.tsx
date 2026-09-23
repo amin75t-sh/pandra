@@ -4,7 +4,7 @@ import { BackHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
 import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
-import { formatRials } from '../../shared/api/billingMappers'
+import { formatRials, mockPayReturnUrl } from '../../shared/api/billingMappers'
 import { tokens } from '../../theme/tokens'
 
 /**
@@ -27,7 +27,7 @@ export function MockPayPage() {
 
   function finish(result: 'ok' | 'cancel') {
     if (!callback) return
-    window.location.href = `${callback}?result=${result}&ref=${encodeURIComponent(ref)}`
+    window.location.href = mockPayReturnUrl(callback, ref, result)
   }
 
   return (

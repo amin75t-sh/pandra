@@ -86,6 +86,52 @@ export function resetsAtLabel(resetsAt: string | null | undefined, now: Date = n
   }).format(then)
 }
 
+export type PaymentCallbackTone = 'success' | 'failure' | 'pending'
+
+/**
+ * Copy for `CallbackPage`'s `?status=` query param. `BillingService.
+ * handle_callback` writes exactly two terminal values to `payment.status` —
+ * `"paid"` and `"failed"` — but a Zarinpal transport failure inside
+ * `verify()` (timeout, network error, unparsable JSON) leaves the row at its
+ * starting `"pending"` *on purpose*: "we don't know yet" is the only honest
+ * read when the charge may already have gone through on the gateway's side
+ * (see `ZarinpalGateway.verify`'s docstring). Reading anything other than
+ * `"paid"` as a flat failure would tell an already-charged learner to pay
+ * again — so `"pending"` (and any other/missing value) gets its own,
+ * non-committal copy rather than collapsing into `"failure"`.
+ */
+export function paymentCallbackCopy(
+  status: string | null,
+): { tone: PaymentCallbackTone; title: string; body: string } {
+  if (status === 'paid') {
+    return {
+      tone: 'success',
+      title: 'پرداخت با موفقیت انجام شد',
+      body: 'پلن شما فعال شد. می‌توانید از امکانات جدید استفاده کنید.',
+    }
+  }
+  if (status === 'failed') {
+    return {
+      tone: 'failure',
+      title: 'پرداخت ناموفق بود',
+      body: 'پرداخت انجام نشد یا لغو شد. می‌توانید دوباره از صفحهٔ پلن‌ها تلاش کنید.',
+    }
+  }
+  return {
+    tone: 'pending',
+    title: 'نتیجهٔ پرداخت هنوز قطعی نیست',
+    body: 'تأیید پرداخت با درگاه کامل نشد. اگر مبلغ کسر شده باشد، پلن شما به‌محض تأیید فعال می‌شود — چند دقیقه دیگر دوباره سر بزنید.',
+  }
+}
+
+/** The mock gateway's own return URL — `MockGateway.verify` (backend) reads
+ * exactly `result` and `ref` off the query string, so this is the one place
+ * that has to match those two key names precisely. `MockPayPage`'s two
+ * buttons both go through this rather than building the string inline. */
+export function mockPayReturnUrl(callback: string, ref: string, result: 'ok' | 'cancel'): string {
+  return `${callback}?result=${result}&ref=${encodeURIComponent(ref)}`
+}
+
 /** Title/body for the upgrade sheet, branched on `PAYMENT_REQUIRED_EVENT`'s
  * `code` — per Task 11's handoff note, `scope`/`limit`/`used`/`resets_at`
  * are only populated for `QUOTA_EXCEEDED`, so this branches on `code` first

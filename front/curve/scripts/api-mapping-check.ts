@@ -39,6 +39,8 @@ import {
   planExpiryLabel,
   resetsAtLabel,
   upgradeSheetCopy,
+  mockPayReturnUrl,
+  paymentCallbackCopy,
 } from '../src/shared/api/billingMappers.ts'
 
 let passed = 0
@@ -404,9 +406,40 @@ check('formats a plan duration in days, empty for a non-purchasable 0-day plan',
   assert.equal(planDurationLabel(0), '')
 })
 
-// ---- billing: POST /billing/checkout -> the mock gateway's own copy ----------
-check('formats the mock gateway amount the same way as a plan price', () => {
+// ---- billing: POST /billing/checkout -> the mock gateway round trip ----------
+check('mock pay return URL matches what MockGateway.verify reads: result + ref query keys', () => {
+  const callback = 'http://localhost:8000/api/app/billing/callback/mock'
+  assert.equal(
+    mockPayReturnUrl(callback, 'mock-abc123', 'ok'),
+    'http://localhost:8000/api/app/billing/callback/mock?result=ok&ref=mock-abc123',
+  )
+  assert.equal(
+    mockPayReturnUrl(callback, 'mock-abc123', 'cancel'),
+    'http://localhost:8000/api/app/billing/callback/mock?result=cancel&ref=mock-abc123',
+  )
+})
+
+check('mock pay return URL encodes a ref that needs it', () => {
+  assert.equal(
+    mockPayReturnUrl('http://localhost:8000/cb', 'mock abc/123', 'ok'),
+    'http://localhost:8000/cb?result=ok&ref=mock%20abc%2F123',
+  )
+})
+
+check('checkout amount formats the same way a plan price does', () => {
   assert.equal(formatRials(590000), '۵۹۰,۰۰۰ ریال')
+})
+
+// ---- billing: GET /billing/callback/{gateway} -> CallbackPage's ?status= -----
+check('payment callback copy: paid vs. failed vs. an unsettled/unknown status', () => {
+  assert.equal(paymentCallbackCopy('paid').tone, 'success')
+  assert.equal(paymentCallbackCopy('failed').tone, 'failure')
+  // "pending" (a Zarinpal verify() transport failure — the charge may
+  // already have gone through) and anything else must NOT read as a
+  // decline; collapsing it into "failure" would tell an already-charged
+  // learner to pay again.
+  assert.equal(paymentCallbackCopy('pending').tone, 'pending')
+  assert.equal(paymentCallbackCopy(null).tone, 'pending')
 })
 
 // ---- billing: GET /billing/me -> profile row + upgrade sheet -----------------
