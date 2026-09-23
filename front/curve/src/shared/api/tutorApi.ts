@@ -250,7 +250,11 @@ export interface StreamHandlers {
   onStatus?: (phase: string) => void
   onToken: (delta: string) => void
   onDone: (payload: { user: ChatMessage; ai: ChatMessage }) => void
-  onError: (message: string) => void
+  /** `code` is the backend's error code when there is one (e.g. `PLAN_REQUIRED`,
+   * `QUOTA_EXCEEDED`, `RATE_LIMITED`) — undefined for a plain network failure.
+   * Callers use it to tell an unretryable failure (a spent quota, a feature
+   * outside the plan — retrying can never succeed) from a transient one. */
+  onError: (message: string, code?: string) => void
 }
 
 /** POST a message and consume the SSE token stream (fetch + ReadableStream;
@@ -286,7 +290,7 @@ export async function streamSessionMessage(
     // network-failure branch above) — TutorPage.send() awaits this without a
     // catch and relies on onError to drop the optimistic bubbles, restore the
     // draft, and offer a retry. Throwing here would silently orphan the UI.
-    h.onError(err.message ?? 'ارسال پیام ناموفق بود.')
+    h.onError(err.message ?? 'ارسال پیام ناموفق بود.', err.code)
     return
   }
   if (!res.body) {
@@ -309,7 +313,10 @@ export async function streamSessionMessage(
       if (ev.event === 'status') h.onStatus?.((ev.data as { phase: string }).phase)
       else if (ev.event === 'token') h.onToken((ev.data as { delta: string }).delta)
       else if (ev.event === 'done') h.onDone(ev.data as { user: ChatMessage; ai: ChatMessage })
-      else if (ev.event === 'error') h.onError((ev.data as { message: string }).message)
+      else if (ev.event === 'error') {
+        const errEv = ev.data as { message: string; code?: string }
+        h.onError(errEv.message, errEv.code)
+      }
     }
   }
 }

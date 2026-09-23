@@ -32,6 +32,14 @@ import {
   nodeStatusToBookmarkState,
 } from '../src/shared/api/adaptiveLearningMappers.ts'
 import { toHistoryRow, filterBySubject } from '../src/pages/Tutor/historyMappers.ts'
+import {
+  formatRials,
+  planDurationLabel,
+  featureUsageLine,
+  planExpiryLabel,
+  resetsAtLabel,
+  upgradeSheetCopy,
+} from '../src/shared/api/billingMappers.ts'
 
 let passed = 0
 function check(name: string, fn: () => void) {
@@ -384,6 +392,72 @@ check('subject filter passes everything through when no subject is chosen', () =
   const rows = [session(), session({ id: 's2', subject: 'ریاضی' })]
   assert.equal(filterBySubject(rows, null).length, 2)
   assert.deepEqual(filterBySubject(rows, 'ریاضی').map((r) => r.id), ['s2'])
+})
+
+// ---- billing: GET /billing/plans -> plan card copy ---------------------------
+check('formats a Rial price with Persian digits and thousands separators', () => {
+  assert.equal(formatRials(12500000), '۱۲,۵۰۰,۰۰۰ ریال')
+})
+
+check('formats a plan duration in days, empty for a non-purchasable 0-day plan', () => {
+  assert.equal(planDurationLabel(30), '۳۰ روزه')
+  assert.equal(planDurationLabel(0), '')
+})
+
+// ---- billing: POST /billing/checkout -> the mock gateway's own copy ----------
+check('formats the mock gateway amount the same way as a plan price', () => {
+  assert.equal(formatRials(590000), '۵۹۰,۰۰۰ ریال')
+})
+
+// ---- billing: GET /billing/me -> profile row + upgrade sheet -----------------
+check('feature usage line: locked, unlimited, and metered never collapse into the same text', () => {
+  assert.equal(
+    featureUsageLine({ locked: true, label_fa: 'گفتگو با همدرس' }),
+    'گفتگو با همدرس: در پلن شما نیست',
+  )
+  assert.equal(
+    featureUsageLine({ locked: false, label_fa: 'گفتگو با همدرس', daily: { limit: null, used: 4 } }),
+    'گفتگو با همدرس: امروز: نامحدود',
+  )
+  assert.equal(
+    featureUsageLine({
+      locked: false, label_fa: 'گفتگو با همدرس',
+      daily: { limit: 10, used: 3 }, monthly: { limit: 150, used: 40 },
+    }),
+    'گفتگو با همدرس: امروز ۳ از ۱۰ · این ماه ۴۰ از ۱۵۰',
+  )
+})
+
+check('feature usage line is empty for a feature key the response never carried', () => {
+  assert.equal(featureUsageLine(undefined), '')
+})
+
+check('plan expiry formats a subscription end date; null (free/no subscription) is null', () => {
+  assert.equal(planExpiryLabel(null), null)
+  // 2026-10-15 UTC falls in Mehr on the Persian calendar (Tehran time).
+  assert.ok(planExpiryLabel('2026-10-15T00:00:00')?.includes('مهر'))
+})
+
+check('resets-at labels a same-day reset as "امروز ساعت"', () => {
+  const now = new Date('2026-09-23T05:00:00Z') // 08:30 Tehran
+  const label = resetsAtLabel('2026-09-23T15:00:00', now) // 18:30 Tehran, same Tehran day
+  assert.ok(label?.startsWith('امروز ساعت'))
+})
+
+check('resets-at returns null when the detail carries none (PLAN_REQUIRED never does)', () => {
+  assert.equal(resetsAtLabel(null), null)
+  assert.equal(resetsAtLabel(undefined), null)
+})
+
+check('upgrade sheet title branches on PLAN_REQUIRED vs QUOTA_EXCEEDED, body is always the backend message', () => {
+  assert.deepEqual(
+    upgradeSheetCopy({ code: 'PLAN_REQUIRED', message: 'در پلن فعلی شما نیست.' }),
+    { title: 'این قابلیت در پلن شما نیست', body: 'در پلن فعلی شما نیست.' },
+  )
+  assert.deepEqual(
+    upgradeSheetCopy({ code: 'QUOTA_EXCEEDED', message: 'سهمیهٔ امروز تمام شد.' }),
+    { title: 'سهمیه تمام شد', body: 'سهمیهٔ امروز تمام شد.' },
+  )
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)

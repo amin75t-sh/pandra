@@ -30,6 +30,9 @@ const AchievementsPage = lazy(() => import('../pages/Profile/AchievementsPage').
 const SupportPage = lazy(() => import('../pages/Profile/SupportPage').then((m) => ({ default: m.SupportPage })))
 const LegalPage = lazy(() => import('../pages/Profile/LegalPage').then((m) => ({ default: m.LegalPage })))
 const AboutPage = lazy(() => import('../pages/Profile/AboutPage').then((m) => ({ default: m.AboutPage })))
+const PlansPage = lazy(() => import('../pages/Plans/PlansPage').then((m) => ({ default: m.PlansPage })))
+const MockPayPage = lazy(() => import('../pages/Plans/MockPayPage').then((m) => ({ default: m.MockPayPage })))
+const CallbackPage = lazy(() => import('../pages/Plans/CallbackPage').then((m) => ({ default: m.CallbackPage })))
 const QuizPage = lazy(() => import('../pages/Quiz/QuizPage').then((m) => ({ default: m.QuizPage })))
 const DailyChallengePage = lazy(() => import('../pages/DailyChallenge/DailyChallengePage').then((m) => ({ default: m.DailyChallengePage })))
 const ResultPage = lazy(() => import('../pages/Result/ResultPage').then((m) => ({ default: m.ResultPage })))
@@ -140,6 +143,9 @@ export const router = createBrowserRouter([
           { path: '/app/profile/support', element: suspended(<SupportPage />) },
           { path: '/app/profile/legal', element: suspended(<LegalPage />) },
           { path: '/app/profile/about', element: suspended(<AboutPage />) },
+          { path: '/app/plans', element: suspended(<PlansPage />) },
+          { path: '/app/plans/mock-pay', element: suspended(<MockPayPage />) },
+          { path: '/app/plans/callback', element: suspended(<CallbackPage />) },
         ],
       },
       // Quiz uses the subtle nav variant (no highlighted tab).

@@ -5,7 +5,7 @@ import { toFa } from './faDigits.ts'
  * otherwise read as local time and shift by the timezone offset. Append the
  * marker when it's missing so "۲ دقیقه پیش" doesn't read as "۳ ساعت پیش".
  */
-function parseUtc(iso: string): Date {
+export function parseUtc(iso: string): Date {
   const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(iso)
   return new Date(hasZone ? iso : `${iso}Z`)
 }

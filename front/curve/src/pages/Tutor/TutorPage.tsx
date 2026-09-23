@@ -316,11 +316,20 @@ export function TutorPage() {
           // rather than leaving the old card's confirm/skip buttons live.
           if (hadPendingReading) void reloadMessages()
         },
-        onError: (msg) => {
+        onError: (msg, code) => {
           setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
-          // Give the text back rather than losing it, and offer a one-tap resend.
+          // Give the text back rather than losing it.
           updateDraft(clean)
-          toast.showRetry(msg, () => void send(clean))
+          // A spent quota or an out-of-plan feature can never be fixed by
+          // retrying the exact same request — the quota doesn't reset until
+          // `resets_at` and PLAN_REQUIRED never resolves on its own — so
+          // don't offer an impossible retry button sitting under the upgrade
+          // sheet PAYMENT_REQUIRED_EVENT just opened.
+          if (code === 'PLAN_REQUIRED' || code === 'QUOTA_EXCEEDED') {
+            toast.show(msg)
+          } else {
+            toast.showRetry(msg, () => void send(clean))
+          }
         },
       })
     } finally {
