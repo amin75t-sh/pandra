@@ -163,13 +163,32 @@ def test_submit_diagnostic_returns_skill_results():
     assert payload["skills"][0]["score"] > 0
 
 
+def _session_user_id(session_id: str) -> str:
+    db = _TestSession()
+    try:
+        return db.get(LearningSession, session_id).user_id
+    finally:
+        db.close()
+
+
+def _adaptive_generate_usage(user_id: str) -> int:
+    from backend.app.repositories.billing_repository import BillingRepository
+    from backend.app.services.billing import windows
+    db = _TestSession()
+    try:
+        return BillingRepository(db).used(user_id, "adaptive.generate",
+                                          windows.tehran_today())[0]
+    finally:
+        db.close()
+
+
 def test_diagnostic_start_twice_returns_the_same_attempt_and_generates_once(monkeypatch):
-    """`diagnostic/start` is CheckOnly-gated (checked, never charged) on the
-    premise that starting a session is a fixed three-call sequence. Without
-    an idempotency guard, DiagnosticService.start calls generate_quiz (a real
-    RAG+LLM call) on every invocation, so a subscriber could loop this one
-    endpoint for unbounded free generation. Calling it twice must generate
-    once and hand back the same pending attempt the second time."""
+    """`diagnostic/start` calls generate_quiz (a real RAG+LLM call) on every
+    invocation unless guarded. Without an idempotency guard, a caller could
+    loop this one endpoint for unbounded free generation. Calling it twice
+    must generate once and hand back the same pending attempt the second
+    time -- independent of the billing question below (billing_gate.py
+    charges `start` itself now; see the two tests after this one)."""
     calls = {"n": 0}
 
     def _counting_generate_quiz(payload):
@@ -188,6 +207,58 @@ def test_diagnostic_start_twice_returns_the_same_attempt_and_generates_once(monk
     assert second.status_code == 200, second.text
     assert first.json()["id"] == second.json()["id"]
     assert calls["n"] == 1
+
+
+def test_diagnostic_start_charges_once_then_nothing_on_the_short_circuit():
+    """`diagnostic/start` was promoted from CheckOnly to a chargeable route
+    (see the ROUTE_GATING comment in billing_gate.py): starting a session is
+    NOT a bounded sequence by itself -- create_session and submit are both
+    cheap/CheckOnly, so leaving start uncharged let `create -> start` loop
+    for free generation. The first call must charge exactly one
+    adaptive.generate unit; a second call right after it must charge
+    nothing, because DiagnosticService.start's idempotency guard hands back
+    the same pending attempt instead of regenerating."""
+    headers = _auth()
+    session_id = _create_session(headers).json()["id"]
+    user_id = _session_user_id(session_id)
+    assert _adaptive_generate_usage(user_id) == 0
+
+    first = client.post(f"/api/adaptive-sessions/{session_id}/diagnostic/start",
+                        headers=headers)
+    assert first.status_code == 200, first.text
+    assert _adaptive_generate_usage(user_id) == 1
+
+    second = client.post(f"/api/adaptive-sessions/{session_id}/diagnostic/start",
+                         headers=headers)
+    assert second.status_code == 200, second.text
+    assert _adaptive_generate_usage(user_id) == 1, \
+        "re-opening a pending attempt must not charge again"
+
+
+def test_a_submit_then_start_cycle_charges_again_because_it_regenerates():
+    """`submit()` terminalizes the pending attempt (status="submitted") and
+    accepts an empty answer list, so `submit -> start -> submit -> start …`
+    is a real regeneration loop, not a re-open of the same attempt -- the
+    idempotency guard only short-circuits while the latest attempt is still
+    unsubmitted. Each `start()` called after a `submit()` must charge again."""
+    headers = _auth()
+    session_id = _create_session(headers).json()["id"]
+    user_id = _session_user_id(session_id)
+
+    first = client.post(f"/api/adaptive-sessions/{session_id}/diagnostic/start",
+                        headers=headers)
+    assert first.status_code == 200, first.text
+    assert _adaptive_generate_usage(user_id) == 1
+
+    submitted = client.post(f"/api/adaptive-sessions/{session_id}/diagnostic/submit",
+                            headers=headers, json={"answers": []})
+    assert submitted.status_code == 200, submitted.text
+
+    second = client.post(f"/api/adaptive-sessions/{session_id}/diagnostic/start",
+                         headers=headers)
+    assert second.status_code == 200, second.text
+    assert _adaptive_generate_usage(user_id) == 2, \
+        "a diagnostic re-opened after submit must regenerate and be charged again"
 
 
 def test_diagnostic_questions_are_distributed_across_blueprint_skills():

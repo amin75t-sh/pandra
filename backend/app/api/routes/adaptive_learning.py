@@ -128,17 +128,27 @@ def get_session(session_id: str, db: Session = Depends(get_db), user=Depends(get
 
 @router.post("/{session_id}/diagnostic/start", response_model=DiagnosticResponse)
 def start_diagnostic(session_id: str, db: Session = Depends(get_db),
-                     user=Depends(gate(billing_features.ADAPTIVE_GENERATE))):
+                     user=Depends(gate(billing_features.ADAPTIVE_GENERATE)),
+                     billing: EntitlementService = Depends(entitlements)):
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
     try:
-        return DiagnosticService(repo).start(session)
+        response, generated = DiagnosticService(repo).start(session)
     except PlannerOutputError as error:
         raise APIError(
             502,
             error.error_code,
             "پاسخ سرویس هوش مصنوعی کامل نبود. چند لحظه دیگر دوباره تلاش کن.",
         ) from error
+    if generated:
+        # Charge after the work succeeds, never before — the same rule every
+        # other generating route on this branch follows. The idempotency
+        # guard inside DiagnosticService.start is what makes re-opening an
+        # already-generated diagnostic free (`generated` is False then);
+        # this only fires on the call that actually ran generate_quiz (and,
+        # on the first call for a session, plan_roadmap_structure too).
+        billing.consume(user.id, billing_features.ADAPTIVE_GENERATE)
+    return response
 
 
 @router.post("/{session_id}/diagnostic/submit", response_model=DiagnosticResultResponse)

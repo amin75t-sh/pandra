@@ -90,15 +90,24 @@ ROUTE_GATING: dict[tuple[str, str], object] = {
     ("POST", f"{_ROADMAPS}/{{roadmap_id}}/items/{{node_id}}/quiz"): ROADMAP_NODE,
 
     # -- adaptive learning ---------------------------------------------------
-    # only the two routes that actually queue a generation job are charged.
-    # Starting a session is a fixed three-call sequence (create, diagnostic
-    # start, diagnostic submit); charging each would make a plan with a small
-    # cap unable to finish a diagnostic at all — a fixed entry toll, not a cost
-    # proportional to value. The rest check access without charging.
+    # Three routes queue/run a generation and are charged: the two job-queuing
+    # routes below, plus diagnostic/start. An earlier version of this comment
+    # claimed starting a session was a FIXED three-call sequence (create,
+    # diagnostic start, diagnostic submit) and left `start` CheckOnly on that
+    # basis — that premise was false: `create_session` is a bare INSERT and
+    # `submit` accepts (and terminalizes on) an empty answer list, both
+    # CheckOnly, so `create → start → create → start …` or
+    # `submit → start → submit → start …` was unbounded free generation with
+    # `start` uncharged. `DiagnosticService.start` is idempotent (a pending,
+    # unsubmitted attempt is handed back rather than regenerated), and the
+    # route only calls `consume` on the call that actually generated — so an
+    # honest learner still pays exactly one unit per diagnostic they receive,
+    # and paying nothing to re-open it. With `start` metered, `create_session`
+    # and `submit` buy nothing by themselves and stay CheckOnly.
     ("POST", f"{_LEARN}/{{session_id}}/roadmap/generate"): ADAPTIVE_GENERATE,
     ("POST", f"{_LEARN}/{{session_id}}/nodes/{{node_id}}/lesson"): ADAPTIVE_GENERATE,
     ("POST", _LEARN): CheckOnly(ADAPTIVE_GENERATE),
-    ("POST", f"{_LEARN}/{{session_id}}/diagnostic/start"): CheckOnly(ADAPTIVE_GENERATE),
+    ("POST", f"{_LEARN}/{{session_id}}/diagnostic/start"): ADAPTIVE_GENERATE,
     ("POST", f"{_LEARN}/{{session_id}}/diagnostic/submit"): CheckOnly(ADAPTIVE_GENERATE),
     ("POST", f"{_LEARN}/{{session_id}}/adaptation-proposals/generate"): CheckOnly(ADAPTIVE_GENERATE),
 

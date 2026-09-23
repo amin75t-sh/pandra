@@ -44,20 +44,28 @@ class DiagnosticService:
         self.repo = repo
         self.rag = rag or RoadmapRagContextService()
 
-    def start(self, session: LearningSession) -> DiagnosticResponse:
-        # `diagnostic/start` is CheckOnly-gated (checked, never charged) on
-        # the premise that starting a session is a FIXED three-call sequence
-        # (create, diagnostic start, diagnostic submit) — see the comment on
-        # ROUTE_GATING in billing_gate.py. That premise is only true if this
-        # method is idempotent: without this guard, a caller with
-        # adaptive.generate access could loop this single endpoint for
-        # unbounded free `generate_quiz`/`plan_roadmap_structure` calls, since
-        # `create_diagnostic_attempt` below is an unconditional INSERT. If a
-        # pending (unsubmitted) attempt already exists for this session,
-        # hand it back instead of generating a new one.
+    def start(self, session: LearningSession) -> tuple[DiagnosticResponse, bool]:
+        """Returns `(response, generated)`. `generated` is False when a
+        pending (unsubmitted) attempt already existed and was handed back
+        instead of regenerated — the caller (the route handler) uses it to
+        decide whether this call actually did chargeable work.
+
+        `diagnostic/start` is charged (`ADAPTIVE_GENERATE`, plain key, not
+        CheckOnly) exactly when it generates: `create → start` and
+        `submit → start` are NOT a bounded sequence the way an earlier
+        ruling on this branch assumed — `create_session` and `submit` are
+        both cheap/CheckOnly, so leaving `start` uncharged made
+        `create → start → create → start …` (or `submit → start → submit →
+        start …`, since `submit` accepts and terminalizes on an empty
+        answer list) unbounded free generation. The idempotency guard below
+        still matters independently: it is what makes RE-OPENING an
+        already-generated diagnostic free, so a spent quota does not strand
+        a learner who merely re-requests the same in-progress attempt (a
+        refresh, a retry, a second tab).
+        """
         existing = self.repo.get_latest_diagnostic_attempt(session.id)
         if existing is not None and existing.status != "submitted":
-            return self._to_response(existing)
+            return self._to_response(existing), False
 
         blueprint = list(session.skill_blueprint or [])
         if not blueprint:
@@ -96,7 +104,7 @@ class DiagnosticService:
         ]
         attempt = self.repo.create_diagnostic_attempt(session.id, questions)
         self.repo.set_status(session, "diagnostic")
-        return self._to_response(attempt)
+        return self._to_response(attempt), True
 
     def submit(self, session: LearningSession,
               answers: list[DiagnosticAnswer]) -> DiagnosticResultResponse:
