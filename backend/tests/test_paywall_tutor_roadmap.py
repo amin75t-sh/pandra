@@ -151,29 +151,37 @@ def test_reading_an_already_generated_lesson_is_free():
     assert res.status_code != 402
 
 
-def test_dropping_the_auth_header_does_not_bypass_the_roadmap_paywall():
-    """/generate takes an optional bearer token, so a naive gate that only
-    checks-when-authenticated is a paywall anyone can skip by simply omitting
-    the Authorization header — the most expensive endpoint in the product
-    would then have no quota at all. With ROADMAP_ALLOW_ANONYMOUS_GENERATION
-    at its default (False), an anonymous caller must be rejected outright,
-    not silently let through unmetered."""
+_ROADMAP_GENERATE_ROUTES = ["/api/roadmaps/generate", "/api/roadmaps/generate/stream",
+                           "/api/roadmaps/generate/structure"]
+
+
+@pytest.mark.parametrize("path", _ROADMAP_GENERATE_ROUTES)
+def test_dropping_the_auth_header_does_not_bypass_the_roadmap_paywall(path):
+    """Every one of these three routes takes an optional bearer token, so a
+    naive gate that only checks-when-authenticated is a paywall anyone can
+    skip by simply omitting the Authorization header — the most expensive
+    endpoints in the product would then have no quota at all. This bypass
+    class was already found once on this branch (on plain /generate); it is
+    parametrized here because that fix was never proven to cover its two
+    siblings. With ROADMAP_ALLOW_ANONYMOUS_GENERATION at its default (False),
+    an anonymous caller must be rejected outright on all three, not silently
+    let through unmetered."""
     assert settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION is False
-    res = client.post("/api/roadmaps/generate",
-                      json={"user_request": "بنزن را توضیح بده", "role": "student"})
+    res = client.post(path, json={"user_request": "بنزن را توضیح بده", "role": "student"})
     assert res.status_code == 401
     assert res.status_code != 200
 
 
-def test_the_anonymous_escape_hatch_still_works_when_explicitly_enabled():
+@pytest.mark.parametrize("path", _ROADMAP_GENERATE_ROUTES)
+def test_the_anonymous_escape_hatch_still_works_when_explicitly_enabled(path):
     """The flag exists for dev/legacy use, not as a hidden bypass: with it
     explicitly turned on, an anonymous caller is still let through (and stays
-    unmetered, since there is no account to charge)."""
+    unmetered, since there is no account to charge) on all three routes, not
+    just plain /generate."""
     original = settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION
     settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION = True
     try:
-        res = client.post("/api/roadmaps/generate",
-                          json={"user_request": "بنزن را توضیح بده", "role": "student"})
+        res = client.post(path, json={"user_request": "بنزن را توضیح بده", "role": "student"})
         assert res.status_code != 401
     finally:
         settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION = original
