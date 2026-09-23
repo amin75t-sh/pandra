@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """The paywall as a learner meets it on the tutor and roadmap surfaces."""
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +17,8 @@ import backend.app.models.auth  # noqa: F401
 import backend.app.models.tutor  # noqa: F401
 import backend.app.models.billing  # noqa: F401
 from backend.app.models.billing import Plan
+from backend.app.repositories.billing_repository import BillingRepository
+from backend.app.services.billing import windows
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
@@ -141,6 +144,58 @@ def test_a_failed_generation_does_not_burn_the_quota():
         again = client.post(f"/api/app/tutor/sessions/{sid}/messages",
                             json={"text": "سلام"}, headers=auth)
     assert again.status_code == 200
+
+
+def test_streaming_message_reports_the_later_resetting_scope_when_both_are_spent():
+    """`/messages/stream` has no `gate()` pre-check dependency ahead of it —
+    `EntitlementService.consume()` is the ONLY enforcement on this route (and
+    on `/api/roadmaps/generate/stream`, its sibling). `check()` deliberately
+    reports whichever scope resets LATEST when both windows are spent (see
+    its docstring): reporting daily and "back tomorrow" when the monthly
+    window is what actually governs — weeks away — is a lie. A `consume()`
+    that tests daily first and raises immediately would tell exactly that
+    lie on this route, since there is no earlier `check()` call to catch it
+    first."""
+    from backend.app.repositories.auth_repository import AuthRepository
+    from backend.app.services.auth_service import AuthService
+
+    code = client.post("/api/auth/request-otp", json={"phone": "09123456789"}).json()["dev_code"]
+    token = client.post("/api/auth/verify-otp",
+                        json={"phone": "09123456789", "code": code}).json()["token"]
+    auth = {"Authorization": f"Bearer {token}"}
+    sid = _session_id(auth)
+
+    db = _Session()
+    user_id = AuthService(AuthRepository(db)).resolve_token(token).id
+    db.close()
+
+    # Fixture plan: tutor.message daily=1, monthly=5. Spend the monthly cap
+    # on four OTHER days this Jalali month, then spend today's one daily
+    # unit (which is also the fifth monthly unit) — both windows are already
+    # fully spent before the call under test below.
+    db = _Session()
+    repo = BillingRepository(db)
+    today = windows.tehran_today()
+    start, end = windows.jalali_month_bounds(today)
+    other_days = []
+    d = start
+    while d <= end and len(other_days) < 4:
+        if d != today:
+            other_days.append(d)
+        d += timedelta(days=1)
+    assert len(other_days) == 4, "Jalali month too short for this test's fixture"
+    for day in other_days:
+        repo.bump(user_id, "tutor.message", day, 1)
+    repo.bump(user_id, "tutor.message", today, 1)
+    db.close()
+
+    res = client.post(f"/api/app/tutor/sessions/{sid}/messages/stream",
+                      json={"text": "باز هم"}, headers=auth)
+    assert res.status_code == 402
+    body = res.json()["error"]
+    assert body["code"] == "QUOTA_EXCEEDED"
+    assert body["details"]["scope"] == "monthly"
+    assert body["details"]["resets_at"] == windows.next_monthly_reset().isoformat()
 
 
 def test_reading_an_already_generated_lesson_is_free():

@@ -132,6 +132,20 @@ class EntitlementService:
           over and refund — over-denying (both refuse) rather than
           over-granting. That fails closed, which is the direction that
           matters here, but it is not the same guarantee the daily scope has.
+
+        On an overrun, the error is NOT raised inline from whichever scope
+        this method happened to test first. `check()` deliberately reports
+        whichever of the two windows resets LATEST when both are spent (see
+        its docstring) — telling a learner "back tomorrow" when the real
+        wait is weeks away is a lie. Testing daily first and raising
+        immediately would reintroduce exactly that lie for callers where
+        `consume()` is the ONLY enforcement (no `gate()` pre-check ahead of
+        it): `POST /api/roadmaps/generate/stream` and
+        `POST /api/app/tutor/sessions/{id}/messages/stream` both charge from
+        inside the handler with no prior check. So instead of raising here,
+        refund first (the counters are back to their pre-call state) and
+        call `check()`, which re-reads both scopes fresh and raises with its
+        own latest-reset selection — one true report, computed in one place.
         """
         self._validate(feature_key)
         caps = self.limits_for(user_id).get(feature_key)
@@ -145,22 +159,37 @@ class EntitlementService:
         new_daily = self.repo.bump(user_id, feature_key, day, amount)
 
         daily_limit = caps.get("daily")
-        if daily_limit is not None and new_daily > daily_limit:
-            self.repo.bump(user_id, feature_key, day, -amount)
-            raise quota_exceeded(
-                f"سهمیهٔ «{label}» برای امروز تمام شد. برای ادامه، پلن خود را ارتقا دهید.",
-                {"feature": feature_key, "scope": "daily", "limit": daily_limit,
-                 "used": new_daily, "resets_at": windows.next_daily_reset().isoformat()})
+        daily_over = daily_limit is not None and new_daily > daily_limit
 
         monthly_limit = caps.get("monthly")
-        if monthly_limit is not None:
+        monthly_over = False
+        if not daily_over and monthly_limit is not None:
             _, monthly_used = self.repo.used(user_id, feature_key, day)
-            if monthly_used > monthly_limit:
-                self.repo.bump(user_id, feature_key, day, -amount)
-                raise quota_exceeded(
-                    f"سهمیهٔ «{label}» برای این ماه تمام شد. برای ادامه، پلن خود را ارتقا دهید.",
-                    {"feature": feature_key, "scope": "monthly", "limit": monthly_limit,
-                     "used": monthly_used, "resets_at": windows.next_monthly_reset().isoformat()})
+            monthly_over = monthly_used > monthly_limit
+
+        if daily_over or monthly_over:
+            self.repo.bump(user_id, feature_key, day, -amount)
+            self.check(user_id, feature_key)
+            # Defensive fallback only, not the normal path: `check()` above
+            # must raise for amount == 1 (the only value any caller passes
+            # today), since refunding this call's own charge restores
+            # exactly the pre-call state that made daily_over/monthly_over
+            # true in the first place. It is not guaranteed to raise for
+            # amount > 1 straddling the cap boundary (e.g. daily_limit=5,
+            # pre-call used=4, amount=2: bumping to 6 trips daily_over, but
+            # refunding back to 4 is UNDER cap, so a fresh check() sees
+            # nothing wrong) -- nothing currently calls consume() with
+            # amount > 1, so this is unreached in practice, but an over-cap
+            # charge must not silently succeed if that ever changes.
+            scope = "daily" if daily_over else "monthly"
+            limit = daily_limit if daily_over else monthly_limit
+            resets_at = (windows.next_daily_reset() if daily_over
+                        else windows.next_monthly_reset())
+            period = "امروز" if daily_over else "این ماه"
+            raise quota_exceeded(
+                f"سهمیهٔ «{label}» برای {period} تمام شد. برای ادامه، پلن خود را ارتقا دهید.",
+                {"feature": feature_key, "scope": scope, "limit": limit,
+                 "used": limit, "resets_at": resets_at.isoformat()})
 
     def refund(self, user_id: str, feature_key: str, amount: int = 1,
               day: Optional[date] = None) -> None:
