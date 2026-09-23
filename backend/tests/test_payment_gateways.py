@@ -2,6 +2,8 @@
 # -*- coding: utf-8 -*-
 """Gateway adapters. The mock is what the rest of the suite exercises, so its
 idempotency and amount checks have to be real, not convenient."""
+import json
+
 import pytest
 
 from backend.app.config import settings
@@ -19,7 +21,11 @@ def _payment(**kw) -> Payment:
 def test_mock_start_issues_a_ref_and_an_in_app_redirect():
     res = gateways.MockGateway().start(_payment(), "http://x/callback")
     assert res.gateway_ref
-    assert "callback" in res.redirect_url or res.redirect_url.startswith("http")
+    # The mock never leaves the app -- there is no bank to redirect to -- so
+    # the redirect target is always our own relative in-app route, not an
+    # absolute URL.
+    assert res.redirect_url.startswith("/app/plans/mock-pay?")
+    assert "callback" in res.redirect_url
 
 
 def test_mock_verify_reports_paid_when_the_fake_form_says_so():
@@ -33,6 +39,15 @@ def test_mock_verify_reports_paid_when_the_fake_form_says_so():
 def test_mock_verify_reports_failed_on_cancel():
     p = _payment(gateway_ref="ref1")
     assert gateways.MockGateway().verify(p, {"result": "cancel"}).status == "failed"
+
+
+def test_mock_verify_reports_failed_on_unrecognized_result():
+    """Anything that is not the fake form's "ok" must be treated as a
+    decline, not just an explicit "cancel" -- garbage/unknown values take the
+    same fail-closed path."""
+    p = _payment(gateway_ref="ref1")
+    v = gateways.MockGateway().verify(p, {"result": "garbage"})
+    assert v.status == "failed"
 
 
 def test_mock_verify_refuses_an_amount_that_does_not_match():
@@ -51,6 +66,76 @@ def test_zarinpal_is_fail_closed_without_a_merchant_id():
             gateways.get_redirect_gateway("zarinpal")
     finally:
         settings.ZARINPAL_MERCHANT_ID = original
+
+
+def test_zarinpal_verify_returns_the_gateway_reported_amount_not_the_input():
+    """Task 9's amount guard is `verdict.amount_rials != payment.amount_rials`.
+    If verify() echoed the INPUT amount back, that comparison would be
+    `x != x` -- structurally always False, so the guard could never fire. It
+    must reflect what Zarinpal itself reports it charged, stubbed here so no
+    real HTTP call is made."""
+    gw = gateways.ZarinpalGateway("merchant-1", sandbox=True)
+    gw._post = lambda path, body: {"data": {"code": 100, "amount": 123_456}}
+    p = _payment(amount_rials=500_000, gateway_ref="auth1")
+    v = gw.verify(p, {"Status": "OK", "Authority": "auth1"})
+    assert v.status == "paid"
+    assert v.amount_rials == 123_456
+    assert v.amount_rials != p.amount_rials
+
+
+def test_zarinpal_verify_passes_a_matching_gateway_amount_through_unchanged():
+    """Paired with the mismatch test above: pins the contract in both
+    directions so a future refactor that e.g. hardcodes amount_rials=0 on the
+    paid path can't sneak past a test that only ever checks disagreement."""
+    gw = gateways.ZarinpalGateway("merchant-1", sandbox=True)
+    gw._post = lambda path, body: {"data": {"code": 100, "amount": 500_000}}
+    p = _payment(amount_rials=500_000, gateway_ref="auth1")
+    v = gw.verify(p, {"Status": "OK", "Authority": "auth1"})
+    assert v.status == "paid"
+    assert v.amount_rials == 500_000
+
+
+def test_zarinpal_verify_reports_pending_on_unexpected_response_shape():
+    """Valid JSON but the wrong shape (e.g. "data" is a string, not an
+    object) must not raise AttributeError out of verify() -- that would be
+    the same uncaught-exception failure mode as a transport timeout."""
+    gw = gateways.ZarinpalGateway("merchant-1", sandbox=True)
+    gw._post = lambda path, body: {"data": "not-an-object"}
+    p = _payment(gateway_ref="auth1")
+    v = gw.verify(p, {"Status": "OK", "Authority": "auth1"})
+    assert v.status == "pending"
+
+
+def test_zarinpal_verify_reports_pending_on_transport_failure():
+    """A timeout/network error/unparsable response means we do not know what
+    happened -- the charge may already have gone through on Zarinpal's side.
+    That must surface as "pending", never as a silent "failed" (which Task 9
+    would treat as safe to leave unpaid) and never as an uncaught exception
+    (which would abort before payment.status is ever written). Transport is
+    stubbed to fail without touching the network."""
+    gw = gateways.ZarinpalGateway("merchant-1", sandbox=True)
+
+    def _boom(path, body):
+        raise TimeoutError("zarinpal did not respond in time")
+
+    gw._post = _boom
+    p = _payment(gateway_ref="auth1")
+    v = gw.verify(p, {"Status": "OK", "Authority": "auth1"})
+    assert v.status == "pending"
+
+
+def test_zarinpal_verify_reports_pending_on_unparsable_response():
+    """Same contract as the transport-timeout case, but for a response that
+    cannot even be parsed as JSON -- still "we don't know", not "failed"."""
+    gw = gateways.ZarinpalGateway("merchant-1", sandbox=True)
+
+    def _garbage(path, body):
+        raise json.JSONDecodeError("bad json", "not json", 0)
+
+    gw._post = _garbage
+    p = _payment(gateway_ref="auth1")
+    v = gw.verify(p, {"Status": "OK", "Authority": "auth1"})
+    assert v.status == "pending"
 
 
 def test_unknown_gateway_name_raises():

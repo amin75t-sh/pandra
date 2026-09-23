@@ -20,6 +20,7 @@ import secrets
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 
 from backend.app.config import settings
@@ -106,12 +107,41 @@ class ZarinpalGateway:
     unit against live Zarinpal docs and, if a conversion is required, apply it
     here at this boundary (not upstream) before any real ZARINPAL_MERCHANT_ID
     is configured in a non-sandbox environment.
+
+    UNVERIFIED RESPONSE FIELD, same reason: `verify()` reads the charged
+    amount back from `data.get("amount", 0)` in the verify.json response, so
+    Task 9's `verdict.amount_rials != payment.amount_rials` guard can actually
+    do its job (an earlier version of this file echoed the *input* amount
+    back instead, which made that comparison `x != x` — structurally always
+    False, so the guard could never fire). The key name `"amount"` is itself
+    unconfirmed against live docs. If it is wrong, `.get` returns 0, the guard
+    then always fires, and every real payment is rejected — fail-safe
+    (blocked) rather than fail-open (wrongly accepted), but the real key name
+    is still needed before the cross-check does anything useful.
+
+    A transport failure in `verify()` (timeout, network error, unparsable
+    response) returns `Verdict(status="pending")` — never `"failed"` and
+    never a raised exception. The charge may already have gone through on
+    Zarinpal's side, so "we do not know yet" is the only honest answer: it
+    must not read as a decline (Task 9 would then treat the money as safely
+    unpaid) and must not abort the caller before `payment.status` is written
+    (the row would then stay `pending` forever with no record of what
+    happened). `start()`'s failures are left to propagate instead — nothing
+    has been charged before `start()` returns, so there is nothing at risk in
+    letting that raise.
     """
     name = "zarinpal"
 
     def __init__(self, merchant_id: str, sandbox: bool = True):
         if not merchant_id:
             raise RuntimeError("zarinpal: ZARINPAL_MERCHANT_ID is not configured")
+        if not sandbox:
+            log.warning(
+                "billing: ZarinpalGateway starting in LIVE mode (sandbox=False) "
+                "with an UNVERIFIED amount unit and an unverified verify.json "
+                "amount field name -- see the UNVERIFIED UNIT / UNVERIFIED "
+                "RESPONSE FIELD notes on this class and confirm both against "
+                "current Zarinpal docs before real money moves.")
         self.merchant_id = merchant_id
         host = "sandbox.zarinpal.com" if sandbox else "payment.zarinpal.com"
         self.api = f"https://{host}/pg/v4/payment"
@@ -147,14 +177,38 @@ class ZarinpalGateway:
         # is payment.amount_rials, unconverted.
         body = {"merchant_id": self.merchant_id, "amount": payment.amount_rials,
                 "authority": payment.gateway_ref}
-        data = self._post("verify.json", body).get("data") or {}
+        try:
+            data = self._post("verify.json", body).get("data") or {}
+        except (URLError, HTTPError, TimeoutError, json.JSONDecodeError) as exc:
+            # We could not reach Zarinpal, or could not parse what it sent
+            # back. That is NOT the gateway saying no -- the charge may well
+            # have succeeded on its side and we simply don't know yet. See
+            # the "pending" paragraph in the class docstring for why this
+            # must never become "failed" or an uncaught exception here.
+            log.warning("billing: zarinpal verify transport failure: %s", exc)
+            return Verdict(status="pending", gateway_ref=payment.gateway_ref or "",
+                           raw={"error": str(exc)})
+        if not isinstance(data, dict):
+            # Valid JSON, unexpected shape (e.g. "data" came back as a string
+            # or a list). json.JSONDecodeError only catches unparsable bytes,
+            # not this -- without the guard, `.get("code")` below raises
+            # AttributeError, which is exactly the "exception escapes
+            # verify()" failure mode this method exists to prevent.
+            log.warning("billing: zarinpal verify returned non-dict data: %r", data)
+            return Verdict(status="pending", gateway_ref=payment.gateway_ref or "",
+                           raw={"error": "unexpected verify.json shape"})
         code = data.get("code")
         # 100 = verified, 101 = already verified. Both mean paid; 101 is exactly
         # the replayed callback we must not turn into a second month.
         if code not in (100, 101):
             return Verdict(status="failed", gateway_ref=payment.gateway_ref or "",
                            raw=data)
-        return Verdict(status="paid", amount_rials=payment.amount_rials,
+        # See the UNVERIFIED RESPONSE FIELD note in the class docstring: this
+        # must be what Zarinpal reports it charged, not what we asked for --
+        # echoing our own input here would make Task 9's amount cross-check
+        # compare a value against itself and it could never fail.
+        reported = data.get("amount", 0)
+        return Verdict(status="paid", amount_rials=reported,
                        gateway_ref=payment.gateway_ref or "", raw=data)
 
 

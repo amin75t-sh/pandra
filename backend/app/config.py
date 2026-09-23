@@ -122,6 +122,11 @@ class Settings(BaseSettings):
     # --- paywall / payments ---
     PAYMENT_GATEWAY: str = "mock"           # mock | zarinpal
     PAYMENT_CALLBACK_BASE_URL: str = ""     # empty => PUBLIC_BASE_URL
+    # Before setting this to a real id: services/billing/gateways.py
+    # (ZarinpalGateway) has UNVERIFIED UNIT / UNVERIFIED RESPONSE FIELD notes
+    # on the amount sent to Zarinpal and read back from it. Confirm both
+    # against live Zarinpal docs first -- a wrong guess either fails every
+    # real payment or silently accepts one for the wrong price.
     ZARINPAL_MERCHANT_ID: str = ""          # empty keeps zarinpal fail-closed
     ZARINPAL_SANDBOX: bool = True
 
