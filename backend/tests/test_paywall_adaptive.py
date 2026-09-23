@@ -188,6 +188,16 @@ def test_accept_roadmap_background_failure_refunds_the_unit(monkeypatch):
         finally:
             s.close()
 
+    # app.dependency_overrides is global, last-writer-wins state shared across
+    # every test module in the process — several modules (test_catalog.py
+    # among them) install their own get_db override at IMPORT time and never
+    # reinstall it per test, relying on it staying put. Popping the key here
+    # in `finally` would leave those modules with no override at all once
+    # this test runs before them, routing their requests at the real
+    # configured database instead of their in-memory engine. Save whatever
+    # was there and restore exactly that, so this test's override never
+    # outlives itself but also never erases a sibling module's override.
+    previous_override = _app.dependency_overrides.get(_get_db)
     _app.dependency_overrides[_get_db] = _override_db
     client = TestClient(_app)
     try:
@@ -235,4 +245,7 @@ def test_accept_roadmap_background_failure_refunds_the_unit(monkeypatch):
             check_db.close()
         assert used == 0, "a background build that raised must refund the reserved unit"
     finally:
-        _app.dependency_overrides.pop(_get_db, None)
+        if previous_override is None:
+            _app.dependency_overrides.pop(_get_db, None)
+        else:
+            _app.dependency_overrides[_get_db] = previous_override
