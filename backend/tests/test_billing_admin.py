@@ -261,6 +261,77 @@ def test_raw_is_absent_from_the_rendered_payment_list(panel):
     assert RAW_MARKER not in text
 
 
+def test_creating_a_subscription_through_the_panel_snapshots_the_plans_limits(panel):
+    """The bug this closes: starlette_admin tracks the create-form's field
+    exclusions separately from the edit-form's (`exclude_fields_from_create`
+    vs. `exclude_fields_from_edit`), and only the latter was set. Without the
+    former, the three snapshot columns were hand-typed, unvalidated fields on
+    the create form — `PlanView.validate_limits` never runs there — and left
+    blank they fell to the model's `default=dict`, hard-locking every
+    feature for a subscription an admin just granted as a reward.
+    `SubscriptionView.before_create` must fill all three from the plan
+    actually selected, the same as a real purchase would."""
+    _login(panel)
+    db = _TestSession()
+    pro = Plan(key="pro", title_fa="حرفه‌ای", is_free=False, is_archived=False,
+              price_rials=990000, duration_days=30, sort_order=1,
+              limits={"tutor.message": {"daily": 20, "monthly": 400}},
+              gateway_skus={})
+    db.add(pro)
+    learner = db.query(User).filter_by(phone=LEARNER_PHONE).first()
+    db.commit()
+    plan_id = pro.id
+    user_id = learner.id
+    db.close()
+
+    create_page = panel.get("/admin/subscription/create")
+    assert create_page.status_code == 200
+    token = re.search(r'name="csrftoken"\s+value="([^"]+)"', create_page.text).group(1)
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    response = panel.post("/admin/subscription/create", data={
+        "csrftoken": token,
+        "user_id": user_id,
+        "plan_id": plan_id,
+        "status": "active",
+        "starts_at": now.isoformat(),
+        "ends_at": (now + timedelta(days=30)).isoformat(),
+        "source": "grant",
+    }, follow_redirects=False)
+    assert response.status_code in (200, 302, 303), response.text
+
+    db = _TestSession()
+    created = db.query(Subscription).filter_by(user_id=user_id, plan_id=plan_id).one()
+    assert created.limits_snapshot == {"tutor.message": {"daily": 20, "monthly": 400}}
+    assert created.plan_key_snapshot == "pro"
+    assert created.price_rials_snapshot == 990000
+    db.close()
+
+
+def test_granting_a_subscription_to_an_unknown_plan_id_is_refused(panel):
+    """Without this, an admin who mistypes/loses a plan reference would get a
+    Subscription silently hard-locked on every feature instead of an error."""
+    _login(panel)
+    create_page = panel.get("/admin/subscription/create")
+    token = re.search(r'name="csrftoken"\s+value="([^"]+)"', create_page.text).group(1)
+    db = _TestSession()
+    learner = db.query(User).filter_by(phone=LEARNER_PHONE).first()
+    user_id = learner.id
+    db.close()
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    response = panel.post("/admin/subscription/create", data={
+        "csrftoken": token,
+        "user_id": user_id,
+        "plan_id": "does-not-exist",
+        "status": "active",
+        "starts_at": now.isoformat(),
+        "ends_at": (now + timedelta(days=30)).isoformat(),
+        "source": "grant",
+    }, follow_redirects=False)
+    assert response.status_code == 422
+
+
 def test_editing_the_free_plan_while_unchecking_is_free_and_archiving_is_refused(panel):
     """`validate()` runs before the row is loaded, so it can only compare the
     *submitted* is_free against the submitted is_archived: a staff member who

@@ -318,10 +318,21 @@ class SubscriptionView(BaseView):
     """Manual grants and extensions. Snapshots are filled at purchase and are
     not editable — a hand-typed snapshot would quietly become the learner's
     entitlement. Cancelling sets `status` to `expired` rather than deleting, so
-    the history survives."""
+    the history survives.
+
+    `exclude_fields_from_edit` alone is not enough: starlette_admin tracks
+    create-form and edit-form exclusions separately
+    (`exclude_fields_from_create`), so without it the three snapshot columns
+    are hand-typed, unvalidated fields on the CREATE form — `PlanView.
+    validate_limits` never runs there — and if left blank they fall to the
+    model's `default=dict`, which hard-locks every feature for a learner an
+    admin just tried to reward. `before_create` below fills them from the
+    selected plan instead, the same as a real purchase would."""
     fields = ["id", "user_id", "plan_id", "status", "starts_at", "ends_at",
               "source", "plan_key_snapshot", "price_rials_snapshot",
               "limits_snapshot", "created_at"]
+    exclude_fields_from_create = ["id", "created_at", "plan_key_snapshot",
+                                  "price_rials_snapshot", "limits_snapshot"]
     exclude_fields_from_edit = ["id", "created_at", "plan_key_snapshot",
                                 "price_rials_snapshot", "limits_snapshot"]
     searchable_fields = ["user_id", "plan_key_snapshot"]
@@ -330,6 +341,33 @@ class SubscriptionView(BaseView):
 
     def can_delete(self, request: Request) -> bool:
         return False
+
+    async def before_create(self, request: Request, data: dict, obj) -> None:
+        """Fills the three snapshot columns from the plan the form's
+        `plan_id` points at — the same values `BillingService.activate`
+        would have written for a real purchase (see the corrected comment
+        there: this view is the OTHER place a Subscription row is
+        constructed, not `activate()` alone).
+
+        Verified against starlette_admin's SQLA `ModelView.create()`
+        (contrib/sqla/view.py): `obj` is already populated from the
+        submitted, non-excluded fields but not yet added to the session, and
+        this hook runs before `session.add(obj)` / `flush()` — so mutating
+        `obj`'s excluded fields here still lands in the INSERT. `plan_id`
+        itself is not excluded, so it is present in `data` untouched.
+        """
+        plan = None
+        plan_id = data.get("plan_id")
+        if plan_id:
+            plan = request.state.session.get(billing.Plan, plan_id)
+        if plan is None:
+            raise FormValidationError({
+                "plan_id": "پلنی با این شناسه پیدا نشد؛ اشتراک بدون سقف‌های "
+                           "پلن ساخته نمی‌شود.",
+            })
+        obj.plan_key_snapshot = plan.key
+        obj.price_rials_snapshot = plan.price_rials
+        obj.limits_snapshot = dict(plan.limits or {})
 
 
 class PaymentView(ReadOnlyView):

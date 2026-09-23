@@ -247,8 +247,11 @@ class BillingService:
             # `limits_snapshot` has `default=dict` on the model, so leaving
             # this out would silently hard-lock every feature for a paying
             # subscriber. All three snapshot fields are set explicitly here,
-            # every time a new row is created — this is the only place a
-            # Subscription row is constructed.
+            # every time a new row is created. This is NOT the only place a
+            # Subscription row is constructed — `SubscriptionView.
+            # before_create` in admin/views.py builds one too, for a
+            # manually-granted subscription, and fills these same three
+            # fields from the selected plan for the same reason.
             limits_snapshot=dict(plan.limits or {}))
         self.db.add(sub)
         # `flush()`, not `commit()`: this assigns `sub.id` (a Python-side
