@@ -225,13 +225,21 @@ class BillingService:
         if current is not None and current.plan_key_snapshot == plan.key:
             # Same plan while still active: extend from whichever is later, so
             # buying early never costs the learner the days they had left.
-            # Snapshot fields are untouched on purpose here — the row already
-            # has all three from when it was first created (never a bare
-            # `Subscription(...)` without them), so there is nothing to
-            # re-snapshot, and this path can never leave `limits_snapshot`
-            # empty. A plan edited between the two purchases also does not
-            # retroactively change what this subscription grants; the next
-            # snapshot only happens on a fresh Subscription row, below.
+            #
+            # Re-snapshot all three fields on every renewal: a renewal is a
+            # new purchase of TODAY's terms at TODAY's price, not a top-up of
+            # the first purchase's terms. `checkout()` already snapshots
+            # today's `price_rials` into the new Payment; freezing
+            # `limits_snapshot` here while charging that new price would mean
+            # a learner who renews right after staff RAISE the plan's caps
+            # keeps paying more without ever seeing the caps they are now
+            # paying for — indefensible in the direction that matters, even
+            # though the same freeze would also stop staff from retroactively
+            # SHRINKING what a mid-cycle subscriber already paid for (that
+            # protection still holds until the next renewal, same as before).
+            current.plan_key_snapshot = plan.key
+            current.price_rials_snapshot = plan.price_rials
+            current.limits_snapshot = dict(plan.limits or {})
             current.ends_at = max(now, current.ends_at) + timedelta(days=plan.duration_days)
             self.db.flush()
             return current

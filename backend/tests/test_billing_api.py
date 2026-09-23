@@ -219,6 +219,37 @@ def test_buying_again_while_active_extends_rather_than_duplicating():
     db.close()
 
 
+def test_renewing_while_active_re_snapshots_todays_caps_and_price():
+    """A renewal is a new purchase of TODAY's terms at TODAY's price, not a
+    top-up of the first purchase's terms. `checkout()` already snapshots
+    today's price into the new Payment — freezing `limits_snapshot` on the
+    extend path while charging that new price left a renewer permanently on
+    their first purchase's caps even after staff raised them."""
+    auth = _auth()
+    _buy(auth)
+    db = _Session()
+    before = db.query(Subscription).one()
+    assert before.limits_snapshot == PRO_LIMITS
+    plan = db.query(Plan).filter_by(key="pro-1m").one()
+    plan.price_rials = 750_000
+    plan.limits = {"tutor.message": {"daily": 999, "monthly": 9999},
+                   "tutor.image_read": {"daily": 999, "monthly": 9999}}
+    db.commit()
+    db.close()
+
+    _buy(auth)
+
+    db = _Session()
+    actives = db.query(Subscription).filter_by(status="active").all()
+    assert len(actives) == 1
+    renewed = actives[0]
+    assert renewed.limits_snapshot == {
+        "tutor.message": {"daily": 999, "monthly": 9999},
+        "tutor.image_read": {"daily": 999, "monthly": 9999}}
+    assert renewed.price_rials_snapshot == 750_000
+    db.close()
+
+
 def test_checkout_refuses_an_archived_plan():
     res = client.post("/api/app/billing/checkout",
                       json={"plan_id": "old1", "channel": "web"}, headers=_auth())
