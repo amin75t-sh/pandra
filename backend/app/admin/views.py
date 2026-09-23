@@ -11,7 +11,8 @@ ledger, a learning session's scope against the corpus, roadmap JSON against the
 node tree. A wrong value typed here would not raise; it would surface days later
 as a learner seeing "محتوا در دسترس نیست". So a view is writable only where a
 wrong value is recoverable by typing the right one back, which today means the
-`users` flags and nothing else.
+`users` flags and `plans` — see `PlanView` for why a plan's caps fit that rule
+while deletion, an unregistered feature key, and archiving the free plan do not.
 
 *Secrets never reach a template.* `otp_codes.code_hash` and
 `auth_tokens.token_hash` are excluded from list, detail AND export rather than
@@ -20,8 +21,9 @@ merely left out of the list columns.
 from starlette.requests import Request
 from starlette_admin import DropDown
 from starlette_admin.contrib.sqla import ModelView
+from starlette_admin.exceptions import FormValidationError
 
-from backend.app.models import account, adaptive_learning, auth, daily_challenge
+from backend.app.models import account, adaptive_learning, auth, billing, daily_challenge
 from backend.app.models import notification, progress, roadmaps, tutor, tutor_attachment
 
 # Column name -> Persian label, applied to every view by `BaseView`. Column names
@@ -126,6 +128,13 @@ COLUMN_LABELS: dict[str, str] = {
     "result_percent": "درصد نتیجه",
     "correct_count": "تعداد درست",
     "total_questions": "تعداد پرسش",
+    "plan_id": "پلن",
+    "feature_key": "قابلیت",
+    "ends_at": "پایان اشتراک",
+    "starts_at": "شروع اشتراک",
+    "limits": "سقف‌ها",
+    "count": "تعداد",
+    "day": "روز",
 }
 
 
@@ -212,6 +221,111 @@ class TutorMessageView(ReadOnlyView):
     page_size = 25
 
 
+class PlanView(BaseView):
+    """The panel's one fully writable table, and the reason the paywall is
+    "modular": staff author plans here instead of a developer editing code.
+
+    It fits this file's rule — a wrong cap is undone by typing the right one —
+    with three exceptions that a wrong value would *not* undo, so all three are
+    blocked rather than trusted: deleting a plan (its subscribers' `plan_id` is
+    left dangling — archiving is the reversible form of the same intent, and it
+    is safe because entitlement reads `limits_snapshot`, never the live row), a
+    typo'd feature key (a key the registry does not know reads as "absent",
+    which is exactly what a hard lock is, so the feature would vanish silently),
+    and archiving the free plan (a learner with no subscription reads the live
+    `is_free` row, not a snapshot, so archiving it would lock the whole app out
+    from under them).
+    """
+    fields = ["id", "key", "title_fa", "is_free", "is_archived", "price_rials",
+              "duration_days", "sort_order", "limits", "gateway_skus",
+              "created_at", "updated_at"]
+    exclude_fields_from_edit = ["id", "created_at", "updated_at"]
+    searchable_fields = ["key", "title_fa"]
+    sortable_fields = ["sort_order", "price_rials", "created_at"]
+    fields_default_sort = [("sort_order", False)]
+
+    @staticmethod
+    def validate_limits(limits) -> None:
+        from backend.app.services.billing.features import FEATURE_KEYS
+        if not isinstance(limits, dict):
+            raise ValueError("سقف‌ها باید یک شیء JSON باشند.")
+        for key, caps in limits.items():
+            if key not in FEATURE_KEYS:
+                raise ValueError(
+                    f"کلید ناشناخته: {key}. کلیدهای مجاز: {', '.join(sorted(FEATURE_KEYS))}")
+            if not isinstance(caps, dict):
+                raise ValueError(f"سقف «{key}» باید شیء باشد.")
+            for scope, value in caps.items():
+                if scope not in ("daily", "monthly"):
+                    raise ValueError(f"بازهٔ ناشناخته در «{key}»: {scope}")
+                if value is None:
+                    continue          # null means unlimited
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    raise ValueError(f"سقف «{key}».{scope} باید عدد نامنفی یا خالی باشد.")
+
+    async def validate(self, request: Request, data: dict) -> None:
+        raw = data.get("limits")
+        if isinstance(raw, str):
+            import json
+            try:
+                raw = json.loads(raw or "{}")
+            except ValueError as exc:
+                raise FormValidationError({"limits": "سقف‌ها JSON معتبر نیست."}) from exc
+        try:
+            self.validate_limits(raw or {})
+        except ValueError as exc:
+            raise FormValidationError({"limits": str(exc)}) from exc
+        # A learner with no subscription reads the live `is_free` row directly
+        # (there is no snapshot to fall back to), so archiving it would lock
+        # every free user out of the app with no way to undo it by re-editing.
+        if data.get("is_free") and data.get("is_archived"):
+            raise FormValidationError({
+                "is_archived": "پلن رایگان را نمی‌توان بایگانی کرد: کاربرِ بدون "
+                               "اشتراک همیشه همین ردیف زنده را می‌خواند.",
+            })
+        await super().validate(request, data)
+
+    def can_delete(self, request: Request) -> bool:
+        return False
+
+
+class SubscriptionView(BaseView):
+    """Manual grants and extensions. Snapshots are filled at purchase and are
+    not editable — a hand-typed snapshot would quietly become the learner's
+    entitlement. Cancelling sets `status` to `expired` rather than deleting, so
+    the history survives."""
+    fields = ["id", "user_id", "plan_id", "status", "starts_at", "ends_at",
+              "source", "plan_key_snapshot", "price_rials_snapshot",
+              "limits_snapshot", "created_at"]
+    exclude_fields_from_edit = ["id", "created_at", "plan_key_snapshot",
+                                "price_rials_snapshot", "limits_snapshot"]
+    searchable_fields = ["user_id", "plan_key_snapshot"]
+    sortable_fields = ["ends_at", "created_at"]
+    fields_default_sort = [("created_at", True)]
+
+    def can_delete(self, request: Request) -> bool:
+        return False
+
+
+class PaymentView(ReadOnlyView):
+    """A financial record; editing it would be forging history. `raw` holds the
+    gateway's own response and is excluded from every surface, export included —
+    the same posture this file already takes with code_hash and token_hash."""
+    exclude_fields_from_list = ["raw"]
+    exclude_fields_from_detail = ["raw"]
+    exclude_fields_from_export = ["raw"]
+    searchable_fields = ["user_id", "gateway_ref", "id"]
+    sortable_fields = ["created_at", "verified_at"]
+    fields_default_sort = [("created_at", True)]
+
+
+class UsageCounterView(ReadOnlyView):
+    """For answering "my quota is wrong"."""
+    searchable_fields = ["user_id", "feature_key"]
+    sortable_fields = ["day"]
+    fields_default_sort = [("day", True)]
+
+
 def build_views() -> list:
     """Every view the panel registers, grouped for the sidebar."""
     return [
@@ -269,5 +383,14 @@ def build_views() -> list:
                          display_name="نشست تمرکز"),
             ReadOnlyView(account.QuizResult, menu_label="نتایج آزمون",
                          display_name="نتیجه"),
+        ]),
+        DropDown("اشتراک و پرداخت", icon="fa fa-credit-card", views=[
+            PlanView(billing.Plan, menu_label="پلن‌ها", display_name="پلن"),
+            SubscriptionView(billing.Subscription, menu_label="اشتراک‌ها",
+                             display_name="اشتراک"),
+            PaymentView(billing.Payment, menu_label="پرداخت‌ها",
+                        display_name="پرداخت"),
+            UsageCounterView(billing.UsageCounter, menu_label="مصرف",
+                             display_name="مصرف"),
         ]),
     ]
