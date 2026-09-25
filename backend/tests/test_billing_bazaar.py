@@ -158,6 +158,16 @@ def test_a_plan_with_no_bazaar_sku_cannot_be_bought_in_bazaar():
     assert res.status_code == 400
 
 
+def test_the_app_is_only_shown_plans_bazaar_sells():
+    auth = _auth()
+    def keys(channel):
+        res = client.get(f"/api/app/billing/plans?channel={channel}", headers=auth)
+        return {p["key"] for p in res.json()["plans"]}
+    assert keys("bazaar") == {"pro-1m"}
+    assert keys("myket") == set()
+    assert keys("web") == {"pro-1m", "web-only"}
+
+
 # ---- verify -----------------------------------------------------------------
 def test_a_confirmed_purchase_becomes_a_subscription_on_bazaars_clock(store):
     auth = _auth()

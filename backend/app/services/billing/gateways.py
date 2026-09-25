@@ -251,6 +251,9 @@ class ZarinpalGateway:
 
 
 STORE_GATEWAYS = frozenset({"bazaar"})
+# Channels whose app sells only through its store's billing — a superset of
+# the gateways built so far (Myket's is not).
+STORE_CHANNELS = STORE_GATEWAYS | {"myket"}
 
 _BAZAAR_API = "https://pardakht.cafebazaar.ir/devapi/v2/api"
 

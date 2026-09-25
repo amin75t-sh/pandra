@@ -1,9 +1,28 @@
 import { apiFetch } from './client'
 import { getToken } from '../../utils/storage'
+import { inAppHost } from '../hooks/useInAppHost'
 
-/** Which distribution the app was built for. A browser build can only pay on
- *  the web; a store build pays through that store's in-app billing. */
-export const APP_CHANNEL = import.meta.env.VITE_APP_CHANNEL ?? 'web'
+/** Channels whose checkout answers with a link into the native app's store
+ *  purchase screen rather than a web gateway. */
+const STORE_CHANNELS = new Set(['bazaar', 'myket'])
+
+/**
+ * Where this session pays. Inside the Android app it is Cafe Bazaar — the
+ * store forbids selling from its app through any other route, and one bundle
+ * serves both the browser and the app, so this cannot be a build-time value.
+ * Everywhere else it is the build's channel, `web` unless overridden.
+ *
+ * A function, evaluated per call: this module loads before `main.tsx` has
+ * recorded the app's launch marker, so a module-level constant would read
+ * the marker from the previous session (or none, on a first launch).
+ */
+export function billingChannel(): string {
+  return inAppHost() ? 'bazaar' : (import.meta.env.VITE_APP_CHANNEL ?? 'web')
+}
+
+export function isStoreChannel(channel: string): boolean {
+  return STORE_CHANNELS.has(channel)
+}
 
 export interface Plan {
   id: string
@@ -33,15 +52,16 @@ export interface BillingMe {
 }
 
 export const billingApi = {
-  /** Plans purchasable on `channel` (defaults to this build's channel). */
-  getPlans: (channel: string = APP_CHANNEL) =>
+  /** Plans purchasable on `channel` (defaults to this session's channel). */
+  getPlans: (channel: string = billingChannel()) =>
     apiFetch<{ plans: Plan[]; gateways: string[] }>(
       `/api/app/billing/plans?channel=${encodeURIComponent(channel)}`,
       { headers: { Authorization: `Bearer ${getToken() ?? ''}` } },
     ),
 
-  /** Start a purchase; the caller follows `redirect_url` to the gateway. */
-  checkout: (planId: string, channel: string = APP_CHANNEL) =>
+  /** Start a purchase. `redirect_url` is the web gateway, or on a store
+   *  channel the `pandra://purchase` link that opens the app's store screen. */
+  checkout: (planId: string, channel: string = billingChannel()) =>
     apiFetch<{ payment_id: string; redirect_url: string }>(
       '/api/app/billing/checkout',
       {
