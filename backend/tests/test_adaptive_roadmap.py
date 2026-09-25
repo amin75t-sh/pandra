@@ -268,6 +268,73 @@ def test_generate_enqueues_and_moves_session_to_roadmap_generating():
     assert session["status"] == "roadmap_generating"
 
 
+def test_generation_failure_moves_session_to_action_required(monkeypatch):
+    """Regression: LearningSession.status's own docstring says a roadmap
+    failure lands on `action_required`, but nothing actually set it — a
+    failed job left the session stuck reporting `roadmap_generating` forever,
+    which is what `/app/roadmap` was showing (via sessionsToLibraryCards) as
+    an endless "در حال ساخته شدن…" spinner with no way out."""
+    def _boom(user_request, role="student", selected_book=None, selected_grade=None):
+        raise RuntimeError("planner exploded")
+    monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", _boom)
+
+    headers = _auth()
+    session_id = _create_session(headers)
+    r = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate", headers=headers)
+    job = r.json()
+    jobs_mod.run_generation_job(job["id"])
+
+    job_status = client.get(f"/api/generation-jobs/{job['id']}", headers=headers).json()
+    assert job_status["status"] == "failed"
+    session = client.get(f"/api/adaptive-sessions/{session_id}", headers=headers).json()
+    assert session["status"] == "action_required"
+
+
+def test_retrying_a_failed_job_with_the_same_key_leaves_action_required_a_new_key_restarts(monkeypatch):
+    """The route's `if job.status != "failed"` guard (adaptive_learning.py's
+    generate_roadmap) must keep a same-key retry from flipping the session
+    back to `roadmap_generating` for a job that's already dead — that would
+    resurrect the endless-spinner bug the previous test fixes. A genuinely new
+    attempt (fresh key, as `RoadmapReviewPage`'s retry button sends after
+    clearing the stored one) must still work normally."""
+    def _boom(user_request, role="student", selected_book=None, selected_grade=None):
+        raise RuntimeError("planner exploded")
+    monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", _boom)
+
+    headers = _auth()
+    session_id = _create_session(headers)
+    stale_key = {**headers, "Idempotency-Key": "stale-1"}
+    r = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate", headers=stale_key)
+    jobs_mod.run_generation_job(r.json()["id"])
+    assert client.get(f"/api/adaptive-sessions/{session_id}", headers=headers).json()["status"] \
+        == "action_required"
+
+    # Same key as the failed attempt — RoadmapReviewPage.run() sends exactly
+    # this on a page (re)load, before the user has clicked "retry".
+    retry_same_key = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate",
+                                 headers=stale_key)
+    assert retry_same_key.json()["status"] == "failed"
+    assert client.get(f"/api/adaptive-sessions/{session_id}", headers=headers).json()["status"] \
+        == "action_required", "a same-key replay of a dead job must not resurrect the spinner"
+
+    # A fresh key — what the "تلاش دوباره" button sends after clearing the
+    # stored one — must start a real new attempt.
+    def _ok(user_request, role="student", selected_book=None, selected_grade=None):
+        return {"type": "roadmap_structure", "nodes": [
+            {"id": "n1", "order": 1, "header": "گام ۱"},
+            {"id": "n2", "order": 2, "header": "گام ۲"},
+        ]}
+    monkeypatch.setattr(roadmap_mod, "plan_roadmap_structure", _ok)
+
+    fresh_key = {**headers, "Idempotency-Key": "fresh-1"}
+    retry_new_key = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate",
+                                headers=fresh_key)
+    assert retry_new_key.status_code == 202
+    assert retry_new_key.json()["status"] != "failed"
+    assert client.get(f"/api/adaptive-sessions/{session_id}", headers=headers).json()["status"] \
+        == "roadmap_generating"
+
+
 def test_generate_is_idempotent_on_same_key():
     headers = _auth()
     session_id = _create_session(headers)

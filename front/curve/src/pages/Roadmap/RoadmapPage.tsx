@@ -10,34 +10,62 @@ import { toFa } from '../../utils/faDigits'
 import { listRoadmaps } from '../../shared/api/roadmapApi'
 import type { RoadmapListItem } from '../../shared/api/roadmapApi'
 import { mapListItemToCard } from '../../shared/api/roadmapMappers'
+import { listSessions } from '../../shared/api/adaptiveLearningApi'
+import { sessionsToLibraryCards } from '../../shared/api/adaptiveLearningMappers'
+import type { SessionCardData } from '../../shared/api/adaptiveLearningMappers'
 import { errorMessage } from '../../shared/api/client'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { FilterTabs } from './components/FilterTabs'
 import type { FilterValue } from './components/FilterTabs'
 import { RoadmapCard } from './components/RoadmapCard'
+import { AdaptiveSessionCard } from './components/AdaptiveSessionCard'
 
 /** Roadmap library — the current user's AI-generated roadmaps from the backend. */
 export function RoadmapPage() {
   const nav = useNavigate()
   const [filter, setFilter] = useState<FilterValue>('all')
   const [items, setItems] = useState<RoadmapListItem[] | null>(null)
+  const [sessions, setSessions] = useState<SessionCardData[]>([])
   const [error, setError] = useState<string | null>(null)
 
   useDocumentTitle('نقشه‌های راه')
 
+  // AdaptiveLearning sessions come from a separate module (see
+  // sessionsToLibraryCards) — a failure here (feature off, or a transient
+  // error on a background poll) just leaves whatever was already shown; it
+  // never blocks or blanks the main roadmap list.
+  const loadSessions = useCallback(async () => {
+    try {
+      setSessions(sessionsToLibraryCards(await listSessions()))
+    } catch {
+      /* leave prior state */
+    }
+  }, [])
+
   const load = useCallback(async () => {
     setError(null)
     setItems(null)
+    const sessionsLoad = loadSessions()
     try {
       setItems(await listRoadmaps())
     } catch (e: unknown) {
       setError(errorMessage(e, 'بارگذاری نقشه‌ها ناموفق بود.'))
     }
-  }, [])
+    await sessionsLoad
+  }, [loadSessions])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  // A card doesn't otherwise learn that its job finished (or failed) unless
+  // the user reloads — poll while at least one session is still generating,
+  // so "در حال ساخته شدن…" turns into "آماده است" (or a failure) on its own.
+  useEffect(() => {
+    if (!sessions.some((s) => s.cardStatus === 'generating')) return
+    const id = setInterval(() => void loadSessions(), 5000)
+    return () => clearInterval(id)
+  }, [sessions, loadSessions])
 
   // Drop the row locally instead of refetching: the delete already succeeded,
   // and a reload would blank the whole list behind a spinner.
@@ -55,7 +83,7 @@ export function RoadmapPage() {
     <Box className="ta-stagger">
       <AppHeader
         title="نقشه‌های راه"
-        subtitle={items ? `${toFa(items.length)} نقشه` : 'کتابخانهٔ مسیرهای یادگیری'}
+        subtitle={items ? `${toFa(items.length + sessions.length)} نقشه` : 'کتابخانهٔ مسیرهای یادگیری'}
         actionIcon="plus"
         actionLabel="ساخت نقشهٔ جدید"
         onAction={() => nav('/app/learn/new')}
@@ -101,6 +129,17 @@ export function RoadmapPage() {
         </Box>
       </Box>
 
+      {/* Sessions still being built or waiting to start — a separate module
+          from the roadmaps below (see sessionsToLibraryCards), always shown
+          regardless of the filter so a just-created one is never invisible. */}
+      {sessions.length > 0 && (
+        <Box className="ta-lib-list" sx={{ display: 'grid', gap: '10px', mb: '16px' }}>
+          {sessions.map((s) => (
+            <AdaptiveSessionCard key={s.id} session={s} />
+          ))}
+        </Box>
+      )}
+
       <FilterTabs value={filter} onChange={setFilter} />
 
       {/* Loading */}
@@ -119,7 +158,7 @@ export function RoadmapPage() {
       )}
 
       {/* Empty */}
-      {items !== null && !error && visible.length === 0 && (
+      {items !== null && !error && visible.length === 0 && sessions.length === 0 && (
         <Box sx={{ textAlign: 'center', mt: '36px', color: tokens.muted }}>
           <Box sx={{ mb: '10px' }}>
             <AppIcon name="map" sx={{ color: tokens.teal, '& svg': { width: 38, height: 38 } }} />

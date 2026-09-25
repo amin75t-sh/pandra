@@ -144,3 +144,100 @@ export function upgradeSheetCopy(detail: { code?: string; message?: string }): {
   const title = detail.code === 'PLAN_REQUIRED' ? 'این قابلیت در پلن شما نیست' : 'سهمیه تمام شد'
   return { title, body: detail.message ?? '' }
 }
+
+/** One row of a paywall's feature checklist. */
+export interface PlanFeatureLine {
+  key: string
+  label: string
+  /** «نامحدود», or the plan's own caps, e.g. «روزانه ۱۰۰، ماهانه ۲,۰۰۰». */
+  detail: string
+}
+
+function capsDetail(caps: { daily?: number | null; monthly?: number | null } | null | undefined): string {
+  const parts: string[] = []
+  if (caps?.daily != null) parts.push(`روزانه ${toFa(caps.daily.toLocaleString('en-US'))}`)
+  if (caps?.monthly != null) parts.push(`ماهانه ${toFa(caps.monthly.toLocaleString('en-US'))}`)
+  // «،» rather than «·», which next to Persian digits reads as a zero.
+  return parts.length ? parts.join('، ') : 'نامحدود'
+}
+
+/**
+ * What a plan includes, as checklist rows. Only the features the plan lists —
+ * an absent key is a hard lock, so it is simply not offered — each with its
+ * caps, where a missing or `null` cap reads «نامحدود». Labels come from
+ * `GET /billing/me` (`labels`: feature key -> `label_fa`); a key the backend
+ * sent no label for is skipped rather than shown raw. `first` — the feature
+ * the learner just ran into — leads the list.
+ */
+export function planFeatureLines(
+  limits: Record<string, { daily?: number | null; monthly?: number | null } | null>,
+  labels: Record<string, string>,
+  first?: string,
+): PlanFeatureLine[] {
+  const lines = Object.keys(limits)
+    .filter((key) => labels[key])
+    .map((key) => ({ key, label: labels[key], detail: capsDetail(limits[key]) }))
+  return lines.sort((a, b) => Number(b.key === first) - Number(a.key === first))
+}
+
+/** Plans shorter than this are not restated as a monthly price. */
+const MONTH_DAYS = 30
+
+/** `3_000_000` for 90 days -> «ماهی ۱,۰۰۰,۰۰۰ ریال»; `null` for a plan of a
+ * month or less, where the price already is the monthly price. */
+export function planMonthlyPriceLabel(plan: { price_rials: number; duration_days: number }): string | null {
+  if (plan.duration_days <= MONTH_DAYS + 1) return null
+  const monthly = Math.round((plan.price_rials / plan.duration_days) * MONTH_DAYS)
+  return `ماهی ${formatRials(monthly)}`
+}
+
+/** Below this a «صرفه‌جویی» badge is noise, not a reason to pick a plan. */
+const MIN_SAVING_PERCENT = 5
+
+interface PricedPlan {
+  price_rials: number
+  duration_days: number
+  limits: Record<string, unknown>
+}
+
+/** Order-independent identity of what a plan includes. */
+function limitsKey(limits: Record<string, unknown>): string {
+  return JSON.stringify(Object.keys(limits).sort().map((k) => [k, limits[k]]))
+}
+
+/**
+ * «۲۰٪ صرفه‌جویی» for a plan that costs less per day than the dearest plan
+ * offering exactly the same features, or `null`. Only the same product at a
+ * different length is comparable — a cheaper plan that includes less is not
+ * a saving. Compared per day because the lengths differ; nothing is badged
+ * when every such plan has the same daily price.
+ */
+export function planSavingLabel(plan: PricedPlan, plans: PricedPlan[]): string | null {
+  const perDay = (p: PricedPlan) => (p.duration_days > 0 ? p.price_rials / p.duration_days : 0)
+  const same = limitsKey(plan.limits)
+  const dearest = Math.max(0, ...plans.filter((p) => limitsKey(p.limits) === same).map(perDay))
+  if (dearest <= 0 || perDay(plan) <= 0) return null
+  const percent = Math.round((1 - perDay(plan) / dearest) * 100)
+  return percent >= MIN_SAVING_PERCENT ? `${toFa(percent)}٪ صرفه‌جویی` : null
+}
+
+/**
+ * The plans that would actually lift the wall the learner just hit, so the
+ * paywall never sells one that leaves them where they are. `PLAN_REQUIRED`:
+ * plans that include the feature at all. `QUOTA_EXCEEDED`: plans whose cap
+ * for the spent window is higher than the one they ran out of, or absent /
+ * `null` (unlimited). With no feature to go on, every plan is kept.
+ */
+export function plansThatHelp<P extends { limits: Record<string, { daily?: number | null; monthly?: number | null } | null> }>(
+  plans: P[],
+  wall: { code?: string; feature?: string; scope?: 'daily' | 'monthly'; limit?: number | null },
+): P[] {
+  const { feature } = wall
+  if (!feature) return plans
+  return plans.filter((plan) => {
+    if (!(feature in plan.limits)) return false
+    if (wall.code !== 'QUOTA_EXCEEDED' || !wall.scope || wall.limit == null) return true
+    const cap = plan.limits[feature]?.[wall.scope]
+    return cap == null || cap > wall.limit
+  })
+}

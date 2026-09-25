@@ -129,6 +129,22 @@ def test_get_session_scoped_to_owner():
     assert r.json()["error"]["code"] == "SESSION_NOT_FOUND"
 
 
+def test_list_sessions_returns_only_the_caller_s_own_newest_first():
+    owner, stranger = _auth(), _auth()
+    first = _create_session(owner).json()["id"]
+    second = _create_session(owner, topic_id="integral").json()["id"]
+    _create_session(stranger)
+
+    r = client.get("/api/adaptive-sessions", headers=owner)
+    assert r.status_code == 200, r.text
+    ids = [s["id"] for s in r.json()]
+    assert ids == [second, first]
+
+
+def test_list_sessions_requires_auth():
+    assert client.get("/api/adaptive-sessions").status_code == 401
+
+
 def test_skip_diagnostic_requires_declared_level():
     headers = _auth()
     session_id = _create_session(headers).json()["id"]

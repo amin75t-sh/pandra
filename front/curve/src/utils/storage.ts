@@ -152,18 +152,23 @@ export const clearDiagnosticProgress = (sessionId: string): void =>
   safeRemove(sessionStorage, DIAGNOSTIC_PROGRESS_PREFIX + sessionId)
 
 /**
- * A stable Idempotency-Key per (session, generation kind), so a reload while
- * a roadmap/lesson generation job is in flight retries the *same* request
- * instead of enqueuing a duplicate job.
+ * A stable Idempotency-Key per (session, generation kind), so a reload — or
+ * coming back through a different tab, or after the app/browser was closed
+ * and reopened — while a roadmap/lesson generation job is in flight retries
+ * the *same* request instead of enqueuing a duplicate (and, since generation
+ * is billed, double-charging) job. localStorage, not sessionStorage: a
+ * generation job outlives the tab it was started from (the backend keeps
+ * running it after the tab closes — see RoadmapReviewPage), and the roadmap
+ * library now links back into a still-generating session from any tab.
  */
 export const getOrCreateGenerationKey = (sessionId: string, kind: string): string => {
   const storeKey = GENERATION_KEY_PREFIX + kind + '.' + sessionId
-  const existing = safeGet(sessionStorage, storeKey)
+  const existing = safeGet(localStorage, storeKey)
   if (existing) return existing
   const fresh = crypto.randomUUID()
-  safeSet(sessionStorage, storeKey, fresh)
+  safeSet(localStorage, storeKey, fresh)
   return fresh
 }
 
 export const clearGenerationKey = (sessionId: string, kind: string): void =>
-  safeRemove(sessionStorage, GENERATION_KEY_PREFIX + kind + '.' + sessionId)
+  safeRemove(localStorage, GENERATION_KEY_PREFIX + kind + '.' + sessionId)

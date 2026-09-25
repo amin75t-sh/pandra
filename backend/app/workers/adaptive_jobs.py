@@ -137,6 +137,15 @@ def run_generation_job(job_id: str) -> None:
             job.status = "failed"
             job.error_code = error_code
             db.commit()
+            if job.kind == "roadmap":
+                # A failed lesson_stage job doesn't touch the session's own
+                # status — it already has an active roadmap by then. A failed
+                # roadmap job is the one case documented on LearningSession.status
+                # ("... action_required on error") but never actually set, which
+                # left the session stuck showing "roadmap_generating" forever.
+                failed_session = repo.get_owned_session(job.session_id, job.owner_id)
+                if failed_session is not None:
+                    repo.set_status(failed_session, "action_required")
             metrics.emit("generation_failed", job_id=job.id, session_id=job.session_id,
                          kind=job.kind, error_code=job.error_code)
             _refund_reserved_unit(job, db)

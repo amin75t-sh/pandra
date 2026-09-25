@@ -21,6 +21,7 @@ export type IconName =
   | 'profile'
   | 'send'
   | 'check'
+  | 'close'
   | 'lock'
   | 'book'
   | 'flask'
@@ -107,6 +108,11 @@ const ICONS: Record<IconName, React.ReactElement> = {
   check: (
     <svg viewBox="0 0 24 24" strokeWidth={2} {...STROKE_DEFAULTS}>
       <path d="m5 12 4 4L19 6" />
+    </svg>
+  ),
+  close: (
+    <svg viewBox="0 0 24 24" strokeWidth={2} {...STROKE_DEFAULTS}>
+      <path d="M6 6l12 12M18 6 6 18" />
     </svg>
   ),
   lock: (

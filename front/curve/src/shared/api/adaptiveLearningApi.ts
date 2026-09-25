@@ -52,6 +52,11 @@ export const createSession = (body: CreateSessionInput) =>
 export const getSession = (sessionId: string) =>
   apiFetch<SessionResponse>(`/api/adaptive-sessions/${sessionId}`, { headers: authHeader() })
 
+/** All of the caller's sessions, newest first — used by `/app/roadmap` to show
+ * a session while its roadmap is still generating (see `sessionsToLibraryCards`). */
+export const listSessions = () =>
+  apiFetch<SessionResponse[]>('/api/adaptive-sessions', { headers: authHeader() })
+
 // ---- diagnostic ---------------------------------------------------------------
 const diagnosticStarts = new Map<string, Promise<DiagnosticResponse>>()
 

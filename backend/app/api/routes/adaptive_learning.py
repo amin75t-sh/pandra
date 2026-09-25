@@ -119,6 +119,15 @@ def create_session(req: CreateSessionRequest, db: Session = Depends(get_db),
     return _session_resp(session)
 
 
+@router.get("", response_model=list[SessionResponse])
+def list_sessions(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """All of the caller's sessions, newest first — lets `/app/roadmap` show a
+    session while its roadmap is still generating instead of showing nothing
+    until it's activated into the (separate) Roadmap module's tables."""
+    repo = AdaptiveLearningRepository(db)
+    return [_session_resp(s) for s in repo.list_sessions_for_user(user.id)]
+
+
 @router.get("/{session_id}", response_model=SessionResponse)
 def get_session(session_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
     repo = AdaptiveLearningRepository(db)

@@ -233,6 +233,7 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/app/devices/unlink"),
 
     # -- adaptive learning: reads of already-generated content, grading -----
+    ("GET", "/api/adaptive-sessions"),
     ("GET", "/api/adaptive-sessions/{session_id}"),
     ("GET", "/api/adaptive-sessions/{session_id}/roadmap/preview"),
     ("GET", "/api/adaptive-sessions/{session_id}/roadmap/active"),

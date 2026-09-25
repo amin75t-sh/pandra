@@ -41,6 +41,10 @@ import {
   upgradeSheetCopy,
   mockPayReturnUrl,
   paymentCallbackCopy,
+  planFeatureLines,
+  planMonthlyPriceLabel,
+  planSavingLabel,
+  plansThatHelp,
 } from '../src/shared/api/billingMappers.ts'
 
 let passed = 0
@@ -404,6 +408,61 @@ check('formats a Rial price with Persian digits and thousands separators', () =>
 check('formats a plan duration in days, empty for a non-purchasable 0-day plan', () => {
   assert.equal(planDurationLabel(30), '۳۰ روزه')
   assert.equal(planDurationLabel(0), '')
+})
+
+// ---- billing: GET /billing/plans -> the paywall sheet -------------------------
+check('paywall features: only what the plan lists, unlimited vs capped kept apart, hit feature first', () => {
+  const labels = { 'tutor.message': 'گفتگو با همدرس', 'roadmap.generate': 'ساخت نقشهٔ راه', 'daily_challenge': 'چالش روزانه' }
+  const lines = planFeatureLines(
+    { 'roadmap.generate': { daily: 3, monthly: 2000 }, 'tutor.message': { daily: null, monthly: null }, 'daily_challenge': {} },
+    labels,
+    'tutor.message',
+  )
+  assert.deepEqual(lines.map((l) => l.key), ['tutor.message', 'roadmap.generate', 'daily_challenge'])
+  assert.equal(lines[0].detail, 'نامحدود')
+  assert.equal(lines[1].detail, 'روزانه ۳، ماهانه ۲,۰۰۰')
+  // An empty caps object is included-and-uncapped, not locked.
+  assert.equal(lines[2].detail, 'نامحدود')
+})
+
+check('paywall features skip a key the backend sent no label for', () => {
+  assert.deepEqual(planFeatureLines({ 'future.feature': { daily: 1 } }, {}), [])
+})
+
+check('monthly price restates only plans longer than a month', () => {
+  assert.equal(planMonthlyPriceLabel({ price_rials: 900000, duration_days: 30 }), null)
+  assert.equal(planMonthlyPriceLabel({ price_rials: 3000000, duration_days: 90 }), 'ماهی ۱,۰۰۰,۰۰۰ ریال')
+})
+
+check('saving badge compares per-day price with the dearest plan of the same features', () => {
+  const caps = { 'tutor.message': { daily: null }, 'roadmap.generate': { daily: 3 } }
+  const monthly = { price_rials: 1000000, duration_days: 30, limits: caps }
+  // Same features, keys in another order: still the same product.
+  const quarterly = { price_rials: 2400000, duration_days: 90, limits: { 'roadmap.generate': { daily: 3 }, 'tutor.message': { daily: null } } }
+  assert.equal(planSavingLabel(quarterly, [monthly, quarterly]), '۲۰٪ صرفه‌جویی')
+  assert.equal(planSavingLabel(monthly, [monthly, quarterly]), null)
+  assert.equal(planSavingLabel(monthly, [monthly, { ...quarterly, price_rials: 3000000 }]), null)
+  // A cheaper plan that includes less is not a saving.
+  const lite = { price_rials: 300000, duration_days: 30, limits: { 'tutor.message': { daily: 10 } } }
+  assert.equal(planSavingLabel(lite, [monthly, quarterly, lite]), null)
+})
+
+check('paywall offers only plans that lift the wall the learner hit', () => {
+  const same = { key: 'same', limits: { 'tutor.message': { daily: 10 } } }
+  const higher = { key: 'higher', limits: { 'tutor.message': { daily: 100 } } }
+  const unlimited = { key: 'unlimited', limits: { 'tutor.message': { daily: null }, 'daily_challenge': {} } }
+  const keys = (ps: { key: string }[]) => ps.map((p) => p.key)
+  const plans = [same, higher, unlimited]
+  // Spent quota: a plan with the same cap would change nothing.
+  assert.deepEqual(
+    keys(plansThatHelp(plans, { code: 'QUOTA_EXCEEDED', feature: 'tutor.message', scope: 'daily', limit: 10 })),
+    ['higher', 'unlimited'],
+  )
+  // Out-of-plan feature: only plans that include it at all.
+  assert.deepEqual(keys(plansThatHelp(plans, { code: 'PLAN_REQUIRED', feature: 'daily_challenge' })), ['unlimited'])
+  assert.deepEqual(plansThatHelp(plans, { code: 'PLAN_REQUIRED', feature: 'roadmap.generate' }), [])
+  // Nothing to go on: everything stays.
+  assert.equal(plansThatHelp(plans, { code: 'QUOTA_EXCEEDED' }).length, 3)
 })
 
 // ---- billing: POST /billing/checkout -> the mock gateway round trip ----------

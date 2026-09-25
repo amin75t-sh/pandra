@@ -52,6 +52,14 @@ class AdaptiveLearningRepository:
             LearningSession.id == session_id, LearningSession.user_id == user_id)
         return self.db.scalars(stmt).first()
 
+    def list_sessions_for_user(self, user_id: str) -> list[LearningSession]:
+        stmt = (
+            select(LearningSession)
+            .where(LearningSession.user_id == user_id)
+            .order_by(LearningSession.created_at.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
     def set_status(self, session: LearningSession, status: str) -> LearningSession:
         session.status = status
         self.db.commit()

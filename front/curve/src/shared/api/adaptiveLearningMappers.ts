@@ -15,6 +15,8 @@ import type {
   NodeStatus,
   NodeType,
   RoadmapNodeOut,
+  SessionResponse,
+  SessionStatus,
   SourcePackEntry,
 } from '../types/adaptiveLearning'
 
@@ -224,6 +226,51 @@ export function mapOperationsToRows(operations: AdaptationOperationOut[]): Adapt
       reason: op.reason,
       deltaLabel: `${sign}${toFa(Math.abs(op.time_delta_minutes))} دقیقه`,
     }
+  })
+}
+
+// ---- session -> roadmap-library card --------------------------------------------
+export type SessionCardStatus = 'generating' | 'ready_to_start' | 'failed' | 'active' | 'done'
+
+export interface SessionCardData {
+  id: string
+  title: string
+  statusLabel: string
+  cardStatus: SessionCardStatus
+  /** Where tapping the card should navigate — the review page while there's
+   * no active roadmap yet, else the learning session itself. */
+  href: string
+}
+
+const SESSION_STATUS_LABEL: Record<SessionCardStatus, string> = {
+  generating: 'در حال ساخته شدن…',
+  ready_to_start: 'آماده است، شروعش کن',
+  failed: 'ساخت با خطا مواجه شد',
+  active: 'در حال یادگیری',
+  done: 'تکمیل‌شده',
+}
+
+const SESSION_STATUS_TO_CARD: Partial<Record<SessionStatus, SessionCardStatus>> = {
+  roadmap_generating: 'generating',
+  roadmap_review: 'ready_to_start',
+  action_required: 'failed',
+  active: 'active',
+  assessment: 'active',
+  adaptation_review: 'active',
+  completed: 'done',
+}
+
+/** `draft`/`diagnostic` sessions have no roadmap request behind them yet — the
+ * user is still mid-wizard on `/app/learn/new`, so they're left off the
+ * library rather than shown as an empty card. */
+export function sessionsToLibraryCards(sessions: SessionResponse[]): SessionCardData[] {
+  return sessions.flatMap((s) => {
+    const cardStatus = SESSION_STATUS_TO_CARD[s.status]
+    if (!cardStatus) return []
+    const href = cardStatus === 'generating' || cardStatus === 'ready_to_start' || cardStatus === 'failed'
+      ? `/app/learn/${s.id}/roadmap-review`
+      : `/app/learn/${s.id}`
+    return [{ id: s.id, title: s.topic_id, statusLabel: SESSION_STATUS_LABEL[cardStatus], cardStatus, href }]
   })
 }
 

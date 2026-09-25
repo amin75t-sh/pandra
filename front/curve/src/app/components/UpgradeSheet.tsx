@@ -1,17 +1,37 @@
-import { useEffect, useState } from 'react'
-import { Box, Drawer, Typography } from '@mui/material'
+import { useEffect, useRef, useState } from 'react'
+import { Box, CircularProgress, Drawer, Typography } from '@mui/material'
 import { tokens } from '../../theme/tokens'
 import { PrimaryButton } from '../../shared/components/Buttons'
+import { Paywall } from '../../shared/components/Paywall'
+import { useToast } from '../../shared/components/Toast'
+import { AppIcon } from '../../shared/icons/AppIcon'
 import { PAYMENT_REQUIRED_EVENT } from '../../shared/api/client'
 import type { PaymentRequiredDetail } from '../../shared/api/client'
-import { upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
+import { billingApi, billingChannel } from '../../shared/api/billingApi'
+import type { Plan } from '../../shared/api/billingApi'
+import { plansThatHelp, upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
 import { router } from '../router'
+
+/** What the paywall needs, fetched each time the sheet opens. */
+interface Offer {
+  channel: string
+  plans: Plan[]
+  canPay: boolean
+  labels: Record<string, string>
+}
 
 /**
  * Global upgrade sheet — the one place a spent quota or an out-of-plan
  * feature is handled, instead of every screen re-inventing it. Opens on
  * `PAYMENT_REQUIRED_EVENT`, which fires on every 402 from both `apiFetch` and
- * the tutor's streaming path (see `client.ts`).
+ * the tutor's streaming path (see `client.ts`) — so mid-chat, the plans are
+ * right there and buying one never leaves the conversation.
+ *
+ * The plans are fetched on open, not on mount: this mounts once at startup
+ * for every visitor, and the payment channel (browser or the Android app) is
+ * only settled once `main.tsx` has read the launch. When nothing can be sold
+ * here — no plan that lifts this particular wall, no gateway for this
+ * channel, or the fetch failed — it falls back to the backend's own message.
  *
  * Mounted once in `AppProviders`, alongside the 401 listener — which sits
  * *outside* `<RouterProvider>` (see `App.tsx`), so `useNavigate()` isn't
@@ -20,19 +40,46 @@ import { router } from '../router'
  * documents for code outside the component tree.
  */
 export function UpgradeSheet() {
-  // `open` and `detail` are deliberately separate: MUI's `Drawer` keeps
-  // rendering its children through its own exit transition, so if `close()`
-  // cleared `detail` too, the sheet would visibly blank out mid-slide-away
-  // on a backdrop tap. Keeping the last `detail` around after close (like
-  // `ProgressSheet`'s `progress` prop, which outlives its own `open` flag)
-  // means the sheet still shows real copy while it animates shut.
+  const toast = useToast()
+  // `open` is separate from `detail`/`offer` on purpose: MUI's `Drawer` keeps
+  // rendering its children through its own exit transition, so clearing the
+  // content on close would visibly blank the sheet mid-slide. The last
+  // content outlives `open` (like `ProgressSheet`'s `progress` prop).
   const [detail, setDetail] = useState<PaymentRequiredDetail | null>(null)
   const [open, setOpen] = useState(false)
+  const [offer, setOffer] = useState<Offer | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [openKey, setOpenKey] = useState(0)
+  // Bumped per open; an answer for an earlier open is dropped.
+  const openId = useRef(0)
 
   useEffect(() => {
     const onPaymentRequired = (e: Event) => {
-      setDetail((e as CustomEvent<PaymentRequiredDetail>).detail)
+      const id = ++openId.current
+      setOpenKey(id)
+      const wall = (e as CustomEvent<PaymentRequiredDetail>).detail
+      setDetail(wall)
       setOpen(true)
+      setOffer(null)
+      setLoading(true)
+      const channel = billingChannel()
+      Promise.all([billingApi.getPlans(channel), billingApi.getMe()])
+        .then(([res, me]) => {
+          if (id !== openId.current) return
+          const labels = Object.fromEntries(
+            Object.entries(me.features).map(([key, f]) => [key, f.label_fa]),
+          )
+          // Only plans that lift this wall: selling one that leaves the
+          // learner where they are would be worse than selling nothing.
+          const plans = plansThatHelp(res.plans, wall ?? {})
+          setOffer({ channel, plans, canPay: res.gateways.length > 0, labels })
+        })
+        .catch(() => {
+          // The message-only fallback below is the whole answer here.
+        })
+        .finally(() => {
+          if (id === openId.current) setLoading(false)
+        })
     }
     window.addEventListener(PAYMENT_REQUIRED_EVENT, onPaymentRequired)
     return () => window.removeEventListener(PAYMENT_REQUIRED_EVENT, onPaymentRequired)
@@ -44,6 +91,34 @@ export function UpgradeSheet() {
   // QUOTA_EXCEEDED (PLAN_REQUIRED only ever carries {feature}).
   const copy = detail && upgradeSheetCopy(detail)
   const resets = detail?.code === 'QUOTA_EXCEEDED' ? resetsAtLabel(detail.resets_at) : null
+  const sellable = offer && offer.canPay && offer.plans.length > 0 ? offer : null
+
+  const heading = copy && (
+    <Box sx={{ textAlign: 'center', mb: '20px' }}>
+      <Box
+        component="img"
+        src="/pwa-192x192.png"
+        alt=""
+        sx={{
+          width: 72, height: 72, borderRadius: '20px', display: 'block', mx: 'auto', mb: '14px',
+          border: `1px solid ${tokens.border}`,
+        }}
+      />
+      <Typography component="h2" sx={{ m: 0, fontSize: 19, fontWeight: 800, color: tokens.fg }}>
+        {copy.title}
+      </Typography>
+      {copy.body && (
+        <Typography sx={{ mt: '6px', color: tokens.muted, fontSize: 12.5, lineHeight: 1.9 }}>
+          {copy.body}
+        </Typography>
+      )}
+      {resets && (
+        <Typography sx={{ mt: '4px', color: tokens.faint, fontSize: 11 }}>
+          بازنشانی: {resets}
+        </Typography>
+      )}
+    </Box>
+  )
 
   return (
     <Drawer
@@ -54,40 +129,68 @@ export function UpgradeSheet() {
         paper: {
           sx: {
             maxWidth: 430, mx: 'auto',
-            borderTopLeftRadius: '22px', borderTopRightRadius: '22px',
-            p: '18px', bgcolor: tokens.bg,
+            maxHeight: '92vh',
+            '@supports (height: 100dvh)': { maxHeight: '92dvh' },
+            display: 'flex', flexDirection: 'column',
+            borderTopLeftRadius: '24px', borderTopRightRadius: '24px',
+            px: '18px', pt: '10px',
+            pb: 'calc(14px + env(safe-area-inset-bottom, 0px))',
+            bgcolor: tokens.bg,
           },
         },
       }}
     >
-      <Box aria-hidden="true" sx={{ width: 40, height: 4, borderRadius: '99px', bgcolor: tokens.border, mx: 'auto', mb: '14px' }} />
-      {copy && (
+      <Box sx={{ position: 'relative', flexShrink: 0, height: 34 }}>
+        <Box aria-hidden="true" sx={{ width: 40, height: 4, borderRadius: '99px', bgcolor: tokens.border, mx: 'auto', mt: '2px' }} />
+        <Box
+          component="button"
+          type="button"
+          onClick={close}
+          aria-label="بستن"
+          sx={{
+            position: 'absolute', top: 0, insetInlineEnd: 0,
+            width: 32, height: 32, borderRadius: '99px', border: 0, cursor: 'pointer',
+            display: 'grid', placeItems: 'center',
+            bgcolor: tokens.surfaceSunk, color: tokens.muted,
+            '& svg': { width: 16, height: 16 },
+          }}
+        >
+          <AppIcon name="close" />
+        </Box>
+      </Box>
+
+      {copy && (sellable ? (
+        <Paywall
+          // A fresh paywall per open: the selection and any pending store
+          // purchase belong to the moment the learner hit the wall.
+          key={openKey}
+          plans={sellable.plans}
+          labels={sellable.labels}
+          channel={sellable.channel}
+          canPay
+          highlight={detail?.feature}
+          header={heading}
+          onCredited={(plan) => {
+            toast.show(`اشتراک «${plan.title_fa}» فعال شد.`)
+            close()
+          }}
+          onLegal={() => {
+            close()
+            void router.navigate('/app/profile/legal')
+          }}
+        />
+      ) : (
         <>
-          <Typography component="h2" sx={{ m: 0, fontSize: 16, fontWeight: 800, textAlign: 'center', color: tokens.fg }}>
-            {copy.title}
-          </Typography>
-          {copy.body && (
-            <Typography sx={{ mt: '8px', color: tokens.muted, fontSize: 12.5, textAlign: 'center', lineHeight: 1.9 }}>
-              {copy.body}
-            </Typography>
+          {heading}
+          {loading ? (
+            <Box sx={{ display: 'grid', placeItems: 'center', py: '28px' }}>
+              <CircularProgress size={24} />
+            </Box>
+          ) : (
+            <PrimaryButton onClick={close}>متوجه شدم</PrimaryButton>
           )}
-          {resets && (
-            <Typography sx={{ mt: '6px', color: tokens.faint, fontSize: 11, textAlign: 'center' }}>
-              بازنشانی: {resets}
-            </Typography>
-          )}
-          <Box sx={{ mt: '18px' }}>
-            <PrimaryButton
-              onClick={() => {
-                close()
-                void router.navigate('/app/plans')
-              }}
-            >
-              مشاهدهٔ پلن‌ها
-            </PrimaryButton>
-          </Box>
         </>
-      )}
+      ))}
     </Drawer>
   )
 }

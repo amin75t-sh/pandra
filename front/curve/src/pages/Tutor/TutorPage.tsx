@@ -29,7 +29,7 @@ import {
   confirmReading,
   skipReading,
 } from '../../shared/api/tutorApi'
-import { errorMessage } from '../../shared/api/client'
+import { ApiError, errorMessage } from '../../shared/api/client'
 import type { SubjectInfo, ChatMessage, EvidenceSource, TutorUpload } from '../../shared/api/tutorApi'
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
@@ -323,11 +323,9 @@ export function TutorPage() {
           // A spent quota or an out-of-plan feature can never be fixed by
           // retrying the exact same request — the quota doesn't reset until
           // `resets_at` and PLAN_REQUIRED never resolves on its own — so
-          // don't offer an impossible retry button sitting under the upgrade
-          // sheet PAYMENT_REQUIRED_EVENT just opened.
-          if (code === 'PLAN_REQUIRED' || code === 'QUOTA_EXCEEDED') {
-            toast.show(msg)
-          } else {
+          // don't offer an impossible retry button. Nor repeat the message:
+          // the paywall sheet PAYMENT_REQUIRED_EVENT just opened leads with it.
+          if (code !== 'PLAN_REQUIRED' && code !== 'QUOTA_EXCEEDED') {
             toast.showRetry(msg, () => void send(clean))
           }
         },
@@ -372,7 +370,10 @@ export function TutorPage() {
       // Give the image and caption back rather than losing the upload.
       setPendingImage(image)
       updateDraft(clean)
-      toast.show(errorMessage(e, 'ارسال عکس ناموفق بود.'))
+      // A 402 already opened the paywall sheet, which says the same thing.
+      if (!(e instanceof ApiError && e.status === 402)) {
+        toast.show(errorMessage(e, 'ارسال عکس ناموفق بود.'))
+      }
     } finally {
       setSending(false)
     }
