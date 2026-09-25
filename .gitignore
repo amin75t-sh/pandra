@@ -24,3 +24,6 @@ server/.env
 output/
 .superpowers/
 front/curve/.env
+
+# Credentials mounted into the backend container (docker-compose.yml).
+/secrets/

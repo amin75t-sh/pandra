@@ -25,6 +25,7 @@ log
 .env
 ai/.env
 server/.env
+secrets
 
 # not part of the backend image
 front

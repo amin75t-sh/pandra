@@ -74,6 +74,11 @@ services:
       # both in the repo-root .env, like the admin values above.
       BAZAAR_API_SECRET: ${BAZAAR_API_SECRET:-}
       BAZAAR_RSA_PUBLIC_KEY: ${BAZAAR_RSA_PUBLIC_KEY:-}
+      # Push notifications (backend/app/services/push/fcm.py). The Firebase
+      # service-account key goes in ./secrets/ on the host (gitignored, mounted
+      # read-only below). Until the file is there, every send from the panel
+      # is recorded as failed with the missing path — nothing else breaks.
+      FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-/app/secrets/firebase-service-account.json}
     extra_hosts:
       # Docker Desktop resolves this already; the mapping is what makes it work
       # on Linux hosts too.
@@ -87,6 +92,8 @@ services:
       - ./ai/output:/app/ai/output
       # source PDFs — only ingestion reads these, so read-only
       - ./ai/books:/app/ai/books:ro
+      # credentials that must never be baked into the image (Firebase key)
+      - ./secrets:/app/secrets:ro
 
   # Durable job queue backing adaptive-learning generation (docs/plans/adaptive-topic-learning).
   redis:
