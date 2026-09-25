@@ -155,7 +155,7 @@ def test_no_chapter_expansion_when_hits_are_scattered():
 def test_tutor_uses_topic_budget_for_broad_learning(monkeypatch):
     seen = {}
 
-    def fake_topic(queries, store, rerank_query, n_dense, k, where, question_type=None):
+    def fake_topic(queries, store, rerank_query, n_dense, k, where, question_type=None, **_kw):
         seen.update(mode="topic", k=k, n_dense=n_dense)
         return []
 
@@ -188,7 +188,7 @@ def test_tutor_uses_point_budget_for_a_normal_question(monkeypatch):
     seen = {}
 
     def fake_multi(queries, store, rerank_query, n_dense, k, where,
-                   question_type=None, collection=None):
+                   question_type=None, collection=None, **_kw):
         seen.update(mode="multi", k=k, n_dense=n_dense)
         return []
 

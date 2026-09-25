@@ -65,6 +65,8 @@ class EvidenceSource(BaseModel):
     chunk_id: Optional[str] = None
     subject: Optional[str] = None
     book: Optional[str] = None
+    # "official_textbook" | "supplementary"; the UI labels the latter کمک‌درسی.
+    source_kind: Optional[str] = None
     grade: Optional[str] = None
     chapter: Optional[str] = None
     section_title: Optional[str] = None

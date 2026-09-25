@@ -267,6 +267,23 @@ def _sse(event: str, payload: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+# Copy for the stream's terminal `error` frame, by code (PRD I-06). The exception
+# or provider text behind a failure is logged where it is caught and never sent:
+# it can name upstream hosts or carry a model's raw output.
+_STREAM_ERROR_COPY = {
+    "RATE_LIMITED": "سرویس هوش مصنوعی موقتاً شلوغ است. چند لحظه صبر کنید و دوباره تلاش کنید.",
+    "PROVIDER_UNREACHABLE": "ساخت نقشهٔ راه ممکن نشد؛ سرویس در دسترس نیست. لطفاً دوباره تلاش کنید.",
+    "PLANNER_FAILED": "ساخت نقشهٔ راه با خطا روبه‌رو شد. لطفاً دوباره تلاش کنید.",
+    "PERSIST_FAILED": "نقشهٔ راه ساخته شد ولی ذخیره نشد. لطفاً دوباره تلاش کنید.",
+    "INTERNAL": "خطای غیرمنتظره‌ای رخ داد. لطفاً دوباره تلاش کنید.",
+}
+
+
+def _error_frame(code: str, **extra) -> str:
+    code = code if code in _STREAM_ERROR_COPY else "INTERNAL"
+    return _sse("error", {"code": code, "message": _STREAM_ERROR_COPY[code], **extra})
+
+
 def _stream_roadmap(req: GenerateRoadmapRequest, db: Session):
     """Generator: yield SSE lines for a streamed roadmap generation."""
     if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
@@ -284,12 +301,14 @@ def _stream_roadmap(req: GenerateRoadmapRequest, db: Session):
                         "roadmap": ev.get("final") or {},
                     })
                 elif event_type == "error":
-                    yield _sse("error", {"message": ev.get("message", "unknown")})
+                    log.warning("evidence-first roadmap stream error event: %s", ev)
+                    yield _error_frame(ev.get("code") or "PLANNER_FAILED")
         except APIError as exc:
+            # APIError copy is ours (llm_error/retriever_error log their detail)
             yield _sse("error", {"code": exc.code, "message": exc.message})
-        except Exception as exc:
+        except Exception:
             log.exception("evidence-first roadmap stream failed")
-            yield _sse("error", {"message": f"{type(exc).__name__}: {exc}"})
+            yield _error_frame("INTERNAL")
         return
     final_payload = None
     try:
@@ -311,17 +330,18 @@ def _stream_roadmap(req: GenerateRoadmapRequest, db: Session):
                                         "roadmap": final_payload})
                 except Exception as e:
                     log.error("roadmap_stream persist failed: %s: %s", type(e).__name__, e)
-                    yield _sse("error", {"message": f"persist_failed: {e}",
-                                          "roadmap": final_payload})
+                    yield _error_frame("PERSIST_FAILED", roadmap=final_payload)
             elif etype == "error":
-                yield _sse("error", {"message": ev.get("message", "unknown")})
+                log.warning("roadmap stream planner error event: %s", ev)
+                yield _error_frame(ev.get("code") or "PLANNER_FAILED")
     except RateLimitError:
-        yield _sse("error", {"message": "rate_limited"})
+        yield _error_frame("RATE_LIMITED")
     except URLError as e:
-        yield _sse("error", {"message": f"provider_unreachable: {e}"})
-    except Exception as e:
+        log.warning("roadmap stream: provider unreachable: %s", e)
+        yield _error_frame("PROVIDER_UNREACHABLE")
+    except Exception:
         log.exception("roadmap stream unexpected error")
-        yield _sse("error", {"message": f"{type(e).__name__}: {e}"})
+        yield _error_frame("INTERNAL")
 
 
 @router.post("/generate/stream")

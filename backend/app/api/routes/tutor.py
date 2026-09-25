@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.app.database import SessionLocal, get_db
-from backend.app.errors import (bad_request, llm_error, retriever_error,
+from backend.app.errors import (USER_MESSAGES, bad_request, llm_error, retriever_error,
                                 rate_limited, APIError)
 from backend.app.api.routes.auth import get_current_user
 from backend.app.api.routes.billing_gate import entitlements, gate
@@ -33,7 +33,7 @@ from backend.app.services.tutor_service import TutorService
 from backend.app.schemas.tutor import (
     SubjectsResponse, SessionsResponse, ChatSession, CreateSessionRequest,
     MessagesResponse, PostMessageRequest, PostMessageResponse, UploadResponse)
-from ai.rag.clients import RateLimitError
+from ai.rag.clients import AnswerIncomplete, RateLimitError
 from ai.rag.vision import VisionError
 
 log = logging.getLogger("tutor")
@@ -41,6 +41,14 @@ router = APIRouter(prefix="/api/app/tutor", tags=["tutor"])
 
 _RATE_LIMIT_MSG = ("سرویس هوش مصنوعی موقتاً شلوغ است (خطای ۴۲۹). چند لحظه صبر کنید و "
                    "دوباره تلاش کنید.")
+
+
+def _incomplete(e: AnswerIncomplete) -> APIError:
+    """A cut answer (RAG-005) on the plain routes: 502 with fixed copy, nothing
+    persisted (the service raises before saving) and nothing charged (these
+    routes consume only after a successful call)."""
+    log.warning("tutor answer incomplete: %s", e)
+    return APIError(502, "INCOMPLETE_ANSWER", e.user_message)
 
 
 def _service(db: Session) -> TutorService:
@@ -109,13 +117,16 @@ def post_message(session_id: str, req: PostMessageRequest,
             background_tasks=background_tasks)
     except RateLimitError:
         raise rate_limited(_RATE_LIMIT_MSG)
+    except AnswerIncomplete as e:
+        raise _incomplete(e)
     except URLError as e:
         raise retriever_error(f"retriever/LLM provider unreachable: {e}")
     except ImageUnreadable as e:
         raise HTTPException(status_code=422,
                             detail={"code": "IMAGE_UNREADABLE", "message": e.message})
     except VisionError as e:
-        raise llm_error(f"خواندن تصویر ناموفق بود: {e}")
+        raise llm_error(f"vision read failed: {e}",
+                        user_message="خواندن تصویر ناموفق بود. لطفاً دوباره تلاش کنید.")
     except (ValueError, TypeError) as e:
         raise llm_error(f"tutor answer generation failed: {e}")
     # Only reached if the service call above did not raise: a provider
@@ -141,6 +152,8 @@ def confirm_reading(session_id: str, message_id: str,
             user, session_id, message_id, background_tasks=background_tasks)
     except RateLimitError:
         raise rate_limited(_RATE_LIMIT_MSG)
+    except AnswerIncomplete as e:
+        raise _incomplete(e)
     except URLError as e:
         raise retriever_error(f"retriever/LLM provider unreachable: {e}")
     except (ValueError, TypeError) as e:
@@ -239,22 +252,41 @@ def _sse(event: str, payload: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _stream_message(gen):
+def _stream_message(gen, on_error=None):
     """Wrap the service's semantic events as SSE; map provider failures to a
-    terminal `error` event (nothing was persisted)."""
+    terminal `error` event (nothing was persisted).
+
+    `on_error` runs once, before that terminal frame. The route uses it to refund
+    the unit it charged up front: every `error` frame means the turn delivered
+    and saved nothing. A client that disconnects mid-stream raises GeneratorExit,
+    which is not caught here, so an abandoned stream stays charged."""
     try:
         for ev in gen:
             yield _sse(ev.pop("event"), ev)
+        return
     except RateLimitError:
-        yield _sse("error", {"code": "RATE_LIMITED", "message": _RATE_LIMIT_MSG})
+        frame = {"code": "RATE_LIMITED", "message": _RATE_LIMIT_MSG}
+    except AnswerIncomplete as e:
+        # The half answer was already on screen; the frontend drops it on
+        # `error` and hands the learner their text back to resend. Nothing was
+        # persisted — TutorService saves only after the stream finished.
+        log.warning("tutor stream incomplete: %s", e)
+        frame = {"code": "INCOMPLETE_ANSWER", "message": e.user_message}
     except URLError as e:
-        yield _sse("error", {"code": "RETRIEVER_UNAVAILABLE",
-                             "message": f"سرویس بازیابی در دسترس نیست: {e}"})
+        log.warning("tutor stream: retriever/provider unreachable: %s", e)
+        frame = {"code": "RETRIEVER_UNAVAILABLE",
+                 "message": USER_MESSAGES["RETRIEVER_UNAVAILABLE"]}
     except APIError as e:
-        yield _sse("error", {"code": e.code, "message": e.message})
+        frame = {"code": e.code, "message": e.message}
     except Exception as e:  # noqa: BLE001
         log.exception("tutor stream unexpected error")
-        yield _sse("error", {"code": "INTERNAL", "message": f"{type(e).__name__}: {e}"})
+        frame = {"code": "INTERNAL", "message": USER_MESSAGES["INTERNAL"]}
+    if on_error is not None:
+        try:
+            on_error()
+        except Exception:  # noqa: BLE001 - a failed refund must not eat the error frame
+            log.exception("billing: refund after failed tutor stream did not apply")
+    yield _sse("error", frame)
 
 
 @router.post("/sessions/{session_id}/messages/stream")
@@ -276,9 +308,17 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
     # frontend's manual reader never sees as a normal error response. A spent
     # quota must come back as a plain JSON 402 here, before generation starts.
     billing.consume(user.id, billing_features.TUTOR_MESSAGE)
+    # Captured at charge time: a stream that fails after local midnight must
+    # refund the day it was charged on (see EntitlementService.refund).
+    charge_day = billing_windows.tehran_today()
     gen = _service(db).post_message_stream(
         user, session_id, req.text, background_tasks=background_tasks)
-    return StreamingResponse(_stream_message(gen), media_type="text/event-stream",
+
+    def _refund():
+        billing.refund(user.id, billing_features.TUTOR_MESSAGE, day=charge_day)
+
+    return StreamingResponse(_stream_message(gen, on_error=_refund),
+                             media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 

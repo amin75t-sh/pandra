@@ -13,7 +13,7 @@ import pytest
 
 import ai.rag.intent_router as IR
 from ai.rag.intent_router import (
-    classify, RAG_QUESTION, FOLLOWUP, OFF_SUBJECT, UNRELATED)
+    classify, PlannerUnavailable, RAG_QUESTION, FOLLOWUP, OFF_SUBJECT, UNRELATED)
 from ai.rag.retrieve import _answer_msgs, _direct_msgs
 
 
@@ -95,12 +95,11 @@ def test_standalone_rewrite_for_rag(monkeypatch):
 
 
 # ---- safe fallbacks: a malformed model output must never break the tutor ---
-def test_malformed_output_falls_back(monkeypatch):
+def test_malformed_output_mid_conversation_is_a_busy_error(monkeypatch):
     monkeypatch.setattr(IR, "chat", lambda *a, **k: "this is not json")
-    r = classify("hi", history=[{"role": "user", "content": "x"}])
-    assert r["intent"] == RAG_QUESTION
-    assert r["standalone_query"] == "hi"
-    assert r["reason"] == "router_output_unavailable"
+    with pytest.raises(PlannerUnavailable) as err:
+        classify("hi", history=[{"role": "user", "content": "x"}])
+    assert err.value.user_message == "سیستم شلوغ است، لطفاً دوباره تلاش کنید."
 
 
 def test_unknown_intent_falls_back(monkeypatch):
@@ -110,15 +109,33 @@ def test_unknown_intent_falls_back(monkeypatch):
     assert r["reason"] == "router_unknown_intent_fallback"
 
 
-def test_provider_error_falls_back(monkeypatch):
+def test_provider_error_mid_conversation_is_a_busy_error_not_a_search(monkeypatch):
+    """RAG-006: with history, the message may be a follow-up («ساده‌ترش کن»).
+    Searching the textbook for it verbatim turns an outage into a wrong answer, so
+    a classifier that cannot answer is reported, not guessed around."""
+    calls = []
+
+    def _boom(*a, **k):
+        calls.append(1)
+        raise RuntimeError("provider down")
+    monkeypatch.setattr(IR, "chat", _boom)
+    with pytest.raises(PlannerUnavailable):
+        classify("ساده‌ترش کن", history=[{"role": "user", "content": "x"}])
+    assert len(calls) == 2          # still retried once before giving up
+
+
+def test_provider_error_on_a_first_message_still_searches(monkeypatch):
+    """With no history the message IS standalone, so searching it is correct;
+    only the topic guard is skipped. Unchanged by RAG-006."""
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", True)
+
     def _boom(*a, **k):
         raise RuntimeError("provider down")
     monkeypatch.setattr(IR, "chat", _boom)
-    r = classify("hi", history=[{"role": "user", "content": "x"}])
+    r = classify("اسید چیه", history=[])
     assert r["intent"] == RAG_QUESTION
-    assert r["standalone_query"] == "hi"
-    # router retried then gave up deterministically
-    assert r["reason"] == "router_output_unavailable"
+    assert r["standalone_query"] == "اسید چیه"
+    assert r["reason"] == "planner_output_unavailable"
 
 
 def test_empty_standalone_query_uses_original(monkeypatch):
@@ -252,7 +269,7 @@ def test_service_picks_direct_branch_for_followup(monkeypatch):
         calls["direct"] += 1
         return {"text": f"ساده: {text}", "grounding_status": "direct", "sources": []}
 
-    def _generate(self, subject, text, role="student", history=None):
+    def _generate(self, subject, text, role="student", history=None, **_kw):
         calls["generate"] += 1
         return {"text": "grounded", "grounding_status": "grounded", "sources": []}
     monkeypatch.setattr(TutorRagService, "direct_reply", _direct)
@@ -280,7 +297,7 @@ def test_service_threads_history_into_generate_reply(monkeypatch):
     import backend.app.services.tutor_service as TS
     captured = {}
 
-    def _generate(self, subject, text, role="student", history=None):
+    def _generate(self, subject, text, role="student", history=None, **_kw):
         captured.setdefault("histories", []).append(history)
         captured["text"] = text
         return {"text": "ok", "grounding_status": "grounded", "sources": []}
@@ -362,7 +379,7 @@ def test_history_capped_to_max_turns(monkeypatch):
     from backend.app.services.tutor_service import MAX_HISTORY_TURNS
     captured = {}
 
-    def _generate(self, subject, text, role="student", history=None):
+    def _generate(self, subject, text, role="student", history=None, **_kw):
         captured["history"] = history
         return {"text": "ok", "grounding_status": "grounded", "sources": []}
     monkeypatch.setattr(TutorRagService, "generate_reply", _generate)
@@ -524,7 +541,7 @@ def test_non_roadmap_messages_unaffected_by_router_change(monkeypatch):
     def _roadmap(self, subject, topic):
         called["roadmap"] += 1
         return {}
-    def _generate(self, subject, text, role="student", history=None):
+    def _generate(self, subject, text, role="student", history=None, **_kw):
         called["generate"] += 1
         return {"text": "grounded answer", "grounding_status": "grounded", "sources": []}
     monkeypatch.setattr(TutorRagService, "roadmap_reply", _roadmap)

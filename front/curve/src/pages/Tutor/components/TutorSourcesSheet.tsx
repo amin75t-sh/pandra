@@ -134,6 +134,21 @@ export function TutorSourcesSheet({ open, sources, onClose }: TutorSourcesSheetP
                   <Box sx={{ minWidth: 0 }}>
                     <Typography sx={{ fontSize: 12.5, fontWeight: 800, color: tokens.fg }}>
                       منبع {toFa(index + 1)}{source.book ? ` · ${source.book}` : ''}
+                      {source.source_kind === 'supplementary' ? (
+                        // PRD §5.2: a guide page must say it is not the textbook,
+                        // whatever the book happens to be named.
+                        <Box
+                          component="span"
+                          sx={{
+                            ms: '6px', px: '6px', py: '1px', borderRadius: '6px',
+                            border: `1px solid ${tokens.warningBorder}`,
+                            bgcolor: tokens.warningPale, color: tokens.warningText,
+                            fontSize: 10.5, fontWeight: 700, verticalAlign: 'middle',
+                          }}
+                        >
+                          کمک‌درسی
+                        </Box>
+                      ) : null}
                     </Typography>
                     {summary ? (
                       <Typography noWrap sx={{ mt: '2px', fontSize: 11.5, color: tokens.muted }}>

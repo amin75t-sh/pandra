@@ -19,7 +19,7 @@ the route, which maps them to the structured error envelope.
 import json
 import os
 import re
-from typing import Dict, Any, List, Optional
+from typing import Tuple, Dict, Any, List, Optional
 
 from ai.rag.query_normalizer import normalize_query
 from ai.rag.quiz_generator import generate_quiz
@@ -29,6 +29,7 @@ from ai.rag.retrieve import (retrieve_multi, retrieve_topic, answer, answer_stre
 from ai.rag.clients import RERANK_DISABLED
 from ai.index.vector_store import get_store, COLLECTION
 from ai.config import get_collection_for_subject
+from ai.config.grades import grade_scope
 from ai.config.paths import OUTPUT_DIR
 from backend.app.config import settings
 from ai.common.logging import get_logger
@@ -201,20 +202,33 @@ class TutorRagService:
         return not any(marker in text for marker in self.QUESTION_MARKERS)
 
     def _retrieve(self, subject: str, queries: List[str], rerank_q: str,
-                  plan: Optional[Dict], text: str = "") -> List[Dict]:
+                  plan: Optional[Dict], text: str = "",
+                  grade: Optional[str] = None) -> List[Dict]:
         """Retrieve within THIS subject's collection (never cross-subject), with
-        the budget and strategy the router's plan calls for."""
+        the budget and strategy the router's plan calls for.
+
+        `grade` is the learner's profile grade («دهم», "11", ...). It narrows the
+        scope to that grade and below and ranks that grade first (RAG-003, see
+        `ai.config.grades.grade_scope`); None keeps the subject-only scope."""
         store = self._store_for(subject)
         where = {"subject": subject}
+        grade_clause, prefer_grade = grade_scope(subject, grade)
+        if grade_clause:
+            where = {"$and": [where, grade_clause]}
+        if grade is not None and prefer_grade is None:
+            log.warning("tutor retrieval: unrecognised learner grade %r, "
+                        "falling back to subject-only scope", grade)
         question_type = (plan or {}).get("question_type")
         if self._is_topic_ask(plan, text):
             return retrieve_topic(queries, store, rerank_query=rerank_q,
                                   n_dense=self.topic_n_dense, k=self.topic_top_k,
-                                  where=where, question_type=question_type)
+                                  where=where, question_type=question_type,
+                                  prefer_grade=prefer_grade)
         return retrieve_multi(queries, store, rerank_query=rerank_q,
                               n_dense=self.n_dense, k=self.top_k, where=where,
                               question_type=question_type,
-                              collection=self._collection_for(subject))
+                              collection=self._collection_for(subject),
+                              prefer_grade=prefer_grade)
 
     @staticmethod
     def _collection_for(subject: Optional[str]) -> str:
@@ -235,7 +249,8 @@ class TutorRagService:
     def generate_reply(self, subject: str, text: str, role: str = "student",
                        history: Optional[List[Dict]] = None,
                        plan: Optional[Dict] = None,
-                       original_text: Optional[str] = None) -> Dict[str, Any]:
+                       original_text: Optional[str] = None,
+                       grade: Optional[str] = None) -> Dict[str, Any]:
         """Return {text, grounding_status, sources}. Grounded in `subject`'s
         corpus only. `history` (prior turns as OpenAI-shaped dicts) is threaded
         into the final answer so the model can resolve follow-ups. Raises
@@ -246,7 +261,7 @@ class TutorRagService:
         rerank_q = nq.get("corrected_query") or text
 
         # 2) retrieve within THIS subject's collection (never cross-subject)
-        hits = self._retrieve(subject, queries, rerank_q, plan, text)
+        hits = self._retrieve(subject, queries, rerank_q, plan, text, grade=grade)
 
         # 3) no usable context -> say so in the model's own words, never fabricate
         if not hits:
@@ -265,21 +280,24 @@ class TutorRagService:
 
         sources = self._sources(hits)
         reply = self.ensure_source_references(reply, len(sources))
-        # An answer that cites nothing is an answer the books did not support.
-        # Say that in the status instead of stapling a fake attribution to it.
-        status = ("grounded" if self.has_source_reference(reply, len(sources))
-                  else "unsupported")
+        meta = {"grounding_status": "grounded", "sources": sources,
+                "evidence": {"sources": sources},
+                "answer_meta": self._answer_meta(plan, "grounded")}
+        # An answer that cites nothing is an answer the books did not support:
+        # withheld, never shown with a fake attribution or under a warning.
+        if not self.has_source_reference(reply, len(sources)):
+            text, meta = self.withhold_uncited(subject, meta)
+            return {"text": text, **meta}
         figures = _figure_markdown(hits)
         if figures:
             reply = f"{reply}\n\n{figures}"
-        return {"text": reply, "grounding_status": status, "sources": sources,
-                "evidence": {"sources": sources},
-                "answer_meta": self._answer_meta(plan, status)}
+        return {"text": reply, **meta}
 
     def generate_reply_stream(self, subject: str, text: str, role: str = "student",
                               history: Optional[List[Dict]] = None,
                               plan: Optional[Dict] = None,
-                              original_text: Optional[str] = None):
+                              original_text: Optional[str] = None,
+                              grade: Optional[str] = None):
         """Return (meta, deltas). `meta` is known after normalize+retrieve;
         `deltas` is a generator of answer text chunks. `history` is threaded
         into the streamed answer. Raises RateLimitError / URLError from the
@@ -287,7 +305,7 @@ class TutorRagService:
         nq = normalize_query(text, subject=subject)
         queries = (nq.get("retrieval_queries") or [text])[:5]
         rerank_q = nq.get("corrected_query") or text
-        hits = self._retrieve(subject, queries, rerank_q, plan, text)
+        hits = self._retrieve(subject, queries, rerank_q, plan, text, grade=grade)
         if not hits:
             meta = {"grounding_status": "insufficient", "sources": [],
                     "evidence": {"sources": []},
@@ -364,16 +382,22 @@ class TutorRagService:
                       detected_subject: Optional[str] = None,
                       question: Optional[str] = None):
         """Streamed guard reply. Falls back to yielding the fixed string whole if
-        the provider fails before the first delta."""
+        the provider fails before the first delta.
+
+        A failure AFTER the first delta is re-raised instead: appending the whole
+        fixed text to half a model sentence produces a reply that is neither, and
+        the learner has already seen the half."""
         def _gen():
+            first = True
             try:
-                first = True
                 for delta in answer_guard_stream(kind, subject, detected_subject, question):
                     first = False
                     yield delta
                 if not first:
                     return
             except Exception as e:  # noqa: BLE001
+                if not first:
+                    raise
                 log.warning("answer_guard_stream(%s) failed, using fixed text: %s: %s",
                             kind, type(e).__name__, e)
             yield self._guard_fallback_text(kind, subject, detected_subject)
@@ -583,6 +607,9 @@ class TutorRagService:
                 "chunk_id": chunk_id,
                 "subject": p.get("subject"),
                 "book": p.get("book"),
+                # Lets the UI label a گاج/فرمول بیست page as کمک‌درسی (PRD §5.2:
+                # supplementary content must say what it is).
+                "source_kind": p.get("source_kind"),
                 "grade": p.get("grade"),
                 "chapter": p.get("chapter"),
                 "section_title": p.get("section_title"),
@@ -598,6 +625,36 @@ class TutorRagService:
         return out
 
     @staticmethod
+    def withhold_uncited(subject: str, meta: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+        """Replace an answer that cites nothing with the fixed «پیدا نشد» text.
+
+        RAG-001/002. The check it follows (`has_source_reference`) only proves the
+        model cited *something*; an answer citing *nothing* was written from the
+        model's own knowledge, whatever the retrieved chunks said. It used to be
+        shown in full under a small warning, saved, and fed back as history. Now
+        the learner gets the same honest text as a turn where retrieval found
+        nothing, and the sources are cleared — showing the chunks under a reply
+        that did not use them would imply provenance that does not exist.
+
+        `answer_meta["withheld"]` keeps the two cases apart for monitoring; the
+        status is `insufficient` so every consumer (UI warning, next-action chips,
+        quiz-from-evidence) treats it exactly as a no-answer turn.
+
+        Returns (text, meta). Shared by the plain and streaming paths so the two
+        cannot drift; the stream swaps its bubble on `done`.
+        """
+        meta = dict(meta)
+        meta["grounding_status"] = "insufficient"
+        meta["sources"] = []
+        meta["evidence"] = {"sources": []}
+        answer_meta = dict(meta.get("answer_meta") or {})
+        answer_meta["grounding_status"] = "insufficient"
+        answer_meta["withheld"] = "no_citation"
+        meta["answer_meta"] = answer_meta
+        log.warning("tutor answer withheld: no citation (subject=%s)", subject)
+        return _insufficient_message(subject), meta
+
+    @staticmethod
     def ensure_source_references(text: str, source_count: int) -> str:
         """Drop reference ids the API never returned. Keeps valid ones untouched.
 
@@ -610,7 +667,7 @@ class TutorRagService:
         answer with no citation is an answer the books did not support, and
         stapling «این پاسخ بر اساس [منبع ۱]…» underneath it asserts a provenance
         that does not exist. `has_source_reference` reports that case instead, so
-        the caller can mark the turn `unsupported`.
+        the caller can withhold the answer (`withhold_uncited`).
         """
         if not text or source_count < 1:
             return text

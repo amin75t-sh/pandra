@@ -32,3 +32,25 @@ class CheckoutResponse(BaseModel):
 class MeResponse(BaseModel):
     plan: dict
     features: dict
+
+
+class BazaarVerifyRequest(BaseModel):
+    """What the Android app's SubscriptionVerifier posts after a Bazaar
+    purchase. `order` is the Payment id `checkout` put on the purchase link;
+    the rest is Poolakey's PurchaseInfo, passed through."""
+    order: str = Field(min_length=1, max_length=64)
+    product_id: str = Field(min_length=1, max_length=128)
+    purchase_token: str = Field(min_length=1, max_length=512)
+    payload: Optional[str] = Field(default=None, max_length=128)
+    order_id: Optional[str] = Field(default=None, max_length=128)
+    package_name: Optional[str] = Field(default=None, max_length=128)
+    purchase_time: Optional[int] = None
+    purchase_state: Optional[str] = Field(default=None, max_length=16)
+    original_json: Optional[str] = Field(default=None, max_length=8192)
+    data_signature: Optional[str] = Field(default=None, max_length=2048)
+
+
+class BazaarVerifyResponse(BaseModel):
+    status: str
+    ends_at: Optional[str] = None
+

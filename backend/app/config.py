@@ -129,6 +129,18 @@ class Settings(BaseSettings):
     # real payment or silently accepts one for the wrong price.
     ZARINPAL_MERCHANT_ID: str = ""          # empty keeps zarinpal fail-closed
     ZARINPAL_SANDBOX: bool = True
+    # Cafe Bazaar in-app billing (services/billing/gateways.py, BazaarGateway).
+    # The API secret is the per-app token from Pishkhan -> the app -> "API
+    # پیشخان بازار" (the "new method"). Empty keeps the bazaar channel closed:
+    # `available_gateways("bazaar")` then offers nothing, so no Bazaar checkout
+    # can start that the server could never verify.
+    BAZAAR_PACKAGE_NAME: str = "ir.pandra.bot"
+    BAZAAR_API_SECRET: str = ""
+    # The app's RSA public key from the same panel (base64, X.509). Optional:
+    # with it, a receipt's signature and payload are checked too, which is what
+    # stops one learner redeeming a purchase token lifted from another's phone.
+    BAZAAR_RSA_PUBLIC_KEY: str = ""
+    BAZAAR_TIMEOUT_SECONDS: int = 15
 
     # --- push notifications (Firebase Cloud Messaging) ---
     # Path to the Firebase project's service-account JSON (console → Project

@@ -234,6 +234,29 @@ def _looks_casual(message):
     return any(marker in text for marker in _CASUAL_MARKERS)
 
 
+class PlannerUnavailable(RuntimeError):
+    """The turn planner could not classify a message that has conversation history.
+
+    Deliberately NOT turned into ``rag_question`` (RAG-006). With history, the
+    message is often a follow-up -- «ساده‌ترش کن», «یه مثال دیگه» -- whose meaning
+    lives in the previous turns. Searching the textbook for those words verbatim
+    finds nothing or something unrelated, and the learner gets either a baffling
+    «در کتاب پیدا نشد» or a fluent answer to a question they did not ask. A
+    technical failure has to look like one: the learner is told to retry and
+    nothing is saved.
+
+    A first message has no such ambiguity (it is standalone by definition), so
+    that path still falls back to searching -- see ``classify``.
+    """
+
+    USER_MESSAGE = "سیستم شلوغ است، لطفاً دوباره تلاش کنید."
+
+    def __init__(self, detail: str = ""):
+        super().__init__(f"turn planner unavailable: {detail}" if detail
+                         else "turn planner unavailable")
+        self.user_message = self.USER_MESSAGE
+
+
 def _fallback_plan(message, reason="planner_fallback"):
     """Safe, useful plan when the model is unavailable or malformed."""
     low = message.lower()
@@ -355,9 +378,11 @@ def classify(message: str, history: Optional[List[Dict]] = None,
 
     Determinism guarantees:
       * empty/no history -> ``rag_question`` (no LLM call).
-      * any failure (provider error, JSON parse error) -> ``rag_question`` with
-        the original message, so the tutor never breaks and at worst behaves
-        exactly as it does today."""
+      * a failure (provider error, JSON parse error) on a FIRST message ->
+        ``rag_question`` with the original message: it is standalone, so the
+        search is still the right one; only the topic guard is skipped.
+      * the same failure WITH history -> raises ``PlannerUnavailable``. The
+        message may be a follow-up that means nothing on its own (RAG-006)."""
     message = (message or "").strip()
     if not message:
         return _fallback_plan(message, "empty_message")
@@ -411,6 +436,8 @@ def classify(message: str, history: Optional[List[Dict]] = None,
                 log.warning("intent_router attempt %d failed: %s: %s",
                             attempt + 1, type(e).__name__, e)
     if not isinstance(data, dict):
+        if history:
+            raise PlannerUnavailable("no usable planner output after 2 attempts")
         return _fallback_plan(message, "planner_output_unavailable")
     return _ground(data, message)
 

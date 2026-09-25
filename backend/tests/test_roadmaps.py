@@ -3,6 +3,7 @@
 """Roadmap Module API tests. LLM and RAG layers are mocked (no network)."""
 import json
 import pytest
+from urllib.error import URLError
 import ai.rag.roadmap_planner as roadmap_planner
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -348,17 +349,51 @@ def test_stream_emits_header_nodes_done_and_persists(monkeypatch):
 
 
 def test_stream_surfaces_error_event(monkeypatch):
+    """PRD I-06: the failure reaches the client as a code and a fixed Persian
+    message; the exception text (hostnames, keys, stack detail) only reaches the log."""
     def broken(*a, **k):
         if False:  # make it a generator so it's treated as one
             yield {}
-        raise RuntimeError("boom")
+        raise RuntimeError("boom sk-live-9f3 at gpu-node-7.internal")
     monkeypatch.setattr(roadmap_routes, "plan_roadmap_stream", broken)
     with client.stream("POST", "/api/roadmaps/generate/stream",
                        json={"user_request": "x", "role": "student"}) as r:
         assert r.status_code == 200          # SSE always 200; error is an event
         events = _parse_sse_stream(r)
     assert events[-1][0] == "error"
-    assert "boom" in events[-1][1]["message"]
+    assert events[-1][1]["code"] == "INTERNAL"
+    assert "boom" not in events[-1][1]["message"]
+    assert "sk-live" not in events[-1][1]["message"]
+
+
+@pytest.mark.parametrize("exc, code", [
+    (URLError("gpu-node-7.internal refused"), "PROVIDER_UNREACHABLE"),
+])
+def test_stream_provider_errors_carry_a_code_not_the_exception(monkeypatch, exc, code):
+    def broken(*a, **k):
+        if False:
+            yield {}
+        raise exc
+    monkeypatch.setattr(roadmap_routes, "plan_roadmap_stream", broken)
+    with client.stream("POST", "/api/roadmaps/generate/stream",
+                       json={"user_request": "x", "role": "student"}) as r:
+        events = _parse_sse_stream(r)
+    assert events[-1][1]["code"] == code
+    assert "gpu-node-7" not in events[-1][1]["message"]
+
+
+def test_a_planner_error_event_is_not_forwarded_raw(monkeypatch):
+    """plan_roadmap_stream reports its own failures as `error` events; the route
+    must not pass their text through either."""
+    def failing(*a, **k):
+        yield {"event": "error", "code": "PLANNER_FAILED",
+               "message": "ValueError: sk-live-9f3 at gpu-node-7.internal"}
+    monkeypatch.setattr(roadmap_routes, "plan_roadmap_stream", failing)
+    with client.stream("POST", "/api/roadmaps/generate/stream",
+                       json={"user_request": "x", "role": "student"}) as r:
+        events = _parse_sse_stream(r)
+    assert events[-1][1]["code"] == "PLANNER_FAILED"
+    assert "gpu-node-7" not in events[-1][1]["message"]
 
 
 def _parse_sse_stream(response):

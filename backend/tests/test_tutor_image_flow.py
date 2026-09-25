@@ -114,7 +114,7 @@ class _StubRag:
         self.hits = ["hit"]
 
     def generate_reply(self, subject, text, role="student", history=None,
-                       plan=None, original_text=None):
+                       plan=None, original_text=None, **_kw):
         # `text` IS the retrieval query (the second positional arg of
         # TutorRagService.generate_reply) — not `original_text`, which still
         # carries the corrected reading and would hide a stale query.

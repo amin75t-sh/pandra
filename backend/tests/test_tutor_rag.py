@@ -155,13 +155,28 @@ def test_uncited_answer_never_gets_a_fabricated_footer():
     assert not TutorRagService.has_source_reference(out, 5)
 
 
-def test_uncited_answer_is_marked_unsupported(monkeypatch):
+def test_an_uncited_answer_is_withheld_not_shown(monkeypatch):
+    """RAG-002: an answer that cites nothing is replaced by the fixed «پیدا نشد»
+    text, not shown under a warning. Nothing it said reaches the learner or the
+    history later turns build on."""
     monkeypatch.setattr(retrieve_mod, "chat",
                         lambda messages, *a, **k: "پاسخ بدون هیچ ارجاعی.")
     store = FakeStore([_chunk("c1", "شیمی", "اسید ترش‌مزه است.")])
     out = TutorRagService(store=store).generate_reply("شیمی", "اسید چیست؟")
-    assert out["grounding_status"] == "unsupported"
-    assert "این پاسخ بر اساس" not in out["text"]
+    assert out["grounding_status"] == "insufficient"
+    assert "پاسخ بدون هیچ ارجاعی" not in out["text"]
+    assert "پیدا نکردم" in out["text"]
+    assert out["sources"] == [] and out["evidence"] == {"sources": []}
+    # still distinguishable from "retrieval found nothing", for monitoring
+    assert out["answer_meta"]["withheld"] == "no_citation"
+
+
+def test_a_cited_answer_is_untouched(monkeypatch):
+    store = FakeStore([_chunk("c1", "شیمی", "اسید ترش‌مزه است.")])
+    out = TutorRagService(store=store).generate_reply("شیمی", "اسید چیست؟")
+    assert out["grounding_status"] == "grounded"
+    assert "ترش‌مزه" in out["text"] and "[منبع" in out["text"]
+    assert "withheld" not in out["answer_meta"]
 
 
 def test_original_wording_reaches_the_answer_prompt(monkeypatch):

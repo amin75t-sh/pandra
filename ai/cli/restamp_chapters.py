@@ -59,8 +59,13 @@ def restamp_payload(payload: dict, book_meta: dict) -> bool:
     return True
 
 
-def _rewrite_jsonl(path: str, books: dict, payload_of, write: bool) -> Counter:
-    """Stream a jsonl file, re-stamping rows of the given books. Atomic replace."""
+def _rewrite_jsonl(path: str, books: dict, payload_of, write: bool,
+                   restamp=None) -> Counter:
+    """Stream a jsonl file, re-stamping rows of the given books. Atomic replace.
+
+    `restamp(payload, book_meta) -> bool` defaults to this module's chapter
+    re-stamp; `restamp_source` passes its own so both tools share one file walk."""
+    restamp = restamp or restamp_payload
     changed = Counter()
     if not os.path.exists(path):
         return changed
@@ -72,7 +77,7 @@ def _rewrite_jsonl(path: str, books: dict, payload_of, write: bool) -> Counter:
             if row is not None:
                 payload = payload_of(row)
                 meta = books.get(payload.get("book_id"))
-                if meta and restamp_payload(payload, meta):
+                if meta and restamp(payload, meta):
                     changed[payload["book_id"]] += 1
                     line = json.dumps(row, ensure_ascii=False) + "\n"
             dst.write(line)

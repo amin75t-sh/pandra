@@ -17,8 +17,10 @@ from backend.app.repositories.billing_repository import BillingRepository
 from backend.app.services.billing import gateways
 from backend.app.services.billing.billing_service import BillingService
 from backend.app.services.billing.entitlement_service import EntitlementService
+from backend.app.models.billing import Subscription
 from backend.app.schemas.billing import (
-    CheckoutRequest, CheckoutResponse, MeResponse, PlanOut, PlansResponse)
+    BazaarVerifyRequest, BazaarVerifyResponse, CheckoutRequest, CheckoutResponse,
+    MeResponse, PlanOut, PlansResponse)
 
 log = logging.getLogger("billing")
 router = APIRouter(prefix="/api/app/billing", tags=["billing"])
@@ -54,6 +56,26 @@ def callback(gateway: str, request: Request, db: Session = Depends(get_db)):
     base = (settings.PAYMENT_CALLBACK_BASE_URL or settings.PUBLIC_BASE_URL).rstrip("/")
     return RedirectResponse(
         url=f"{base}/app/plans/callback?status={payment.status}", status_code=303)
+
+
+@router.post("/bazaar/verify", response_model=BazaarVerifyResponse)
+def bazaar_verify(req: BazaarVerifyRequest, db: Session = Depends(get_db)):
+    """The Android app, straight after a Bazaar purchase (billing/
+    SubscriptionVerifier.kt).
+
+    No bearer token: the app has no session. `order` — an unguessable Payment
+    id minted by `checkout` for a logged-in learner — is what says whose
+    purchase this is, and Bazaar's own API is what says the purchase is real.
+    2xx means credited and nothing else does; the app relies on that.
+    """
+    payment = BillingService(db).verify_store_purchase(
+        "bazaar", order=req.order, product_id=req.product_id,
+        purchase_token=req.purchase_token, original_json=req.original_json,
+        data_signature=req.data_signature)
+    sub = db.get(Subscription, payment.subscription_id) if payment.subscription_id else None
+    return BazaarVerifyResponse(
+        status=payment.status,
+        ends_at=sub.ends_at.isoformat() if sub is not None else None)
 
 
 @router.get("/me", response_model=MeResponse)

@@ -47,6 +47,10 @@ _NON_CHAPTERS = {None, "", "unknown", "front_matter", "back_matter"}
 # similar chunks from elsewhere, so the chapter — not the noise around it —
 # fills the answer budget.
 CHAPTER_BONUS = float(os.environ.get("RAG_CHAPTER_BONUS", "0.05"))
+# Source authority (PRD §5.2, RAG-004): the official book outranks a supplementary
+# guide covering the same page. Applied AFTER the reranker, which would otherwise
+# re-sort any earlier nudge away. Off only for diagnosis.
+OFFICIAL_FIRST = os.environ.get("RAG_OFFICIAL_FIRST", "1").strip().lower() not in {"0", "false", "no"}
 _FA_FOLD = str.maketrans({"ي": "ی", "ك": "ک", "ۀ": "ه", "ة": "ه", "‌": " "})
 
 
@@ -327,8 +331,51 @@ def _long_enough(candidate, question_type=None):
     return len(_text(candidate)) >= MIN_CHUNK_CHARS
 
 
+def _is_supplementary(candidate):
+    p = candidate["payload"]
+    return p.get("source_kind") == "supplementary" or p.get("is_official") is False
+
+
+def _prefer_official(shortlist, k):
+    """Keep the guide out while the official book can fill the answer.
+
+    `shortlist` is in reranker order. When it holds at least `k` official chunks,
+    the supplementary ones are dropped for this turn; otherwise they are appended
+    AFTER every official chunk, filling only the missing slots. A pool with no
+    official chunk at all (a chapter only the guide covers) is returned as is,
+    so those questions are still answered.
+    """
+    if not OFFICIAL_FIRST:
+        return shortlist
+    official = [c for c in shortlist if not _is_supplementary(c)]
+    if not official or len(official) == len(shortlist):
+        return shortlist
+    if len(official) >= k:
+        log.info("retrieve: official-first kept %d official, dropped %d supplementary",
+                 len(official), len(shortlist) - len(official))
+        return official
+    supplementary = [c for c in shortlist if _is_supplementary(c)]
+    fill = supplementary[:k - len(official)]
+    log.info("retrieve: official-first %d official + %d supplementary gap-fill",
+             len(official), len(fill))
+    return official + fill
+
+
+def _own_grade_first(hits, prefer_grade):
+    """Stable reorder: the learner's own grade leads, earlier grades follow.
+
+    Selection is untouched — a grade-12 learner asking about the mole still gets
+    the grade-10 definition — only the order changes, which decides which source
+    the model reads first and which one becomes [منبع ۱] (RAG-003)."""
+    if not prefer_grade:
+        return hits
+    own = [h for h in hits if str(h["payload"].get("grade")) == str(prefer_grade)]
+    rest = [h for h in hits if str(h["payload"].get("grade")) != str(prefer_grade)]
+    return own + rest
+
+
 def _rank(pool, rerank_query, k, question_type=None, boost_chapters=(),
-          store=None, use_mmr=True):
+          store=None, use_mmr=True, prefer_grade=None):
     """Drop low-value chunks, order, rerank, then diversify down to top-K.
 
     MMR runs LAST, on the reranked shortlist. Running it earlier would trade away
@@ -361,8 +408,9 @@ def _rank(pool, rerank_query, k, question_type=None, boost_chapters=(),
             hit["rerank_score"] = r.get("score")
             shortlist.append(hit)
     log.info("retrieve: %d candidate(s) shortlisted after rerank", len(shortlist))
+    shortlist = _prefer_official(shortlist, k)
     if not use_mmr or len(shortlist) <= k:
-        return shortlist[:k]
+        return _own_grade_first(shortlist[:k], prefer_grade)
     vectors = {}
     if store is not None:
         try:
@@ -375,7 +423,7 @@ def _rank(pool, rerank_query, k, question_type=None, boost_chapters=(),
               vectors=len(vectors)):
         hits = mmr_select(shortlist, k, vectors=vectors)
     log.info("retrieve: %d hits after mmr (top-%d)", len(hits), k)
-    return hits
+    return _own_grade_first(hits, prefer_grade)
 
 
 def _teachable(candidate):
@@ -434,7 +482,7 @@ def _with_chapter(where, grade, chapter):
 
 
 def retrieve_multi(queries, store, rerank_query, n_dense=15, k=5, where=None,
-                   question_type=None, collection=None):
+                   question_type=None, collection=None, prefer_grade=None):
     """Hybrid retrieval: dense (meaning) + BM25 (literal words), fused by rank,
     reranked once against the corrected question, then diversified by MMR.
 
@@ -452,11 +500,12 @@ def retrieve_multi(queries, store, rerank_query, n_dense=15, k=5, where=None,
         if lexical:
             pool = _rrf_fuse(pool, lexical)
             log.info("retrieve: fused pool = %d candidate(s)", len(pool))
-        return _rank(pool, rerank_query, k, question_type, store=store)
+        return _rank(pool, rerank_query, k, question_type, store=store,
+                     prefer_grade=prefer_grade)
 
 
 def retrieve_topic(queries, store, rerank_query, n_dense=40, k=12, where=None,
-                   question_type=None):
+                   question_type=None, prefer_grade=None):
     """Retrieval for a whole-topic ask («مثلثات») rather than a point question.
 
     A topic is a chapter, not a sentence: «مثلثات» must also return سینوس/کسینوس/
@@ -480,7 +529,8 @@ def retrieve_topic(queries, store, rerank_query, n_dense=40, k=12, where=None,
             how = "dominant"
         if not targets:
             log.info("retrieve.topic: no chapter identified -> plain retrieval")
-            return _rank(pool, rerank_query, k, question_type)
+            return _rank(pool, rerank_query, k, question_type,
+                         prefer_grade=prefer_grade)
         log.info("retrieve.topic: expanding %d %s chapter(s): %s",
                  len(targets), how, targets)
         for grade, chapter in targets:
@@ -492,7 +542,8 @@ def retrieve_topic(queries, store, rerank_query, n_dense=40, k=12, where=None,
                 if prev is None or (c.get("score") or 0) > (prev.get("score") or 0):
                     pool[key] = c
         log.info("retrieve.topic: pool %d after chapter expansion", len(pool))
-        return _rank(pool, rerank_query, k, question_type, boost_chapters=set(targets))
+        return _rank(pool, rerank_query, k, question_type, boost_chapters=set(targets),
+                     prefer_grade=prefer_grade)
 
 def retrieve(query, store, n_dense=20, k=5, where=None):
     return retrieve_multi([query], store, query, n_dense, k, where)
@@ -597,7 +648,8 @@ def answer(query, hits, role="student", subject=None, history=None, plan=None,
              role, subject, len(hits), len(history) if history else 0)
     with step("answer.llm", log, role=role, hits=len(hits)):
         return chat(_answer_msgs(query, hits, role, subject, history, plan,
-                                 original_query), max_tokens=_answer_max_tokens())
+                                 original_query), max_tokens=_answer_max_tokens(),
+                 strict=True)
 
 
 def answer_stream(query, hits, role="student", subject=None, history=None, plan=None,
@@ -632,7 +684,8 @@ def answer_direct(text, subject=None, history=None, plan=None):
     log.info("answer_direct: subject=%s history=%d", subject, len(history) if history else 0)
     with step("answer_direct.llm", log, subject=subject,
               history=len(history) if history else 0):
-        return chat(_direct_msgs(text, subject, history, plan), max_tokens=_answer_max_tokens())
+        return chat(_direct_msgs(text, subject, history, plan), max_tokens=_answer_max_tokens(),
+                    strict=True)
 
 
 def answer_direct_stream(text, subject=None, history=None, plan=None):

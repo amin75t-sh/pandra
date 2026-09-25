@@ -9,9 +9,10 @@ The route layer only ever calls this service; it never touches the AI provider
 directly (that lives behind TutorRagService).
 """
 import json
+import logging
 from typing import List, Optional, Tuple
 
-from backend.app.errors import APIError, bad_request, not_found
+from backend.app.errors import APIError, bad_request, not_found, service_busy
 from backend.app.models.auth import User
 from backend.app.models.tutor import TutorSession, TutorMessage
 from backend.app.repositories.tutor_repository import TutorRepository
@@ -24,7 +25,9 @@ from backend.app.services.tutor_title_service import fallback_title, generate_ti
 import re
 
 import ai.config as CFG
-from ai.rag.intent_router import classify as classify_intent
+from ai.rag.intent_router import PlannerUnavailable, classify as classify_intent
+
+log = logging.getLogger("tutor.service")
 
 # How many of the most recent persisted turns to feed the LLM as history. Caps
 # token cost on long sessions while keeping enough context to resolve follow-ups
@@ -136,6 +139,22 @@ class TutorService:
                                 session_id=session_id)]
         # batched: one query for every row's attachment, not one per row
         return self.repo.to_chat_messages(rows)
+
+    @staticmethod
+    def _plan_turn(clean: str, history, subject: str) -> dict:
+        """Classify the turn; a planner outage becomes a 503 SERVICE_BUSY.
+
+        Raised before anything is persisted, so the learner's message is not
+        saved either: the stream route sends an `error` event (the frontend puts
+        the text back in the composer) and the plain route answers 503 without
+        charging the quota. See `PlannerUnavailable` for why this is not
+        silently turned into a textbook search (RAG-006).
+        """
+        try:
+            return classify_intent(clean, history=history, subject=subject)
+        except PlannerUnavailable as e:
+            log.warning("turn planner unavailable, reporting busy: %s", e)
+            raise service_busy(e.user_message) from e
 
     def _history_for(self, session_id: str) -> List[dict]:
         """Recent prior turns as OpenAI-shaped chat messages (oldest first),
@@ -310,7 +329,7 @@ class TutorService:
             return self._apply_reading_correction(user, s, pending_reading, clean,
                                                   background_tasks)
         history = self._history_for(session_id)
-        decision = classify_intent(clean, history=history, subject=s.subject)
+        decision = self._plan_turn(clean, history, s.subject)
         intent = decision["intent"]
         if intent == "off_subject":
             # right kind of question, wrong subject -> redirect, no retrieval.
@@ -345,7 +364,8 @@ class TutorService:
             # `original_text` is what the student actually typed, so the answer can
             # react to a false claim the rewrite stripped out.
             result = self.rag.generate_reply(s.subject, query, history=history,
-                                             plan=decision, original_text=clean)
+                                             plan=decision, original_text=clean,
+                                             grade=user.grade)
         result = self._decorate_result(result, decision)
         if intent == "followup" and not result.get("evidence", {}).get("sources"):
             result["evidence"] = self._latest_evidence(session_id)
@@ -490,7 +510,8 @@ class TutorService:
         question = self._effective_question(reading, user_row.text if user_row else "")
         query = self._retrieval_query(reading) or question
         result = self.rag.generate_reply(s.subject, query, history=history,
-                                         plan=None, original_text=question)
+                                         plan=None, original_text=question,
+                                         grade=user.grade)
         result = self._decorate_result(result, {})
         ai_row = self.repo.add_message(
             session_id=s.id, author="ai", text=result["text"],
@@ -594,7 +615,7 @@ class TutorService:
                    "ai": ai_out.model_dump()}
             return
         history = self._history_for(session_id)
-        decision = classify_intent(clean, history=history, subject=s.subject)
+        decision = self._plan_turn(clean, history, s.subject)
         intent = decision["intent"]
         if intent == "off_subject":
             yield {"event": "status", "phase": "checking"}
@@ -625,7 +646,7 @@ class TutorService:
             query = decision.get("standalone_query") or clean
             meta, deltas = self.rag.generate_reply_stream(
                 s.subject, query, history=history, plan=decision,
-                original_text=clean)
+                original_text=clean, grade=user.grade)
         acc = []
         for d in deltas:                 # may raise RateLimitError / URLError -> route maps
             acc.append(d)
@@ -634,11 +655,11 @@ class TutorService:
         if meta.get("grounding_status") == "grounded":
             n_sources = len(meta.get("evidence", {}).get("sources") or [])
             full = self.rag.ensure_source_references(full, n_sources)
-            # Same rule as the non-streaming path: an answer that cites nothing is
-            # not grounded, and must not be presented as if it were.
+            # Same rule as the non-streaming path (RAG-001): an answer that cites
+            # nothing is withheld. The learner saw it stream; the `done` event
+            # below carries the replacement and the frontend swaps the bubble.
             if not self.rag.has_source_reference(full, n_sources):
-                meta["grounding_status"] = "unsupported"
-                meta.setdefault("answer_meta", {})["grounding_status"] = "unsupported"
+                full, meta = self.rag.withhold_uncited(s.subject, meta)
         meta = self._decorate_result(meta, decision)
         if intent == "followup" and not meta.get("evidence", {}).get("sources"):
             meta["evidence"] = self._latest_evidence(session_id)
@@ -705,11 +726,16 @@ class TutorService:
         """Attach planner-owned metadata without letting the answer LLM invent it."""
         result = dict(result)
         status = result.get("grounding_status") or ""
+        withheld = (result.get("answer_meta") or {}).get("withheld")
         result["answer_meta"] = {
             "question_type": decision.get("question_type") or "conceptual",
             "depth": decision.get("answer_depth") or "standard",
             "grounding_status": status,
         }
+        if withheld:
+            # set by TutorRagService.withhold_uncited; kept so a withheld answer
+            # stays countable apart from a turn where retrieval found nothing
+            result["answer_meta"]["withheld"] = withheld
         result.setdefault("evidence", {"sources": result.get("sources") or []})
         actions = []
         for action_type in decision.get("next_action_types") or []:

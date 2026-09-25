@@ -80,10 +80,20 @@ def test_omits_books_without_chapters():
                 f"{meta['book_id']} has no chapters but is offered in the wizard")
 
 
-def test_books_sharing_a_title_carry_a_distinguishing_publisher():
-    """فارسی ۲ exists twice — the official textbook and the گاج کمک‌درسی guide.
-    The publisher is what lets the UI tell the two rows apart."""
-    farsi2 = [b for b in list_catalog_books().books
-              if (b.book, b.grade) == ("فارسی ۲", "11")]
-    assert len(farsi2) > 1, "expected the duplicate-title case to still exist"
-    assert len({b.publisher for b in farsi2}) == len(farsi2)
+def test_no_two_books_share_a_title_and_grade():
+    """فارسی ۲ used to exist twice — the official textbook and the گاج کمک‌درسی
+    guide under the same name — so a citation «فارسی ۲، صفحهٔ ۴۵» could point at
+    either book's page 45 (RAG-004). The guide is now named apart; this keeps any
+    future book from reintroducing the ambiguity. (The frontend's publisher
+    suffix in mapCatalogToBookOptions stays as a second line of defence.)"""
+    from collections import Counter
+    seen = Counter((b.book, b.grade) for b in list_catalog_books().books)
+    assert [k for k, n in seen.items() if n > 1] == []
+
+
+def test_the_farsi_guides_are_labelled_supplementary():
+    books = {b.book_id: b for b in list_catalog_books().books}
+    for guide, official in (("adabiat_11", "farsi_11"), ("adabiat_12", "farsi_12")):
+        assert books[guide].is_official is False
+        assert books[official].is_official is True
+        assert "کمک‌درسی" in books[guide].book

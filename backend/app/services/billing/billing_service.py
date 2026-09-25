@@ -5,14 +5,17 @@
 `activate` is the one place a Verdict becomes access, which is why both gateway
 families converge here rather than on how a purchase begins.
 """
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from urllib.parse import quote
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
-from backend.app.errors import APIError, bad_request, not_found
+from backend.app.errors import APIError, bad_request, conflict, not_found
 from backend.app.models.billing import Payment, Plan, Subscription
 from backend.app.repositories.billing_repository import BillingRepository
 from backend.app.services.billing import gateways
@@ -43,6 +46,8 @@ class BillingService:
         if not allowed:
             raise bad_request("پرداخت از این نسخه فعلاً در دسترس نیست.")
         name = allowed[0]
+        if name in gateways.STORE_GATEWAYS:
+            return self._store_checkout(user_id, plan, channel, name)
 
         # `available_gateways` is only a channel policy filter (browser vs.
         # store); it says nothing about whether `name` is actually usable —
@@ -89,6 +94,182 @@ class BillingService:
         payment.gateway_ref = started.gateway_ref
         self.db.commit()
         return payment, started.redirect_url
+
+    def _store_checkout(self, user_id: str, plan: Plan, channel: str,
+                        name: str) -> tuple[Payment, str]:
+        """A store purchase has no redirect: the app buys through the store's
+        SDK. What the caller gets back instead is the link that opens the
+        app's purchase screen, `pandra://purchase?sku=…&order=…`.
+
+        The pending Payment's id is the `order`: the only thing that later says
+        whose purchase this is, since the app that verifies it has no session.
+        A uuid4, so it cannot be guessed — the verify endpoint takes no bearer
+        token and relies on exactly that.
+        """
+        sku = (plan.gateway_skus or {}).get(name)
+        if not sku:
+            raise bad_request("این پلن در بازار تعریف نشده است.")
+        payment = Payment(user_id=user_id, plan_id=plan.id,
+                          # Display-only for a store: the store console owns
+                          # the price and charges it. See `verify_store_purchase`.
+                          amount_rials=plan.price_rials,
+                          gateway=name, channel=channel, status="pending")
+        self.db.add(payment)
+        self.db.commit()
+        self.db.refresh(payment)
+        link = f"pandra://purchase?sku={quote(sku, safe='')}&order={payment.id}"
+        return payment, link
+
+    def verify_store_purchase(self, name: str, *, order: str, product_id: str,
+                              purchase_token: str, original_json: Optional[str] = None,
+                              data_signature: Optional[str] = None) -> Payment:
+        """The app bought through the store; turn its receipt into access.
+
+        Answers only once the purchase is credited — the app treats any 2xx as
+        "credited", consumes nothing, and finishes — so every other outcome is
+        an error with a code that says whether trying again could help.
+
+        Safe to call more than once for the same subscription, which the app
+        does: it re-sends any subscription Bazaar still reports as owned. The
+        store's subscription id becomes `gateway_ref`, so one subscription
+        credits one Payment, and a repeat only brings the subscription's end
+        date up to what the store now reports — which is also how a renewal
+        the store has charged lands here.
+        """
+        payment = self.repo.payment_by_id_for_update(order)
+        if payment is None or payment.gateway != name:
+            raise not_found("PAYMENT_NOT_FOUND", "این سفارش پیدا نشد.")
+        plan = self.repo.plan_by_id(payment.plan_id)
+        sku = (plan.gateway_skus or {}).get(name) if plan else None
+        if not sku or product_id != sku:
+            raise bad_request("این رسید برای پلن این سفارش نیست.")
+        self._check_store_receipt(payment, product_id, purchase_token,
+                                  original_json, data_signature)
+
+        try:
+            gw = gateways.get_store_gateway(name)
+        except Exception as exc:
+            log.error("billing: store gateway %r unavailable: %s", name, exc)
+            raise APIError(503, "PAYMENT_GATEWAY_UNAVAILABLE",
+                           "تأیید خرید موقتاً امکان‌پذیر نیست. لطفاً بعداً دوباره تلاش کنید.")
+
+        verdict = gw.verify_receipt(payment, purchase_token, product_id)
+        if verdict.status == "pending":
+            # The store could not answer. The learner may well have paid, so
+            # nothing is written off: the row stays pending, and the app's next
+            # attempt asks again.
+            payment.raw = verdict.raw
+            self.db.commit()
+            raise APIError(503, "PURCHASE_VERIFICATION_UNAVAILABLE",
+                           "تأیید خرید موقتاً امکان‌پذیر نیست. لطفاً بعداً دوباره تلاش کنید.")
+        if verdict.status == "failed":
+            if payment.status == "pending":
+                payment.status = "failed"
+                payment.raw = verdict.raw
+                payment.verified_at = _now()
+            self.db.commit()
+            raise APIError(422, "PURCHASE_NOT_ACTIVE",
+                           "بازار این خرید را به‌عنوان اشتراک فعال تأیید نکرد.",
+                           {"reason": verdict.reason})
+
+        # No amount cross-check, unlike `handle_callback`: Bazaar's
+        # subscription response carries no price. The store console sets and
+        # charges it, `price_rials` is display-only for a store plan (see the
+        # Plan model), and the SKU check above is what ties the receipt to
+        # this plan's price tier.
+        credited = self.repo.payment_by_ref(name, verdict.gateway_ref)
+        if credited is not None and credited.id != payment.id:
+            return self._already_credited(payment, credited, verdict)
+        if payment.status == "paid":
+            self._sync_store_subscription(payment, verdict.valid_until)
+            self.db.commit()
+            return payment
+
+        payment.gateway_ref = verdict.gateway_ref
+        payment.raw = verdict.raw
+        payment.verified_at = _now()
+        # One commit for both rows, as in `handle_callback`.
+        sub = self.activate(payment, ends_at=verdict.valid_until)
+        payment.status = "paid"
+        payment.subscription_id = sub.id
+        try:
+            self.db.commit()
+        except IntegrityError:
+            # Another request credited this subscription between our lookup
+            # and our commit — `uq_payment_gateway_ref` refused the second.
+            self.db.rollback()
+            payment = self.repo.payment_by_id_for_update(order)
+            credited = self.repo.payment_by_ref(name, verdict.gateway_ref)
+            if credited is None:
+                raise
+            return self._already_credited(payment, credited, verdict)
+        return payment
+
+    def _already_credited(self, payment: Payment, credited: Payment, verdict) -> Payment:
+        """This store subscription already paid for an earlier order.
+
+        The same learner (a second tap on "buy" while subscribed): answer as
+        credited, and bring its end date up to date. Someone else: refuse —
+        one store account's subscription is one learner's access, and the
+        first to redeem it holds it. The new order is left pending, like any
+        checkout that was never completed.
+        """
+        if credited.user_id != payment.user_id:
+            raise conflict("SUBSCRIPTION_OWNED_BY_ANOTHER_ACCOUNT",
+                           "این اشتراک بازار قبلاً برای حساب دیگری ثبت شده است.")
+        self._sync_store_subscription(credited, verdict.valid_until)
+        payment.raw = {"already_credited_by": credited.id}
+        self.db.commit()
+        return credited
+
+    def _sync_store_subscription(self, payment: Payment,
+                                 valid_until: Optional[datetime]) -> None:
+        """Only ever moves the end date later, and only on the subscription
+        this payment created, while it is still the learner's current one."""
+        if valid_until is None or not payment.subscription_id:
+            return
+        sub = self.db.get(Subscription, payment.subscription_id)
+        if sub is not None and sub.status == "active" and valid_until > sub.ends_at:
+            sub.ends_at = valid_until
+
+    def _check_store_receipt(self, payment: Payment, product_id: str,
+                             purchase_token: str, original_json: Optional[str],
+                             data_signature: Optional[str]) -> None:
+        """With the app's RSA key configured, the receipt must carry Bazaar's
+        signature, and what it signed must be this purchase, for this app,
+        started by this learner.
+
+        That last part is the one the store API cannot answer: Bazaar confirms
+        a token is a live subscription, not whose phone it came from. The
+        signed `developerPayload` is the order id the purchase was started
+        with, so it has to be one of this learner's own orders — this one, or
+        an earlier one when the app re-sends a subscription it already owns.
+        Without the key this check is skipped, and a purchase token lifted
+        from someone else's phone would be accepted by whoever redeems it
+        first.
+        """
+        key = settings.BAZAAR_RSA_PUBLIC_KEY
+        if not key:
+            return
+        invalid = APIError(422, "RECEIPT_INVALID", "رسید خرید معتبر نیست.")
+        if not original_json or not data_signature:
+            raise invalid
+        if not gateways.verify_bazaar_signature(key, original_json, data_signature):
+            raise invalid
+        try:
+            signed = json.loads(original_json)
+        except ValueError:
+            raise invalid
+        if (not isinstance(signed, dict)
+                or signed.get("purchaseToken") != purchase_token
+                or signed.get("productId") != product_id
+                or signed.get("packageName") != settings.BAZAAR_PACKAGE_NAME):
+            raise invalid
+        origin = signed.get("developerPayload")
+        if origin != payment.id:
+            started = self.db.get(Payment, origin) if origin else None
+            if started is None or started.user_id != payment.user_id:
+                raise invalid
 
     def handle_callback(self, gateway: str, params: dict) -> Payment:
         ref = (params.get("ref") or params.get("Authority")
@@ -206,8 +387,16 @@ class BillingService:
         self.db.commit()
         return payment
 
-    def activate(self, payment: Payment) -> Subscription:
+    def activate(self, payment: Payment,
+                 ends_at: Optional[datetime] = None) -> Subscription:
         """Turn a settled payment into access. Shared by every gateway family.
+
+        `ends_at` is a store's own end date for the subscription it sold. When
+        given it wins over `plan.duration_days`: the store renews and charges
+        on its own schedule, so ours has to follow it rather than drift. It is
+        an absolute date, so a same-plan purchase keeps the later of the two
+        instead of adding a period — which is also what makes re-verifying the
+        same store subscription harmless.
 
         Deliberately does not commit -- the caller (`handle_callback`) commits
         this together with `payment.status = "paid"` in one transaction. See
@@ -240,7 +429,10 @@ class BillingService:
             current.plan_key_snapshot = plan.key
             current.price_rials_snapshot = plan.price_rials
             current.limits_snapshot = dict(plan.limits or {})
-            current.ends_at = max(now, current.ends_at) + timedelta(days=plan.duration_days)
+            if ends_at is not None:
+                current.ends_at = max(current.ends_at, ends_at)
+            else:
+                current.ends_at = max(now, current.ends_at) + timedelta(days=plan.duration_days)
             self.db.flush()
             return current
 
@@ -249,7 +441,8 @@ class BillingService:
 
         sub = Subscription(
             user_id=payment.user_id, plan_id=plan.id, status="active",
-            starts_at=now, ends_at=now + timedelta(days=plan.duration_days),
+            starts_at=now,
+            ends_at=ends_at if ends_at is not None else now + timedelta(days=plan.duration_days),
             source="payment", plan_key_snapshot=plan.key,
             price_rials_snapshot=plan.price_rials,
             # `limits_snapshot` has `default=dict` on the model, so leaving

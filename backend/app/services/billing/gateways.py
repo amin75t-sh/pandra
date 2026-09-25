@@ -14,12 +14,15 @@ into a subscription. Forcing `start` into a single Protocol would leave a
 NotImplementedError sitting in the store adapters, which is the seam telling
 you it was cut in the wrong place.
 """
+import base64
 import json
 import logging
 import secrets
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Protocol, runtime_checkable
+from datetime import datetime, timezone
+from typing import Callable, Optional, Protocol, runtime_checkable
+from urllib.parse import quote
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 
@@ -43,6 +46,12 @@ class Verdict:
     amount_rials: int = 0
     gateway_ref: str = ""
     raw: dict = field(default_factory=dict)
+    # Store gateways only: when the store says the entitlement ends (naive
+    # UTC). The store owns a subscription's clock — it renews it, not us — so
+    # this, not the plan's `duration_days`, is what the subscription ends on.
+    valid_until: Optional[datetime] = None
+    # Why a store receipt was refused, for the caller's error code.
+    reason: str = ""
 
 
 @runtime_checkable
@@ -54,9 +63,14 @@ class RedirectGateway(Protocol):
 
 @runtime_checkable
 class StoreBillingGateway(Protocol):
-    """Deliberately has no `start`. See the module docstring."""
+    """Deliberately has no `start`. See the module docstring.
+
+    `product_id` is the store's own SKU for the plan (`Plan.gateway_skus`):
+    the store is asked about that product, so a receipt for a cheaper one
+    cannot be passed off as this plan."""
     name: str
-    def verify_receipt(self, payment: Payment, purchase_token: str) -> Verdict: ...
+    def verify_receipt(self, payment: Payment, purchase_token: str,
+                       product_id: str) -> Verdict: ...
 
 
 class MockGateway:
@@ -236,6 +250,133 @@ class ZarinpalGateway:
                        gateway_ref=payment.gateway_ref or "", raw=data)
 
 
+STORE_GATEWAYS = frozenset({"bazaar"})
+
+_BAZAAR_API = "https://pardakht.cafebazaar.ir/devapi/v2/api"
+
+# (status code, parsed JSON body or {}). Injectable so the adapter's decisions
+# are tested against the documented responses without a network.
+HttpGet = Callable[[str, dict, int], tuple[int, dict]]
+
+
+def _http_get(url: str, headers: dict, timeout: int) -> tuple[int, dict]:
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            status, body = response.status, response.read()
+    except HTTPError as exc:
+        status, body = exc.code, exc.read()
+    try:
+        parsed = json.loads(body.decode("utf-8") or "{}")
+    except (ValueError, UnicodeDecodeError):
+        parsed = {}
+    return status, parsed if isinstance(parsed, dict) else {}
+
+
+class BazaarGateway:
+    """Cafe Bazaar subscriptions, checked against Bazaar's developer API.
+
+    The purchase itself happens in the Android app (Poolakey); the app then
+    posts the purchase token here, and this adapter asks Bazaar whether it is
+    real. Everything below is taken from Bazaar's own pages, read when this
+    was written (developers.cafebazaar.ir → پرداخت درون‌برنامه‌ای → API
+    توسعه دهندگان), and is UNTESTED AGAINST THE LIVE API — no API secret was
+    available. Confirm against a real purchase before relying on it:
+
+    * AUTH is the "new method": a per-app token from Pishkhan, sent in the
+      `CAFEBAZAAR-PISHKHAN-API-SECRET` header. The endpoint pages still
+      mention an `access_token`; that is the old OAuth method, not used here.
+    * ENDPOINT is `applications/<package>/active-subscriptions/<token>/`, not
+      `subscriptions/<sku>/purchases/<token>`. The latter only accepts a
+      subscription's *initial* token, and the token the app sends for a
+      subscription it already owns may be a renewal's. The former accepts
+      either and names the SKU of each subscription it returns.
+    * A 200 IS NOT PROOF. Bazaar says so outright: compare
+      `validUntilTimestampMsec` with now. Only `error == "not_found"` means
+      "no such active subscription"; any other failure (a wrong package name,
+      a bad secret, the network) is our problem, not the learner's, and comes
+      back `pending` so nothing is written off.
+    * IDEMPOTENCY rides on `linkedSubscriptionToken`, which Bazaar documents
+      as one value per subscription, kept across renewals. It becomes the
+      Payment's `gateway_ref`, so `uq_payment_gateway_ref` allows one Bazaar
+      subscription to be credited to exactly one purchase.
+    * REACHABILITY: `pardakht.cafebazaar.ir` from the production host is
+      assumed, not checked.
+    """
+    name = "bazaar"
+
+    def __init__(self, package_name: str, api_secret: str, timeout: int = 15,
+                 http_get: Optional[HttpGet] = None,
+                 now: Optional[Callable[[], datetime]] = None):
+        if not api_secret:
+            raise RuntimeError("billing: BAZAAR_API_SECRET is empty")
+        self._package = package_name
+        self._secret = api_secret
+        self._timeout = timeout
+        self._get = http_get or _http_get
+        self._now = now or (lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+    def verify_receipt(self, payment: Payment, purchase_token: str,
+                       product_id: str) -> Verdict:
+        url = (f"{_BAZAAR_API}/applications/{quote(self._package, safe='')}"
+               f"/active-subscriptions/{quote(purchase_token, safe='')}/")
+        try:
+            status, body = self._get(
+                url, {"CAFEBAZAAR-PISHKHAN-API-SECRET": self._secret}, self._timeout)
+        except (URLError, TimeoutError, OSError) as exc:
+            log.warning("billing: bazaar unreachable for payment %s: %s", payment.id, exc)
+            return Verdict(status="pending", raw={"error": str(exc)}, reason="unreachable")
+
+        if status == 404 and body.get("error") == "not_found":
+            return Verdict(status="failed", raw=body, reason="not_found")
+        if status != 200:
+            log.error("billing: bazaar answered %s for payment %s: %s",
+                      status, payment.id, body)
+            return Verdict(status="pending", raw={"status": status, **body},
+                           reason="bazaar_error")
+
+        entry = next((s for s in body.get("subscriptions") or []
+                      if isinstance(s, dict) and s.get("sku") == product_id), None)
+        if entry is None:
+            # Active subscriptions exist on this token, but not for this plan.
+            return Verdict(status="failed", raw=body, reason="wrong_product")
+        try:
+            valid_until = datetime.fromtimestamp(
+                int(entry["validUntilTimestampMsec"]) / 1000, tz=timezone.utc
+            ).replace(tzinfo=None)
+        except (KeyError, TypeError, ValueError):
+            return Verdict(status="pending", raw=entry, reason="bazaar_error")
+        if valid_until <= self._now():
+            return Verdict(status="failed", raw=entry, reason="expired")
+        return Verdict(status="paid", gateway_ref=str(
+                           entry.get("linkedSubscriptionToken") or purchase_token),
+                       raw=entry, valid_until=valid_until)
+
+
+def verify_bazaar_signature(public_key_b64: str, signed_data: str,
+                            signature_b64: str) -> bool:
+    """The check Poolakey runs on the device (`security.PurchaseVerifier`),
+    run again here where the learner cannot switch it off: SHA1withRSA over
+    the purchase JSON's UTF-8 bytes, against the app's X.509 public key."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+    try:
+        key = serialization.load_der_public_key(base64.b64decode(public_key_b64))
+        key.verify(base64.b64decode(signature_b64), signed_data.encode("utf-8"),
+                   padding.PKCS1v15(), hashes.SHA1())
+        return True
+    except (InvalidSignature, ValueError, TypeError):
+        return False
+
+
+def get_store_gateway(name: str) -> StoreBillingGateway:
+    if name == "bazaar":
+        return BazaarGateway(settings.BAZAAR_PACKAGE_NAME, settings.BAZAAR_API_SECRET,
+                             settings.BAZAAR_TIMEOUT_SECONDS)
+    raise RuntimeError(f"billing: unknown store gateway {name!r}")
+
+
 def get_redirect_gateway(name: str) -> RedirectGateway:
     if name == "mock":
         return MockGateway()
@@ -252,6 +393,9 @@ def available_gateways(channel: str) -> list[str]:
     goods through any other route from inside their app — so this is a policy
     filter, not a convenience.
     """
-    if channel in ("bazaar", "myket"):
-        return []          # store billing is not built this round
+    if channel == "bazaar":
+        # Closed until the server can actually verify a Bazaar receipt.
+        return ["bazaar"] if settings.BAZAAR_API_SECRET else []
+    if channel == "myket":
+        return []          # Myket billing is not built yet
     return [settings.PAYMENT_GATEWAY]

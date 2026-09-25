@@ -51,7 +51,7 @@ CALLS = {"reply": 0}
 
 
 def fake_reply_grounded(self, subject, text, role="student", history=None,
-                        plan=None, original_text=None):
+                        plan=None, original_text=None, **_kw):
     CALLS["reply"] += 1
     return {"text": f"[{subject}] پاسخ مبتنی بر کتاب برای: {text}",
             "grounding_status": "grounded",
@@ -60,7 +60,7 @@ def fake_reply_grounded(self, subject, text, role="student", history=None,
 
 
 def fake_reply_insufficient(self, subject, text, role="student", history=None,
-                            plan=None, original_text=None):
+                            plan=None, original_text=None, **_kw):
     CALLS["reply"] += 1
     return {"text": f"در کتاب‌های «{subject}» پاسخی پیدا نکردم.",
             "grounding_status": "insufficient", "sources": []}
@@ -242,7 +242,7 @@ def test_insufficient_context_returns_grounded_fallback(monkeypatch):
 # ---- provider failure modes -------------------------------------------------
 def test_provider_rate_limit_maps_to_429(monkeypatch):
     def boom(self, subject, text, role="student", history=None,
-             plan=None, original_text=None):
+             plan=None, original_text=None, **_kw):
         raise RateLimitError()
     monkeypatch.setattr(TutorRagService, "generate_reply", boom)
     h = _auth(_login())
@@ -257,7 +257,7 @@ def test_provider_rate_limit_maps_to_429(monkeypatch):
 
 def test_provider_network_failure_maps_to_503(monkeypatch):
     def boom(self, subject, text, role="student", history=None,
-             plan=None, original_text=None):
+             plan=None, original_text=None, **_kw):
         raise URLError("connection refused")
     monkeypatch.setattr(TutorRagService, "generate_reply", boom)
     h = _auth(_login())
@@ -430,7 +430,7 @@ def test_reply_uses_session_subject(monkeypatch):
     captured = {}
 
     def capture(self, subject, text, role="student", history=None,
-                plan=None, original_text=None):
+                plan=None, original_text=None, **_kw):
         captured["subject"] = subject
         return fake_reply_grounded(self, subject, text, role, history=history)
 
@@ -450,7 +450,7 @@ assert tutor_service_mod.TutorService is not None
 
 # ---- roadmap suggestion on AI message ---------------------------------------
 def fake_reply_worthy(self, subject, text, role="student", history=None,
-                      plan=None, original_text=None):
+                      plan=None, original_text=None, **_kw):
     CALLS["reply"] += 1
     return {"text": f"[{subject}] پاسخ", "grounding_status": "grounded", "sources": [],
             "roadmap_worthy": True, "roadmap_title": "موازنهٔ معادله‌ها"}
@@ -481,7 +481,7 @@ import json as _json
 
 
 def _fake_stream(self, subject, text, role="student", history=None,
-                 plan=None, original_text=None):
+                 plan=None, original_text=None, **_kw):
     meta = {"grounding_status": "grounded", "sources": [],
             "roadmap_worthy": True, "roadmap_title": "موازنه"}
     return meta, iter(["سلام ", "دنیا"])
@@ -525,7 +525,7 @@ def test_message_stream_emits_tokens_and_done(monkeypatch):
 
 def test_message_stream_provider_error_persists_nothing(monkeypatch):
     def _boom(self, subject, text, role="student", history=None,
-              plan=None, original_text=None):
+              plan=None, original_text=None, **_kw):
         def _g():
             raise URLError("down")
             yield  # pragma: no cover
@@ -540,6 +540,213 @@ def test_message_stream_provider_error_persists_nothing(monkeypatch):
     assert "event: error" in body
     msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
     assert all(m["author"] == "ai" for m in msgs)  # only ephemeral opener; nothing persisted
+
+
+def test_message_stream_cut_midway_is_an_error_and_persists_nothing(monkeypatch):
+    """RAG-005: half an answer must not be saved as a whole one. The learner gets
+    a clean Persian error (never the provider's text) and their draft back."""
+    from ai.rag.clients import StreamIncomplete
+
+    def _half(self, subject, text, role="student", history=None,
+              plan=None, original_text=None, **_kw):
+        def _g():
+            yield "نیمهٔ اول پاسخ [منبع ۱] "
+            raise StreamIncomplete("length", "sk-live-secret")
+        return ({"grounding_status": "grounded", "sources": [],
+                 "evidence": {"sources": [{"content": "x"}]},
+                 "roadmap_worthy": False, "roadmap_title": ""}, _g())
+    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _half)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
+                       json={"text": "موازنه چیه"}, headers=h) as r:
+        body = "".join(r.iter_text())
+    evs = _parse_sse(body)
+    err = [e for e in evs if e["event"] == "error"]
+    assert err and err[0]["data"]["code"] == "INCOMPLETE_ANSWER"
+    assert "sk-live" not in err[0]["data"]["message"]
+    assert not [e for e in evs if e["event"] == "done"]
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert not any("نیمهٔ اول" in (m["text"] or "") for m in msgs)
+    assert not any(m["author"] == "user" for m in msgs)
+
+
+def _planner_down(monkeypatch):
+    import backend.app.services.tutor_service as tutor_service_mod
+    from ai.rag.intent_router import PlannerUnavailable
+
+    def _raise(*a, **k):
+        raise PlannerUnavailable("test")
+    monkeypatch.setattr(tutor_service_mod, "classify_intent", _raise)
+
+
+def test_planner_outage_streams_a_busy_error_and_persists_nothing(monkeypatch):
+    """RAG-006: a technical failure is reported as one, never answered as a search."""
+    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _fake_stream)
+    _planner_down(monkeypatch)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
+                       json={"text": "ساده‌ترش کن"}, headers=h) as r:
+        body = "".join(r.iter_text())
+    evs = _parse_sse(body)
+    err = [e for e in evs if e["event"] == "error"]
+    assert err and err[0]["data"]["code"] == "SERVICE_BUSY"
+    assert err[0]["data"]["message"] == "سیستم شلوغ است، لطفاً دوباره تلاش کنید."
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert not any(m["author"] == "user" for m in msgs)
+
+
+def test_planner_outage_on_the_plain_route_is_a_503(monkeypatch):
+    _planner_down(monkeypatch)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "ساده‌ترش کن"}, headers=h)
+    assert r.status_code == 503
+    assert CALLS["reply"] == 0          # never fell through to a textbook search
+
+
+def test_an_uncited_streamed_answer_is_replaced_in_the_done_event(monkeypatch):
+    """RAG-001: the learner watched it stream, but the `done` event carries the
+    fixed «پیدا نشد» text and the frontend swaps the bubble to it (onDone replaces
+    the message with the persisted one). The uncited text is never saved."""
+    def _uncited(self, subject, text, role="student", history=None,
+                 plan=None, original_text=None, **_kw):
+        return ({"grounding_status": "grounded", "sources": [{"content": "x"}],
+                 "evidence": {"sources": [{"content": "x"}]},
+                 "answer_meta": {"grounding_status": "grounded"}},
+                iter(["پاسخی بی‌ارجاع ", "که از خودش ساخته."]))
+    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _uncited)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
+                       json={"text": "اسید چیه؟"}, headers=h) as r:
+        body = "".join(r.iter_text())
+    done = [e for e in _parse_sse(body) if e["event"] == "done"][0]["data"]["ai"]
+    assert "بی‌ارجاع" not in done["text"]
+    assert "پیدا نکردم" in done["text"]
+    assert done["answer_meta"]["grounding_status"] == "insufficient"
+    assert not (done.get("evidence") or {}).get("sources")
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert not any("بی‌ارجاع" in (m["text"] or "") for m in msgs)
+
+
+def _tutor_messages_used(h) -> int:
+    from backend.app.services.billing import features as billing_features
+    from backend.app.services.billing.entitlement_service import EntitlementService
+    uid = client.get("/api/auth/me", headers=h).json()["id"]
+    db = _TestSession()
+    try:
+        snap = EntitlementService(db).snapshot(uid)
+    finally:
+        db.close()
+    return snap["features"][billing_features.TUTOR_MESSAGE]["daily"]["used"]
+
+
+def _stream(h, sid, text="موازنه چیه؟"):
+    with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
+                       json={"text": text}, headers=h) as r:
+        return "".join(r.iter_text())
+
+
+def test_a_failed_stream_gives_the_message_credit_back(monkeypatch):
+    """The stream route charges before it opens (a 402 must be plain JSON). Any
+    turn that then ends in an `error` frame delivered and saved nothing, so the
+    unit is refunded — the rule the plain route already states: a provider
+    failure must not burn the learner's quota."""
+    from ai.rag.clients import StreamIncomplete
+
+    def _half(self, subject, text, role="student", history=None,
+              plan=None, original_text=None, **_kw):
+        def _g():
+            yield "نیمه "
+            raise StreamIncomplete("length")
+        return ({"grounding_status": "grounded", "sources": [],
+                 "evidence": {"sources": [{"content": "x"}]}}, _g())
+    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _half)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    assert "INCOMPLETE_ANSWER" in _stream(h, sid)
+    assert _tutor_messages_used(h) == 0
+
+
+def test_a_busy_planner_gives_the_message_credit_back(monkeypatch):
+    _planner_down(monkeypatch)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    assert "SERVICE_BUSY" in _stream(h, sid)
+    assert _tutor_messages_used(h) == 0
+
+
+def test_a_delivered_stream_is_still_charged(monkeypatch):
+    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _fake_stream)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    assert "event: done" in _stream(h, sid)
+    assert _tutor_messages_used(h) == 1
+
+
+_SECRET = "sk-live-9f3 at gpu-node-7.internal"
+
+
+def _raising_stream(exc):
+    def _gen(self, subject, text, role="student", history=None,
+             plan=None, original_text=None, **_kw):
+        def _g():
+            raise exc
+            yield  # pragma: no cover
+        return ({"grounding_status": "grounded", "sources": []}, _g())
+    return _gen
+
+
+@pytest.mark.parametrize("exc, code", [
+    (URLError(_SECRET), "RETRIEVER_UNAVAILABLE"),
+    (KeyError(_SECRET), "INTERNAL"),
+])
+def test_stream_error_frames_never_carry_the_exception_text(monkeypatch, exc, code):
+    """PRD I-06: the raw provider/exception text is logged, never shown."""
+    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _raising_stream(exc))
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    err = [e for e in _parse_sse(_stream(h, sid)) if e["event"] == "error"][0]["data"]
+    assert err["code"] == code
+    assert "gpu-node-7" not in err["message"] and "sk-live" not in err["message"]
+    assert err["message"].strip()
+
+
+@pytest.mark.parametrize("exc, status", [
+    (URLError(_SECRET), 503),
+    (ValueError(_SECRET), 502),
+])
+def test_plain_route_errors_never_carry_the_exception_text(monkeypatch, exc, status):
+    def _boom(self, *a, **k):
+        raise exc
+    monkeypatch.setattr(TutorRagService, "generate_reply", _boom)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "اسید چیه؟"}, headers=h)
+    assert r.status_code == status
+    assert "gpu-node-7" not in r.text and "sk-live" not in r.text
+
+
+def test_a_cut_answer_on_the_plain_route_is_a_502_uncharged_and_unsaved(monkeypatch):
+    """The non-streamed half of RAG-005 (the image flow's transport)."""
+    from ai.rag.clients import AnswerIncomplete
+
+    def _cut(self, *a, **k):
+        raise AnswerIncomplete("length")
+    monkeypatch.setattr(TutorRagService, "generate_reply", _cut)
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    json={"text": "اسید چیه؟"}, headers=h)
+    assert r.status_code == 502
+    assert r.json()["error"]["code"] == "INCOMPLETE_ANSWER"
+    assert _tutor_messages_used(h) == 0
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert not any(m["author"] == "user" for m in msgs)
 
 
 def test_stream_endpoint_rejects_an_attachment_instead_of_answering_it(monkeypatch):

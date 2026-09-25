@@ -153,7 +153,10 @@ BOOKS_META = [
     # (فارسی۳) are روان‌خوانی, not separately listed in the فهرست.
     {
         "book_id": "adabiat_11",
-        "book": "فارسی ۲",
+        # Named apart from the ministry «فارسی ۲» (farsi_11): a citation
+        # «فارسی ۲، صفحهٔ ۴۵» must never be ambiguous about whose page 45 it is.
+        # Same convention as riazi_12_komak above.
+        "book": "فارسی ۲ (فرمول بیست، کمک‌درسی)",
         "grade": "11",
         "grade_label": "یازدهم",
         "subject": "فارسی",
@@ -162,7 +165,7 @@ BOOKS_META = [
         "chunk_id_prefix": "ad11",
         "printed_offset": 2,            # verified: printed p6 == pdf page 8
         "source_kind": "supplementary",
-        "is_official": True,#must be false
+        "is_official": False,
         "authority_rank": 40,
         "publisher": "گاج (فرمول بیست)",
         "chapters": [
@@ -186,7 +189,7 @@ BOOKS_META = [
     },
     {
         "book_id": "adabiat_12",
-        "book": "فارسی ۳",
+        "book": "فارسی ۳ (فرمول بیست، کمک‌درسی)",
         "grade": "12",
         "grade_label": "دوازدهم",
         "subject": "فارسی",
@@ -195,7 +198,7 @@ BOOKS_META = [
         "chunk_id_prefix": "ad12",
         "printed_offset": -1,           # verified: printed p8/p10 == pdf page 7/9
         "source_kind": "supplementary",
-        "is_official": True , #must be false,
+        "is_official": False,
         "authority_rank": 40,
         "publisher": "گاج (فرمول بیست)",
         # فارسی۳ groups دروس into 8 فصل; فصل noted in each title.
@@ -661,6 +664,13 @@ def _stamp_authority(b):
     b.setdefault("authority_rank", 100)
     b.setdefault("is_official", True)
     b.setdefault("canonical_book_id", b.get("book_id", ""))
+    # PRD I-03: a supplementary book can never be published as official. Two
+    # گاج guides shipped that way (RAG-004) with a `#must be false` comment next
+    # to the wrong value, so the rule is enforced here, where every book passes,
+    # rather than trusted to review.
+    if b["source_kind"] == "supplementary" and b["is_official"] is not False:
+        raise ValueError(
+            f"{b.get('book_id')}: source_kind='supplementary' requires is_official=False")
     return b
 
 

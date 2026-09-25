@@ -48,6 +48,8 @@ export interface EvidenceSource {
   chunk_id?: string | null
   subject?: string | null
   book?: string | null
+  /** "official_textbook" | "supplementary" — the latter is shown as کمک‌درسی. */
+  source_kind?: string | null
   grade?: string | null
   chapter?: string | null
   section_title?: string | null

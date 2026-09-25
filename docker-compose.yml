@@ -67,6 +67,13 @@ services:
       ADMIN_PANEL_ENABLED: ${ADMIN_PANEL_ENABLED:-false}
       ADMIN_PANEL_PASSWORD: ${ADMIN_PANEL_PASSWORD:-}
       ADMIN_PANEL_SECRET: ${ADMIN_PANEL_SECRET:-}
+      # Cafe Bazaar in-app billing (backend/app/services/billing/gateways.py).
+      # The secret is the per-app token from Pishkhan → the app → «API پیشخان
+      # بازار» → «دریافت توکن جدید»; the RSA key is on the same app's
+      # in-app-billing page. Empty secret keeps the Bazaar channel closed. Put
+      # both in the repo-root .env, like the admin values above.
+      BAZAAR_API_SECRET: ${BAZAAR_API_SECRET:-}
+      BAZAAR_RSA_PUBLIC_KEY: ${BAZAAR_RSA_PUBLIC_KEY:-}
     extra_hosts:
       # Docker Desktop resolves this already; the mapping is what makes it work
       # on Linux hosts too.

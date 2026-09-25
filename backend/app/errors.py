@@ -3,6 +3,9 @@
 """Consistent error JSON shape + a small APIError exception."""
 from fastapi import Request
 from fastapi.responses import JSONResponse
+import logging
+
+_log = logging.getLogger("api.errors")
 
 class APIError(Exception):
     def __init__(self, status_code: int, code: str, message: str, details: dict | None = None):
@@ -26,8 +29,29 @@ def conflict(code: str, message: str, details: dict | None = None) -> APIError:
     return APIError(409, code, message, details)
 def unauthorized(message: str, code: str = "UNAUTHORIZED"): return APIError(401, code, message)
 def forbidden(code: str, message: str): return APIError(403, code, message)
-def llm_error(message: str): return APIError(502, "LLM_PROVIDER_ERROR", message)
-def retriever_error(message: str): return APIError(503, "RETRIEVER_UNAVAILABLE", message)
+# ---- provider failures (PRD I-06) --------------------------------------------
+# What a learner is shown when a provider or the retriever fails. The argument the
+# helpers below receive is DIAGNOSTIC DETAIL — typically f"...: {e}", which can
+# carry upstream hostnames, key prefixes or a model's raw output. It is logged
+# here and never put into the response body; the app renders this copy instead.
+USER_MESSAGES = {
+    "LLM_PROVIDER_ERROR": "ساخت پاسخ با خطا روبه‌رو شد. لطفاً دوباره تلاش کنید.",
+    "RETRIEVER_UNAVAILABLE": "دسترسی به کتاب‌ها موقتاً ممکن نیست. لطفاً کمی بعد دوباره تلاش کنید.",
+    "INTERNAL": "خطای غیرمنتظره‌ای رخ داد. لطفاً دوباره تلاش کنید.",
+}
+
+
+def _provider_error(status: int, code: str, detail: str,
+                    user_message: str | None) -> APIError:
+    _log.warning("%s: %s", code, detail)
+    return APIError(status, code, user_message or USER_MESSAGES[code])
+
+
+def llm_error(detail: str, user_message: str | None = None) -> APIError:
+    return _provider_error(502, "LLM_PROVIDER_ERROR", detail, user_message)
+def retriever_error(detail: str, user_message: str | None = None) -> APIError:
+    return _provider_error(503, "RETRIEVER_UNAVAILABLE", detail, user_message)
+def service_busy(message: str): return APIError(503, "SERVICE_BUSY", message)
 def rate_limited(message: str): return APIError(429, "LLM_RATE_LIMITED", message)
 def too_many_requests(message: str, code: str = "TOO_MANY_REQUESTS"): return APIError(429, code, message)
 

@@ -157,3 +157,12 @@ class BillingRepository:
             select(Payment).where(Payment.gateway == gateway,
                                   Payment.gateway_ref == ref)
             .with_for_update()).scalar_one_or_none()
+
+    def payment_by_id_for_update(self, payment_id: str) -> Optional[Payment]:
+        """A store purchase is found by the order id the app carries, not by a
+        gateway ref: the ref only exists once the store has confirmed it.
+        Locked for the same reason as `payment_by_ref_for_update` (and with
+        the same SQLite caveat), since verifying calls the store over HTTP."""
+        return self.db.execute(
+            select(Payment).where(Payment.id == payment_id)
+            .with_for_update()).scalar_one_or_none()

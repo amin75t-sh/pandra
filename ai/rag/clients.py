@@ -11,6 +11,7 @@ Auth is optional per service: when the *_API_KEY is set it is sent as
 Uses only the std lib (urllib) so there are no deps.
 """
 import os, json, time, itertools, urllib.request, urllib.error
+import http.client
 from typing import List, Dict, Optional
 from ai.common.logging import get_logger, LOG_BODY
 from ai.config.paths import ENV_FILE
@@ -25,6 +26,32 @@ class RateLimitError(RuntimeError):
     def __init__(self, message="LLM provider rate-limited (HTTP 429)", url=None):
         super().__init__(message)
         self.url = url
+
+class AnswerIncomplete(RuntimeError):
+    """An answer that did not end the way a finished answer ends (RAG-005).
+
+    Raised instead of returning quietly, because each of these used to reach the
+    caller as success and was saved as a complete (often `grounded`) answer.
+    ``reason`` is a stable code for logs and tests. ``user_message`` is the only
+    text meant for a learner — the provider's own error body can carry anything
+    (upstream hostnames, key prefixes), so it never goes there.
+    """
+
+    USER_MESSAGE = "پاسخ کامل دریافت نشد. لطفاً دوباره تلاش کنید."
+
+    def __init__(self, reason: str, detail: str = "", url=None):
+        super().__init__(f"answer incomplete: {reason}" + (f" ({detail})" if detail else ""))
+        self.reason = reason
+        self.url = url
+        self.user_message = self.USER_MESSAGE
+
+
+class StreamIncomplete(AnswerIncomplete):
+    """The streamed case: the connection closing before ``[DONE]``, a frame that
+    is not JSON, the token budget (``length``), an error object on an HTTP 200, or
+    no text at all. A subclass so one ``except AnswerIncomplete`` covers both
+    transports."""
+
 
 def _load_env(path=None):
     # ENV_FILE points at ai/.env regardless of cwd or where this module lives
@@ -225,7 +252,16 @@ def rerank(query: str, docs: List[str]) -> List[Dict]:
     return sorted(data, key=lambda d: d["score"], reverse=True)
 
 def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
-         timeout: int = 120, stream: bool | None = None) -> str:
+         timeout: int = 120, stream: bool | None = None, strict: bool = False) -> str:
+    """One completion, as text.
+
+    ``strict=True`` checks that the answer actually finished: a ``finish_reason``
+    of ``length``/``content_filter``, or no text at all, raises
+    ``AnswerIncomplete`` instead of returning the fragment. Off by default — the
+    JSON-producing callers (lesson, quiz, routers, planner) have their own parse
+    and fallback paths — and turned on by the tutor's answer builders, whose
+    output is saved and shown as the answer.
+    """
     payload = {"messages": messages, "max_tokens": max_tokens,
                "temperature": temperature}
     if stream is not None:
@@ -240,7 +276,15 @@ def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
     log.info("chat: model=%s msgs=%d max_tokens=%d temp=%s timeout=%s",
              MODEL_NAME or "default", len(messages), max_tokens, temperature, timeout)
     resp = _post(CHAT_URL, payload, headers=headers, timeout=timeout)
-    content = resp["choices"][0]["message"].get("content") or ""
+    choice = resp["choices"][0]
+    content = choice["message"].get("content") or ""
+    finish_reason = choice.get("finish_reason")
+    if finish_reason in ("length", "content_filter") or not content.strip():
+        reason = finish_reason if finish_reason in ("length", "content_filter") else "empty"
+        (log.error if strict else log.warning)(
+            "chat: answer INCOMPLETE (%s, %d chars)", reason, len(content))
+        if strict:
+            raise AnswerIncomplete(reason, url=CHAT_URL)
     usage = resp.get("usage") or {}
     if usage:
         log.info("chat: done tokens prompt=%s completion=%s total=%s reply_chars=%d",
@@ -250,7 +294,7 @@ def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
 
 
 def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
-                timeout: int = 120):
+                timeout: int = 120, strict: bool = True):
     """Yield content-string deltas from the chat model as they arrive.
 
     Uses the OpenAI-compatible SSE protocol (``stream: true``):
@@ -260,6 +304,16 @@ def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float 
     The caller is responsible for the transport (e.g. yielding into a FastAPI
     StreamingResponse) — this function stays transport-agnostic so it can be
     unit-tested with a fake urllib that yields canned SSE lines.
+
+    Completion is checked, not assumed. A stream is finished when it ends with
+    ``[DONE]`` or a ``finish_reason`` of ``stop``; anything else — a cut
+    connection, a malformed frame, ``length``/``content_filter``, an error object,
+    no text at all — raises ``StreamIncomplete`` AFTER the deltas already yielded,
+    so the caller must not persist what it has collected as a finished answer.
+
+    ``strict=False`` keeps the old tolerant behaviour (skip bad frames, return on
+    a cut) for callers that deliberately salvage partial output; the breakage is
+    still logged.
     """
     payload = {"messages": messages, "max_tokens": max_tokens,
                "temperature": temperature, "stream": True}
@@ -276,22 +330,46 @@ def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float 
     req = urllib.request.Request(CHAT_URL, data=body, headers=hdrs, method="POST")
     t0 = time.perf_counter()
     n_deltas = 0
+    saw_done = False
+    finish_reason = None
+    problem = None          # (reason, detail) of the first breakage seen
+
+    def _fail(reason, detail=""):
+        dt_ = (time.perf_counter() - t0) * 1000
+        log.error("HTTP req #%d stream INCOMPLETE (%.0f ms, %d deltas): %s %s",
+                  rid, dt_, n_deltas, reason, detail[:200])
+        if strict:
+            raise StreamIncomplete(reason, detail[:200], url=CHAT_URL)
+
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             for raw_line in r:
                 line = raw_line.decode("utf-8", errors="replace").rstrip("\n\r")
                 if not line.startswith("data:"):
-                    continue
+                    continue            # SSE comments / keep-alives (": ...")
                 data = line[len("data:"):].strip()
+                if not data:
+                    continue
                 if data == "[DONE]":
+                    saw_done = True
                     break
                 try:
                     chunk = json.loads(data)
                 except json.JSONDecodeError:
+                    # A dropped frame is dropped words: never silently continue.
+                    problem = problem or ("malformed_frame", data)
+                    _fail("malformed_frame", data)
+                    continue
+                if isinstance(chunk, dict) and chunk.get("error"):
+                    problem = problem or ("provider_error", json.dumps(chunk["error"])[:200])
+                    _fail("provider_error", json.dumps(chunk["error"], ensure_ascii=False))
                     continue
                 choices = chunk.get("choices") or []
                 if not choices:
                     continue
+                reason = choices[0].get("finish_reason")
+                if reason:
+                    finish_reason = reason
                 delta = (choices[0].get("delta") or {}).get("content")
                 if delta:
                     n_deltas += 1
@@ -303,5 +381,18 @@ def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float 
             raise RateLimitError(url=CHAT_URL) from e
         log.error("HTTP req #%d FAILED %d (%.0f ms) %s", rid, e.code, dt, CHAT_URL)
         raise
+    except http.client.IncompleteRead as e:
+        # The body was cut mid-chunk. Not a URLError, so without this it reached
+        # the route as an anonymous 500 with the exception text in the message.
+        _fail("transport_cut", repr(e))
+        return
+
+    if finish_reason in ("length", "content_filter"):
+        _fail(finish_reason)
+    elif not saw_done and finish_reason != "stop":
+        _fail("no_terminal_marker")
+    elif n_deltas == 0 and problem is None:
+        _fail("empty")
     dt = (time.perf_counter() - t0) * 1000
-    log.info("HTTP req #%d -> stream done (%.0f ms, %d deltas)", rid, dt, n_deltas)
+    log.info("HTTP req #%d -> stream done (%.0f ms, %d deltas, finish=%s)",
+             rid, dt, n_deltas, finish_reason or ("[DONE]" if saw_done else "-"))

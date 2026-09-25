@@ -483,8 +483,12 @@ def plan_roadmap_stream(user_request: str, role="student",
         header_sent = False
         order = 0
         try:
+            # strict=False: this stream salvages every node that closed before a
+            # cut (see the `else` branch after the loop), so a truncated stream is
+            # partial output to keep, not a failure to raise.
             for delta in chat_stream(msgs, max_tokens=ROADMAP_MAX_TOKENS,
-                                     temperature=0.3, timeout=ROADMAP_TIMEOUT_S):
+                                     temperature=0.3, timeout=ROADMAP_TIMEOUT_S,
+                                     strict=False):
                 buffer += delta
                 # once the nodes array opens, emit a best-effort header once
                 if not header_sent and '"nodes"' in buffer:
@@ -502,11 +506,12 @@ def plan_roadmap_stream(user_request: str, role="student",
                     yield {"event": "node", "order": order, "node": n}
         except RateLimitError:
             log.warning("plan_roadmap_stream: rate-limited (429)")
-            yield {"event": "error", "message": "rate_limited"}
+            yield {"event": "error", "code": "RATE_LIMITED", "message": "rate_limited"}
             return
         except Exception as e:
             log.error("plan_roadmap_stream: stream failed: %s: %s", type(e).__name__, e)
-            yield {"event": "error", "message": f"{type(e).__name__}: {e}"}
+            # code only: the exception text is in the log line above (PRD I-06)
+            yield {"event": "error", "code": "PLANNER_FAILED", "message": "planner_failed"}
             return
 
         # parse the full final object for the 'done' event

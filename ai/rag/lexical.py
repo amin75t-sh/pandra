@@ -30,6 +30,7 @@ from collections import Counter
 from typing import Dict, List, Optional
 
 from ai.common.logging import get_logger, step
+from ai.rag.where import matches as where_matches
 
 log = get_logger("ai.rag.lexical")
 
@@ -86,7 +87,8 @@ class BM25Index:
         scored = []
         for i, tf in enumerate(self.tfs):
             payload = self.payloads[i]
-            if where and not all(payload.get(kk) == vv for kk, vv in where.items()):
+            # Same filter semantics as the dense channel's Chroma query (RAG-011).
+            if where and not where_matches(payload, where):
                 continue
             dl = len(self.docs[i])
             total = 0.0
