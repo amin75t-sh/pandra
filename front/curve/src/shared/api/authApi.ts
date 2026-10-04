@@ -8,6 +8,8 @@ export interface UserPublic {
   grade: string | null
   field: string | null
   is_complete: boolean
+  /** ISO timestamp of account creation. */
+  created_at: string | null
 }
 
 export interface UpdateMeInput {

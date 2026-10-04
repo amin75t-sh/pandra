@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Pydantic schemas for phone/OTP authentication (requests + responses)."""
+from datetime import datetime
 from typing import Optional
 from pydantic import BaseModel, Field, field_validator
 
@@ -44,6 +45,7 @@ class UserPublic(BaseModel):
     grade: Optional[str] = None
     field: Optional[str] = None
     is_complete: bool
+    created_at: Optional[datetime] = None
 
 
 class VerifyOtpResponse(BaseModel):

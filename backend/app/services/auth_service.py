@@ -46,7 +46,8 @@ def _user_public(user: User) -> UserPublic:
         for value in (user.display_name, user.grade, user.field)
     )
     return UserPublic(id=user.id, phone=user.phone, display_name=user.display_name,
-                      grade=user.grade, field=user.field, is_complete=is_complete)
+                      grade=user.grade, field=user.field, is_complete=is_complete,
+                      created_at=user.created_at)
 
 
 class AuthService:

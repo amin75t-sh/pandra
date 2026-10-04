@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Alert, Typography, CircularProgress } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { BlendIcon, BookmarkCheck02Icon, Chart03Icon } from '@hugeicons/core-free-icons'
+import { GRADE_OPTIONS, FIELD_OPTIONS } from './profileOptions'
 import { NameField } from './components/NameField'
 import { SelectField } from './components/SelectField'
 import { PrimaryButton } from '../../shared/components/PrimaryButton'
@@ -11,18 +12,6 @@ import { updateMe } from '../../shared/api/authApi'
 import { errorMessage } from '../../shared/api/client'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
-
-const GRADE_OPTIONS = [
-  { value: 'دهم', label: 'دهم' },
-  { value: 'یازدهم', label: 'یازدهم' },
-  { value: 'دوازدهم', label: 'دوازدهم' },
-]
-
-const FIELD_OPTIONS = [
-  { value: 'ریاضی و فیزیک', label: 'ریاضی و فیزیک' },
-  { value: 'علوم تجربی', label: 'علوم تجربی' },
-  { value: 'علوم انسانی', label: 'علوم انسانی' },
-]
 
 const LEVEL_OPTIONS = [
   { value: 'needs_boost', label: 'نیاز به تقویت', description: 'بیشتر درس‌ها برام سختن' },

@@ -11,6 +11,7 @@ import { useAuth } from '../../shared/hooks/useAuth'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { getSettings } from '../../shared/api/accountApi'
 import type { AppSettings } from '../../shared/api/accountApi'
+import { AccountDetails } from './components/AccountDetails'
 import { SettingsList } from './components/SettingsList'
 import { tokens } from '../../theme/tokens'
 
@@ -78,6 +79,9 @@ export function SettingsPage() {
   return (
     <Box className="ta-settings-page">
       <BackHeader title="تنظیمات" onBack={() => nav('/app/profile')} />
+
+      <SectionTitle>اطلاعات حساب</SectionTitle>
+      <AccountDetails />
 
       <SectionTitle>تنظیمات حساب</SectionTitle>
       <Card
