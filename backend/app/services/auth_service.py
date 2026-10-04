@@ -14,7 +14,7 @@ from hashlib import sha256
 from typing import Optional
 
 from backend.app.config import settings
-from backend.app.errors import bad_request, unauthorized, too_many_requests
+from backend.app.errors import bad_request, sms_error, unauthorized, too_many_requests
 from backend.app.models.auth import User
 from backend.app.repositories.auth_repository import AuthRepository
 from backend.app.schemas.auth import RequestOtpResponse, VerifyOtpResponse, UserPublic
@@ -68,12 +68,19 @@ class AuthService:
         self.repo.create_otp(phone=phone, code_hash=otp_service.hash_code(code),
                              expires_at=expires_at)
         self.repo.commit()
-        otp_service.get_sms_sender().send(phone, code)
+        try:
+            otp_service.get_sms_sender().send(phone, code)
+        except otp_service.SmsSendError as exc:
+            # the row stays and counts toward the hourly limit, so a dead
+            # provider can't be hammered through this endpoint
+            raise sms_error(str(exc))
         log.info("otp_requested phone=%s", phone)
+        # never echo the code once a real SMS goes out, whatever OTP_DEV_MODE says
+        expose = settings.OTP_DEV_MODE and settings.OTP_SENDER == "dev_log"
         return RequestOtpResponse(
             sent=True,
             expires_in=settings.OTP_TTL_SECONDS,
-            dev_code=code if settings.OTP_DEV_MODE else None,
+            dev_code=code if expose else None,
         )
 
     # ---- verify otp ---------------------------------------------------------

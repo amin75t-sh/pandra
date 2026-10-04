@@ -158,6 +158,38 @@ def test_rate_limit_per_phone():
     assert r.json()["error"]["code"] == "OTP_RATE_LIMITED"
 
 
+# ---- real SMS sender -------------------------------------------------------
+def _use_sender(monkeypatch, send):
+    from backend.app.config import settings
+    from backend.app.services import otp_service
+
+    class _Sender:
+        def send(self, phone, code): send(phone, code)
+
+    monkeypatch.setattr(settings, "OTP_SENDER", "farazsms")
+    monkeypatch.setattr(otp_service, "get_sms_sender", lambda: _Sender())
+
+
+def test_real_sender_never_returns_dev_code(monkeypatch):
+    sent = []
+    _use_sender(monkeypatch, lambda phone, code: sent.append((phone, code)))
+    r = _request()
+    assert r.status_code == 200, r.text
+    assert r.json()["dev_code"] is None
+    assert sent and sent[0][0] == "+989123456789"
+
+
+def test_sms_failure_is_502(monkeypatch):
+    from backend.app.services.otp_service import SmsSendError
+
+    def boom(phone, code): raise SmsSendError("farazsms HTTP 401: secret detail")
+    _use_sender(monkeypatch, boom)
+    r = _request()
+    assert r.status_code == 502
+    assert r.json()["error"]["code"] == "SMS_PROVIDER_ERROR"
+    assert "secret" not in r.text
+
+
 # ---- /me guard -------------------------------------------------------------
 def test_me_requires_valid_token():
     assert client.get("/api/auth/me").status_code == 401

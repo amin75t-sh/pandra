@@ -36,3 +36,14 @@ def _adaptive_learning_enabled_by_default():
     settings.ADAPTIVE_LEARNING_ENABLED = True
     yield
     settings.ADAPTIVE_LEARNING_ENABLED = original
+
+
+@pytest.fixture(autouse=True)
+def _never_send_real_sms(monkeypatch):
+    """The real .env may set OTP_SENDER=farazsms with a live key, and every
+    request-otp in the suite would then text real phone numbers. Force the
+    dev sender and blank the key: a test that opts into farazsms without
+    stubbing the sender fails closed instead of sending."""
+    monkeypatch.setattr(settings, "OTP_SENDER", "dev_log")
+    monkeypatch.setattr(settings, "OTP_DEV_MODE", True)
+    monkeypatch.setattr(settings, "FARAZSMS_API_KEY", "")

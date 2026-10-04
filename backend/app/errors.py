@@ -38,6 +38,7 @@ USER_MESSAGES = {
     "LLM_PROVIDER_ERROR": "ساخت پاسخ با خطا روبه‌رو شد. لطفاً دوباره تلاش کنید.",
     "RETRIEVER_UNAVAILABLE": "دسترسی به کتاب‌ها موقتاً ممکن نیست. لطفاً کمی بعد دوباره تلاش کنید.",
     "INTERNAL": "خطای غیرمنتظره‌ای رخ داد. لطفاً دوباره تلاش کنید.",
+    "SMS_PROVIDER_ERROR": "ارسال پیامک با خطا روبه‌رو شد. لطفاً کمی بعد دوباره تلاش کنید.",
 }
 
 
@@ -51,6 +52,8 @@ def llm_error(detail: str, user_message: str | None = None) -> APIError:
     return _provider_error(502, "LLM_PROVIDER_ERROR", detail, user_message)
 def retriever_error(detail: str, user_message: str | None = None) -> APIError:
     return _provider_error(503, "RETRIEVER_UNAVAILABLE", detail, user_message)
+def sms_error(detail: str) -> APIError:
+    return _provider_error(502, "SMS_PROVIDER_ERROR", detail, None)
 def service_busy(message: str): return APIError(503, "SERVICE_BUSY", message)
 def rate_limited(message: str): return APIError(429, "LLM_RATE_LIMITED", message)
 def too_many_requests(message: str, code: str = "TOO_MANY_REQUESTS"): return APIError(429, code, message)

@@ -79,6 +79,16 @@ services:
       # read-only below). Until the file is there, every send from the panel
       # is recorded as failed with the missing path — nothing else breaks.
       FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-/app/secrets/firebase-service-account.json}
+      # OTP SMS (backend/app/services/otp_service.py). With OTP_SENDER=farazsms
+      # the code goes out by SMS and is never echoed in the API response; the
+      # key, pattern code and line belong in the repo-root .env, never in git.
+      # Set OTP_DEV_MODE=false as well so a switch back to dev_log can't leak codes.
+      OTP_SENDER: ${OTP_SENDER:-dev_log}
+      OTP_DEV_MODE: ${OTP_DEV_MODE:-true}
+      FARAZSMS_API_KEY: ${FARAZSMS_API_KEY:-}
+      FARAZSMS_PATTERN_CODE: ${FARAZSMS_PATTERN_CODE:-}
+      FARAZSMS_PATTERN_VAR: ${FARAZSMS_PATTERN_VAR:-code}
+      FARAZSMS_LINE_NUMBER: ${FARAZSMS_LINE_NUMBER:-}
     extra_hosts:
       # Docker Desktop resolves this already; the mapping is what makes it work
       # on Linux hosts too.
