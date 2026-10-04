@@ -113,6 +113,17 @@ class Payment(Base):
     raw: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Store (Bazaar) purchases only, all nullable so a live table can gain them
+    # through `_sync_missing_columns`. The purchase token itself is never kept:
+    # `purchase_token_hash` (SHA-256) is enough to recognise a repeat. The
+    # unique index exists on freshly created databases; on one that predates it
+    # the service's own lookup and `uq_payment_gateway_ref` are the guard.
+    product_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    purchase_token_hash: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True, unique=True)
+    initiation_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    valid_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    auto_renewing: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("gateway", "gateway_ref", name="uq_payment_gateway_ref"),

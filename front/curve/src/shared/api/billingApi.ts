@@ -1,5 +1,5 @@
 import { apiFetch } from './client'
-import { getToken } from '../../utils/storage'
+import { getStoreChannel, getToken } from '../../utils/storage'
 import { inAppHost } from '../hooks/useInAppHost'
 
 /** Channels whose checkout answers with a link into the native app's store
@@ -7,9 +7,11 @@ import { inAppHost } from '../hooks/useInAppHost'
 const STORE_CHANNELS = new Set(['bazaar', 'myket'])
 
 /**
- * Where this session pays. Inside the Android app it is Cafe Bazaar — the
- * store forbids selling from its app through any other route, and one bundle
- * serves both the browser and the app, so this cannot be a build-time value.
+ * Where this session pays. Inside the Android app it is the store the app
+ * came from (`?store=` on its start URL, remembered), Cafe Bazaar by default —
+ * the store forbids selling from its app through any other route, and one
+ * bundle serves both the browser and the app, so this cannot be a build-time
+ * value.
  * Everywhere else it is the build's channel, `web` unless overridden.
  *
  * A function, evaluated per call: this module loads before `main.tsx` has
@@ -17,7 +19,7 @@ const STORE_CHANNELS = new Set(['bazaar', 'myket'])
  * the marker from the previous session (or none, on a first launch).
  */
 export function billingChannel(): string {
-  return inAppHost() ? 'bazaar' : (import.meta.env.VITE_APP_CHANNEL ?? 'web')
+  return inAppHost() ? (getStoreChannel() ?? 'bazaar') : (import.meta.env.VITE_APP_CHANNEL ?? 'web')
 }
 
 export function isStoreChannel(channel: string): boolean {

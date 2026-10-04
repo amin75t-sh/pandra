@@ -5,6 +5,7 @@
 `activate` is the one place a Verdict becomes access, which is why both gateway
 families converge here rather than on how a purchase begins.
 """
+import hashlib
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -25,6 +26,14 @@ log = logging.getLogger("billing")
 
 def _now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+# How long a pending store order is reused by a repeated checkout.
+_OPEN_ORDER_WINDOW = timedelta(hours=24)
+
+
+def _token_hash(purchase_token: str) -> str:
+    return hashlib.sha256(purchase_token.encode("utf-8")).hexdigest()
 
 
 class BillingService:
@@ -109,20 +118,27 @@ class BillingService:
         sku = (plan.gateway_skus or {}).get(name)
         if not sku:
             raise bad_request("این پلن در بازار تعریف نشده است.")
-        payment = Payment(user_id=user_id, plan_id=plan.id,
-                          # Display-only for a store: the store console owns
-                          # the price and charges it. See `verify_store_purchase`.
-                          amount_rials=plan.price_rials,
-                          gateway=name, channel=channel, status="pending")
-        self.db.add(payment)
-        self.db.commit()
-        self.db.refresh(payment)
+        # Idempotent: tapping "buy" twice (or retrying after a dropped
+        # response) hands back the same pending order, not a second one.
+        payment = self.repo.open_store_payment(
+            user_id, plan.id, name, channel, _now() - _OPEN_ORDER_WINDOW)
+        if payment is None:
+            payment = Payment(user_id=user_id, plan_id=plan.id,
+                              # Display-only for a store: the store console owns
+                              # the price and charges it. See `verify_store_purchase`.
+                              amount_rials=plan.price_rials,
+                              gateway=name, channel=channel, status="pending")
+            self.db.add(payment)
+            self.db.commit()
+            self.db.refresh(payment)
         link = f"pandra://purchase?sku={quote(sku, safe='')}&order={payment.id}"
         return payment, link
 
     def verify_store_purchase(self, name: str, *, order: str, product_id: str,
                               purchase_token: str, original_json: Optional[str] = None,
-                              data_signature: Optional[str] = None) -> Payment:
+                              data_signature: Optional[str] = None,
+                              payload: Optional[str] = None,
+                              package_name: Optional[str] = None) -> Payment:
         """The app bought through the store; turn its receipt into access.
 
         Answers only once the purchase is credited — the app treats any 2xx as
@@ -143,6 +159,10 @@ class BillingService:
         sku = (plan.gateway_skus or {}).get(name) if plan else None
         if not sku or product_id != sku:
             raise bad_request("این رسید برای پلن این سفارش نیست.")
+        if name == "bazaar" and product_id not in gateways.BAZAAR_PRODUCT_IDS:
+            # Includes Bazaar's own `trial_subscription`: never a paid plan.
+            raise bad_request("این رسید برای پلن این سفارش نیست.")
+        self._check_store_binding(payment, payload, package_name)
         self._check_store_receipt(payment, product_id, purchase_token,
                                   original_json, data_signature)
 
@@ -177,15 +197,27 @@ class BillingService:
         # charges it, `price_rials` is display-only for a store plan (see the
         # Plan model), and the SKU check above is what ties the receipt to
         # this plan's price tier.
-        credited = self.repo.payment_by_ref(name, verdict.gateway_ref)
+        token_hash = _token_hash(purchase_token)
+        # The subscription-wide token when Bazaar sent one, else the purchase
+        # token's hash — never the token itself.
+        ref = verdict.gateway_ref or f"tok:{token_hash}"
+        credited = (self.repo.payment_by_token_hash(name, token_hash)
+                    or self.repo.payment_by_ref(name, ref))
         if credited is not None and credited.id != payment.id:
             return self._already_credited(payment, credited, verdict)
         if payment.status == "paid":
             self._sync_store_subscription(payment, verdict.valid_until)
+            payment.valid_until = verdict.valid_until
+            payment.auto_renewing = verdict.auto_renewing
             self.db.commit()
             return payment
 
-        payment.gateway_ref = verdict.gateway_ref
+        payment.gateway_ref = ref
+        payment.purchase_token_hash = token_hash
+        payment.product_id = product_id
+        payment.initiation_at = verdict.initiation_at
+        payment.valid_until = verdict.valid_until
+        payment.auto_renewing = verdict.auto_renewing
         payment.raw = verdict.raw
         payment.verified_at = _now()
         # One commit for both rows, as in `handle_callback`.
@@ -199,7 +231,8 @@ class BillingService:
             # and our commit — `uq_payment_gateway_ref` refused the second.
             self.db.rollback()
             payment = self.repo.payment_by_id_for_update(order)
-            credited = self.repo.payment_by_ref(name, verdict.gateway_ref)
+            credited = (self.repo.payment_by_token_hash(name, token_hash)
+                        or self.repo.payment_by_ref(name, ref))
             if credited is None:
                 raise
             return self._already_credited(payment, credited, verdict)
@@ -231,6 +264,23 @@ class BillingService:
         sub = self.db.get(Subscription, payment.subscription_id)
         if sub is not None and sub.status == "active" and valid_until > sub.ends_at:
             sub.ends_at = valid_until
+
+    def _check_store_binding(self, payment: Payment, payload: Optional[str],
+                             package_name: Optional[str]) -> None:
+        """Checks that need no signing key, so they always run: the app says
+        which package bought it, and the developer payload it bought with is
+        this order — or, when the app re-sends a subscription it already owned,
+        an earlier order of the same learner."""
+        invalid = APIError(422, "RECEIPT_INVALID", "رسید خرید معتبر نیست.")
+        if package_name is not None and package_name != settings.BAZAAR_PACKAGE_NAME:
+            raise invalid
+        if not payload:
+            raise invalid
+        if payload != payment.id:
+            started = self.db.get(Payment, payload)
+            if (started is None or started.user_id != payment.user_id
+                    or started.gateway != payment.gateway):
+                raise invalid
 
     def _check_store_receipt(self, payment: Payment, product_id: str,
                              purchase_token: str, original_json: Optional[str],

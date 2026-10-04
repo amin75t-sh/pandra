@@ -134,6 +134,23 @@ class BillingRepository:
             select(Payment).where(Payment.gateway == gateway,
                                   Payment.gateway_ref == ref)).scalar_one_or_none()
 
+    def payment_by_token_hash(self, gateway: str, token_hash: str) -> Optional[Payment]:
+        return self.db.execute(
+            select(Payment).where(Payment.gateway == gateway,
+                                  Payment.purchase_token_hash == token_hash)
+        ).scalars().first()
+
+    def open_store_payment(self, user_id: str, plan_id: str, gateway: str,
+                           channel: str, since: datetime) -> Optional[Payment]:
+        """The learner's still-pending order for this plan, if one was started
+        recently: a second tap on "buy" reuses it instead of piling up orders."""
+        return self.db.execute(
+            select(Payment).where(
+                Payment.user_id == user_id, Payment.plan_id == plan_id,
+                Payment.gateway == gateway, Payment.channel == channel,
+                Payment.status == "pending", Payment.created_at >= since)
+            .order_by(Payment.created_at.desc())).scalars().first()
+
     def payment_by_ref_for_update(self, gateway: str, ref: str) -> Optional[Payment]:
         """Same row as `payment_by_ref`, but with `SELECT ... FOR UPDATE`.
 

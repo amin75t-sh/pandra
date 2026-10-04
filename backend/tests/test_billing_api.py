@@ -90,7 +90,9 @@ def test_plans_lists_purchasable_plans_only():
     assert body["gateways"] == ["mock"]
 
 
-def test_store_channel_is_offered_no_gateway_this_round():
+def test_store_channel_is_offered_no_gateway_this_round(monkeypatch):
+    # Independent of whatever secret the developer's own .env carries.
+    monkeypatch.setattr(settings, "BAZAAR_API_SECRET", "")
     body = client.get("/api/app/billing/plans", params={"channel": "bazaar"},
                       headers=_auth()).json()
     assert body["gateways"] == []

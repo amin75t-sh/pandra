@@ -21,7 +21,7 @@
  * marker alone would leak: the display-mode check is what keeps a browser tab
  * from offering a native screen it cannot open.
  */
-import { getInAppHost, saveInAppHost } from '../../utils/storage'
+import { getInAppHost, saveInAppHost, saveStoreChannel } from '../../utils/storage'
 
 /** Query parameter the native app adds to its start URL. */
 const PARAM = 'src'
@@ -55,7 +55,10 @@ function isAppDisplayMode(): boolean {
  * startup, before any redirect can drop the query.
  */
 export function resolveInAppHost(search: string): boolean {
-  const value = new URLSearchParams(search).get(PARAM)
+  const params = new URLSearchParams(search)
+  const store = params.get('store')
+  if (store === 'bazaar' || store === 'myket') saveStoreChannel(store)
+  const value = params.get(PARAM)
   if (value === VALUE || document.referrer.startsWith(ANDROID_APP_REFERRER)) {
     saveInAppHost(true)
   } else if (value !== null) {

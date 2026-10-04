@@ -40,7 +40,7 @@ def _override_db():
 
 
 client = TestClient(app)
-SKU = "sub_monthly"
+SKU = "1month"
 
 
 def _now() -> datetime:
@@ -110,8 +110,10 @@ def _checkout(auth, plan_id="pro1") -> str:
 
 
 def _verify(order, token="tok-1", product_id=SKU, **extra):
-    return client.post("/api/app/billing/bazaar/verify", json={
-        "order": order, "product_id": product_id, "purchase_token": token, **extra})
+    body = {"order": order, "product_id": product_id, "purchase_token": token,
+            "payload": order, "package_name": "ir.pandra.bot", **extra}
+    return client.post("/api/app/billing/bazaar/verify",
+                       json={k: v for k, v in body.items() if v is not None})
 
 
 def _payment(pid) -> Payment:
@@ -311,7 +313,98 @@ def test_with_the_key_configured_an_unsigned_receipt_is_refused(store, signing_k
     assert _verify(order).status_code == 422
 
 
+# ---- payload / package / token binding --------------------------------------
+def test_a_payload_that_is_not_this_learners_order_is_refused_without_a_key(store):
+    mine = _checkout(_auth("09120000002"))
+    victims = _checkout(_auth("09120000001"))
+    store.active("tok-1")
+    res = _verify(mine, payload=victims)
+    assert res.status_code == 422 and res.json()["error"]["code"] == "RECEIPT_INVALID"
+    assert store.calls == [] and _subscriptions() == []
+
+
+def test_a_missing_payload_is_refused(store):
+    order = _checkout(_auth())
+    store.active("tok-1")
+    assert _verify(order, payload=None).status_code == 422
+
+
+def test_an_earlier_order_of_the_same_learner_is_an_accepted_payload(store):
+    """A restored subscription carries the order it was first bought with."""
+    auth = _auth()
+    first = _checkout(auth)
+    store.active("tok-1")
+    _verify(first)
+    # Pending orders are reused, so make the first one settle before a new one.
+    second = _checkout(auth)
+    assert second != first
+    assert _verify(second, payload=first).status_code == 200
+
+
+def test_another_package_is_refused(store):
+    order = _checkout(_auth())
+    store.active("tok-1")
+    assert _verify(order, package_name="com.evil.app").status_code == 422
+
+
+def test_the_trial_subscription_never_becomes_a_paid_plan(store):
+    order = _checkout(_auth())
+    store.active("tok-1")
+    res = _verify(order, product_id="trial_subscription")
+    assert res.status_code == 400 and store.calls == []
+    assert _subscriptions() == []
+
+
+def test_the_purchase_token_is_stored_hashed_and_a_repeat_is_idempotent(store):
+    import hashlib
+    order = _checkout(_auth())
+    store.active("tok-secret", linked="")
+    assert _verify(order, token="tok-secret").status_code == 200
+    payment = _payment(order)
+    assert payment.purchase_token_hash == hashlib.sha256(b"tok-secret").hexdigest()
+    assert "tok-secret" not in json.dumps([payment.gateway_ref, payment.raw])
+    assert _verify(order, token="tok-secret").status_code == 200
+    assert len(_subscriptions()) == 1
+
+
+def test_the_same_token_cannot_credit_a_second_account(store):
+    store.active("tok-9", linked="")
+    assert _verify(_checkout(_auth("09120000001")), token="tok-9").status_code == 200
+    res = _verify(_checkout(_auth("09120000002")), token="tok-9")
+    assert res.status_code == 409 and len(_subscriptions()) == 1
+
+
+def test_provider_fields_are_kept_on_the_payment(store):
+    order = _checkout(_auth())
+    until = _now() + timedelta(days=30)
+    store.verdicts["tok-1"] = Verdict(
+        status="paid", gateway_ref="linked-1", valid_until=until,
+        initiation_at=_now(), auto_renewing=True, raw={"kind": "x"})
+    _verify(order)
+    p = _payment(order)
+    assert (p.product_id, p.valid_until, p.auto_renewing) == (SKU, until, True)
+    assert p.initiation_at is not None
+
+
+def test_checkout_is_idempotent_while_an_order_is_open():
+    auth = _auth()
+    assert _checkout(auth) == _checkout(auth)
+
+
+def test_an_expired_renewal_does_not_move_the_end_date_back(store):
+    order = _checkout(_auth())
+    first = store.active("tok-1", days=60)
+    _verify(order)
+    store.active("tok-1", days=10)
+    _verify(order)
+    [sub] = _subscriptions()
+    assert sub.ends_at == first
+
+
 # ---- the adapter, against Bazaar's documented responses ---------------------
+KIND = "androidpublisher#subscriptionPurchase"
+
+
 def _gateway(status, body, *, now=None):
     seen = {}
 
@@ -329,36 +422,50 @@ def _ms(dt: datetime) -> int:
     return int(dt.replace(tzinfo=timezone.utc).timestamp() * 1000)
 
 
-def test_adapter_asks_the_active_subscriptions_endpoint_with_the_pishkhan_header():
+def _body(until=datetime(2026, 2, 1), **extra):
+    return {"kind": KIND, "validUntilTimestampMsec": str(_ms(until)),
+            "initiationTimestampMsec": str(_ms(datetime(2025, 12, 1))),
+            "autoRenewing": True, **extra}
+
+
+def test_adapter_asks_the_subscription_purchase_endpoint_with_the_pishkhan_header():
     gw, seen = _gateway(404, {"error": "not_found"})
     gw.verify_receipt(Payment(id="p"), "tok/1", SKU)
     assert seen["url"] == ("https://pardakht.cafebazaar.ir/devapi/v2/api/applications/"
-                           "ir.pandra.bot/active-subscriptions/tok%2F1/")
+                           "ir.pandra.bot/subscriptions/1month/purchases/tok%2F1")
     assert seen["headers"] == {"CAFEBAZAAR-PISHKHAN-API-SECRET": "secret"}
 
 
 def test_adapter_active_subscription_is_paid_until_bazaars_date():
-    until = datetime(2026, 2, 1)
-    gw, _ = _gateway(200, {"subscriptions": [{
-        "sku": SKU, "validUntilTimestampMsec": _ms(until),
-        "linkedSubscriptionToken": "linked-9", "autoRenewing": True}]})
-    verdict = gw.verify_receipt(Payment(id="p"), "tok", SKU)
-    assert (verdict.status, verdict.gateway_ref, verdict.valid_until) == \
-        ("paid", "linked-9", until)
+    gw, _ = _gateway(200, _body(linkedSubscriptionToken="linked-9"))
+    v = gw.verify_receipt(Payment(id="p"), "tok", SKU)
+    assert (v.status, v.gateway_ref, v.valid_until, v.auto_renewing) == \
+        ("paid", "linked-9", datetime(2026, 2, 1), True)
+    assert v.initiation_at == datetime(2025, 12, 1)
+    assert "linkedSubscriptionToken" not in v.raw
 
 
 def test_adapter_a_200_for_an_ended_subscription_is_not_a_purchase():
     """Bazaar's own warning: success is not proof, compare validUntil."""
-    gw, _ = _gateway(200, {"subscriptions": [{
-        "sku": SKU, "validUntilTimestampMsec": _ms(datetime(2025, 12, 1))}]})
-    verdict = gw.verify_receipt(Payment(id="p"), "tok", SKU)
-    assert (verdict.status, verdict.reason) == ("failed", "expired")
+    gw, _ = _gateway(200, _body(until=datetime(2025, 12, 15)))
+    v = gw.verify_receipt(Payment(id="p"), "tok", SKU)
+    assert (v.status, v.reason) == ("failed", "expired")
 
 
-def test_adapter_an_active_subscription_to_another_product_does_not_count():
-    gw, _ = _gateway(200, {"subscriptions": [{
-        "sku": "other", "validUntilTimestampMsec": _ms(datetime(2026, 2, 1))}]})
-    assert gw.verify_receipt(Payment(id="p"), "tok", SKU).reason == "wrong_product"
+def test_adapter_a_response_of_the_wrong_kind_is_refused():
+    gw, _ = _gateway(200, {**_body(), "kind": "androidpublisher#other"})
+    assert gw.verify_receipt(Payment(id="p"), "tok", SKU).reason == "unexpected_kind"
+
+
+def test_adapter_a_response_without_valid_until_is_not_paid():
+    gw, _ = _gateway(200, {"kind": KIND})
+    assert gw.verify_receipt(Payment(id="p"), "tok", SKU).status == "pending"
+
+
+def test_adapter_refuses_products_outside_the_allowlist_without_calling_bazaar():
+    gw, seen = _gateway(200, _body())
+    v = gw.verify_receipt(Payment(id="p"), "tok", "trial_subscription")
+    assert (v.status, v.reason) == ("failed", "unsupported_product") and seen == {}
 
 
 def test_adapter_only_not_found_means_not_purchased():
@@ -370,6 +477,42 @@ def test_adapter_only_not_found_means_not_purchased():
         assert gw.verify_receipt(Payment(id="p"), "tok", SKU).status == "pending"
 
 
-def test_adapter_unreachable_bazaar_is_pending():
-    gw, _ = _gateway(0, URLError("no route"))
-    assert gw.verify_receipt(Payment(id="p"), "tok", SKU).status == "pending"
+def test_adapter_unreachable_bazaar_is_pending_and_logs_no_token(caplog):
+    gw, _ = _gateway(0, URLError("https://x/purchases/tok-secret"))
+    assert gw.verify_receipt(Payment(id="p"), "tok-secret", SKU).status == "pending"
+    assert "tok-secret" not in caplog.text and "secret" not in caplog.text.replace(
+        "tok-secret", "")
+
+
+def test_new_cafebazaar_env_names_win_and_the_old_ones_still_work():
+    from backend.app.config import Settings
+    new = Settings(_env_file=None, CAFEBAZAAR_PISHKHAN_API_SECRET="n",
+                   CAFEBAZAAR_PACKAGE_NAME="a.b", BAZAAR_API_SECRET="old")
+    assert (new.BAZAAR_API_SECRET, new.BAZAAR_PACKAGE_NAME) == ("n", "a.b")
+    old = Settings(_env_file=None, BAZAAR_API_SECRET="old")
+    assert old.BAZAAR_API_SECRET == "old" and old.BAZAAR_PACKAGE_NAME == "ir.pandra.bot"
+
+
+# ---- end to end through the real adapter, Bazaar's HTTP mocked -------------------
+def test_verify_endpoint_through_the_real_adapter_with_a_mocked_bazaar(monkeypatch):
+    calls = []
+    until = _now() + timedelta(days=30)
+    answers = iter([(500, {}), (200, _body(until=until, linkedSubscriptionToken="L1"))])
+
+    def fake_get(url, headers, timeout):
+        calls.append((url, headers))
+        return next(answers)
+    monkeypatch.setattr(gateways, "_http_get", fake_get)
+    auth = _auth()
+    order = _checkout(auth)
+
+    # A 5xx from Bazaar is retryable and grants nothing.
+    assert _verify(order).status_code == 503
+    assert _payment(order).status == "pending" and _subscriptions() == []
+    # Retry succeeds.
+    assert _verify(order).status_code == 200
+    assert _payment(order).status == "paid"
+    assert calls[0][0].endswith("/subscriptions/1month/purchases/tok-1")
+    assert calls[0][1] == {"CAFEBAZAAR-PISHKHAN-API-SECRET": "pishkhan-secret"}
+    [sub] = _subscriptions()
+    assert sub.ends_at == until.replace(microsecond=0) or abs((sub.ends_at - until).total_seconds()) < 1

@@ -75,7 +75,8 @@ def bazaar_verify(req: BazaarVerifyRequest, db: Session = Depends(get_db)):
     payment = BillingService(db).verify_store_purchase(
         "bazaar", order=req.order, product_id=req.product_id,
         purchase_token=req.purchase_token, original_json=req.original_json,
-        data_signature=req.data_signature)
+        data_signature=req.data_signature, payload=req.payload,
+        package_name=req.package_name)
     sub = db.get(Subscription, payment.subscription_id) if payment.subscription_id else None
     return BazaarVerifyResponse(
         status=payment.status,

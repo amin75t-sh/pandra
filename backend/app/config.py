@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Settings via environment (pydantic-settings). Reads the project .env too."""
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -148,6 +148,12 @@ class Settings(BaseSettings):
     # stops one learner redeeming a purchase token lifted from another's phone.
     BAZAAR_RSA_PUBLIC_KEY: str = ""
     BAZAAR_TIMEOUT_SECONDS: int = 15
+    # Preferred names for the same three settings (they win when set); the
+    # BAZAAR_* names above stay as a fallback so an existing deployment's env
+    # keeps the channel open. See `_bazaar_aliases`.
+    CAFEBAZAAR_API_BASE_URL: str = "https://pardakht.cafebazaar.ir/devapi/v2/api"
+    CAFEBAZAAR_PISHKHAN_API_SECRET: str = ""
+    CAFEBAZAAR_PACKAGE_NAME: str = ""
 
     # --- push notifications (Firebase Cloud Messaging) ---
     # Path to the Firebase project's service-account JSON (console → Project
@@ -159,5 +165,15 @@ class Settings(BaseSettings):
     # about a student who opens the app logged out and signs in days later.
     DEVICE_CLAIM_MAX_AGE_SECONDS: int = 60 * 60 * 24 * 7
     FCM_TIMEOUT_SECONDS: int = 15
+
+    @model_validator(mode="after")
+    def _bazaar_aliases(self):
+        """CAFEBAZAAR_* take precedence; BAZAAR_* is the legacy spelling."""
+        if self.CAFEBAZAAR_PISHKHAN_API_SECRET:
+            self.BAZAAR_API_SECRET = self.CAFEBAZAAR_PISHKHAN_API_SECRET
+        if self.CAFEBAZAAR_PACKAGE_NAME:
+            self.BAZAAR_PACKAGE_NAME = self.CAFEBAZAAR_PACKAGE_NAME
+        return self
+
 
 settings = Settings()

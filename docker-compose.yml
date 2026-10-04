@@ -72,6 +72,11 @@ services:
       # بازار» → «دریافت توکن جدید»; the RSA key is on the same app's
       # in-app-billing page. Empty secret keeps the Bazaar channel closed. Put
       # both in the repo-root .env, like the admin values above.
+      # CAFEBAZAAR_* are the preferred names and win when set; BAZAAR_* is the
+      # older spelling and keeps working.
+      CAFEBAZAAR_API_BASE_URL: ${CAFEBAZAAR_API_BASE_URL:-https://pardakht.cafebazaar.ir/devapi/v2/api}
+      CAFEBAZAAR_PISHKHAN_API_SECRET: ${CAFEBAZAAR_PISHKHAN_API_SECRET:-}
+      CAFEBAZAAR_PACKAGE_NAME: ${CAFEBAZAAR_PACKAGE_NAME:-ir.pandra.bot}
       BAZAAR_API_SECRET: ${BAZAAR_API_SECRET:-}
       BAZAAR_RSA_PUBLIC_KEY: ${BAZAAR_RSA_PUBLIC_KEY:-}
       # Push notifications (backend/app/services/push/fcm.py). The Firebase

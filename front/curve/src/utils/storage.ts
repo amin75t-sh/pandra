@@ -81,6 +81,15 @@ export const saveInAppHost = (inApp: boolean): void =>
 export const getInAppHost = (): boolean => safeGet(localStorage, IN_APP_HOST_KEY) === '1'
 
 /**
+ * Which store the app was installed from (`?store=bazaar` on its start URL).
+ * Kept like the in-app marker, for the same reason: a resumed TWA re-enters
+ * with no query string.
+ */
+const STORE_CHANNEL_KEY = 'store_channel'
+export const saveStoreChannel = (store: string): void => safeSet(localStorage, STORE_CHANNEL_KEY, store)
+export const getStoreChannel = (): string | null => safeGet(localStorage, STORE_CHANNEL_KEY)
+
+/**
  * The Android app's device claim, waiting for a logged-in session to present
  * it (see shared/push/deviceLink.ts).
  *
