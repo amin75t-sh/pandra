@@ -25,6 +25,7 @@ const FocusPage = lazy(() => import('../pages/Focus/FocusPage').then((m) => ({ d
 const CompetitionPage = lazy(() => import('../pages/Competition/CompetitionPage').then((m) => ({ default: m.CompetitionPage })))
 const ProfilePage = lazy(() => import('../pages/Profile/ProfilePage').then((m) => ({ default: m.ProfilePage })))
 const PersonalizationPage = lazy(() => import('../pages/Profile/PersonalizationPage').then((m) => ({ default: m.PersonalizationPage })))
+const AccountPage = lazy(() => import('../pages/Profile/AccountPage').then((m) => ({ default: m.AccountPage })))
 const SettingsPage = lazy(() => import('../pages/Profile/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const AchievementsPage = lazy(() => import('../pages/Profile/AchievementsPage').then((m) => ({ default: m.AchievementsPage })))
 const SupportPage = lazy(() => import('../pages/Profile/SupportPage').then((m) => ({ default: m.SupportPage })))
@@ -139,6 +140,7 @@ export const router = createBrowserRouter([
         element: <AppLayout noNav />,
         children: [
           { path: '/app/profile/personalize', element: suspended(<PersonalizationPage />) },
+          { path: '/app/profile/account', element: suspended(<AccountPage />) },
           { path: '/app/profile/achievements', element: suspended(<AchievementsPage />) },
           { path: '/app/profile/support', element: suspended(<SupportPage />) },
           { path: '/app/profile/legal', element: suspended(<LegalPage />) },

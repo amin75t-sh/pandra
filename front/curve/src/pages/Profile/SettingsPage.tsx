@@ -11,7 +11,6 @@ import { useAuth } from '../../shared/hooks/useAuth'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { getSettings } from '../../shared/api/accountApi'
 import type { AppSettings } from '../../shared/api/accountApi'
-import { AccountDetails } from './components/AccountDetails'
 import { SettingsList } from './components/SettingsList'
 import { tokens } from '../../theme/tokens'
 
@@ -66,7 +65,7 @@ export function SettingsPage() {
   useDocumentTitle('تنظیمات')
 
   const links: Array<{ icon: IconName; label: string; onClick: () => void }> = [
-    { icon: 'profile', label: 'حساب کاربری', onClick: () => nav('/app/profile') },
+    { icon: 'profile', label: 'حساب کاربری', onClick: () => nav('/app/profile/account') },
     { icon: 'bell', label: 'نوتیفیکیشن', onClick: () => nav('/notifications') },
     { icon: 'chat', label: 'پشتیبانی', onClick: () => nav('/app/profile/support') },
     { icon: 'shield', label: 'قوانین و حریم خصوصی', onClick: () => nav('/app/profile/legal') },
@@ -79,9 +78,6 @@ export function SettingsPage() {
   return (
     <Box className="ta-settings-page">
       <BackHeader title="تنظیمات" onBack={() => nav('/app/profile')} />
-
-      <SectionTitle>اطلاعات حساب</SectionTitle>
-      <AccountDetails />
 
       <SectionTitle>تنظیمات حساب</SectionTitle>
       <Card

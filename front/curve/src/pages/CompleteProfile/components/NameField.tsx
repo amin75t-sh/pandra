@@ -13,22 +13,25 @@ interface Props {
   onChange: (v: string) => void
   error?: boolean
   onEnter?: () => void
+  /** Defaults to the onboarding prompt; the account page passes a plain label. */
+  label?: string
+  placeholder?: string
 }
 
 /** Display-name field on the complete-profile screen — same shell as the login PhoneField. */
-export function NameField({ value, onChange, error, onEnter }: Props) {
+export function NameField({ value, onChange, error, onEnter, label = 'چی صدات کنم؟', placeholder = 'مثال: هری ' }: Props) {
   return (
     <Box sx={{ mt: 2 }}>
       <Typography
         variant="body2"
         sx={{ fontSize: 14, fontWeight: 400, mb: 1 }}
       >
-        چی صدات کنم؟
+        {label}
       </Typography>
 
       <TextField
         fullWidth
-        placeholder="مثال: هری "
+        placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
