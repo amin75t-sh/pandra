@@ -23,13 +23,23 @@ FROM deps AS build
 # to the backend. Vite loads .env.production after the committed .env, so writing
 # the file here is what makes the override actually win.
 ARG VITE_API_BASE=""
+# Build id for the update sheet. Empty => vite.config.ts stamps the UTC build
+# time. An override must keep that timestamp first (e.g. 20261004120000-<sha>):
+# the backend orders releases by plain string comparison.
+ARG APP_VERSION=""
 COPY . .
 RUN printf 'VITE_API_BASE=%s\n' "$VITE_API_BASE" > .env.production \
+ && if [ -n "$APP_VERSION" ]; then printf 'VITE_APP_VERSION=%s\n' "$APP_VERSION" >> .env.production; fi \
  && pnpm build
 
 FROM nginx:alpine AS runtime
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+# Announces this build to the backend on startup (see the script). The nginx
+# entrypoint skips scripts that aren't executable, so the mode is set here
+# rather than trusted from the build context.
+COPY docker/40-register-release.sh /docker-entrypoint.d/40-register-release.sh
+RUN chmod +x /docker-entrypoint.d/40-register-release.sh
 EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
     CMD wget --quiet --spider http://127.0.0.1/ || exit 1

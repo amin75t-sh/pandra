@@ -26,7 +26,7 @@ leaves a row in `admin_audit_log`. A new view without an explicit tier inherits
 `LEARNER_CONTENT`, so forgetting to classify one fails closed.
 """
 from starlette.requests import Request
-from starlette_admin import DropDown, EnumField, StringField, TextAreaField
+from starlette_admin import BooleanField, DropDown, EnumField, StringField, TextAreaField
 from starlette_admin.contrib.sqla import ModelView
 from starlette_admin.exceptions import FormValidationError
 
@@ -35,7 +35,7 @@ from backend.app.admin.roles import (AUDITED_READ_TIERS, Role, Tier,
                                      can_read, can_write)
 from backend.app.models import account, adaptive_learning, auth, billing, daily_challenge
 from backend.app.models import admin_audit, notification, progress, push, roadmaps, tutor
-from backend.app.models import tutor_attachment
+from backend.app.models import app_release, tutor_attachment
 
 # Column name -> Persian label, applied to every view by `BaseView`. Column names
 # repeat across the schema (`id`, `user_id`, `created_at`, `status`, ...), so one
@@ -158,6 +158,10 @@ COLUMN_LABELS: dict[str, str] = {
     "install_id": "شناسهٔ نصب",
     "fcm_token": "توکن FCM",
     "platform": "سکو",
+    # frontend releases
+    "is_force": "آپدیت اجباری",
+    "notes": "تغییرات این نسخه",
+    "deployed_at": "زمان انتشار",
     "app_version": "نسخهٔ اپ",
     "linked_at": "زمان اتصال",
     "last_seen_at": "آخرین حضور",
@@ -659,6 +663,41 @@ class PushMessageView(BaseView):
         PushService(request.state.session).deliver(
             obj, self.sender_factory or default_sender)
 
+
+class AppReleaseView(BaseView):
+    """Frontend builds, one row per deploy. The frontend container writes the
+    rows itself on startup (see routes/app_release.py), so there is nothing to
+    create here and nothing to delete — a deleted release would only reappear
+    on the next restart. Staff decide two things: whether learners on older
+    builds must update, and what the update sheet tells them is new.
+
+    Both are undone by setting them back, which is this file's bar for
+    writable. A wrong `version` would not be: it is the key clients compare
+    against, so it stays read-only."""
+
+    fields = [
+        "id",
+        "version",
+        BooleanField("is_force", help_text="کاربرانی که نسخهٔ قدیمی‌تر از این دارند "
+                     "تا آپدیت نکنند نمی‌توانند از اپ استفاده کنند."),
+        TextAreaField("notes", help_text="در پنجرهٔ آپدیت به کاربر نشان داده می‌شود؛ "
+                      "خالی یعنی متن پیش‌فرض."),
+        "deployed_at",
+        "created_at",
+    ]
+    exclude_fields_from_edit = ["id", "version", "deployed_at", "created_at"]
+    exclude_fields_from_list = ["id"]
+    searchable_fields = ["version"]
+    sortable_fields = ["deployed_at", "version", "created_at"]
+    fields_default_sort = [("deployed_at", True)]
+
+    def can_create(self, request: Request) -> bool:
+        return False
+
+    def can_delete(self, request: Request) -> bool:
+        return False
+
+
 def build_views() -> list:
     """Every view the panel registers, grouped for the sidebar.
 
@@ -748,6 +787,12 @@ def build_views() -> list:
                             display_name="اعلان", tier=Tier.IDENTITY),
             DeviceView(push.Device, menu_label="دستگاه‌ها",
                        display_name="دستگاه", tier=Tier.IDENTITY),
+        ]),
+        DropDown("اپلیکیشن", icon="fa fa-mobile-screen", views=[
+            # Build metadata, no learner data: OPERATIONAL, so every staff role
+            # can see what is live and only `owner` can force an update.
+            AppReleaseView(app_release.AppRelease, menu_label="نسخه‌های اپ",
+                           display_name="نسخهٔ اپ", tier=Tier.OPERATIONAL),
         ]),
         DropDown("حسابرسی", icon="fa fa-clipboard-list", views=[
             AuditLogView(admin_audit.AdminAuditLog, menu_label="گزارش دسترسی",

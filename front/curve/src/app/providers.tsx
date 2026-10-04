@@ -8,6 +8,7 @@ import { AuthProvider } from '../shared/context/AuthProvider'
 import { ToastProvider } from '../shared/components/Toast'
 import { ProgressProvider } from '../shared/context/ProgressProvider'
 import { UpgradeSheet } from './components/UpgradeSheet'
+import { AppUpdateSheet } from './components/AppUpdateSheet'
 
 /**
  * App-wide providers: RTL emotion cache, MUI theme, the `--ta-*` scheme
@@ -19,6 +20,8 @@ import { UpgradeSheet } from './components/UpgradeSheet'
  *
  * `UpgradeSheet` mounts once here, next to the 401 handling in
  * `AuthProvider` — the same "one place, not per-screen" treatment for a 402.
+ * `AppUpdateSheet` gets the same treatment for a new deploy, and stacks above
+ * it: a forced update outranks a paywall.
  */
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
@@ -30,6 +33,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
           <ToastProvider>
             <ProgressProvider>{children}</ProgressProvider>
             <UpgradeSheet />
+            <AppUpdateSheet />
           </ToastProvider>
         </AuthProvider>
       </ThemeProvider>

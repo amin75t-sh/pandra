@@ -232,6 +232,12 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/app/devices/claim"),
     ("POST", "/api/app/devices/unlink"),
 
+    # -- frontend releases: the update check runs before sign-in (it has to
+    # reach the login screens) and the register hook is the nginx container,
+    # not a learner (require_release_token) — nothing here is metered --------
+    ("GET", "/api/app/version"),
+    ("POST", "/internal/app-releases"),
+
     # -- adaptive learning: reads of already-generated content, grading -----
     ("GET", "/api/adaptive-sessions"),
     ("GET", "/api/adaptive-sessions/{session_id}"),

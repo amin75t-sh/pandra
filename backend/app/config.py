@@ -83,6 +83,12 @@ class Settings(BaseSettings):
     # rejects (fail closed, not open, on an unconfigured deployment)
     DAILY_CHALLENGE_INTERNAL_TOKEN: str = ""
 
+    # ---- frontend releases (PWA update sheet) ----
+    # shared secret the frontend container sends as `X-Internal-Token` to
+    # POST /internal/app-releases on startup; empty means the endpoint always
+    # rejects (fail closed), and no deploy is ever announced to learners
+    APP_RELEASE_INTERNAL_TOKEN: str = ""
+
     # ---- adaptive learning (docs/plans/adaptive-topic-learning) ----
     ADAPTIVE_LEARNING_ENABLED: bool = False       # public feature gate — every
                                                    # /api/adaptive-sessions, /api/generation-jobs,

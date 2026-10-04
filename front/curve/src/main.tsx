@@ -10,11 +10,15 @@ import './theme/animations.css'
 import App from './App'
 import { resolveBottomNavHidden } from './shared/hooks/useBottomNavHidden'
 import { resolveInAppHost } from './shared/hooks/useInAppHost'
+import { initServiceWorker } from './shared/pwa/serviceWorker'
 
 // Capture `?b=none` and `?src=twa` before any redirect (splash, login) can
 // drop the query.
 resolveBottomNavHidden(window.location.search)
 resolveInAppHost(window.location.search)
+
+// Prompt-mode worker: a new build waits for the update sheet (AppUpdateSheet).
+initServiceWorker()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

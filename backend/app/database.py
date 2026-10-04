@@ -144,6 +144,7 @@ def init_db() -> None:
     import backend.app.models.billing  # noqa: F401  plans / subscriptions / payments / usage
     import backend.app.models.admin_audit  # noqa: F401  staff audit trail
     import backend.app.models.push  # noqa: F401  devices / push messages
+    import backend.app.models.app_release  # noqa: F401  frontend releases
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
     _drop_legacy_tutor_session_unique(engine)

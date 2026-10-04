@@ -55,6 +55,13 @@ services:
       # daily-challenge-cron service below must be given the SAME value.
       XP_ENABLE_DAILY_CHALLENGE: "true"
       DAILY_CHALLENGE_INTERNAL_TOKEN: ${DAILY_CHALLENGE_INTERNAL_TOKEN:-}
+      # PWA update sheet: the `frontend` container announces each build it
+      # starts with to POST /internal/app-releases, and staff mark a release
+      # mandatory in the admin panel (اپلیکیشن → نسخه‌های اپ). Fail-closed like
+      # the token above: empty means no deploy is ever announced. Generate with
+      #   export APP_RELEASE_INTERNAL_TOKEN=$(openssl rand -hex 32)
+      # (or put it in the repo-root .env); `frontend` must get the SAME value.
+      APP_RELEASE_INTERNAL_TOKEN: ${APP_RELEASE_INTERNAL_TOKEN:-}
       # Staff admin panel (backend/app/admin). Reachable at
       # http://<this service>:8000/admin only — nginx in the `frontend` service
       # proxies /api and nothing else, so the learner-facing origin on :8680
@@ -171,8 +178,14 @@ services:
       args:
         # Empty => same-origin /api/... calls, proxied by nginx to `backend`.
         VITE_API_BASE: ""
+        # Empty => the UTC build time. Override only with the timestamp first,
+        # e.g. APP_VERSION=$(date -u +%Y%m%d%H%M%S)-$(git rev-parse --short HEAD)
+        APP_VERSION: ${APP_VERSION:-}
     image: sample-book-front
     restart: unless-stopped
+    environment:
+      # Must match the backend's value; see APP_RELEASE_INTERNAL_TOKEN there.
+      APP_RELEASE_INTERNAL_TOKEN: ${APP_RELEASE_INTERNAL_TOKEN:-}
     ports:
       - "8680:80"
     volumes:
