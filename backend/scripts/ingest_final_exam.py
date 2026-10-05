@@ -41,6 +41,8 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     if a.questions and not a.key:
         p.error("--questions needs --key")
+    if a.combined and a.key:
+        p.error("--key cannot be used with --combined")
     tracks = [t.strip() for t in a.tracks.split(",") if t.strip()]
     unknown = [t for t in tracks if t not in TRACKS]
     if not tracks or unknown:
@@ -55,7 +57,24 @@ def main(argv=None) -> int:
     from ai.ingest.final_exam_refs import collection_for, enrich
     from ai.rag.vision import read_page_json
     from backend.app.database import SessionLocal, init_db
-    from backend.app.services.final_exam_ingest import ExamMeta, IngestRefused, save_draft
+    from backend.app.services.final_exam_ingest import (ExamMeta, IngestRefused, published_twin,
+                                                         refusal_message, save_draft)
+
+    meta = ExamMeta(subject=a.subject, title_fa=a.title, grade=a.grade, tracks=tracks,
+                    session_label=a.session, year=a.year, duration_minutes=a.duration,
+                    total_score=a.total_score,
+                    source_questions_pdf=a.combined or a.questions, source_key_pdf=a.key or "")
+    if not (a.force or a.dry_run):          # refuse BEFORE spending on render + vision + LLM
+        init_db()
+        check = SessionLocal()
+        try:
+            twin = published_twin(check, meta)
+            twin_message = refusal_message(twin) if twin is not None else None
+        finally:
+            check.close()
+        if twin_message:
+            print(twin_message, file=sys.stderr)
+            return 2
 
     pages = (render_pdf(a.combined, "combined") if a.combined
              else render_pdf(a.questions, "questions") + render_pdf(a.key, "key"))
@@ -73,10 +92,6 @@ def main(argv=None) -> int:
                           "warnings": extraction.warnings}, ensure_ascii=False, indent=1))
         return 0
 
-    meta = ExamMeta(subject=a.subject, title_fa=a.title, grade=a.grade, tracks=tracks,
-                    session_label=a.session, year=a.year, duration_minutes=a.duration,
-                    total_score=a.total_score,
-                    source_questions_pdf=a.combined or a.questions, source_key_pdf=a.key or "")
     init_db()
     db = SessionLocal()
     try:

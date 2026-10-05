@@ -9,7 +9,7 @@ learners' attempts point at it."""
 import os
 import shutil
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Optional
 
 from sqlalchemy.orm import Session
 
@@ -37,18 +37,31 @@ class IngestRefused(RuntimeError):
     pass
 
 
-def save_draft(db: Session, meta: ExamMeta, extraction, enrichments: dict, pages: list, *,
-               force: bool = False, crop: Callable = crop_figure) -> FinalExam:
-    same = [e for e in db.query(FinalExam).filter(
+def _same_exams(db: Session, meta: ExamMeta) -> list[FinalExam]:
+    return [e for e in db.query(FinalExam).filter(
                 FinalExam.subject == meta.subject, FinalExam.grade == meta.grade,
                 FinalExam.session_label == meta.session_label,
                 FinalExam.status != "archived").all()
             if sorted(e.tracks or []) == sorted(meta.tracks)]
+
+
+def refusal_message(old: FinalExam) -> str:
+    return (f"این امتحان منتشر شده است ({old.id}). برای جایگزینی "
+            f"--force بده؛ نسخهٔ قبلی بایگانی می‌شود.")
+
+
+def published_twin(db: Session, meta: ExamMeta) -> Optional[FinalExam]:
+    """The published exam save_draft would refuse to replace without --force."""
+    return next((e for e in _same_exams(db, meta) if e.status == "published"), None)
+
+
+def save_draft(db: Session, meta: ExamMeta, extraction, enrichments: dict, pages: list, *,
+               force: bool = False, crop: Callable = crop_figure) -> FinalExam:
+    same = _same_exams(db, meta)
     for old in same:
         if old.status == "published":
             if not force:
-                raise IngestRefused(f"این امتحان منتشر شده است ({old.id}). برای جایگزینی "
-                                    f"--force بده؛ نسخهٔ قبلی بایگانی می‌شود.")
+                raise IngestRefused(refusal_message(old))
             old.status = "archived"
         else:
             shutil.rmtree(os.path.join(figures_dir(), old.id), ignore_errors=True)

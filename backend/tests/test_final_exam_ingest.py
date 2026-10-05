@@ -212,3 +212,38 @@ def test_cli_prints_the_draft_summary_after_saving(db, monkeypatch, capsys):
                  "--tracks", "riazi", "--session", "خرداد ۱۴۰۳", "--year", "1403"]) == 0
     out = capsys.readouterr().out
     assert "draft exam" in out and "1 question(s)" in out and "هشدار" in out
+
+
+def test_cli_refuses_a_published_twin_before_rendering_anything(db, monkeypatch, capsys):
+    import ai.ingest.final_exam_pages as pg
+    import backend.app.database as database
+    from backend.scripts.ingest_final_exam import main
+    db.add(FinalExam(subject="chemistry", title_fa="شیمی ۳", grade=12, tracks=["riazi"],
+                     session_label="خرداد ۱۴۰۳", year=1403, status="published"))
+    db.commit()
+
+    def boom(*a, **k):
+        raise AssertionError("render_pdf must not run when the exam is already published")
+    monkeypatch.setattr(pg, "render_pdf", boom)
+    monkeypatch.setattr(database, "init_db", lambda: None)
+    monkeypatch.setattr(database, "SessionLocal", lambda: db)
+    assert main(["--combined", "x.pdf", "--subject", "chemistry", "--title", "شیمی ۳",
+                 "--tracks", "riazi", "--session", "خرداد ۱۴۰۳", "--year", "1403"]) == 2
+    assert "--force" in capsys.readouterr().err
+
+
+def test_cli_rejects_key_with_combined():
+    from backend.scripts.ingest_final_exam import main
+    with pytest.raises(SystemExit):
+        main(["--combined", "x.pdf", "--key", "k.pdf", "--subject", "chemistry",
+              "--title", "شیمی ۳", "--tracks", "riazi", "--session", "خرداد ۱۴۰۳",
+              "--year", "1403"])
+
+
+def test_published_twin_compares_tracks_as_sorted_lists(db):
+    from backend.app.services.final_exam_ingest import published_twin
+    db.add(FinalExam(subject="chemistry", title_fa="x", grade=12, tracks=["riazi", "tajrobi"],
+                     session_label="خرداد ۱۴۰۳", year=1403, status="published"))
+    db.commit()
+    assert published_twin(db, META) is not None          # META tracks are in the other order
+    assert published_twin(db, ExamMeta(**{**META.__dict__, "tracks": ["riazi"]})) is None
