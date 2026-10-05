@@ -8,7 +8,7 @@ export function ScorePicker({ max, value, disabled, onPick }: {
   max: number; value: number | null; disabled?: boolean; onPick: (score: number) => void
 }) {
   return (
-    <Box>
+    <Box sx={{ minWidth: 0 }}>
       <Typography sx={{ fontSize: 12, color: tokens.muted, mb: '6px' }}>
         با پاسخ رسمی مقایسه کن؛ چند نمره می‌گیری؟
       </Typography>
