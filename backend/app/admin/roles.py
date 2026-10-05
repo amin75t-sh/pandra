@@ -26,6 +26,9 @@ feature:
                  Nothing is tagged with it yet; it is declared here so the
                  Private RAG plane (I-17) has a tier to land on instead of
                  arriving as an untagged view that everyone can read.
+  CURRICULUM     official teaching material staff author and review — the final
+                 exam bank. No learner data at all; written by OWNER and CONTENT,
+                 the one role whose job it is.
 """
 from enum import Enum
 
@@ -36,6 +39,7 @@ class Tier(str, Enum):
     BILLING = "billing"
     LEARNER_CONTENT = "learner_content"
     PRIVATE_DOCS = "private_docs"
+    CURRICULUM = "curriculum"
 
 
 class Role(str, Enum):
@@ -57,15 +61,15 @@ class Role(str, Enum):
 _MATRIX: dict[Role, tuple[frozenset[Tier], frozenset[Tier]]] = {
     Role.OWNER: (
         frozenset(Tier),
-        frozenset({Tier.OPERATIONAL, Tier.IDENTITY, Tier.BILLING}),
+        frozenset({Tier.OPERATIONAL, Tier.IDENTITY, Tier.BILLING, Tier.CURRICULUM}),
     ),
     Role.SUPPORT: (
         frozenset({Tier.OPERATIONAL, Tier.IDENTITY, Tier.BILLING}),
         frozenset({Tier.IDENTITY, Tier.BILLING}),
     ),
     Role.CONTENT: (
-        frozenset({Tier.OPERATIONAL}),
-        frozenset(),
+        frozenset({Tier.OPERATIONAL, Tier.CURRICULUM}),
+        frozenset({Tier.CURRICULUM}),
     ),
     Role.QUALITY: (
         frozenset({Tier.OPERATIONAL, Tier.LEARNER_CONTENT, Tier.PRIVATE_DOCS}),

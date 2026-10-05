@@ -25,10 +25,16 @@ a control; the URL still resolves), and a read of an `AUDITED_READ_TIERS` view
 leaves a row in `admin_audit_log`. A new view without an explicit tier inherits
 `LEARNER_CONTENT`, so forgetting to classify one fails closed.
 """
+import json
+import os
+import shutil
+
 from starlette.requests import Request
+from starlette.responses import HTMLResponse
+from starlette_admin.actions import action, row_action
 from starlette_admin import BooleanField, DropDown, EnumField, StringField, TextAreaField
 from starlette_admin.contrib.sqla import ModelView
-from starlette_admin.exceptions import FormValidationError
+from starlette_admin.exceptions import ActionFailed, FormValidationError
 
 from backend.app.admin import audit
 from backend.app.admin.roles import (AUDITED_READ_TIERS, Role, Tier,
@@ -36,6 +42,11 @@ from backend.app.admin.roles import (AUDITED_READ_TIERS, Role, Tier,
 from backend.app.models import account, adaptive_learning, auth, billing, daily_challenge
 from backend.app.models import admin_audit, notification, progress, push, roadmaps, tutor
 from backend.app.models import app_release, tutor_attachment
+from backend.app.models import final_exam
+from backend.app.admin.final_exam_preview import render_exam_preview
+from backend.app.services.final_exam_publish import (PublishError, archive_exam,
+                                                     ensure_deletable, publish_exam)
+from backend.app.services.final_exam_service import figures_dir, is_valid_score
 
 # Column name -> Persian label, applied to every view by `BaseView`. Column names
 # repeat across the schema (`id`, `user_id`, `created_at`, `status`, ...), so one
@@ -165,6 +176,26 @@ COLUMN_LABELS: dict[str, str] = {
     "app_version": "نسخهٔ اپ",
     "linked_at": "زمان اتصال",
     "last_seen_at": "آخرین حضور",
+    "title_fa": "عنوان",
+    "tracks": "رشته‌ها",
+    "session_label": "نوبت امتحان",
+    "year": "سال",
+    "duration_minutes": "مدت (دقیقه)",
+    "total_score": "نمرهٔ کل",
+    "ingest_warnings": "هشدارهای استخراج",
+    "source_questions_pdf": "PDF سؤال",
+    "source_key_pdf": "PDF راهنما",
+    "exam_id": "امتحان",
+    "position": "ترتیب",
+    "label": "شماره",
+    "body_md": "متن سؤال",
+    "max_score": "بارم",
+    "official_answer_md": "پاسخ رسمی",
+    "explanation_md": "توضیح",
+    "textbook_refs": "ارجاع کتاب",
+    "chapter": "فصل",
+    "review_status": "وضعیت بازبینی",
+    "figures": "شکل‌ها",
 }
 
 
@@ -462,6 +493,128 @@ class PlanView(BaseView):
         return await super().edit(request, pk, data)
 
 
+class FinalExamView(BaseView):
+    """Exams arrive as drafts from backend/scripts/ingest_final_exam.py; staff
+    review them here and publish. Never created by hand (the extraction is the
+    point), never deleted once learners could have taken them — see
+    services/final_exam_publish.py for every rule this view enforces."""
+    fields = ["id", "title_fa", "subject", "grade", "tracks", "session_label", "year",
+              "duration_minutes", "total_score", "status", "is_free", "ingest_warnings",
+              "source_questions_pdf", "source_key_pdf", "created_at"]
+    exclude_fields_from_list = ["ingest_warnings", "source_questions_pdf", "source_key_pdf"]
+    exclude_fields_from_edit = ["id", "status", "ingest_warnings", "source_questions_pdf",
+                                "source_key_pdf", "created_at"]
+    sortable_fields = ["year", "subject", "status", "created_at"]
+    actions = ["publish", "archive", "delete"]
+    row_actions = ["view", "edit", "preview", "delete"]
+
+    def can_create(self, request: Request) -> bool:
+        return False
+
+    def _guard(self, request: Request) -> None:
+        if not can_write(self._role(request), self.tier):
+            raise ActionFailed("اجازهٔ این کار را ندارید.")
+
+    async def delete(self, request: Request, pks):
+        session = request.state.session
+        exams = [e for e in (session.get(final_exam.FinalExam, pk) for pk in pks) if e]
+        try:
+            ensure_deletable(exams)
+        except PublishError as exc:
+            raise ActionFailed(str(exc)) from exc
+        count = await super().delete(request, pks)
+        for e in exams:
+            shutil.rmtree(os.path.join(figures_dir(), e.id), ignore_errors=True)
+        return count
+
+    async def _apply(self, request: Request, pks, fn, verb: str) -> str:
+        self._guard(request)
+        session = request.state.session
+        for pk in pks:
+            exam = session.get(final_exam.FinalExam, pk)
+            if exam is None:
+                continue
+            try:
+                fn(session, exam)
+            except PublishError as exc:
+                raise ActionFailed(f"{exam.title_fa} {exam.session_label}: {exc}") from exc
+            audit.record(request, verb, view_identity=self.key, tier=self.tier, row_pk=pk)
+        return f"{len(pks)} امتحان انجام شد."
+
+    @action(name="publish", text="انتشار", confirmation="امتحان‌های انتخاب‌شده منتشر شوند؟",
+            submit_btn_text="انتشار")
+    async def publish_action(self, request: Request, pks) -> str:
+        return await self._apply(request, pks, publish_exam, "publish")
+
+    @action(name="archive", text="بایگانی", confirmation="امتحان‌های انتخاب‌شده از دسترس خارج شوند؟",
+            submit_btn_text="بایگانی")
+    async def archive_action(self, request: Request, pks) -> str:
+        return await self._apply(request, pks, archive_exam, "archive")
+
+    @row_action(name="preview", text="پیش‌نمایش", icon_class="fa fa-eye", custom_response=True)
+    async def preview_row_action(self, request: Request, pk):
+        exam = request.state.session.get(final_exam.FinalExam, pk)
+        if exam is None:
+            raise ActionFailed("امتحان پیدا نشد.")
+        return HTMLResponse(render_exam_preview(exam, list(exam.questions)))
+
+
+class FinalExamQuestionView(BaseView):
+    """Per-question review: fix the extracted text, answer and explanation, then
+    approve. Creating or deleting single questions is not offered — a question
+    list comes from one paper, so a fix to its shape is a re-ingest."""
+    fields = ["id", "exam_id", "position", "label",
+              EnumField("review_status", choices=(("draft", "پیش‌نویس"), ("approved", "تأییدشده"))),
+              "max_score", "chapter", TextAreaField("body_md"),
+              TextAreaField("official_answer_md"), TextAreaField("explanation_md"),
+              "textbook_refs", "figures"]
+    exclude_fields_from_list = ["body_md", "official_answer_md", "explanation_md",
+                                "textbook_refs", "figures"]
+    exclude_fields_from_edit = ["id", "exam_id", "figures"]
+    searchable_fields = ["exam_id", "label"]
+    sortable_fields = ["exam_id", "position"]
+    actions = ["approve"]
+
+    def can_create(self, request: Request) -> bool:
+        return False
+
+    def can_delete(self, request: Request) -> bool:
+        return False
+
+    async def validate(self, request: Request, data: dict) -> None:
+        errors = {}
+        score = data.get("max_score")
+        if score is not None and not is_valid_score(float(score), float(score)):
+            errors["max_score"] = "بارم باید عددی نامنفی و مضربی از ۰٫۲۵ باشد."
+        refs = data.get("textbook_refs")
+        if isinstance(refs, str):
+            try:
+                refs = json.loads(refs or "[]")
+            except ValueError:
+                refs = None
+        if refs is not None and not (isinstance(refs, list) and all(
+                isinstance(r, dict) and isinstance(r.get("page"), int) for r in refs)):
+            errors["textbook_refs"] = 'باید فهرستی از {"book", "grade", "chapter", "page"} باشد.'
+        if errors:
+            raise FormValidationError(errors)
+        await super().validate(request, data)
+
+    @action(name="approve", text="تأیید سؤال‌ها", confirmation="سؤال‌های انتخاب‌شده تأیید شوند؟",
+            submit_btn_text="تأیید")
+    async def approve_action(self, request: Request, pks) -> str:
+        if not can_write(self._role(request), self.tier):
+            raise ActionFailed("اجازهٔ این کار را ندارید.")
+        session = request.state.session
+        for pk in pks:
+            q = session.get(final_exam.FinalExamQuestion, pk)
+            if q is not None:
+                q.review_status = "approved"
+        session.commit()
+        audit.record(request, "approve", view_identity=self.key, tier=self.tier,
+                     row_pk=",".join(str(p) for p in pks)[:64])
+        return f"{len(pks)} سؤال تأیید شد."
+
+
 class SubscriptionView(BaseView):
     """Manual grants and extensions. Snapshots are filled at purchase and are
     not editable — a hand-typed snapshot would quietly become the learner's
@@ -741,6 +894,13 @@ def build_views() -> list:
                          display_name="درس", tier=Tier.LEARNER_CONTENT),
             ReadOnlyView(roadmaps.RoadmapItemQuiz, menu_label="آزمون‌های مسیر",
                          display_name="آزمون", tier=Tier.LEARNER_CONTENT),
+        ]),
+        DropDown("امتحان نهایی", icon="fa fa-file-alt", views=[
+            # Official curriculum material — no learner data; written by OWNER and CONTENT.
+            FinalExamView(final_exam.FinalExam, menu_label="امتحان‌ها",
+                          display_name="امتحان", tier=Tier.CURRICULUM),
+            FinalExamQuestionView(final_exam.FinalExamQuestion, menu_label="سؤال‌ها",
+                                  display_name="سؤال", tier=Tier.CURRICULUM),
         ]),
         DropDown("یادگیری تطبیقی", icon="fa fa-diagram-project", views=[
             ReadOnlyView(adaptive_learning.LearningSession, menu_label="نشست‌های یادگیری",
