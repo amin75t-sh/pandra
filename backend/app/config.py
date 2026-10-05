@@ -83,6 +83,11 @@ class Settings(BaseSettings):
     # rejects (fail closed, not open, on an unconfigured deployment)
     DAILY_CHALLENGE_INTERNAL_TOKEN: str = ""
 
+    # final exam bank (docs/superpowers/specs/2026-10-06-final-exam-bank-design.md)
+    FINAL_EXAM_ENABLED: bool = False        # off until the first exams are reviewed
+    FINAL_EXAM_CHAPTER_MAX_QUESTIONS: int = 30
+    FINAL_EXAM_FIGURES_DIR: str = ""        # empty -> <OUTPUT_DIR>/final_exam_figures
+
     # ---- frontend releases (PWA update sheet) ----
     # shared secret the frontend container sends as `X-Internal-Token` to
     # POST /internal/app-releases on startup; empty means the endpoint always

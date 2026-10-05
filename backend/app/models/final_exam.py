@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""SQLAlchemy models for the final exam bank
+(docs/superpowers/specs/2026-10-06-final-exam-bank-design.md).
+
+An exam is one official paper; its questions carry the official answer, a
+reviewed explanation and textbook refs. An attempt is a learner's snapshot of a
+question list — whatever it was started with stays readable even if the exam is
+later archived or made paid (see FinalExamService).
+"""
+import uuid
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.app.database import Base
+
+EXAM_STATUSES = ("draft", "published", "archived")
+REVIEW_STATUSES = ("draft", "approved")
+TRACKS = ("riazi", "tajrobi", "ensani", "common")
+ATTEMPT_MODES = ("exam", "chapter")
+
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class FinalExam(Base):
+    __tablename__ = "final_exams"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    # Same key as ai/config/subjects.py `subject_en` (chemistry, physics, …) so
+    # ingest can find the textbook; subjects with no book still ingest, unreffed.
+    subject: Mapped[str] = mapped_column(String(40), index=True)
+    title_fa: Mapped[str] = mapped_column(String(80))
+    grade: Mapped[int] = mapped_column(Integer, default=12, nullable=False)
+    # One paper can serve several tracks (شیمی ۳ is the same for riazi and tajrobi).
+    tracks: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    session_label: Mapped[str] = mapped_column(String(40))
+    year: Mapped[int] = mapped_column(Integer)
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=120, nullable=False)
+    total_score: Mapped[float] = mapped_column(Float, default=20.0, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False, index=True)
+    is_free: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    source_questions_pdf: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    source_key_pdf: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    ingest_warnings: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+    questions: Mapped[list["FinalExamQuestion"]] = relationship(
+        back_populates="exam", cascade="all, delete-orphan",
+        order_by="FinalExamQuestion.position")
+
+
+class FinalExamQuestion(Base):
+    __tablename__ = "final_exam_questions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    exam_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("final_exams.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    label: Mapped[str] = mapped_column(String(20))
+    body_md: Mapped[str] = mapped_column(Text)
+    figures: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    max_score: Mapped[float] = mapped_column(Float)
+    official_answer_md: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    explanation_md: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # [{"book": "شیمی ۳", "grade": 12, "chapter": 2, "page": 40}, ...]
+    textbook_refs: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    chapter: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    review_status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False)
+
+    exam: Mapped[FinalExam] = relationship(back_populates="questions")
+
+
+class FinalExamAttempt(Base):
+    __tablename__ = "final_exam_attempts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    mode: Mapped[str] = mapped_column(String(10))
+    # No cascade on purpose: a published exam is archived, never deleted.
+    exam_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("final_exams.id"), nullable=True, index=True)
+    subject: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    chapter: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    question_ids: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    revealed: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    self_scores: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    total_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    graded_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

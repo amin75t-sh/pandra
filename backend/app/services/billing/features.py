@@ -14,10 +14,11 @@ ROADMAP_GENERATE = "roadmap.generate"
 ROADMAP_NODE = "roadmap.node"
 ADAPTIVE_GENERATE = "adaptive.generate"
 DAILY_CHALLENGE = "daily_challenge"
+FINAL_EXAM_OPEN = "final_exam.open"
 
 FEATURE_KEYS = frozenset({
     TUTOR_MESSAGE, TUTOR_IMAGE_READ, ROADMAP_GENERATE,
-    ROADMAP_NODE, ADAPTIVE_GENERATE, DAILY_CHALLENGE,
+    ROADMAP_NODE, ADAPTIVE_GENERATE, DAILY_CHALLENGE, FINAL_EXAM_OPEN,
 })
 
 # Used in the 402 message and in the admin panel's column labels.
@@ -28,4 +29,5 @@ FEATURE_LABELS_FA = {
     ROADMAP_NODE: "درس و آزمون نقشهٔ راه",
     ADAPTIVE_GENERATE: "یادگیری تطبیقی",
     DAILY_CHALLENGE: "چالش روزانه",
+    FINAL_EXAM_OPEN: "امتحان‌های نهایی",
 }
