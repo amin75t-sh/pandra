@@ -64,7 +64,8 @@ def _used(db, user):
 # ---- scores ---------------------------------------------------------------
 @pytest.mark.parametrize("score,ok", [
     (0, True), (0.25, True), (0.75, True), (1.25, True), (0.1 + 0.2 + 0.45, True),
-    (1.1, False), (-0.25, False), (1.5, False)])
+    (1.1, False), (-0.25, False), (1.5, False),
+    (float("nan"), False), (float("inf"), False), (float("-inf"), False)])
 def test_is_valid_score(score, ok):
     assert is_valid_score(score, 1.25) is ok
 
@@ -163,6 +164,39 @@ def test_chapter_practice_never_charges(db):
     _exam(db)
     FinalExamService(db).start_chapter("paid", "chemistry", 1)
     assert _used(db, "paid") == 0
+
+
+# ---- a subscriber whose quota is spent keeps chapter practice -------------
+def _spend_quota(db, svc):
+    for y in (1401, 1402):
+        svc.start_exam("paid", _exam(db, year=y, subject="physics", chapter=2).id)
+
+
+def test_spent_quota_still_allows_paid_chapter_practice_without_charging(db):
+    svc = FinalExamService(db)
+    _spend_quota(db, svc)
+    _exam(db, year=1403, chapter=1)          # chemistry, never opened
+    before = _used(db, "paid")
+    view = svc.start_chapter("paid", "chemistry", 1)
+    assert len(view["questions"]) == 2
+    assert _used(db, "paid") == before == 2
+
+
+def test_spent_quota_catalog_leaves_unopened_paid_exam_unlocked(db):
+    svc = FinalExamService(db)
+    _spend_quota(db, svc)
+    _exam(db, year=1403)
+    chem = [s for s in svc.catalog("paid", None)["subjects"] if s["subject"] == "chemistry"][0]
+    assert chem["exams"][0]["locked"] is False
+
+
+def test_spent_quota_still_blocks_opening_a_new_paid_exam(db):
+    svc = FinalExamService(db)
+    _spend_quota(db, svc)
+    new = _exam(db, year=1403)
+    with pytest.raises(APIError) as e:
+        svc.start_exam("paid", new.id)
+    assert e.value.code == "QUOTA_EXCEEDED"
 
 
 # ---- reveal and score -----------------------------------------------------

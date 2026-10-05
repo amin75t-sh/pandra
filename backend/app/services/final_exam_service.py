@@ -13,6 +13,7 @@ An attempt is a snapshot. Whatever questions it was started with stay
 readable, revealable and scorable even if the exam is later archived, made
 paid, or the learner's subscription lapses — they already had it.
 """
+import math
 import os
 import re
 from collections import Counter, defaultdict
@@ -43,7 +44,7 @@ def figure_url(exam_id: str, name: str) -> str:
 
 
 def is_valid_score(score: float, max_score: float) -> bool:
-    if score < 0 or score > max_score + 1e-9:
+    if not math.isfinite(score) or score < 0 or score > max_score + 1e-9:
         return False
     steps = score / SCORE_STEP
     return abs(steps - round(steps)) < 1e-6
@@ -67,13 +68,11 @@ class FinalExamService:
 
     # ---- access -------------------------------------------------------------
     def _entitled(self, user_id: str) -> bool:
-        try:
-            self.ent.check(user_id, FINAL_EXAM_OPEN)
-            return True
-        except APIError as exc:
-            if exc.status_code == 402:
-                return False
-            raise
+        """Whether the plan grants `final_exam.open` at all. Remaining quota is
+        irrelevant here: it is enforced only on a first paid open (start_exam).
+        Mirrors EntitlementService.check: a missing/None entry means locked,
+        a caps dict (even `{}`, unlimited) means granted."""
+        return self.ent.limits_for(user_id).get(FINAL_EXAM_OPEN) is not None
 
     # ---- catalog ------------------------------------------------------------
     def catalog(self, user_id: str, track: Optional[str]) -> dict:
