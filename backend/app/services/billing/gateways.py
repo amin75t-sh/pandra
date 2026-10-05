@@ -256,26 +256,43 @@ class ZarinpalGateway:
                        gateway_ref=payment.gateway_ref or "", raw=data)
 
 
-STORE_GATEWAYS = frozenset({"bazaar"})
-# Channels whose app sells only through its store's billing — a superset of
-# the gateways built so far (Myket's is not).
-STORE_CHANNELS = STORE_GATEWAYS | {"myket"}
+STORE_GATEWAYS = frozenset({"bazaar", "myket"})
+STORE_CHANNELS = STORE_GATEWAYS
 
 _BAZAAR_API = "https://pardakht.cafebazaar.ir/devapi/v2/api"
+_MYKET_API = "https://developer.myket.ir/api/partners"
 
 # The only product ids Bazaar sells for this app. `trial_subscription` is the
 # store's own free trial: it is deliberately absent, so it can never be turned
 # into a paid plan (a receipt for it is refused before Bazaar is even asked).
 BAZAAR_PRODUCT_IDS = frozenset({"1month", "3month", "1year"})
+MYKET_PRODUCT_IDS = frozenset({"1month", "3month", "1year"})
 _SUBSCRIPTION_KIND = "androidpublisher#subscriptionPurchase"
 
 # (status code, parsed JSON body or {}). Injectable so the adapter's decisions
 # are tested against the documented responses without a network.
 HttpGet = Callable[[str, dict, int], tuple[int, dict]]
+HttpPost = Callable[[str, dict, dict, int], tuple[int, dict]]
 
 
 def _http_get(url: str, headers: dict, timeout: int) -> tuple[int, dict]:
     request = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            status, body = response.status, response.read()
+    except HTTPError as exc:
+        status, body = exc.code, exc.read()
+    try:
+        parsed = json.loads(body.decode("utf-8") or "{}")
+    except (ValueError, UnicodeDecodeError):
+        parsed = {}
+    return status, parsed if isinstance(parsed, dict) else {}
+
+
+def _http_post(url: str, headers: dict, payload: dict,
+               timeout: int) -> tuple[int, dict]:
+    request = urllib.request.Request(
+        url, method="POST", data=json.dumps(payload).encode("utf-8"), headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             status, body = response.status, response.read()
@@ -381,19 +398,70 @@ class BazaarGateway:
         return Verdict(status="paid", gateway_ref=str(linked or ""), **common)
 
 
+class MyketGateway:
+    """Myket consumables, verified server-to-server before app consumption."""
+    name = "myket"
+
+    def __init__(self, package_name: str, access_token: str, timeout: int = 15,
+                 http_post: Optional[HttpPost] = None,
+                 api_base: str = _MYKET_API):
+        if not access_token:
+            raise RuntimeError("billing: the Myket access token is empty")
+        self._package = package_name
+        self._token = access_token
+        self._timeout = timeout
+        self._post = http_post or _http_post
+        self._base = api_base.rstrip("/")
+
+    def verify_receipt(self, payment: Payment, purchase_token: str,
+                       product_id: str) -> Verdict:
+        if product_id not in MYKET_PRODUCT_IDS:
+            return Verdict(status="failed", reason="unsupported_product")
+        url = (f"{self._base}/applications/{quote(self._package, safe='')}"
+               f"/purchases/products/{quote(product_id, safe='')}/verify")
+        try:
+            status, body = self._post(
+                url,
+                {"X-Access-Token": self._token, "Content-Type": "application/json"},
+                {"tokenId": purchase_token},
+                self._timeout,
+            )
+        except (URLError, TimeoutError, OSError) as exc:
+            # Neither the credential nor purchase token may reach a log line.
+            log.warning("billing: myket unreachable for payment %s: %s",
+                        payment.id, type(exc).__name__)
+            return Verdict(status="pending", raw={"error": type(exc).__name__},
+                           reason="unreachable")
+
+        if status == 404:
+            return Verdict(status="failed", raw=_safe_raw(body), reason="not_found")
+        if status != 200:
+            log.error("billing: myket answered %s for payment %s", status, payment.id)
+            return Verdict(status="pending", raw={"status": status},
+                           reason="myket_error")
+        try:
+            state = int(body["purchaseState"])
+        except (KeyError, TypeError, ValueError):
+            return Verdict(status="pending", raw=_safe_raw(body),
+                           reason="myket_error")
+        if state != 0:
+            return Verdict(status="failed", raw=_safe_raw(body),
+                           reason=f"purchase_state_{state}")
+        return Verdict(status="paid", raw=_safe_raw(body))
+
+
 def _safe_raw(body: dict) -> dict:
     """The provider response as kept on the Payment: both token fields are
     stripped, since a stored purchase token is a credential for that
     subscription."""
     return {k: v for k, v in body.items()
-            if k not in ("linkedSubscriptionToken", "purchaseToken", "purchase_token")}
+            if k not in ("linkedSubscriptionToken", "purchaseToken",
+                         "purchase_token", "tokenId")}
 
 
-def verify_bazaar_signature(public_key_b64: str, signed_data: str,
-                            signature_b64: str) -> bool:
-    """The check Poolakey runs on the device (`security.PurchaseVerifier`),
-    run again here where the learner cannot switch it off: SHA1withRSA over
-    the purchase JSON's UTF-8 bytes, against the app's X.509 public key."""
+def verify_purchase_signature(public_key_b64: str, signed_data: str,
+                              signature_b64: str) -> bool:
+    """SHA1withRSA check used by both Poolakey and Myket Billing Client."""
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import padding
@@ -406,11 +474,18 @@ def verify_bazaar_signature(public_key_b64: str, signed_data: str,
         return False
 
 
+verify_bazaar_signature = verify_purchase_signature
+
+
 def get_store_gateway(name: str) -> StoreBillingGateway:
     if name == "bazaar":
         return BazaarGateway(settings.BAZAAR_PACKAGE_NAME, settings.BAZAAR_API_SECRET,
                              settings.BAZAAR_TIMEOUT_SECONDS,
                              api_base=settings.CAFEBAZAAR_API_BASE_URL or _BAZAAR_API)
+    if name == "myket":
+        return MyketGateway(settings.MYKET_PACKAGE_NAME, settings.MYKET_ACCESS_TOKEN,
+                            settings.MYKET_TIMEOUT_SECONDS,
+                            api_base=settings.MYKET_API_BASE_URL or _MYKET_API)
     raise RuntimeError(f"billing: unknown store gateway {name!r}")
 
 
@@ -434,5 +509,5 @@ def available_gateways(channel: str) -> list[str]:
         # Closed until the server can actually verify a Bazaar receipt.
         return ["bazaar"] if settings.BAZAAR_API_SECRET else []
     if channel == "myket":
-        return []          # Myket billing is not built yet
+        return ["myket"] if settings.MYKET_ACCESS_TOKEN else []
     return [settings.PAYMENT_GATEWAY]

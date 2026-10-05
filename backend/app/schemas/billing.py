@@ -54,3 +54,10 @@ class BazaarVerifyResponse(BaseModel):
     status: str
     ends_at: Optional[str] = None
 
+
+class MyketVerifyRequest(BazaarVerifyRequest):
+    """The same signed purchase envelope, produced by Myket's Purchase API."""
+
+
+class MyketVerifyResponse(BazaarVerifyResponse):
+    """A consumable has no store-owned end date; the plan duration applies."""

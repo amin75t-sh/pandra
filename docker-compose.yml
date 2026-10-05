@@ -86,6 +86,15 @@ services:
       CAFEBAZAAR_PACKAGE_NAME: ${CAFEBAZAAR_PACKAGE_NAME:-ir.pandra.bot}
       BAZAAR_API_SECRET: ${BAZAAR_API_SECRET:-}
       BAZAAR_RSA_PUBLIC_KEY: ${BAZAAR_RSA_PUBLIC_KEY:-}
+      # Myket in-app billing (backend/app/services/billing/gateways.py).
+      # The private access token is created in Myket's developer panel under
+      # access-token management. Keep it only in the repo-root .env / secret
+      # store. The RSA public key is the app-specific key used by the Android
+      # billing client to validate signed purchase payloads.
+      MYKET_API_BASE_URL: ${MYKET_API_BASE_URL:-https://developer.myket.ir/api/partners}
+      MYKET_ACCESS_TOKEN: ${MYKET_ACCESS_TOKEN:-}
+      MYKET_PACKAGE_NAME: ${MYKET_PACKAGE_NAME:-ir.pandra.bot}
+      MYKET_RSA_PUBLIC_KEY: ${MYKET_RSA_PUBLIC_KEY:-}
       # Push notifications (backend/app/services/push/fcm.py). The Firebase
       # service-account key goes in ./secrets/ on the host (gitignored, mounted
       # read-only below). Until the file is there, every send from the panel
