@@ -44,6 +44,7 @@ export function HomePage() {
       )}
 
       {home.status === 'empty' && (
+        <>
         <Box className="ta-home-empty" sx={{ textAlign: 'center', mt: '32px', px: 2 }}>
           <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>هنوز نقشهٔ راهی نساخته‌ای</Typography>
           <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px' }}>
@@ -53,6 +54,10 @@ export function HomePage() {
             ساخت اولین نقشه
           </PrimaryButton>
         </Box>
+        <Box sx={{ mt: '24px' }}>
+          <FinalExamCard />
+        </Box>
+        </>
       )}
 
       {home.status === 'ready' && (
