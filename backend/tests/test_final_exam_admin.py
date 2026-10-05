@@ -3,6 +3,8 @@
 # -*- coding: utf-8 -*-
 """What staff can and cannot do to an exam: publish only a fully reviewed one,
 never delete one learners took, and only from the CURRICULUM tier."""
+import json
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -14,8 +16,9 @@ from backend.app.database import Base
 import backend.app.models.auth  # noqa: F401
 from backend.app.models.final_exam import FinalExam, FinalExamQuestion
 from backend.app.services.final_exam_publish import (
-    PublishError, archive_exam, ensure_deletable, publish_exam,
-    published_exam_edit_errors, published_question_edit_errors)
+    PublishError, archive_exam, ensure_deletable, exam_field_errors, publish_exam,
+    published_exam_edit_errors, published_question_edit_errors, question_field_errors,
+    restore_exam)
 
 
 @pytest.fixture
@@ -157,3 +160,113 @@ def test_published_question_text_fix_allowed_and_draft_free(db):
     assert published_question_edit_errors(q, exam, {"body_md": "new"}) == {}
     d = _exam(db)
     assert published_question_edit_errors(d.questions[0], d, {"max_score": "1"}) == {}
+
+
+# ---- field validators ---------------------------------------------------
+
+_GOOD_REF = {"book": "شیمی ۳", "grade": 12, "chapter": 1, "page": 4}
+
+
+@pytest.mark.parametrize("refs", [
+    [{"page": 4}], [{**_GOOD_REF, "page": True}], "not json", {"book": "x"}, [5], "[{\"page\": 4}]",
+])
+def test_question_validator_rejects_bad_refs(refs):
+    assert "textbook_refs" in question_field_errors({"textbook_refs": refs})
+
+
+@pytest.mark.parametrize("refs", [[], [_GOOD_REF], json.dumps([_GOOD_REF]), "", None])
+def test_question_validator_accepts_good_refs(refs):
+    assert question_field_errors({"textbook_refs": refs}) == {}
+
+
+def test_question_validator_keeps_the_score_rule():
+    assert "max_score" in question_field_errors({"max_score": 1.1})
+    assert question_field_errors({"max_score": 1.25}) == {}
+
+
+@pytest.mark.parametrize("tracks", [[1], ["Riazi"], [], "[]", "not json", "[1]", None])
+def test_exam_validator_rejects_bad_tracks(tracks):
+    assert "tracks" in exam_field_errors({"tracks": tracks})
+
+
+@pytest.mark.parametrize("tracks", [["riazi"], ["riazi", "tajrobi"], '["common"]'])
+def test_exam_validator_accepts_good_tracks(tracks):
+    assert exam_field_errors({"tracks": tracks}) == {}
+
+
+@pytest.mark.parametrize("value", [0, -5, True, 1.5, "x", None])
+def test_exam_validator_rejects_bad_duration(value):
+    assert "duration_minutes" in exam_field_errors({"duration_minutes": value})
+
+
+@pytest.mark.parametrize("value", [0, -1, float("nan"), float("inf"), True, "x", None])
+def test_exam_validator_rejects_bad_total_score(value):
+    assert "total_score" in exam_field_errors({"total_score": value})
+
+
+def test_exam_validator_accepts_good_numbers_and_ignores_absent_fields():
+    assert exam_field_errors({"duration_minutes": 90, "total_score": 20.0}) == {}
+    assert exam_field_errors({}) == {}
+
+
+def test_publish_refuses_a_question_with_invalid_stored_refs(db):
+    exam = _exam(db)
+    exam.questions[0].textbook_refs = [{"page": 4}]
+    db.commit()
+    with pytest.raises(PublishError) as e:
+        publish_exam(db, exam)
+    assert "ارجاع" in str(e.value)
+    assert exam.status == "draft"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("tracks", ["Riazi"]), ("tracks", []), ("duration_minutes", 0), ("total_score", 0.0),
+])
+def test_publish_refuses_invalid_exam_fields(db, field, value):
+    exam = _exam(db)
+    setattr(exam, field, value)
+    db.commit()
+    with pytest.raises(PublishError):
+        publish_exam(db, exam)
+    assert exam.status == "draft"
+
+
+# ---- restore ------------------------------------------------------------
+
+def test_restore_brings_an_archived_exam_back(db):
+    exam = _exam(db)
+    publish_exam(db, exam)
+    archive_exam(db, exam)
+    restore_exam(db, exam)
+    assert exam.status == "published"
+
+
+@pytest.mark.parametrize("status", ["draft", "published"])
+def test_restore_refuses_non_archived(db, status):
+    exam = _exam(db, status=status)
+    with pytest.raises(PublishError):
+        restore_exam(db, exam)
+    assert exam.status == status
+
+
+def test_restore_refused_when_another_published_copy_exists(db):
+    old = _exam(db)
+    publish_exam(db, old)
+    archive_exam(db, old)
+    publish_exam(db, _exam(db))
+    with pytest.raises(PublishError) as e:
+        restore_exam(db, old)
+    assert "بایگانی" in str(e.value)
+    assert old.status == "archived"
+
+
+def test_views_call_the_shared_validators():
+    import asyncio
+    from starlette_admin.exceptions import FormValidationError
+    assert "restore" in FinalExamView.actions
+    exam_view = FinalExamView(FinalExam)
+    q_view = FinalExamQuestionView(FinalExamQuestion)
+    with pytest.raises(FormValidationError):
+        asyncio.run(exam_view.validate(None, {"tracks": ["Riazi"]}))
+    with pytest.raises(FormValidationError):
+        asyncio.run(q_view.validate(None, {"textbook_refs": [{"page": 4}]}))

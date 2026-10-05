@@ -6,13 +6,19 @@
 Publishing is the one gate between AI-extracted text and a student, so it
 refuses anything not fully reviewed. Deleting is allowed only for drafts: a
 published or archived exam has attempts pointing at it, and those are a
-learner's record. Archiving is the reversible form of "take it down".
+learner's record. Archiving is the reversible form of "take it down":
+`restore_exam` moves an archived exam back to published, under the same
+one-published-copy-per-paper rule as `publish_exam`.
 """
 import json
+import math
 
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from backend.app.models.final_exam import FinalExam
+from backend.app.models.final_exam import TRACKS, FinalExam
+from backend.app.schemas.final_exam import TextbookRef
+from backend.app.services.final_exam_service import is_valid_score
 
 
 class PublishError(ValueError):
@@ -21,6 +27,101 @@ class PublishError(ValueError):
 
 def exam_key(exam: FinalExam) -> tuple:
     return (exam.subject, exam.grade, exam.session_label, tuple(sorted(exam.tracks or [])))
+
+
+def _json_value(value):
+    """A JSON string from an admin form, parsed; anything else passes through.
+    Raises ValueError when the string is not JSON."""
+    if isinstance(value, str):
+        return json.loads(value or "[]")
+    return value
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _refs_error(refs) -> str | None:
+    try:
+        refs = _json_value(refs)
+    except ValueError:
+        return "ارجاع‌ها JSON معتبر نیستند."
+    if refs is None:
+        refs = []
+    bad = 'ارجاع‌ها باید فهرستی از {"book", "grade", "chapter", "page"} با شمارهٔ صفحهٔ عددی باشند.'
+    if not isinstance(refs, list):
+        return bad
+    for ref in refs:
+        if not isinstance(ref, dict) or any(isinstance(v, bool) for v in ref.values()):
+            return bad
+        try:
+            TextbookRef.model_validate(ref)
+        except ValidationError:
+            return bad
+    return None
+
+
+def _tracks_error(tracks) -> str | None:
+    try:
+        tracks = _json_value(tracks)
+    except ValueError:
+        return "رشته‌ها JSON معتبر نیستند."
+    allowed = "، ".join(TRACKS)
+    if not isinstance(tracks, list) or not tracks or any(
+            not isinstance(t, str) or t not in TRACKS for t in tracks):
+        return f"رشته‌ها باید فهرستی ناتهی از این مقدارها باشند: {allowed}"
+    return None
+
+
+def _duration_error(value) -> str | None:
+    if not _is_int(value) or value <= 0:
+        return "مدت امتحان باید عدد صحیح و بزرگ‌تر از صفر باشد."
+    return None
+
+
+def _total_error(value) -> str | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value) or value <= 0:
+        return "نمرهٔ کل باید عددی متناهی و بزرگ‌تر از صفر باشد."
+    return None
+
+
+def exam_field_errors(data) -> dict[str, str]:
+    """Staff-editable exam fields that would 500 a learner (or make no sense).
+    Only fields present in `data` are checked."""
+    errors = {}
+    for field, check in (("tracks", _tracks_error), ("duration_minutes", _duration_error),
+                         ("total_score", _total_error)):
+        if field in data:
+            message = check(data[field])
+            if message:
+                errors[field] = message
+    return errors
+
+
+def question_field_errors(data) -> dict[str, str]:
+    errors = {}
+    score = data.get("max_score")
+    if score is not None:
+        try:
+            ok = is_valid_score(float(score), float(score))
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            errors["max_score"] = "بارم باید عددی نامنفی و مضربی از ۰٫۲۵ باشد."
+    if "textbook_refs" in data:
+        message = _refs_error(data["textbook_refs"])
+        if message:
+            errors["textbook_refs"] = message
+    return errors
+
+
+def _check_no_published_twin(db: Session, exam: FinalExam) -> None:
+    clash = db.query(FinalExam).filter(
+        FinalExam.id != exam.id, FinalExam.status == "published",
+        FinalExam.subject == exam.subject, FinalExam.session_label == exam.session_label).all()
+    if any(exam_key(other) == exam_key(exam) for other in clash):
+        raise PublishError("نسخهٔ منتشرشدهٔ دیگری از همین امتحان هست؛ اول آن را بایگانی کن.")
 
 
 def publish_exam(db: Session, exam: FinalExam) -> None:
@@ -35,15 +136,27 @@ def publish_exam(db: Session, exam: FinalExam) -> None:
     unanswered = [q.label for q in questions if not (q.official_answer_md or "").strip()]
     if unanswered:
         raise PublishError("این سؤال‌ها پاسخ رسمی ندارند: " + "، ".join(unanswered))
+    bad_refs = [q.label for q in questions if _refs_error(q.textbook_refs)]
+    if bad_refs:
+        raise PublishError("ارجاع به کتاب درسی این سؤال‌ها نامعتبر است: " + "، ".join(bad_refs))
+    field_errors = exam_field_errors({
+        "tracks": exam.tracks, "duration_minutes": exam.duration_minutes,
+        "total_score": exam.total_score})
+    if field_errors:
+        raise PublishError("مشخصات امتحان نامعتبر است: " + " ".join(field_errors.values()))
     total = sum(q.max_score for q in questions)
     if abs(total - exam.total_score) > 1e-6:
         raise PublishError(f"جمع بارم سؤال‌ها ({total:g}) با نمرهٔ کل امتحان "
                            f"({exam.total_score:g}) برابر نیست.")
-    clash = db.query(FinalExam).filter(
-        FinalExam.id != exam.id, FinalExam.status == "published",
-        FinalExam.subject == exam.subject, FinalExam.session_label == exam.session_label).all()
-    if any(exam_key(other) == exam_key(exam) for other in clash):
-        raise PublishError("نسخهٔ منتشرشدهٔ دیگری از همین امتحان هست؛ اول آن را بایگانی کن.")
+    _check_no_published_twin(db, exam)
+    exam.status = "published"
+    db.commit()
+
+
+def restore_exam(db: Session, exam: FinalExam) -> None:
+    if exam.status != "archived":
+        raise PublishError("فقط امتحانِ بایگانی‌شده بازگردانی می‌شود.")
+    _check_no_published_twin(db, exam)
     exam.status = "published"
     db.commit()
 

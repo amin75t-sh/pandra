@@ -45,10 +45,11 @@ from backend.app.models import app_release, tutor_attachment
 from backend.app.models import final_exam
 from backend.app.admin.final_exam_preview import render_exam_preview
 from backend.app.services.final_exam_publish import (PublishError, archive_exam,
-                                                     ensure_deletable, publish_exam,
-                                                     published_exam_edit_errors,
-                                                     published_question_edit_errors)
-from backend.app.services.final_exam_service import figures_dir, is_valid_score
+                                                     ensure_deletable, exam_field_errors,
+                                                     publish_exam, published_exam_edit_errors,
+                                                     published_question_edit_errors,
+                                                     question_field_errors, restore_exam)
+from backend.app.services.final_exam_service import figures_dir
 
 # Column name -> Persian label, applied to every view by `BaseView`. Column names
 # repeat across the schema (`id`, `user_id`, `created_at`, `status`, ...), so one
@@ -507,11 +508,17 @@ class FinalExamView(BaseView):
     exclude_fields_from_edit = ["id", "status", "ingest_warnings", "source_questions_pdf",
                                 "source_key_pdf", "created_at"]
     sortable_fields = ["year", "subject", "status", "created_at"]
-    actions = ["publish", "archive", "delete"]
+    actions = ["publish", "archive", "restore", "delete"]
     row_actions = ["view", "edit", "preview", "delete"]
 
     def can_create(self, request: Request) -> bool:
         return False
+
+    async def validate(self, request: Request, data: dict) -> None:
+        errors = exam_field_errors(data)
+        if errors:
+            raise FormValidationError(errors)
+        await super().validate(request, data)
 
     def _guard(self, request: Request) -> None:
         if not can_write(self._role(request), self.tier):
@@ -560,6 +567,12 @@ class FinalExamView(BaseView):
     async def archive_action(self, request: Request, pks) -> str:
         return await self._apply(request, pks, archive_exam, "archive")
 
+    @action(name="restore", text="بازگردانی",
+            confirmation="امتحان‌های بایگانی‌شدهٔ انتخاب‌شده دوباره منتشر شوند؟",
+            submit_btn_text="بازگردانی")
+    async def restore_action(self, request: Request, pks) -> str:
+        return await self._apply(request, pks, restore_exam, "restore")
+
     @row_action(name="preview", text="پیش‌نمایش", icon_class="fa fa-eye", custom_response=True)
     async def preview_row_action(self, request: Request, pk):
         exam = request.state.session.get(final_exam.FinalExam, pk)
@@ -599,19 +612,7 @@ class FinalExamQuestionView(BaseView):
         return await super().edit(request, pk, data)
 
     async def validate(self, request: Request, data: dict) -> None:
-        errors = {}
-        score = data.get("max_score")
-        if score is not None and not is_valid_score(float(score), float(score)):
-            errors["max_score"] = "بارم باید عددی نامنفی و مضربی از ۰٫۲۵ باشد."
-        refs = data.get("textbook_refs")
-        if isinstance(refs, str):
-            try:
-                refs = json.loads(refs or "[]")
-            except ValueError:
-                refs = None
-        if refs is not None and not (isinstance(refs, list) and all(
-                isinstance(r, dict) and isinstance(r.get("page"), int) for r in refs)):
-            errors["textbook_refs"] = 'باید فهرستی از {"book", "grade", "chapter", "page"} باشد.'
+        errors = question_field_errors(data)
         if errors:
             raise FormValidationError(errors)
         await super().validate(request, data)
