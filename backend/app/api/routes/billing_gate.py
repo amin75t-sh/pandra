@@ -115,6 +115,12 @@ ROUTE_GATING: dict[tuple[str, str], object] = {
     # check only: the worker pre-generates it, so charging per GET would bill a
     # learner for refreshing the page
     ("GET", "/api/daily-challenge"): CheckOnly(DAILY_CHALLENGE),
+
+    # -- final exam bank -----------------------------------------------------
+    # handler-resolved: a FREE exam is not gated at all, and a paid one is
+    # charged only on the learner's first open of that exam — whether to check
+    # and whether to charge both depend on the exam row, not the path.
+    ("POST", "/api/final-exams/{exam_id}/attempts"): HANDLER_RESOLVED,
 }
 
 EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
@@ -192,6 +198,18 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     # DailyChallengeService.submit_answer only grades against a stored
     # correct_index and awards XP — no generation
     ("POST", "/api/daily-challenge/{challenge_id}/answers"),
+
+    # -- final exam bank: reads, grading and snapshots of already-opened
+    #    attempts. chapter-attempts filters by entitlement and never charges
+    #    (a non-entitled learner just gets the free questions); figures are
+    #    access-checked by the service but serving a stored file costs nothing.
+    ("GET", "/api/final-exams/catalog"),
+    ("POST", "/api/final-exams/chapter-attempts"),
+    ("GET", "/api/final-exams/attempts/{attempt_id}"),
+    ("POST", "/api/final-exams/attempts/{attempt_id}/finish"),
+    ("POST", "/api/final-exams/attempts/{attempt_id}/questions/{question_id}/reveal"),
+    ("PUT", "/api/final-exams/attempts/{attempt_id}/scores"),
+    ("GET", "/api/final-exams/figures/{exam_id}/{name}"),
 
     # -- generation jobs: quota-ing the poll would kill a job mid-flight ----
     ("GET", "/api/generation-jobs/{job_id}"),
