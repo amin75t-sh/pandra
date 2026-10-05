@@ -270,3 +270,30 @@ def test_views_call_the_shared_validators():
         asyncio.run(exam_view.validate(None, {"tracks": ["Riazi"]}))
     with pytest.raises(FormValidationError):
         asyncio.run(q_view.validate(None, {"textbook_refs": [{"page": 4}]}))
+
+
+def _embedded(html):
+    start = html.index('<script id="data" type="application/json">') + len(
+        '<script id="data" type="application/json">')
+    return json.loads(html[start:html.index("</script>", start)].replace("\\u003c", "<"))
+
+
+def test_preview_extracts_math_before_markdown_and_drops_auto_render(db):
+    exam = _exam(db)
+    html = render_exam_preview(exam, exam.questions)
+    assert "renderMathInElement" not in html
+    assert "auto-render" not in html
+    assert "katex.renderToString" in html
+    assert "throwOnError: false" in html
+    assert "@@MATH" in html
+    assert html.index("katex.renderToString") < html.index("marked.parse(text)")
+    assert 'crossorigin="anonymous"' in html and "integrity=\"sha384-" in html
+    assert "KaTeX/0.18.4/" in html
+
+
+def test_preview_keeps_tex_escapes_intact_in_the_embedded_json(db):
+    exam = _exam(db)
+    body = r"نسبت $a\%b$ و \~ و $$x_1 * y_2$$"
+    exam.questions[0].body_md = body
+    html = render_exam_preview(exam, exam.questions)
+    assert _embedded(html)[0]["body"] == body

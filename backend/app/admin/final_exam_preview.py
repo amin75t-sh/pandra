@@ -3,7 +3,12 @@
 # -*- coding: utf-8 -*-
 """Read-only staff preview of an exam exactly as learners will see the text:
 Markdown + KaTeX, figures inline. Without it a broken $...$ is invisible
-until a student hits it."""
+until a student hits it.
+
+Math is handled the way the learner app does it (remark-math, then KaTeX):
+`$$..$$` and `$..$` spans are lifted out before Markdown sees them, rendered
+by KaTeX, and put back after marked + DOMPurify, so Markdown never mangles
+`_`, `*`, `\\` or `~` inside a formula. KaTeX version matches front/curve."""
 import base64
 import html
 import json
@@ -12,15 +17,14 @@ import os
 from backend.app.services.final_exam_service import figures_dir
 
 _CDN = "https://cdnjs.cloudflare.com/ajax/libs"
-_TEMPLATE = """<!doctype html>
+_TEMPLATE = r"""<!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
-<link rel="stylesheet" href="__CDN__/KaTeX/0.16.11/katex.min.css">
-<script src="__CDN__/KaTeX/0.16.11/katex.min.js"></script>
-<script src="__CDN__/KaTeX/0.16.11/contrib/auto-render.min.js"></script>
-<script src="__CDN__/marked/12.0.2/marked.min.js"></script>
-<script src="__CDN__/dompurify/3.1.6/purify.min.js"></script>
+<link rel="stylesheet" href="__CDN__/KaTeX/0.18.4/katex.min.css" integrity="sha384-u1zONI5gPXUx0UKI62c75/zww972y0v2rSK5ZYlVdS6xEuWDeZWUI66v6t1gvlXJ" crossorigin="anonymous">
+<script src="__CDN__/KaTeX/0.18.4/katex.min.js" integrity="sha384-ykMNcWQhhTUb0YV9SPpPUFURHZ+tWmubkakGBP+OgNK/UXdO2gtzglWx0Rj9hnO3" crossorigin="anonymous"></script>
+<script src="__CDN__/marked/12.0.2/marked.min.js" integrity="sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi" crossorigin="anonymous"></script>
+<script src="__CDN__/dompurify/3.1.6/purify.min.js" integrity="sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a" crossorigin="anonymous"></script>
 <style>
 body{font-family:Vazirmatn,Tahoma,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;line-height:1.9;background:#fff;color:#111}
 .q{border:1px solid #ddd;border-radius:10px;padding:12px 16px;margin:16px 0}
@@ -33,7 +37,20 @@ img{max-width:100%;border:1px solid #eee}
 <script>
 const qs = JSON.parse(document.getElementById('data').textContent);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const md = (s) => DOMPurify.sanitize(marked.parse(s || ''));
+// Lift $$..$$ then $..$ out of the text, render each with KaTeX (trusted
+// output of KaTeX itself), run marked + DOMPurify on the rest, put them back.
+const md = (src) => {
+  const spans = [];
+  const lift = (display) => (_, tex) => {
+    spans.push(katex.renderToString(tex, {throwOnError: false, displayMode: display}));
+    return `@@MATH${spans.length - 1}@@`;
+  };
+  const text = String(src || '')
+    .replace(/\$\$([\s\S]+?)\$\$/g, lift(true))
+    .replace(/(?<!\\)\$([^$\n]+?)(?<!\\)\$/g, lift(false));
+  const clean = DOMPurify.sanitize(marked.parse(text));
+  return clean.replace(/@@MATH(\d+)@@/g, (m, i) => spans[+i] ?? m);
+};
 const root = document.getElementById('root');
 for (const q of qs) {
   const el = document.createElement('div'); el.className = 'q';
@@ -45,7 +62,6 @@ for (const q of qs) {
     <div class="meta">${q.refs.map((r) => `${esc(r.book)} ص ${esc(r.page)}`).join('، ')}</div>`;
   root.appendChild(el);
 }
-renderMathInElement(document.body, {delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}]});
 </script></body></html>"""
 
 
