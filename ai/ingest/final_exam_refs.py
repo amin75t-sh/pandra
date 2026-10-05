@@ -68,16 +68,31 @@ def enrich(q, *, subject: str, grade: int, store, explain: Callable,
         return Enrichment(None, [], None, [
             f"سؤال {q.label}: کتاب این درس در corpus نیست؛ ارجاع و توضیح ساخته نشد."])
     warnings = []
+    failed = False                  # a specific failure warning already explains the gap
+    offset = book.get("printed_offset")
     if q.book_pages:
         pages = list(q.book_pages)
-        chunks = _chunks_on_pages(store, book, pages)
-        if not chunks:
-            warnings.append(f"سؤال {q.label}: صفحه‌های {pages} در corpus پیدا نشد.")
+        try:
+            chunks = _chunks_on_pages(store, book, pages)
+            if not chunks:
+                warnings.append(f"سؤال {q.label}: صفحه‌های {pages} در corpus پیدا نشد.")
+        except Exception as exc:   # embedding gateway / Chroma down: keep the cited pages
+            chunks, failed = [], True
+            warnings.append(f"سؤال {q.label}: جستجو در کتاب شکست خورد ({exc}).")
     else:
-        chunks = _search(store, book, q.body_md, collection_for(subject))
-        offset = book.get("printed_offset") or 0
-        pages = sorted({int(c["page_start"]) - offset for c in chunks
-                        if c.get("page_start") and int(c["page_start"]) - offset > 0})
+        try:
+            chunks = _search(store, book, q.body_md, collection_for(subject))
+        except Exception as exc:
+            chunks, failed = [], True
+            warnings.append(f"سؤال {q.label}: جستجو در کتاب شکست خورد ({exc}).")
+        pages = []
+        if chunks:
+            if offset is None:
+                warnings.append(f"سؤال {q.label}: شمارهٔ صفحهٔ چاپی این کتاب معلوم نیست؛ "
+                                f"ارجاع صفحه ساخته نشد.")
+            else:
+                pages = sorted({int(c["page_start"]) - offset for c in chunks
+                                if c.get("page_start") and int(c["page_start"]) - offset > 0})
     chapter = _chapter_of(chunks)
     refs = [{"book": book["book"], "grade": int(book["grade"]), "chapter": chapter, "page": p}
             for p in pages]
@@ -86,7 +101,8 @@ def enrich(q, *, subject: str, grade: int, store, explain: Callable,
         try:
             explanation = explain(q, chunks)
         except Exception as exc:   # gateway down, cut-off answer: the draft still lands
+            failed = True
             warnings.append(f"سؤال {q.label}: ساخت توضیح شکست خورد ({exc}).")
-    if explanation is None:
+    if explanation is None and not failed:
         warnings.append(f"سؤال {q.label}: توضیح ساخته نشد (متن کتاب یا پاسخ رسمی نبود).")
     return Enrichment(chapter, refs, explanation, warnings)

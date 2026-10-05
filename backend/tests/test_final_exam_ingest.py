@@ -71,6 +71,46 @@ def test_an_llm_failure_is_a_warning_not_a_crash():
     assert any("gateway down" in w for w in en.warnings)
 
 
+def test_a_store_failure_keeps_cited_pages_and_warns():
+    class Broken:
+        def get_payloads(self, ids=None, where=None):
+            raise OSError("chroma down")
+    en = enrich(_q(), subject="chemistry", grade=12, store=Broken(),
+                explain=lambda q, c: pytest.fail("no chunks, no explanation"), book=BOOK)
+    assert en.explanation_md is None and en.chapter is None
+    assert en.textbook_refs == [{"book": "شیمی ۳", "grade": 12, "chapter": None, "page": 40}]
+    assert any("chroma down" in w for w in en.warnings)
+
+
+_HIT = {"chapter": "3", "page_start": 50, "normalized_text": "متن"}
+
+
+def test_search_fallback_without_printed_offset_makes_no_page_refs(monkeypatch):
+    import ai.ingest.final_exam_refs as refs
+    monkeypatch.setattr(refs, "_search", lambda *a, **k: [_HIT])
+    en = enrich(_q(pages=()), subject="chemistry", grade=12, store=None,
+                explain=lambda q, c: "حل", book={**BOOK, "printed_offset": None})
+    assert en.textbook_refs == [] and en.chapter == 3 and en.explanation_md == "حل"
+    assert any("شمارهٔ صفحهٔ چاپی" in w for w in en.warnings)
+
+
+def test_search_fallback_converts_pdf_page_to_printed_page(monkeypatch):
+    import ai.ingest.final_exam_refs as refs
+    monkeypatch.setattr(refs, "_search", lambda *a, **k: [_HIT])
+    en = enrich(_q(pages=()), subject="chemistry", grade=12, store=None,
+                explain=lambda q, c: "حل", book=BOOK)
+    assert [r["page"] for r in en.textbook_refs] == [41]
+
+
+def test_an_explain_failure_adds_only_the_failure_warning():
+    store = FakeStore({49: [{"chapter": "2", "normalized_text": "متن", "page_start": 49}]})
+    def boom(q, chunks):
+        raise OSError("gateway down")
+    en = enrich(_q(), subject="chemistry", grade=12, store=store, explain=boom, book=BOOK)
+    assert len(en.warnings) == 1 and "gateway down" in en.warnings[0]
+    assert not any("متن کتاب یا پاسخ رسمی نبود" in w for w in en.warnings)
+
+
 # ---- save_draft ---------------------------------------------------------------
 @pytest.fixture
 def db(tmp_path, monkeypatch):
