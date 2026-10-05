@@ -85,27 +85,40 @@ class Extraction:
     warnings: list
 
 
-def _parse(data: dict, page: RenderedPage) -> _Reading:
+def _parse(data: dict, page: RenderedPage, where: str = "") -> tuple[_Reading, list]:
+    """(reading, warnings). Only an unknown page_kind or a non-dict reply fails
+    the page; a bad row is skipped with a warning."""
+    if not isinstance(data, dict):
+        raise ValueError("پاسخ بینایی معتبر نبود")
     kind = data.get("page_kind")
     if kind not in PAGE_KINDS:
         raise ValueError(f"unknown page_kind {kind!r}")
-    questions = []
+    skipped = f"{where}: یک ردیف بدون شماره یا متن نادیده گرفته شد."
+    warnings, questions = [], []
     for q in data.get("questions") or []:
+        if not isinstance(q, dict):
+            warnings.append(skipped)
+            continue
         label, body = normalize_label(q.get("label")), str(q.get("body_md") or "").strip()
-        if not label or not body:
-            raise ValueError("a question without label or text")
         figures = [Figure(page.index, page.source, list(f["bbox"]))
                    for f in (q.get("figures") or [])
                    if isinstance(f, dict) and isinstance(f.get("bbox"), list) and len(f["bbox"]) == 4]
+        if not label or not (body or figures):   # a figure-only continuation row is legal
+            warnings.append(skipped)
+            continue
         questions.append(_Question(label, body, to_number(q.get("max_score")), figures))
     answers = []
     for a in data.get("answers") or []:
+        if not isinstance(a, dict):
+            warnings.append(skipped)
+            continue
         label, text = normalize_label(a.get("label")), str(a.get("answer_md") or "").strip()
         if not label or not text:
-            raise ValueError("an answer without label or text")
+            warnings.append(skipped)
+            continue
         pages = [int(n) for n in (to_number(p) for p in (a.get("pages") or [])) if n and n > 0]
         answers.append(_Answer(label, text, pages))
-    return _Reading(kind, questions, answers)
+    return _Reading(kind, questions, answers), warnings
 
 
 def _merge_by_label(items, merge):
@@ -120,7 +133,7 @@ def _merge_by_label(items, merge):
 
 
 def _merge_question(a: _Question, b: _Question) -> None:
-    a.body_md = f"{a.body_md}\n\n{b.body_md}"
+    a.body_md = "\n\n".join(t for t in (a.body_md, b.body_md) if t)
     a.figures += b.figures
     if a.max_score is None:
         a.max_score = b.max_score
@@ -155,10 +168,11 @@ def extract_exam(pages: list[RenderedPage], read_page: Callable[[RenderedPage], 
     for page in pages:
         where = f"{_SOURCE_FA.get(page.source, 'فایل')} صفحهٔ {page.index + 1}"
         try:
-            reading = _parse(read_page(page), page)
+            reading, row_warnings = _parse(read_page(page), page, where)
         except Exception as exc:   # one bad page must not lose the rest of the exam
             warnings.append(f"{where}: خوانده نشد ({exc}).")
             continue
+        warnings += row_warnings
         if {page.source, reading.kind} == {"questions", "key"}:   # a guide page in the question file, or vice versa
             warnings.append(f"{where}: نوع صفحه با فایل جور نیست ({reading.kind}).")
         readings.append(reading)

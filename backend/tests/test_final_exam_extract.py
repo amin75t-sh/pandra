@@ -126,3 +126,45 @@ def test_read_page_json_returns_the_object(monkeypatch):
     monkeypatch.setattr(vision, "_post_chat", lambda payload: {"choices": [{
         "finish_reason": "stop", "message": {"content": '```json\n{"page_kind": "other"}\n```'}}]})
     assert vision.read_page_json(b"png", "prompt") == {"page_kind": "other"}
+
+
+# ---- one bad row must not drop its page ------------------------------------
+def test_an_empty_label_row_is_skipped_with_a_warning_not_the_page():
+    reading = {"page_kind": "questions", "questions": [_q("1", score=20.0), _q("", "بی‌شماره")],
+               "answers": []}
+    result = extract_exam([_page(0)], lambda p: reading)
+    assert [q.label for q in result.questions] == ["1"]
+    assert "فایل سؤال صفحهٔ 1: یک ردیف بدون شماره یا متن نادیده گرفته شد." in result.warnings
+
+
+def test_a_bad_answer_row_is_skipped_too():
+    reading = {"page_kind": "key", "questions": [],
+               "answers": [_a("1"), {"label": "2", "answer_md": " ", "pages": []}]}
+    result = extract_exam([_page(0, "key")], lambda p: reading)
+    assert any("یک ردیف بدون شماره یا متن نادیده گرفته شد" in w for w in result.warnings)
+    assert not any("خوانده نشد" in w for w in result.warnings)
+
+
+def test_a_figure_only_continuation_merges_keeping_figure_and_body():
+    readings = [
+        {"page_kind": "questions", "questions": [_q("1", "الف", 20.0)], "answers": []},
+        {"page_kind": "questions", "questions": [_q("1", "", None, figures=[[0, 0, 0.5, 0.5]])],
+         "answers": []},
+    ]
+    result = extract_exam([_page(0), _page(1)], lambda p: readings[p.index])
+    [q] = result.questions
+    assert q.body_md == "الف" and len(q.figures) == 1
+    assert not any("نادیده" in w for w in result.warnings)
+
+
+def test_a_figure_only_question_keeps_an_empty_body():
+    reading = {"page_kind": "questions", "questions": [_q("1", "", 5.0, figures=[[0, 0, 1, 1]])],
+               "answers": []}
+    [q] = extract_exam([_page(0)], lambda p: reading, total_score=5.0).questions
+    assert q.body_md == "" and len(q.figures) == 1
+
+
+def test_an_unknown_page_kind_still_drops_the_page():
+    result = extract_exam([_page(0)], lambda p: {"page_kind": "weird"})
+    assert result.questions == []
+    assert any("خوانده نشد" in w for w in result.warnings)
