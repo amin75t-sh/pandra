@@ -314,3 +314,31 @@ def test_figure_of_a_locked_exam_is_hidden(db, tmp_path, monkeypatch):
     with pytest.raises(APIError) as e:
         FinalExamService(db).figure_path("u1", exam.id, "q1-1.png")
     assert e.value.code == "FIGURE_NOT_FOUND"
+
+
+# ---- chapter drills are a random sample -----------------------------------
+def test_chapter_drill_samples_from_every_eligible_question(db, monkeypatch):
+    monkeypatch.setattr(settings, "FINAL_EXAM_CHAPTER_MAX_QUESTIONS", 2)
+    eligible = set()
+    for y in (1401, 1402, 1403):
+        eligible |= {q.id for q in _exam(db, is_free=True, year=y, n=2).questions}
+    eligible_n = len(eligible)
+    assert eligible_n == 6
+    view = FinalExamService(db).start_chapter("u1", "chemistry", 1)
+    ids = [q["id"] for q in view["questions"]]
+    assert len(ids) == 2 and set(ids) <= eligible
+
+
+def test_chapter_drill_uses_random_sample_and_keeps_list_order(db, monkeypatch):
+    import backend.app.services.final_exam_service as mod
+    monkeypatch.setattr(settings, "FINAL_EXAM_CHAPTER_MAX_QUESTIONS", 2)
+    _exam(db, is_free=True, year=1403, n=5)
+    seen = {}
+
+    def fake_sample(population, k):
+        seen["n"], seen["k"] = len(population), k
+        return [population[3], population[1]]      # deliberately out of order
+    monkeypatch.setattr(mod.random, "sample", fake_sample)
+    view = FinalExamService(db).start_chapter("u1", "chemistry", 1)
+    assert seen == {"n": 5, "k": 2}
+    assert [q["label"] for q in view["questions"]] == ["2", "4"]

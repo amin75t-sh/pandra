@@ -15,6 +15,7 @@ paid, or the learner's subscription lapses — they already had it.
 """
 import math
 import os
+import random
 import re
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -134,7 +135,9 @@ class FinalExamService:
         if not entitled:
             exam_ids = {e.id for e in self.repo.published_exams()
                         if e.is_free and e.subject == subject}
-        questions = self.repo.chapter_questions(subject, chapter, exam_ids, limit)
+        pool = self.repo.chapter_questions(subject, chapter, exam_ids)
+        picked = {q.id for q in random.sample(pool, min(len(pool), limit))}
+        questions = [q for q in pool if q.id in picked]      # keep the natural order
         if not questions:
             if not entitled and self.repo.chapter_questions(subject, chapter, None, 1):
                 self.ent.check(user_id, FINAL_EXAM_OPEN)   # raises the 402

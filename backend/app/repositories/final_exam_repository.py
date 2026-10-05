@@ -54,9 +54,11 @@ class FinalExamRepository:
                    FinalExamQuestion.chapter.is_not(None))).all()]
 
     def chapter_questions(self, subject: str, chapter: int,
-                          exam_ids: Optional[set[str]], limit: int) -> list[FinalExamQuestion]:
+                          exam_ids: Optional[set[str]],
+                          limit: Optional[int] = None) -> list[FinalExamQuestion]:
         """Published questions of one chapter, newest exam first. `exam_ids`
-        None means any published exam; an empty set means none."""
+        None means any published exam; an empty set means none.
+        `limit` None means no limit."""
         if exam_ids is not None and not exam_ids:
             return []
         stmt = (select(FinalExamQuestion)
@@ -67,7 +69,9 @@ class FinalExamRepository:
                           FinalExamQuestion.position))
         if exam_ids is not None:
             stmt = stmt.where(FinalExam.id.in_(exam_ids))
-        return list(self.db.execute(stmt.limit(limit)).scalars())
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        return list(self.db.execute(stmt).scalars())
 
     # ---- attempts ----------------------------------------------------------
     def user_attempts(self, user_id: str) -> list[FinalExamAttempt]:
