@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""From matched questions to a reviewed-later draft: textbook refs, grounded
+explanations, figure crops and the replace/refuse rules on re-ingest."""
+import pytest
+from PIL import Image
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from ai.ingest.final_exam_extract import Extraction, Figure, MatchedQuestion
+from ai.ingest.final_exam_pages import RenderedPage
+from ai.ingest.final_exam_refs import Enrichment, enrich
+from backend.app.config import settings
+from backend.app.database import Base
+import backend.app.models.auth  # noqa: F401
+from backend.app.models.final_exam import FinalExam
+from backend.app.services.final_exam_ingest import ExamMeta, IngestRefused, save_draft
+
+BOOK = {"book_id": "shimi_12", "book": "شیمی ۳", "grade": "12", "printed_offset": 9}
+
+
+class FakeStore:
+    def __init__(self, by_page):
+        self.by_page = by_page
+        self.wheres = []
+
+    def get_payloads(self, ids=None, where=None):
+        self.wheres.append(where)
+        page = where["$and"][1]["page_start"]
+        return self.by_page.get(page, [])
+
+
+def _q(pages=(40,), answer="پاسخ"):
+    return MatchedQuestion(1, "1", "سؤال", 20.0, [], answer, list(pages))
+
+
+# ---- enrich ---------------------------------------------------------------
+def test_refs_come_from_the_guides_own_page_citations():
+    store = FakeStore({49: [{"chapter": "2", "normalized_text": "متن ص ۴۰", "page_start": 49}]})
+    seen = {}
+    def explain(q, chunks):
+        seen["chunks"] = chunks
+        return "حل"
+    en = enrich(_q(), subject="chemistry", grade=12, store=store, explain=explain, book=BOOK)
+    assert store.wheres == [{"$and": [{"book_id": "shimi_12"}, {"page_start": 49}]}]
+    assert en.chapter == 2
+    assert en.textbook_refs == [{"book": "شیمی ۳", "grade": 12, "chapter": 2, "page": 40}]
+    assert en.explanation_md == "حل" and seen["chunks"][0]["normalized_text"] == "متن ص ۴۰"
+    assert en.warnings == []
+
+
+def test_no_book_text_means_no_explanation_and_a_warning():
+    en = enrich(_q(), subject="chemistry", grade=12, store=FakeStore({}),
+                explain=lambda q, c: pytest.fail("must not explain without text"), book=BOOK)
+    assert en.explanation_md is None
+    assert any("توضیح ساخته نشد" in w for w in en.warnings)
+
+
+def test_unknown_book_is_a_warning():
+    en = enrich(_q(), subject="hesaban", grade=12, store=None, explain=lambda q, c: "x")
+    assert en.textbook_refs == [] and en.explanation_md is None
+    assert any("کتاب این درس" in w for w in en.warnings)
+
+
+def test_an_llm_failure_is_a_warning_not_a_crash():
+    store = FakeStore({49: [{"chapter": "2", "normalized_text": "متن", "page_start": 49}]})
+    def boom(q, chunks):
+        raise OSError("gateway down")
+    en = enrich(_q(), subject="chemistry", grade=12, store=store, explain=boom, book=BOOK)
+    assert en.explanation_md is None
+    assert any("gateway down" in w for w in en.warnings)
+
+
+# ---- save_draft ---------------------------------------------------------------
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "FINAL_EXAM_FIGURES_DIR", str(tmp_path))
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    return sessionmaker(bind=engine)()
+
+
+META = ExamMeta(subject="chemistry", title_fa="شیمی ۳", grade=12, tracks=["tajrobi", "riazi"],
+                session_label="خرداد ۱۴۰۳", year=1403, duration_minutes=120, total_score=20.0)
+
+
+def _extraction():
+    q = MatchedQuestion(1, "1", "سؤال", 20.0, [Figure(0, "questions", [0.1, 0.1, 0.4, 0.4])], "پاسخ", [40])
+    return Extraction([q], ["هشدار استخراج"])
+
+
+def _pages():
+    return [RenderedPage(0, "questions", Image.new("RGB", (100, 100), "white"))]
+
+
+def _enrichments():
+    return {1: Enrichment(2, [{"book": "شیمی ۳", "grade": 12, "chapter": 2, "page": 40}], "حل", ["هشدار توضیح"])}
+
+
+def test_save_draft_writes_exam_questions_figures_and_warnings(db, tmp_path):
+    exam = save_draft(db, META, _extraction(), _enrichments(), _pages())
+    assert exam.status == "draft" and exam.tracks == ["tajrobi", "riazi"]
+    (q,) = exam.questions
+    assert (q.chapter, q.explanation_md, q.review_status) == (2, "حل", "draft")
+    assert q.figures == ["q1-1.png"] and (tmp_path / exam.id / "q1-1.png").exists()
+    assert exam.ingest_warnings == ["هشدار استخراج", "هشدار توضیح"]
+
+
+def test_reingest_replaces_the_draft(db):
+    first = save_draft(db, META, _extraction(), _enrichments(), _pages())
+    second = save_draft(db, META, _extraction(), _enrichments(), _pages())
+    assert db.get(FinalExam, first.id) is None
+    assert db.query(FinalExam).count() == 1 and second.status == "draft"
+
+
+def test_reingest_over_a_published_exam_needs_force_and_archives_it(db):
+    first = save_draft(db, META, _extraction(), _enrichments(), _pages())
+    first.status = "published"
+    db.commit()
+    with pytest.raises(IngestRefused):
+        save_draft(db, META, _extraction(), _enrichments(), _pages())
+    save_draft(db, META, _extraction(), _enrichments(), _pages(), force=True)
+    assert db.get(FinalExam, first.id).status == "archived"
+
+
+def test_a_failed_crop_is_a_warning(db):
+    def bad_crop(page, bbox, out):
+        raise ValueError("empty figure box")
+    exam = save_draft(db, META, _extraction(), _enrichments(), _pages(), crop=bad_crop)
+    assert exam.questions[0].figures == []
+    assert any("شکل 1" in w for w in exam.ingest_warnings)
+
+
+def test_a_non_numeric_bbox_is_a_warning(db):
+    def bad_crop(page, bbox, out):
+        raise TypeError("bbox entries must be numbers")
+    exam = save_draft(db, META, _extraction(), _enrichments(), _pages(), crop=bad_crop)
+    assert exam.questions[0].figures == []
+    assert any("شکل 1" in w for w in exam.ingest_warnings)
+
+
+# ---- CLI ----------------------------------------------------------------------
+def test_cli_rejects_questions_without_key():
+    from backend.scripts.ingest_final_exam import main
+    with pytest.raises(SystemExit):
+        main(["--questions", "q.pdf", "--subject", "chemistry", "--title", "شیمی ۳",
+              "--tracks", "riazi", "--session", "خرداد ۱۴۰۳", "--year", "1403"])
+
+
+def test_cli_rejects_an_unknown_track():
+    from backend.scripts.ingest_final_exam import main
+    with pytest.raises(SystemExit):
+        main(["--combined", "x.pdf", "--subject", "chemistry", "--title", "شیمی ۳",
+              "--tracks", "art", "--session", "خرداد ۱۴۰۳", "--year", "1403"])
