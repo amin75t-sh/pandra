@@ -120,8 +120,18 @@ def test_catalog_marks_paid_exams_locked_and_never_leaks_question_text(db):
     exams = cat["subjects"][0]["exams"]
     assert [(e["year"], e["isFree"], e["locked"]) for e in exams] == [
         (1403, False, True), (1402, True, False)]
-    assert cat["subjects"][0]["chapters"] == [{"chapter": 1, "questionCount": 4}]
+    assert cat["subjects"][0]["chapters"] == [{"chapter": 1, "questionCount": 2}]   # free only
     assert "سؤال" not in str(cat)
+
+
+def test_catalog_chapter_counts_match_what_the_learner_can_drill(db):
+    _exam(db, is_free=True, year=1402, n=2, chapter=1)
+    _exam(db, year=1403, n=3, chapter=1)
+    _exam(db, year=1401, n=4, chapter=2)                 # paid only
+    free = FinalExamService(db).catalog("u1", None)["subjects"][0]["chapters"]
+    assert free == [{"chapter": 1, "questionCount": 2}, {"chapter": 2, "questionCount": 0}]
+    paid = FinalExamService(db).catalog("paid", None)["subjects"][0]["chapters"]
+    assert paid == [{"chapter": 1, "questionCount": 5}, {"chapter": 2, "questionCount": 4}]
 
 
 def test_catalog_filters_by_track(db):

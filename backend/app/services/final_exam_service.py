@@ -88,7 +88,9 @@ class FinalExamService:
         counts = self.repo.question_counts(list(by_id))
         chapters: dict[str, Counter] = defaultdict(Counter)
         for exam_id, chapter in self.repo.chapters_for_exams(list(by_id)):
-            chapters[by_id[exam_id].subject][chapter] += 1
+            # what the learner can actually drill: a free plan only reaches free exams;
+            # a chapter with none stays listed at 0 (the tap leads to the 402 upsell)
+            chapters[by_id[exam_id].subject][chapter] += 1 if (entitled or by_id[exam_id].is_free) else 0
 
         subjects: dict[str, dict] = {}
         for e in exams:
