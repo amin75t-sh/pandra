@@ -16,7 +16,7 @@ export function QuestionCard({ question: q, canReveal, busy, onReveal, onScore }
 }) {
   return (
     <Box component="article" className="ta-card"
-      sx={{ p: '14px', mb: '12px', backgroundColor: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: `${radii.md}px` }}>
+      sx={{ minWidth: 0, p: '14px', mb: '12px', backgroundColor: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: `${radii.md}px` }}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: '8px' }}>
         <Typography component="h2" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.fg }}>
           سؤال {toFa(q.label)}
@@ -24,7 +24,7 @@ export function QuestionCard({ question: q, canReveal, busy, onReveal, onScore }
         <Typography sx={{ fontSize: 12, color: tokens.muted }}>بارم {toFa(formatScore(q.maxScore))}</Typography>
       </Box>
 
-      <MarkdownText>{q.bodyMd}</MarkdownText>
+      <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}><MarkdownText>{q.bodyMd}</MarkdownText></Box>
       {q.figures.map((f, i) => (
         <Box key={f} sx={{ mt: '8px' }}><AuthedImage path={f} alt={`شکل ${toFa(i + 1)} سؤال ${toFa(q.label)}`} /></Box>
       ))}
@@ -39,12 +39,12 @@ export function QuestionCard({ question: q, canReveal, busy, onReveal, onScore }
         <Box sx={{ mt: '12px', display: 'grid', gap: '10px' }}>
           <Box sx={{ p: '10px 12px', borderRadius: '10px', backgroundColor: tokens.accentPale }}>
             <Typography sx={{ fontSize: 12, fontWeight: 800, color: tokens.accentStrong, mb: '4px' }}>پاسخ رسمی (راهنمای تصحیح)</Typography>
-            <MarkdownText variant="compact">{q.answer.officialAnswerMd}</MarkdownText>
+            <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}><MarkdownText variant="compact">{q.answer.officialAnswerMd}</MarkdownText></Box>
           </Box>
           {q.answer.explanationMd && (
             <Box sx={{ p: '10px 12px', borderRadius: '10px', backgroundColor: tokens.surfaceSunk }}>
               <Typography sx={{ fontSize: 12, fontWeight: 800, color: tokens.fg, mb: '4px' }}>توضیح قدم‌به‌قدم</Typography>
-              <MarkdownText variant="compact">{q.answer.explanationMd}</MarkdownText>
+              <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}><MarkdownText variant="compact">{q.answer.explanationMd}</MarkdownText></Box>
             </Box>
           )}
           {q.answer.textbookRefs.length > 0 && (

@@ -24,19 +24,24 @@ export function FinalExamAttemptPage() {
 
   useEffect(() => {
     let alive = true
+    setAttempt(null); setError(null)
     getAttempt(id).then((a) => alive && setAttempt(a)).catch((e) => alive && setError(message(e)))
     return () => { alive = false }
   }, [id])
 
   const run = useCallback(async (fn: () => Promise<void>) => {
     setBusy(true); setError(null)
-    try { await fn() } catch (e) { setError(message(e)) } finally { setBusy(false) }
+    try { await fn() } catch (e) {
+      // 402 already opened the upgrade sheet (client.ts); nothing to add here.
+      if (!(e instanceof ApiError && e.status === 402)) setError(message(e))
+    } finally { setBusy(false) }
   }, [])
 
   if (error && !attempt) return <Typography sx={{ p: '16px', color: tokens.error }}>{error}</Typography>
   if (!attempt) return <Box sx={{ display: 'grid', placeItems: 'center', minHeight: 240 }}><CircularProgress /></Box>
 
   const progress = attemptProgress(attempt)
+  const duration = attempt.durationMinutes ?? 0
   const revealOpen = canReveal(attempt)
   const title = attempt.mode === 'exam'
     ? `${attempt.titleFa} — ${attempt.sessionLabel ?? ''}`
@@ -64,8 +69,8 @@ export function FinalExamAttemptPage() {
             {toFa(progress.total)} سؤال · {toFa(progress.scored)} نمره داده شده
           </Typography>
         </Box>
-        {attempt.mode === 'exam' && !attempt.finishedAt && attempt.durationMinutes && (
-          <ExamTimer startedAt={attempt.startedAt} durationMinutes={attempt.durationMinutes} />
+        {attempt.mode === 'exam' && !attempt.finishedAt && duration > 0 && (
+          <ExamTimer startedAt={attempt.startedAt} durationMinutes={duration} />
         )}
       </Box>
 
