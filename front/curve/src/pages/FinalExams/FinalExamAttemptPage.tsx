@@ -86,6 +86,13 @@ export function FinalExamAttemptPage() {
           <Typography sx={{ fontSize: 28, fontWeight: 900, color: tokens.accentStrong }}>
             {toFa(formatScore(attempt.totalScore))} از {toFa(formatScore(attempt.maxTotal))}
           </Typography>
+          <Box component="ul" sx={{ listStyle: 'none', m: '10px 0 0', p: 0, fontSize: 12.5, color: tokens.accentStrong, textAlign: 'start' }}>
+            {attempt.questions.map((q) => (
+              <li key={q.id}>
+                سؤال {toFa(q.label)}: {toFa(formatScore(q.selfScore ?? 0))} از {toFa(formatScore(q.maxScore))}
+              </li>
+            ))}
+          </Box>
           <Button variant="contained" disabled={busy} onClick={again} sx={{ mt: '8px' }}>دوباره</Button>
         </Box>
       )}
