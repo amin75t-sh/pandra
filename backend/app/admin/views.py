@@ -45,7 +45,9 @@ from backend.app.models import app_release, tutor_attachment
 from backend.app.models import final_exam
 from backend.app.admin.final_exam_preview import render_exam_preview
 from backend.app.services.final_exam_publish import (PublishError, archive_exam,
-                                                     ensure_deletable, publish_exam)
+                                                     ensure_deletable, publish_exam,
+                                                     published_exam_edit_errors,
+                                                     published_question_edit_errors)
 from backend.app.services.final_exam_service import figures_dir, is_valid_score
 
 # Column name -> Persian label, applied to every view by `BaseView`. Column names
@@ -515,6 +517,13 @@ class FinalExamView(BaseView):
         if not can_write(self._role(request), self.tier):
             raise ActionFailed("اجازهٔ این کار را ندارید.")
 
+    async def edit(self, request: Request, pk, data: dict):
+        exam = await self.find_by_pk(request, pk)
+        errors = published_exam_edit_errors(exam, data) if exam is not None else {}
+        if errors:
+            raise FormValidationError(errors)
+        return await super().edit(request, pk, data)
+
     async def delete(self, request: Request, pks):
         session = request.state.session
         exams = [e for e in (session.get(final_exam.FinalExam, pk) for pk in pks) if e]
@@ -580,6 +589,14 @@ class FinalExamQuestionView(BaseView):
 
     def can_delete(self, request: Request) -> bool:
         return False
+
+    async def edit(self, request: Request, pk, data: dict):
+        question = await self.find_by_pk(request, pk)
+        if question is not None:
+            errors = published_question_edit_errors(question, question.exam, data)
+            if errors:
+                raise FormValidationError(errors)
+        return await super().edit(request, pk, data)
 
     async def validate(self, request: Request, data: dict) -> None:
         errors = {}

@@ -14,7 +14,8 @@ from backend.app.database import Base
 import backend.app.models.auth  # noqa: F401
 from backend.app.models.final_exam import FinalExam, FinalExamQuestion
 from backend.app.services.final_exam_publish import (
-    PublishError, archive_exam, ensure_deletable, publish_exam)
+    PublishError, archive_exam, ensure_deletable, publish_exam,
+    published_exam_edit_errors, published_question_edit_errors)
 
 
 @pytest.fixture
@@ -103,3 +104,56 @@ def test_preview_embeds_content_safely(db):
     assert "</script><script>alert(1)" not in html
     assert "x^2" in html
     assert "شیمی ۳" in html
+
+
+def test_preview_escapes_non_markdown_fields(db):
+    exam = _exam(db)
+    q = exam.questions[0]
+    q.label = "<img src=x onerror=alert(1)>"
+    q.textbook_refs = [{"book": "<b>x</b>", "page": 1}]
+    html = render_exam_preview(exam, exam.questions)
+    assert "<img src=x onerror" not in html
+    assert "<b>x</b>" not in html
+    assert "esc(" in html
+
+
+def test_preview_json_never_contains_raw_lt(db):
+    exam = _exam(db)
+    exam.questions[0].body_md = "a <!--<script> b"
+    html = render_exam_preview(exam, exam.questions)
+    assert "<!--<script>" not in html
+
+
+def test_draft_exam_edit_is_free(db):
+    exam = _exam(db)
+    assert published_exam_edit_errors(exam, {"session_label": "x", "total_score": 5}) == {}
+
+
+def test_published_exam_core_fields_are_frozen(db):
+    exam = _exam(db, status="published")
+    errs = published_exam_edit_errors(exam, {
+        "session_label": "دی", "total_score": "19", "tracks": '["riazi"]', "title_fa": "جدید"})
+    assert set(errs) == {"session_label", "total_score", "tracks"}
+
+
+def test_published_exam_same_values_pass(db):
+    exam = _exam(db, status="published")
+    data = {"session_label": exam.session_label, "total_score": "20.0",
+            "tracks": ["tajrobi", "riazi"], "subject": exam.subject, "grade": exam.grade}
+    assert published_exam_edit_errors(exam, data) == {}
+
+
+def test_published_question_score_and_review_frozen(db):
+    exam = _exam(db, status="published")
+    q = exam.questions[0]
+    assert set(published_question_edit_errors(q, exam, {"max_score": "5"})) == {"max_score"}
+    assert set(published_question_edit_errors(q, exam, {"review_status": "draft"})) == {"review_status"}
+    assert published_question_edit_errors(q, exam, {"max_score": "10", "review_status": "approved"}) == {}
+
+
+def test_published_question_text_fix_allowed_and_draft_free(db):
+    exam = _exam(db, status="published")
+    q = exam.questions[0]
+    assert published_question_edit_errors(q, exam, {"body_md": "new"}) == {}
+    d = _exam(db)
+    assert published_question_edit_errors(d.questions[0], d, {"max_score": "1"}) == {}

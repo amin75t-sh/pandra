@@ -32,16 +32,17 @@ img{max-width:100%;border:1px solid #eee}
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const qs = JSON.parse(document.getElementById('data').textContent);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const md = (s) => DOMPurify.sanitize(marked.parse(s || ''));
 const root = document.getElementById('root');
 for (const q of qs) {
   const el = document.createElement('div'); el.className = 'q';
-  el.innerHTML = `<h3>سؤال ${q.label} <span class="meta">بارم ${q.maxScore} · فصل ${q.chapter ?? '—'}</span>
-    <span class="${q.status === 'approved' ? 'ok' : 'draft'}">${q.status}</span></h3>
-    <div>${md(q.body)}</div>${q.figures.map((f) => `<img src="${f}">`).join('')}
+  el.innerHTML = `<h3>سؤال ${esc(q.label)} <span class="meta">بارم ${esc(q.maxScore)} · فصل ${esc(q.chapter ?? '—')}</span>
+    <span class="${q.status === 'approved' ? 'ok' : 'draft'}">${esc(q.status)}</span></h3>
+    <div>${md(q.body)}</div>${q.figures.map((f) => `<img src="${esc(f)}">`).join('')}
     <div class="box"><b>پاسخ رسمی</b>${md(q.answer)}</div>
     <div class="box"><b>توضیح</b>${md(q.explanation || '—')}</div>
-    <div class="meta">${q.refs.map((r) => `${r.book} ص ${r.page}`).join('، ')}</div>`;
+    <div class="meta">${q.refs.map((r) => `${esc(r.book)} ص ${esc(r.page)}`).join('، ')}</div>`;
   root.appendChild(el);
 }
 renderMathInElement(document.body, {delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}]});
@@ -65,7 +66,7 @@ def render_exam_preview(exam, questions) -> str:
         "figures": [u for u in (figure_data_uri(exam.id, f) for f in (q.figures or [])) if u],
         "refs": list(q.textbook_refs or []),
     } for q in sorted(questions, key=lambda q: q.position)]
-    payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     title = html.escape(f"{exam.title_fa} — {exam.session_label}")
     return (_TEMPLATE.replace("__CDN__", _CDN).replace("__TITLE__", title)
             .replace("__DATA__", payload))

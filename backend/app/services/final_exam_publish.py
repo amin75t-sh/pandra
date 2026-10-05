@@ -8,6 +8,8 @@ refuses anything not fully reviewed. Deleting is allowed only for drafts: a
 published or archived exam has attempts pointing at it, and those are a
 learner's record. Archiving is the reversible form of "take it down".
 """
+import json
+
 from sqlalchemy.orm import Session
 
 from backend.app.models.final_exam import FinalExam
@@ -57,3 +59,37 @@ def ensure_deletable(exams) -> None:
     if any(e.status != "draft" for e in exams):
         raise PublishError("امتحانِ منتشرشده یا بایگانی‌شده حذف نمی‌شود؛ "
                            "کارنامهٔ دانش‌آموزها به آن وصل است. بایگانی‌اش کن.")
+
+
+_FROZEN_MSG = "پس از انتشار قابل تغییر نیست؛ بایگانی کن و دوباره وارد کن."
+_FROZEN_EXAM_FIELDS = ("subject", "grade", "tracks", "session_label", "total_score")
+
+
+def _norm(field: str, value):
+    if field == "tracks":
+        if isinstance(value, str):
+            try:
+                value = json.loads(value or "[]")
+            except ValueError:
+                return value
+        return sorted(value or [])
+    if field in ("total_score", "max_score"):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return value
+    return value
+
+
+def published_exam_edit_errors(exam, data) -> dict:
+    if exam.status == "draft":
+        return {}
+    return {f: _FROZEN_MSG for f in _FROZEN_EXAM_FIELDS
+            if f in data and _norm(f, data[f]) != _norm(f, getattr(exam, f))}
+
+
+def published_question_edit_errors(question, exam, data) -> dict:
+    if exam.status == "draft":
+        return {}
+    return {f: _FROZEN_MSG for f in ("max_score", "review_status")
+            if f in data and _norm(f, data[f]) != _norm(f, getattr(question, f))}
