@@ -31,7 +31,9 @@ def test_normalize_label(raw, label):
 
 
 @pytest.mark.parametrize("raw,num", [("۱/۷۵", 1.75), ("1.25", 1.25), (0.75, 0.75), ("۰٫۵", 0.5),
-                                     ("", None), (None, None), ("abc", None)])
+                                     ("", None), (None, None), ("abc", None),
+                                     ("nan", None), ("inf", None), ("-inf", None),
+                                     (float("nan"), None), (float("inf"), None)])
 def test_to_number(raw, num):
     assert to_number(raw) == num
 

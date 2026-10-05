@@ -7,6 +7,7 @@ Nothing here fails an exam for one bad page or one missing answer: the output
 is a DRAFT that a person reviews, so every gap becomes a Persian warning on the
 exam instead of an exception. The vision call is injected (`read_page`) so the
 whole module is testable offline."""
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
@@ -28,12 +29,14 @@ def to_number(raw) -> Optional[float]:
     if raw is None or isinstance(raw, bool):
         return None
     if isinstance(raw, (int, float)):
-        return float(raw)
-    text = str(raw).translate(_DIGITS).replace("/", ".").replace("٫", ".").strip()
-    try:
-        return float(text)
-    except ValueError:
-        return None
+        value = float(raw)
+    else:
+        text = str(raw).translate(_DIGITS).replace("/", ".").replace("٫", ".").strip()
+        try:
+            value = float(text)
+        except ValueError:
+            return None
+    return value if math.isfinite(value) else None
 
 
 @dataclass
