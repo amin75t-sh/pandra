@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 #
 # FastAPI RAG "roadmap" backend.
 #

@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 #
 # React 19 + Vite frontend ("curve"). Build context is this directory:
 #
