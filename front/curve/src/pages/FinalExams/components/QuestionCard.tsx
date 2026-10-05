@@ -36,13 +36,13 @@ export function QuestionCard({ question: q, canReveal, busy, onReveal, onScore }
       )}
 
       {q.revealed && q.answer && (
-        <Box sx={{ mt: '12px', display: 'grid', gap: '10px' }}>
-          <Box sx={{ p: '10px 12px', borderRadius: '10px', backgroundColor: tokens.accentPale }}>
+        <Box sx={{ mt: '12px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '10px' }}>
+          <Box sx={{ minWidth: 0, p: '10px 12px', borderRadius: '10px', backgroundColor: tokens.accentPale }}>
             <Typography sx={{ fontSize: 12, fontWeight: 800, color: tokens.accentStrong, mb: '4px' }}>پاسخ رسمی (راهنمای تصحیح)</Typography>
             <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}><MarkdownText variant="compact">{q.answer.officialAnswerMd}</MarkdownText></Box>
           </Box>
           {q.answer.explanationMd && (
-            <Box sx={{ p: '10px 12px', borderRadius: '10px', backgroundColor: tokens.surfaceSunk }}>
+            <Box sx={{ minWidth: 0, p: '10px 12px', borderRadius: '10px', backgroundColor: tokens.surfaceSunk }}>
               <Typography sx={{ fontSize: 12, fontWeight: 800, color: tokens.fg, mb: '4px' }}>توضیح قدم‌به‌قدم</Typography>
               <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}><MarkdownText variant="compact">{q.answer.explanationMd}</MarkdownText></Box>
             </Box>
