@@ -47,6 +47,10 @@ import {
   plansThatHelp,
   storePaymentCopy,
 } from '../src/shared/api/billingMappers.ts'
+import {
+  scoreSteps, formatScore, attemptProgress, canReveal, examBadge, parseServerTime,
+  remainingSeconds, formatClock, refLabel, isTrack,
+} from '../src/shared/api/finalExamMappers.ts'
 
 let passed = 0
 function check(name: string, fn: () => void) {
@@ -562,6 +566,71 @@ check('store payment copy names the store the app was installed from', () => {
     button: 'پرداخت با کافه‌بازار',
     hint: 'صفحهٔ پرداخت بازار باز می‌شود؛ بعد از خرید به همین‌جا برمی‌گردید.',
   })
+})
+
+// ---- final exam bank ---------------------------------------------------------
+const feAttempt = (over: Record<string, unknown> = {}) => ({
+  id: 'a1', mode: 'exam', examId: 'e1', titleFa: 'شیمی ۳', sessionLabel: 'خرداد ۱۴۰۳',
+  subject: 'chemistry', chapter: null, durationMinutes: 120,
+  startedAt: '2026-10-06T08:00:00', finishedAt: null, gradedAt: null,
+  totalScore: 0, maxTotal: 2.5,
+  questions: [
+    { id: 'q1', label: '1', bodyMd: 'x', figures: [], maxScore: 1.25, revealed: true, selfScore: 0.75, answer: null },
+    { id: 'q2', label: '2', bodyMd: 'y', figures: [], maxScore: 1.25, revealed: false, selfScore: null, answer: null },
+  ],
+  ...over,
+}) as unknown as Parameters<typeof attemptProgress>[0]
+
+check('final exam: score steps are quarter points from 0 to max', () => {
+  assert.deepEqual(scoreSteps(1.25), [0, 0.25, 0.5, 0.75, 1, 1.25])
+  assert.deepEqual(scoreSteps(0), [0])
+})
+
+check('final exam: formatScore drops trailing zeros', () => {
+  assert.equal(formatScore(2), '2')
+  assert.equal(formatScore(1.75), '1.75')
+  assert.equal(formatScore(0.5), '0.5')
+})
+
+check('final exam: progress counts revealed and scored questions', () => {
+  assert.deepEqual(attemptProgress(feAttempt()), { revealed: 1, scored: 1, total: 2, allScored: false })
+})
+
+check('final exam: answers open after finish in exam mode, always in chapter mode', () => {
+  assert.equal(canReveal(feAttempt()), false)
+  assert.equal(canReveal(feAttempt({ finishedAt: '2026-10-06T09:00:00' })), true)
+  assert.equal(canReveal(feAttempt({ mode: 'chapter' })), true)
+})
+
+check('final exam: card badge', () => {
+  const e = { isFree: false, locked: true } as Parameters<typeof examBadge>[0]
+  assert.equal(examBadge(e), 'locked')
+  assert.equal(examBadge({ ...e, locked: false }), 'open')
+  assert.equal(examBadge({ ...e, isFree: true, locked: false }), 'free')
+})
+
+// Review Focus 2: SQLite returns naive UTC; reading it as local time would put
+// the countdown 3½ hours off for a learner in Tehran.
+check('final exam: a server time without a zone is UTC', () => {
+  assert.equal(parseServerTime('2026-10-06T08:00:00'), Date.UTC(2026, 9, 6, 8, 0, 0))
+  assert.equal(parseServerTime('2026-10-06T08:00:00.123456'), Date.UTC(2026, 9, 6, 8, 0, 0, 123))
+  assert.equal(parseServerTime('2026-10-06T08:00:00Z'), Date.UTC(2026, 9, 6, 8, 0, 0))
+  assert.equal(parseServerTime('2026-10-06T11:30:00+03:30'), Date.UTC(2026, 9, 6, 8, 0, 0))
+})
+
+check('final exam: countdown and clock', () => {
+  const start = '2026-10-06T08:00:00'
+  assert.equal(remainingSeconds(start, 120, Date.UTC(2026, 9, 6, 9, 59, 30)), 30)
+  assert.equal(remainingSeconds(start, 120, Date.UTC(2026, 9, 6, 11, 0, 0)), 0)
+  assert.equal(formatClock(30), '00:30')
+  assert.equal(formatClock(3725), '1:02:05')
+})
+
+check('final exam: textbook ref label and track guard', () => {
+  assert.equal(refLabel({ book: 'شیمی ۳', grade: 12, chapter: 2, page: 40 }), 'شیمی ۳، فصل ۲، ص ۴۰')
+  assert.equal(refLabel({ book: 'شیمی ۳', grade: 12, chapter: null, page: 7 }), 'شیمی ۳، ص ۷')
+  assert.equal(isTrack('tajrobi'), true)
+  assert.equal(isTrack('art'), false)
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)
