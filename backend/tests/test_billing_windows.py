@@ -13,10 +13,11 @@ from backend.app.services.billing import windows
 from backend.app.services.billing.features import FEATURE_KEYS, FEATURE_LABELS_FA
 
 
-def test_registry_is_exactly_six_keys():
+def test_registry_is_exactly_the_known_keys():
     assert FEATURE_KEYS == frozenset({
         "tutor.message", "tutor.image_read", "roadmap.generate",
-        "roadmap.node", "adaptive.generate", "daily_challenge"})
+        "roadmap.node", "adaptive.generate", "daily_challenge",
+        "final_exam.open"})
 
 
 def test_every_key_has_a_persian_label():
