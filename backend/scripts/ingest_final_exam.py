@@ -81,14 +81,16 @@ def main(argv=None) -> int:
     db = SessionLocal()
     try:
         exam = save_draft(db, meta, extraction, enrichments, pages, force=a.force)
+        # Read ORM attributes before close(): they expire on commit and a
+        # detached instance cannot reload them.
+        print(f"draft exam {exam.id}: {len(exam.questions)} question(s)")
+        for w in exam.ingest_warnings:
+            print(f"  ! {w}")
     except IngestRefused as exc:
         print(str(exc), file=sys.stderr)
         return 2
     finally:
         db.close()
-    print(f"draft exam {exam.id}: {len(exam.questions)} question(s)")
-    for w in exam.ingest_warnings:
-        print(f"  ! {w}")
     return 0
 
 

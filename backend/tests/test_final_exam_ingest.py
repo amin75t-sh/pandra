@@ -192,3 +192,23 @@ def test_cli_rejects_an_unknown_track():
     with pytest.raises(SystemExit):
         main(["--combined", "x.pdf", "--subject", "chemistry", "--title", "شیمی ۳",
               "--tracks", "art", "--session", "خرداد ۱۴۰۳", "--year", "1403"])
+
+
+def test_cli_prints_the_draft_summary_after_saving(db, monkeypatch, capsys):
+    import ai.ingest.final_exam_extract as ext
+    import ai.ingest.final_exam_pages as pg
+    import ai.ingest.final_exam_refs as refs
+    import ai.rag.vision as vision
+    import backend.app.database as database
+    from backend.scripts.ingest_final_exam import main
+    monkeypatch.setattr(pg, "render_pdf", lambda path, kind: _pages())
+    monkeypatch.setattr(vision, "read_page_json", lambda png, prompt: {})
+    monkeypatch.setattr(ext, "extract_exam", lambda pages, read, total: _extraction())
+    monkeypatch.setattr(refs, "collection_for", lambda subject: None)
+    monkeypatch.setattr(refs, "enrich", lambda m, **k: _enrichments()[1])
+    monkeypatch.setattr(database, "init_db", lambda: None)
+    monkeypatch.setattr(database, "SessionLocal", lambda: db)
+    assert main(["--combined", "x.pdf", "--subject", "chemistry", "--title", "شیمی ۳",
+                 "--tracks", "riazi", "--session", "خرداد ۱۴۰۳", "--year", "1403"]) == 0
+    out = capsys.readouterr().out
+    assert "draft exam" in out and "1 question(s)" in out and "هشدار" in out
