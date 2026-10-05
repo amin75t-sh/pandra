@@ -161,6 +161,16 @@ class Settings(BaseSettings):
     CAFEBAZAAR_PISHKHAN_API_SECRET: str = ""
     CAFEBAZAAR_PACKAGE_NAME: str = ""
 
+    # Myket consumable in-app products. The access token is backend-only and
+    # comes from the app's in-app-products page; an empty token keeps the
+    # channel closed. The public RSA key is also injected into the Android
+    # release build and lets this server independently verify signed receipts.
+    MYKET_PACKAGE_NAME: str = "ir.pandra.bot"
+    MYKET_ACCESS_TOKEN: str = ""
+    MYKET_RSA_PUBLIC_KEY: str = ""
+    MYKET_TIMEOUT_SECONDS: int = 15
+    MYKET_API_BASE_URL: str = "https://developer.myket.ir/api/partners"
+
     # --- push notifications (Firebase Cloud Messaging) ---
     # Path to the Firebase project's service-account JSON (console → Project
     # settings → Service accounts → Generate new private key). Empty keeps push

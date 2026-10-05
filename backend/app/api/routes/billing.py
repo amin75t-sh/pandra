@@ -20,7 +20,7 @@ from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.models.billing import Subscription
 from backend.app.schemas.billing import (
     BazaarVerifyRequest, BazaarVerifyResponse, CheckoutRequest, CheckoutResponse,
-    MeResponse, PlanOut, PlansResponse)
+    MeResponse, MyketVerifyRequest, MyketVerifyResponse, PlanOut, PlansResponse)
 
 log = logging.getLogger("billing")
 router = APIRouter(prefix="/api/app/billing", tags=["billing"])
@@ -79,6 +79,20 @@ def bazaar_verify(req: BazaarVerifyRequest, db: Session = Depends(get_db)):
         package_name=req.package_name)
     sub = db.get(Subscription, payment.subscription_id) if payment.subscription_id else None
     return BazaarVerifyResponse(
+        status=payment.status,
+        ends_at=sub.ends_at.isoformat() if sub is not None else None)
+
+
+@router.post("/myket/verify", response_model=MyketVerifyResponse)
+def myket_verify(req: MyketVerifyRequest, db: Session = Depends(get_db)):
+    """Verify a signed Myket consumable before the Android app consumes it."""
+    payment = BillingService(db).verify_store_purchase(
+        "myket", order=req.order, product_id=req.product_id,
+        purchase_token=req.purchase_token, original_json=req.original_json,
+        data_signature=req.data_signature, payload=req.payload,
+        package_name=req.package_name)
+    sub = db.get(Subscription, payment.subscription_id) if payment.subscription_id else None
+    return MyketVerifyResponse(
         status=payment.status,
         ends_at=sub.ends_at.isoformat() if sub is not None else None)
 

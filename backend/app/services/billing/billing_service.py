@@ -162,6 +162,8 @@ class BillingService:
         if name == "bazaar" and product_id not in gateways.BAZAAR_PRODUCT_IDS:
             # Includes Bazaar's own `trial_subscription`: never a paid plan.
             raise bad_request("این رسید برای پلن این سفارش نیست.")
+        if name == "myket" and product_id not in gateways.MYKET_PRODUCT_IDS:
+            raise bad_request("این رسید برای پلن این سفارش نیست.")
         self._check_store_binding(payment, payload, package_name)
         self._check_store_receipt(payment, product_id, purchase_token,
                                   original_json, data_signature)
@@ -189,7 +191,7 @@ class BillingService:
                 payment.verified_at = _now()
             self.db.commit()
             raise APIError(422, "PURCHASE_NOT_ACTIVE",
-                           "بازار این خرید را به‌عنوان اشتراک فعال تأیید نکرد.",
+                           "فروشگاه این خرید را به‌عنوان اشتراک فعال تأیید نکرد.",
                            {"reason": verdict.reason})
 
         # No amount cross-check, unlike `handle_callback`: Bazaar's
@@ -249,7 +251,7 @@ class BillingService:
         """
         if credited.user_id != payment.user_id:
             raise conflict("SUBSCRIPTION_OWNED_BY_ANOTHER_ACCOUNT",
-                           "این اشتراک بازار قبلاً برای حساب دیگری ثبت شده است.")
+                           "این اشتراک قبلاً برای حساب دیگری ثبت شده است.")
         self._sync_store_subscription(credited, verdict.valid_until)
         payment.raw = {"already_credited_by": credited.id}
         self.db.commit()
@@ -272,7 +274,9 @@ class BillingService:
         this order — or, when the app re-sends a subscription it already owned,
         an earlier order of the same learner."""
         invalid = APIError(422, "RECEIPT_INVALID", "رسید خرید معتبر نیست.")
-        if package_name is not None and package_name != settings.BAZAAR_PACKAGE_NAME:
+        expected_package = (settings.MYKET_PACKAGE_NAME if payment.gateway == "myket"
+                            else settings.BAZAAR_PACKAGE_NAME)
+        if package_name is not None and package_name != expected_package:
             raise invalid
         if not payload:
             raise invalid
@@ -298,13 +302,18 @@ class BillingService:
         from someone else's phone would be accepted by whoever redeems it
         first.
         """
-        key = settings.BAZAAR_RSA_PUBLIC_KEY
+        if payment.gateway == "myket":
+            key = settings.MYKET_RSA_PUBLIC_KEY
+            expected_package = settings.MYKET_PACKAGE_NAME
+        else:
+            key = settings.BAZAAR_RSA_PUBLIC_KEY
+            expected_package = settings.BAZAAR_PACKAGE_NAME
         if not key:
             return
         invalid = APIError(422, "RECEIPT_INVALID", "رسید خرید معتبر نیست.")
         if not original_json or not data_signature:
             raise invalid
-        if not gateways.verify_bazaar_signature(key, original_json, data_signature):
+        if not gateways.verify_purchase_signature(key, original_json, data_signature):
             raise invalid
         try:
             signed = json.loads(original_json)
@@ -313,12 +322,13 @@ class BillingService:
         if (not isinstance(signed, dict)
                 or signed.get("purchaseToken") != purchase_token
                 or signed.get("productId") != product_id
-                or signed.get("packageName") != settings.BAZAAR_PACKAGE_NAME):
+                or signed.get("packageName") != expected_package):
             raise invalid
         origin = signed.get("developerPayload")
         if origin != payment.id:
             started = self.db.get(Payment, origin) if origin else None
-            if started is None or started.user_id != payment.user_id:
+            if (started is None or started.user_id != payment.user_id
+                    or started.gateway != payment.gateway):
                 raise invalid
 
     def handle_callback(self, gateway: str, params: dict) -> Payment:

@@ -222,8 +222,9 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/app/billing/checkout"),
     ("GET", "/api/app/billing/callback/{gateway}"),
     ("GET", "/api/app/billing/me"),
-    # The Android app confirming a Bazaar purchase: paying is not metered.
+    # Android apps confirming store purchases: paying is not metered.
     ("POST", "/api/app/billing/bazaar/verify"),
+    ("POST", "/api/app/billing/myket/verify"),
 
     # -- push devices: plumbing, not a feature anyone pays for. `register` has
     # no session to meter against at all, and gating `claim` would mean a
