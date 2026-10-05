@@ -80,3 +80,25 @@ def test_second_run_is_a_no_op(db):
     _sub(db, plan, {})
     assert len(backfill(db, apply=True, now=NOW)) == 1
     assert backfill(db, apply=True, now=NOW) == []
+
+
+def test_default_now_is_naive_utc_like_the_billing_clock(db):
+    from datetime import timezone
+    plan = _plan(db, "pro", {KEY: {"monthly": 5}})
+    tomorrow = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1)
+    live = _sub(db, plan, {}, ends=tomorrow, user="live")
+    _sub(db, plan, {}, ends=tomorrow - timedelta(days=2), user="lapsed")
+    assert backfill(db, apply=True) == [(live.id, "pro")]
+
+
+def test_default_now_is_bound_as_a_naive_datetime(db, monkeypatch):
+    """sqlite silently drops tzinfo, so look at what the query is built with."""
+    bound = []
+    real_execute = db.execute
+
+    def spy(stmt, *a, **k):
+        bound.extend(v for v in stmt.compile().params.values() if isinstance(v, datetime))
+        return real_execute(stmt, *a, **k)
+    monkeypatch.setattr(db, "execute", spy)
+    backfill(db, apply=False)
+    assert bound and all(v.tzinfo is None for v in bound)

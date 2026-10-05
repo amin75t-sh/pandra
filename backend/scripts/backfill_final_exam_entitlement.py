@@ -29,7 +29,7 @@ from backend.app.services.billing.features import FINAL_EXAM_OPEN
 def backfill(db: Session, *, apply: bool, now: datetime | None = None) -> list[tuple[str, str]]:
     """Returns (subscription_id, plan_key) for each subscription changed (or, in
     a dry run, that would be)."""
-    moment = now or datetime.now(timezone.utc)
+    moment = now or datetime.now(timezone.utc).replace(tzinfo=None)   # naive UTC, like billing_repository._now()
     subs = db.execute(
         select(Subscription).where(Subscription.status == "active",
                                    Subscription.ends_at > moment)
