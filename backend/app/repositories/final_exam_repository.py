@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""DB access for the final exam bank. No rules here — FinalExamService owns them."""
+from typing import Iterable, Optional
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from backend.app.models.final_exam import FinalExam, FinalExamAttempt, FinalExamQuestion
+
+
+class FinalExamRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    # ---- exams and questions ----------------------------------------------
+    def published_exams(self) -> list[FinalExam]:
+        return list(self.db.execute(
+            select(FinalExam).where(FinalExam.status == "published")
+            .order_by(FinalExam.year.desc(), FinalExam.session_label)).scalars())
+
+    def get_exam(self, exam_id: str) -> Optional[FinalExam]:
+        return self.db.get(FinalExam, exam_id)
+
+    def questions_for_exam(self, exam_id: str) -> list[FinalExamQuestion]:
+        return list(self.db.execute(
+            select(FinalExamQuestion).where(FinalExamQuestion.exam_id == exam_id)
+            .order_by(FinalExamQuestion.position)).scalars())
+
+    def questions_by_ids(self, ids: Iterable[str]) -> dict[str, FinalExamQuestion]:
+        ids = list(ids)
+        if not ids:
+            return {}
+        rows = self.db.execute(
+            select(FinalExamQuestion).where(FinalExamQuestion.id.in_(ids))).scalars()
+        return {q.id: q for q in rows}
+
+    def question_counts(self, exam_ids: list[str]) -> dict[str, int]:
+        if not exam_ids:
+            return {}
+        rows = self.db.execute(
+            select(FinalExamQuestion.exam_id, func.count())
+            .where(FinalExamQuestion.exam_id.in_(exam_ids))
+            .group_by(FinalExamQuestion.exam_id)).all()
+        return {exam_id: n for exam_id, n in rows}
+
+    def chapters_for_exams(self, exam_ids: list[str]) -> list[tuple[str, int]]:
+        """(exam_id, chapter) per question that has a chapter."""
+        if not exam_ids:
+            return []
+        return [tuple(r) for r in self.db.execute(
+            select(FinalExamQuestion.exam_id, FinalExamQuestion.chapter)
+            .where(FinalExamQuestion.exam_id.in_(exam_ids),
+                   FinalExamQuestion.chapter.is_not(None))).all()]
+
+    def chapter_questions(self, subject: str, chapter: int,
+                          exam_ids: Optional[set[str]], limit: int) -> list[FinalExamQuestion]:
+        """Published questions of one chapter, newest exam first. `exam_ids`
+        None means any published exam; an empty set means none."""
+        if exam_ids is not None and not exam_ids:
+            return []
+        stmt = (select(FinalExamQuestion)
+                .join(FinalExam, FinalExam.id == FinalExamQuestion.exam_id)
+                .where(FinalExam.status == "published", FinalExam.subject == subject,
+                       FinalExamQuestion.chapter == chapter)
+                .order_by(FinalExam.year.desc(), FinalExam.session_label,
+                          FinalExamQuestion.position))
+        if exam_ids is not None:
+            stmt = stmt.where(FinalExam.id.in_(exam_ids))
+        return list(self.db.execute(stmt.limit(limit)).scalars())
+
+    # ---- attempts ----------------------------------------------------------
+    def user_attempts(self, user_id: str) -> list[FinalExamAttempt]:
+        return list(self.db.execute(
+            select(FinalExamAttempt).where(FinalExamAttempt.user_id == user_id)
+            .order_by(FinalExamAttempt.started_at.desc())).scalars())
+
+    def has_exam_attempt(self, user_id: str, exam_id: str) -> bool:
+        return self.db.execute(
+            select(FinalExamAttempt.id).where(FinalExamAttempt.user_id == user_id,
+                                              FinalExamAttempt.exam_id == exam_id)
+            .limit(1)).first() is not None
+
+    def user_saw_exam(self, user_id: str, exam_id: str) -> bool:
+        """Whether any of the learner's attempts holds a question of this exam —
+        the snapshot rule extended to figures."""
+        if self.has_exam_attempt(user_id, exam_id):
+            return True
+        qids = {q.id for q in self.questions_for_exam(exam_id)}
+        return any(qids & set(a.question_ids or [])
+                   for a in self.user_attempts(user_id) if a.mode == "chapter")
+
+    def get_attempt(self, attempt_id: str, user_id: str) -> Optional[FinalExamAttempt]:
+        row = self.db.get(FinalExamAttempt, attempt_id)
+        return row if row is not None and row.user_id == user_id else None
+
+    def add(self, obj):
+        self.db.add(obj)
+        self.db.commit()
+        self.db.refresh(obj)
+        return obj
+
+    def save(self, obj):
+        self.db.commit()
+        self.db.refresh(obj)
+        return obj
+
+    def delete(self, obj) -> None:
+        self.db.delete(obj)
+        self.db.commit()

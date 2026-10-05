@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Final exam bank (spec: docs/superpowers/specs/2026-10-06-final-exam-bank-design.md).
+
+The access rule, in one place:
+  * a free exam is open to everyone;
+  * a paid exam needs `final_exam.open`, and the quota is charged ONCE — the
+    first time a learner opens that exam; reopening it is free;
+  * chapter practice never charges: an entitled learner draws from every
+    published exam, anyone else only from free ones.
+
+An attempt is a snapshot. Whatever questions it was started with stay
+readable, revealable and scorable even if the exam is later archived, made
+paid, or the learner's subscription lapses — they already had it.
+"""
+import os
+import re
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from ai.config.paths import OUTPUT_DIR
+from backend.app.config import settings
+from backend.app.errors import APIError, conflict, not_found
+from backend.app.models.final_exam import FinalExamAttempt, FinalExamQuestion
+from backend.app.repositories.final_exam_repository import FinalExamRepository
+from backend.app.services.billing.entitlement_service import EntitlementService
+from backend.app.services.billing.features import FINAL_EXAM_OPEN
+
+SCORE_STEP = 0.25
+_EXAM_ID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
+_FIGURE_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}\.png$")
+
+
+def figures_dir() -> str:
+    return settings.FINAL_EXAM_FIGURES_DIR or os.path.join(OUTPUT_DIR, "final_exam_figures")
+
+
+def figure_url(exam_id: str, name: str) -> str:
+    return f"/api/final-exams/figures/{exam_id}/{name}"
+
+
+def is_valid_score(score: float, max_score: float) -> bool:
+    if score < 0 or score > max_score + 1e-9:
+        return False
+    steps = score / SCORE_STEP
+    return abs(steps - round(steps)) < 1e-6
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _answer(q: FinalExamQuestion) -> dict:
+    return {"officialAnswerMd": q.official_answer_md,
+            "explanationMd": q.explanation_md,
+            "textbookRefs": list(q.textbook_refs or [])}
+
+
+class FinalExamService:
+    def __init__(self, db: Session, entitlements: Optional[EntitlementService] = None):
+        self.db = db
+        self.repo = FinalExamRepository(db)
+        self.ent = entitlements or EntitlementService(db)
+
+    # ---- access -------------------------------------------------------------
+    def _entitled(self, user_id: str) -> bool:
+        try:
+            self.ent.check(user_id, FINAL_EXAM_OPEN)
+            return True
+        except APIError as exc:
+            if exc.status_code == 402:
+                return False
+            raise
+
+    # ---- catalog ------------------------------------------------------------
+    def catalog(self, user_id: str, track: Optional[str]) -> dict:
+        exams = [e for e in self.repo.published_exams()
+                 if not track or track in (e.tracks or []) or "common" in (e.tracks or [])]
+        entitled = self._entitled(user_id)
+        latest: dict[str, FinalExamAttempt] = {}
+        for a in self.repo.user_attempts(user_id):          # newest first
+            if a.exam_id and a.exam_id not in latest:
+                latest[a.exam_id] = a
+        by_id = {e.id: e for e in exams}
+        counts = self.repo.question_counts(list(by_id))
+        chapters: dict[str, Counter] = defaultdict(Counter)
+        for exam_id, chapter in self.repo.chapters_for_exams(list(by_id)):
+            chapters[by_id[exam_id].subject][chapter] += 1
+
+        subjects: dict[str, dict] = {}
+        for e in exams:
+            s = subjects.setdefault(e.subject, {"subject": e.subject, "titleFa": e.title_fa,
+                                                "exams": [], "chapters": []})
+            a = latest.get(e.id)
+            s["exams"].append({
+                "id": e.id, "sessionLabel": e.session_label, "year": e.year,
+                "durationMinutes": e.duration_minutes, "totalScore": e.total_score,
+                "questionCount": counts.get(e.id, 0), "isFree": e.is_free,
+                "locked": not (e.is_free or entitled or a is not None),
+                "tracks": list(e.tracks or []),
+                "lastAttempt": None if a is None else {
+                    "id": a.id, "totalScore": a.total_score, "gradedAt": a.graded_at},
+            })
+        for subject, s in subjects.items():
+            s["chapters"] = [{"chapter": ch, "questionCount": n}
+                             for ch, n in sorted(chapters[subject].items())]
+        return {"subjects": list(subjects.values())}
+
+    # ---- starting -------------------------------------------------------------
+    def start_exam(self, user_id: str, exam_id: str) -> dict:
+        exam = self.repo.get_exam(exam_id)
+        if exam is None or exam.status != "published":
+            raise not_found("EXAM_NOT_FOUND", "این امتحان پیدا نشد.")
+        first_paid_open = not exam.is_free and not self.repo.has_exam_attempt(user_id, exam.id)
+        if first_paid_open:
+            self.ent.check(user_id, FINAL_EXAM_OPEN)
+        attempt = self.repo.add(FinalExamAttempt(
+            user_id=user_id, mode="exam", exam_id=exam.id, subject=exam.subject,
+            question_ids=[q.id for q in self.repo.questions_for_exam(exam.id)]))
+        if first_paid_open:
+            try:
+                self.ent.consume(user_id, FINAL_EXAM_OPEN)
+            except APIError:
+                self.repo.delete(attempt)   # lost a race for the last unit
+                raise
+        return self.view(attempt)
+
+    def start_chapter(self, user_id: str, subject: str, chapter: int) -> dict:
+        limit = settings.FINAL_EXAM_CHAPTER_MAX_QUESTIONS
+        entitled = self._entitled(user_id)
+        exam_ids = None
+        if not entitled:
+            exam_ids = {e.id for e in self.repo.published_exams()
+                        if e.is_free and e.subject == subject}
+        questions = self.repo.chapter_questions(subject, chapter, exam_ids, limit)
+        if not questions:
+            if not entitled and self.repo.chapter_questions(subject, chapter, None, 1):
+                self.ent.check(user_id, FINAL_EXAM_OPEN)   # raises the 402
+            raise not_found("CHAPTER_EMPTY", "برای این فصل هنوز سؤالی منتشر نشده است.")
+        attempt = self.repo.add(FinalExamAttempt(
+            user_id=user_id, mode="chapter", subject=subject, chapter=chapter,
+            question_ids=[q.id for q in questions]))
+        return self.view(attempt)
+
+    # ---- reading an attempt ----------------------------------------------------
+    def _attempt(self, user_id: str, attempt_id: str) -> FinalExamAttempt:
+        attempt = self.repo.get_attempt(attempt_id, user_id)
+        if attempt is None:
+            raise not_found("ATTEMPT_NOT_FOUND", "این جلسه پیدا نشد.")
+        return attempt
+
+    def get(self, user_id: str, attempt_id: str) -> dict:
+        return self.view(self._attempt(user_id, attempt_id))
+
+    def view(self, attempt: FinalExamAttempt) -> dict:
+        qs = self.repo.questions_by_ids(attempt.question_ids or [])
+        revealed = set(attempt.revealed or [])
+        scores = attempt.self_scores or {}
+        items = []
+        for qid in attempt.question_ids or []:
+            q = qs.get(qid)
+            if q is None:
+                continue
+            items.append({
+                "id": q.id, "label": q.label, "bodyMd": q.body_md,
+                "figures": [figure_url(q.exam_id, f) for f in (q.figures or [])],
+                "maxScore": q.max_score, "revealed": qid in revealed,
+                "selfScore": scores.get(qid),
+                "answer": _answer(q) if qid in revealed else None,
+            })
+        exam = self.repo.get_exam(attempt.exam_id) if attempt.exam_id else None
+        if exam is None and qs:
+            exam_for_title = self.repo.get_exam(next(iter(qs.values())).exam_id)
+        else:
+            exam_for_title = exam
+        return {
+            "id": attempt.id, "mode": attempt.mode, "examId": attempt.exam_id,
+            "titleFa": exam_for_title.title_fa if exam_for_title else "",
+            "sessionLabel": exam.session_label if exam else None,
+            "subject": attempt.subject or (exam.subject if exam else ""),
+            "chapter": attempt.chapter,
+            "durationMinutes": exam.duration_minutes if exam else None,
+            "startedAt": attempt.started_at, "finishedAt": attempt.finished_at,
+            "gradedAt": attempt.graded_at, "totalScore": attempt.total_score,
+            "maxTotal": sum(i["maxScore"] for i in items), "questions": items,
+        }
+
+    # ---- acting on an attempt ----------------------------------------------------
+    def finish(self, user_id: str, attempt_id: str) -> dict:
+        attempt = self._attempt(user_id, attempt_id)
+        if attempt.mode != "exam":
+            raise conflict("NOT_EXAM_MODE", "تمرین فصلی پایان ندارد؛ هر جا خواستی جواب را ببین.")
+        if attempt.finished_at is None:
+            attempt.finished_at = _now()
+            self.repo.save(attempt)
+        return self.view(attempt)
+
+    def reveal(self, user_id: str, attempt_id: str, question_id: str) -> dict:
+        attempt = self._attempt(user_id, attempt_id)
+        if question_id not in (attempt.question_ids or []):
+            raise not_found("QUESTION_NOT_IN_ATTEMPT", "این سؤال در این جلسه نیست.")
+        if attempt.mode == "exam" and attempt.finished_at is None:
+            raise conflict("EXAM_NOT_FINISHED", "اول امتحان را تمام کن، بعد جواب‌ها را ببین.")
+        q = self.repo.questions_by_ids([question_id]).get(question_id)
+        if q is None:
+            raise not_found("QUESTION_NOT_IN_ATTEMPT", "این سؤال در این جلسه نیست.")
+        if question_id not in (attempt.revealed or []):
+            attempt.revealed = [*(attempt.revealed or []), question_id]   # new list: JSON change tracking
+            self.repo.save(attempt)
+        return _answer(q)
+
+    def set_scores(self, user_id: str, attempt_id: str, scores: dict[str, float]) -> dict:
+        attempt = self._attempt(user_id, attempt_id)
+        ids = set(attempt.question_ids or [])
+        revealed = set(attempt.revealed or [])
+        qs = self.repo.questions_by_ids([qid for qid in scores if qid in ids])
+        for qid, score in scores.items():
+            if qid not in ids or qid not in qs:
+                raise not_found("QUESTION_NOT_IN_ATTEMPT", "این سؤال در این جلسه نیست.")
+            if qid not in revealed:
+                raise conflict("ANSWER_NOT_REVEALED", "اول جواب این سؤال را ببین، بعد نمره بده.")
+            if not is_valid_score(float(score), qs[qid].max_score):
+                raise APIError(422, "INVALID_SCORE",
+                               "نمره باید بین ۰ و بارم سؤال و مضربی از ۰٫۲۵ باشد.")
+        merged = {**(attempt.self_scores or {}), **{k: float(v) for k, v in scores.items()}}
+        attempt.self_scores = merged
+        attempt.total_score = round(sum(v for k, v in merged.items() if k in ids), 2)
+        if attempt.graded_at is None and ids and ids <= set(merged):
+            attempt.graded_at = _now()
+        self.repo.save(attempt)
+        return self.view(attempt)
+
+    # ---- figures ----------------------------------------------------------------
+    def figure_path(self, user_id: str, exam_id: str, name: str) -> str:
+        missing = not_found("FIGURE_NOT_FOUND", "تصویر پیدا نشد.")
+        if not _EXAM_ID_RE.match(exam_id or "") or not _FIGURE_RE.match(name or ""):
+            raise missing
+        exam = self.repo.get_exam(exam_id)
+        if exam is None:
+            raise missing
+        allowed = self.repo.user_saw_exam(user_id, exam_id) or (
+            exam.status == "published" and (exam.is_free or self._entitled(user_id)))
+        if not allowed:
+            raise missing     # a locked exam's figures are as hidden as its text
+        path = os.path.join(figures_dir(), exam_id, name)
+        if not os.path.isfile(path):
+            raise missing
+        return path

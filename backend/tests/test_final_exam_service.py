@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Service-level rules for the final exam bank: who may open what, what one
+open costs, and what an attempt lets a learner see and score."""
+import os
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from backend.app.config import settings
+from backend.app.database import Base
+from backend.app.errors import APIError
+import backend.app.models.auth  # noqa: F401
+from backend.app.models.billing import Plan, Subscription
+from backend.app.models.final_exam import FinalExam, FinalExamQuestion
+from backend.app.repositories.billing_repository import BillingRepository
+from backend.app.services.billing import windows
+from backend.app.services.final_exam_service import FinalExamService, is_valid_score
+
+_engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                        poolclass=StaticPool)
+_Session = sessionmaker(bind=_engine, autoflush=False)
+
+
+@pytest.fixture
+def db():
+    Base.metadata.drop_all(_engine)
+    Base.metadata.create_all(_engine)
+    s = _Session()
+    s.add(Plan(id="free", key="free", title_fa="رایگان", is_free=True, limits={}))
+    pro_limits = {"final_exam.open": {"monthly": 2}}
+    s.add(Plan(id="pro", key="pro", title_fa="ویژه", is_free=False, limits=pro_limits))
+    s.add(Subscription(user_id="paid", plan_id="pro", status="active",
+                       ends_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=30),
+                       plan_key_snapshot="pro", limits_snapshot=pro_limits))
+    s.commit()
+    yield s
+    s.close()
+
+
+def _exam(db, *, is_free=False, status="published", subject="chemistry", year=1403,
+          n=2, chapter=1, tracks=("riazi", "tajrobi"), session=None):
+    exam = FinalExam(subject=subject, title_fa="شیمی ۳", tracks=list(tracks),
+                     session_label=session or f"خرداد {year}", year=year,
+                     status=status, is_free=is_free)
+    for i in range(n):
+        exam.questions.append(FinalExamQuestion(
+            position=i + 1, label=str(i + 1), body_md=f"سؤال {i + 1}", max_score=1.25,
+            official_answer_md=f"پاسخ {i + 1}", explanation_md="توضیح",
+            textbook_refs=[{"book": "شیمی ۳", "grade": 12, "chapter": chapter, "page": 40}],
+            chapter=chapter, review_status="approved"))
+    db.add(exam)
+    db.commit()
+    return exam
+
+
+def _used(db, user):
+    return BillingRepository(db).used(user, "final_exam.open", windows.tehran_today())[1]
+
+
+# ---- scores ---------------------------------------------------------------
+@pytest.mark.parametrize("score,ok", [
+    (0, True), (0.25, True), (0.75, True), (1.25, True), (0.1 + 0.2 + 0.45, True),
+    (1.1, False), (-0.25, False), (1.5, False)])
+def test_is_valid_score(score, ok):
+    assert is_valid_score(score, 1.25) is ok
+
+
+# ---- opening exams --------------------------------------------------------
+def test_free_exam_opens_for_a_free_user_without_charging(db):
+    exam = _exam(db, is_free=True)
+    view = FinalExamService(db).start_exam("u1", exam.id)
+    assert [q["label"] for q in view["questions"]] == ["1", "2"]
+    assert all(q["answer"] is None for q in view["questions"])
+    assert _used(db, "u1") == 0
+
+
+def test_paid_exam_refuses_a_free_user_with_402(db):
+    exam = _exam(db)
+    with pytest.raises(APIError) as e:
+        FinalExamService(db).start_exam("u1", exam.id)
+    assert e.value.status_code == 402 and e.value.code == "PLAN_REQUIRED"
+
+
+def test_paid_exam_charges_once_per_exam(db):
+    exam = _exam(db)
+    svc = FinalExamService(db)
+    svc.start_exam("paid", exam.id)
+    svc.start_exam("paid", exam.id)
+    assert _used(db, "paid") == 1
+
+
+def test_spent_quota_blocks_a_new_exam_but_not_a_reopen(db):
+    a, b, c = (_exam(db, year=y) for y in (1401, 1402, 1403))
+    svc = FinalExamService(db)
+    svc.start_exam("paid", a.id)
+    svc.start_exam("paid", b.id)
+    with pytest.raises(APIError) as e:
+        svc.start_exam("paid", c.id)
+    assert e.value.code == "QUOTA_EXCEEDED"
+    svc.start_exam("paid", a.id)   # already paid for — still opens
+
+
+def test_draft_exam_is_not_found(db):
+    exam = _exam(db, is_free=True, status="draft")
+    with pytest.raises(APIError) as e:
+        FinalExamService(db).start_exam("u1", exam.id)
+    assert e.value.code == "EXAM_NOT_FOUND"
+
+
+# ---- catalog ---------------------------------------------------------------
+def test_catalog_marks_paid_exams_locked_and_never_leaks_question_text(db):
+    _exam(db, is_free=True, year=1402)
+    _exam(db, year=1403)
+    cat = FinalExamService(db).catalog("u1", None)
+    exams = cat["subjects"][0]["exams"]
+    assert [(e["year"], e["isFree"], e["locked"]) for e in exams] == [
+        (1403, False, True), (1402, True, False)]
+    assert cat["subjects"][0]["chapters"] == [{"chapter": 1, "questionCount": 4}]
+    assert "سؤال" not in str(cat)
+
+
+def test_catalog_filters_by_track(db):
+    _exam(db, is_free=True, tracks=("ensani",))
+    assert FinalExamService(db).catalog("u1", "riazi") == {"subjects": []}
+
+
+def test_catalog_shows_last_attempt(db):
+    exam = _exam(db, is_free=True)
+    svc = FinalExamService(db)
+    started = svc.start_exam("u1", exam.id)
+    last = svc.catalog("u1", None)["subjects"][0]["exams"][0]["lastAttempt"]
+    assert last["id"] == started["id"]
+
+
+# ---- chapter practice -----------------------------------------------------
+def test_chapter_practice_gives_a_free_user_only_free_questions(db):
+    free = _exam(db, is_free=True, year=1402)
+    _exam(db, year=1403)
+    view = FinalExamService(db).start_chapter("u1", "chemistry", 1)
+    ids = {q.id for q in free.questions}
+    assert {q["id"] for q in view["questions"]} == ids
+
+
+def test_chapter_practice_402_when_only_paid_questions_exist(db):
+    _exam(db)
+    with pytest.raises(APIError) as e:
+        FinalExamService(db).start_chapter("u1", "chemistry", 1)
+    assert e.value.status_code == 402
+
+
+def test_empty_chapter_is_404(db):
+    _exam(db, is_free=True, chapter=1)
+    with pytest.raises(APIError) as e:
+        FinalExamService(db).start_chapter("u1", "chemistry", 5)
+    assert e.value.code == "CHAPTER_EMPTY"
+
+
+def test_chapter_practice_never_charges(db):
+    _exam(db)
+    FinalExamService(db).start_chapter("paid", "chemistry", 1)
+    assert _used(db, "paid") == 0
+
+
+# ---- reveal and score -----------------------------------------------------
+def test_reveal_waits_for_finish_in_exam_mode(db):
+    exam = _exam(db, is_free=True)
+    svc = FinalExamService(db)
+    a = svc.start_exam("u1", exam.id)
+    qid = a["questions"][0]["id"]
+    with pytest.raises(APIError) as e:
+        svc.reveal("u1", a["id"], qid)
+    assert e.value.code == "EXAM_NOT_FINISHED"
+    svc.finish("u1", a["id"])
+    answer = svc.reveal("u1", a["id"], qid)
+    assert answer["officialAnswerMd"] == "پاسخ 1"
+    assert svc.get("u1", a["id"])["questions"][0]["revealed"] is True
+
+
+def test_chapter_mode_reveals_immediately_and_cannot_finish(db):
+    _exam(db, is_free=True)
+    svc = FinalExamService(db)
+    a = svc.start_chapter("u1", "chemistry", 1)
+    svc.reveal("u1", a["id"], a["questions"][0]["id"])
+    with pytest.raises(APIError) as e:
+        svc.finish("u1", a["id"])
+    assert e.value.code == "NOT_EXAM_MODE"
+
+
+def test_reveal_of_a_question_outside_the_attempt_is_404(db):
+    exam = _exam(db, is_free=True)
+    other = _exam(db, is_free=True, year=1402)
+    svc = FinalExamService(db)
+    a = svc.start_chapter("u1", "chemistry", 1)
+    b = svc.start_exam("u1", exam.id)
+    svc.finish("u1", b["id"])
+    foreign = other.questions[0].id
+    with pytest.raises(APIError) as e:
+        svc.reveal("u1", b["id"], foreign)
+    assert e.value.code == "QUESTION_NOT_IN_ATTEMPT"
+    assert a  # chapter attempt unaffected
+
+
+def test_another_users_attempt_is_404(db):
+    exam = _exam(db, is_free=True)
+    svc = FinalExamService(db)
+    a = svc.start_exam("u1", exam.id)
+    with pytest.raises(APIError) as e:
+        svc.get("u2", a["id"])
+    assert e.value.code == "ATTEMPT_NOT_FOUND"
+
+
+def test_scores_need_a_revealed_answer_and_a_valid_step(db):
+    _exam(db, is_free=True)
+    svc = FinalExamService(db)
+    a = svc.start_chapter("u1", "chemistry", 1)
+    q1 = a["questions"][0]["id"]
+    with pytest.raises(APIError) as e:
+        svc.set_scores("u1", a["id"], {q1: 1.0})
+    assert e.value.code == "ANSWER_NOT_REVEALED"
+    svc.reveal("u1", a["id"], q1)
+    for bad in (1.1, -0.25, 1.5):
+        with pytest.raises(APIError) as e:
+            svc.set_scores("u1", a["id"], {q1: bad})
+        assert e.value.status_code == 422 and e.value.code == "INVALID_SCORE"
+
+
+def test_total_and_graded_at_follow_the_scores(db):
+    _exam(db, is_free=True)
+    svc = FinalExamService(db)
+    a = svc.start_chapter("u1", "chemistry", 1)
+    q1, q2 = (q["id"] for q in a["questions"])
+    for q in (q1, q2):
+        svc.reveal("u1", a["id"], q)
+    view = svc.set_scores("u1", a["id"], {q1: 0.75})
+    assert view["totalScore"] == 0.75 and view["gradedAt"] is None
+    view = svc.set_scores("u1", a["id"], {q2: 1.25})
+    assert view["totalScore"] == 2.0 and view["gradedAt"] is not None
+    assert view["maxTotal"] == 2.5
+
+
+# ---- Review Focus 4: an attempt is a snapshot ----------------------------
+def test_attempt_survives_archive_and_paywall_change(db):
+    exam = _exam(db, is_free=True)
+    svc = FinalExamService(db)
+    a = svc.start_exam("u1", exam.id)
+    exam.status = "archived"
+    exam.is_free = False
+    db.commit()
+    svc.finish("u1", a["id"])
+    qid = a["questions"][0]["id"]
+    assert svc.reveal("u1", a["id"], qid)["officialAnswerMd"] == "پاسخ 1"
+    assert svc.set_scores("u1", a["id"], {qid: 1.25})["totalScore"] == 1.25
+
+
+# ---- Review Focus 3: figure paths ----------------------------------------
+def test_figure_path_rejects_traversal_and_serves_only_known_files(db, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "FINAL_EXAM_FIGURES_DIR", str(tmp_path))
+    exam = _exam(db, is_free=True)
+    os.makedirs(tmp_path / exam.id)
+    (tmp_path / exam.id / "q1-1.png").write_bytes(b"png")
+    (tmp_path / "secret.png").write_bytes(b"secret")
+    svc = FinalExamService(db)
+    assert svc.figure_path("u1", exam.id, "q1-1.png").endswith("q1-1.png")
+    for exam_id, name in [(exam.id, "../secret.png"), (exam.id, "..%2Fsecret.png"),
+                          ("..", "secret.png"), (exam.id, "missing.png")]:
+        with pytest.raises(APIError) as e:
+            svc.figure_path("u1", exam_id, name)
+        assert e.value.code == "FIGURE_NOT_FOUND"
+
+
+def test_figure_of_a_locked_exam_is_hidden(db, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "FINAL_EXAM_FIGURES_DIR", str(tmp_path))
+    exam = _exam(db)
+    os.makedirs(tmp_path / exam.id)
+    (tmp_path / exam.id / "q1-1.png").write_bytes(b"png")
+    with pytest.raises(APIError) as e:
+        FinalExamService(db).figure_path("u1", exam.id, "q1-1.png")
+    assert e.value.code == "FIGURE_NOT_FOUND"
