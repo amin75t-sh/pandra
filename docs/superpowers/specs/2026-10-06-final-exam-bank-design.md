@@ -53,7 +53,8 @@
 | `id` | String(36) PK | uuid |
 | `subject` | String | همان کلید درس در corpus کتاب‌ها (مثلاً `chemistry`) |
 | `grade` | Integer | ۱۲ |
-| `track` | String | یکی از `riazi`، `tajrobi`، `ensani` یا `common` |
+| `tracks` | JSON (list) | فهرستی از `riazi`، `tajrobi`، `ensani` (برگهٔ مشترک چند رشته همه را دارد) |
+| `title_fa` | String | عنوان فارسی برای نمایش، مثلاً «شیمی ۳» |
 | `session_label` | String | مثلاً «خرداد ۱۴۰۳» |
 | `year` | Integer | ۱۴۰۳، برای مرتب‌سازی |
 | `duration_minutes` | Integer | مدت امتحان |
@@ -64,7 +65,7 @@
 | `ingest_warnings` | JSON (list) | هشدارهای pipeline برای ادمین |
 | `created_at`، `updated_at` | DateTime | |
 
-قید یکتایی در دیتابیس نیست. pipeline استخراج تضمین می‌کند که برای هر `(subject, grade, track, session_label)` حداکثر **یک امتحان غیربایگانی** وجود داشته باشد. اگر قید در دیتابیس بود، ingest دوباره با `--force` با امتحان بایگانی‌شده تداخل پیدا می‌کرد.
+قید یکتایی در دیتابیس نیست. pipeline استخراج تضمین می‌کند که برای هر `(subject, grade, session_label)` حداکثر **یک امتحان غیربایگانی** وجود داشته باشد. اگر قید در دیتابیس بود، ingest دوباره با `--force` با امتحان بایگانی‌شده تداخل پیدا می‌کرد.
 
 ### `final_exam_questions`: هر ردیف یک سؤال شماره‌دار
 
@@ -102,11 +103,11 @@
 
 ## Pipeline استخراج (ingest)
 
-CLI جدید `ai/cli/ingest_final_exam.py`:
+CLI جدید `backend/scripts/ingest_final_exam.py` (زیر `backend/` است چون دیتابیس backend را می‌نویسد و `ai/` نباید از `backend/` import کند):
 
 ```
-python -m ai.cli.ingest_final_exam --questions q.pdf --key key.pdf \
-  --subject chemistry --grade 12 --track tajrobi \
+python -m backend.scripts.ingest_final_exam --questions q.pdf --key key.pdf \
+  --subject chemistry --title "شیمی ۳" --grade 12 --tracks riazi,tajrobi \
   --session "خرداد ۱۴۰۳" --year 1403 --duration 120 [--force]
 
 # قالب ۱۴۰۱ و ۱۴۰۲: یک PDF که سؤال و راهنمای تصحیح را با هم دارد
@@ -138,7 +139,7 @@ python -m ai.cli.ingest_final_exam --combined both.pdf ...
 
 ## پنل ادمین
 
-دو view جدید در `backend/app/admin/views.py` با الگوی `BaseView` و یک `tier` محتوایی.
+دو view جدید در `backend/app/admin/views.py` با الگوی `BaseView` و یک Tier تازهٔ `CURRICULUM` (نقش‌های OWNER و CONTENT در آن می‌نویسند).
 
 - **`FinalExamView`**
   - فیلدهای امتحان قابل ویرایش‌اند. `ingest_warnings` فقط‌خواندنی نمایش داده می‌شود.
@@ -246,3 +247,7 @@ Router جدید `backend/app/api/routes/final_exam.py` با پیشوند `/api/f
 **آزمایش واقعی:** قبل از واردکردن بقیهٔ امتحان‌ها، یک امتحان واقعی (شیمی دوازدهم، خرداد ۱۴۰۳) از ابتدا تا انتها ingest، بازبینی و منتشر می‌شود و از دید دانش‌آموز امتحان داده می‌شود. کیفیت استخراج vision از اسکن‌ها در همین مرحله سنجیده می‌شود.
 
 PDFهای شیمی ۳ برای هر ۱۱ دوره از قبل در `ai/books/final_exams/12/<دوره>/` دانلود شده‌اند. بعد از آزمایش خرداد ۱۴۰۳، یک امتحان با قالب ترکیبی (مثلاً دی ۱۴۰۲) هم با `--combined` آزمایش می‌شود.
+
+**تصمیم‌های فرانت (پس از پیاده‌سازی):** نقطهٔ ورود، یک کارت در صفحهٔ خانه زیر چالش روزانه است و پشت `VITE_FINAL_EXAM_ENABLED` قرار دارد (سمت backend پشت `FINAL_EXAM_ENABLED`). شکل‌ها با توکن کاربر به‌صورت blob بارگذاری می‌شوند، نه با URL مستقیم.
+
+**نتیجهٔ آزمایش واقعی:** شیمی ۳ خرداد ۱۴۰۳ (دو فایل): ۱۵ سؤال و جمع بارم ۲۰، بدون هشدار ingest؛ ولی ۵ سؤال از ۱۵ (حدود ۳۳٪) پیش از انتشار اصلاح دستی لازم داشتند (فرمول‌های خراب‌خوانده‌شده در راهنمای تصحیح، یک بار یون اشتباه، یک نماد اشتباه در جدول). دی ۱۴۰۲ (قالب ترکیبی): ۱۴ سؤال، جمع ۲۰، همه با پاسخ، بدون هشدار؛ صفحه‌های سؤال و راهنما درست تشخیص داده شدند. خروجی vision در دو اجرای پشت‌سرهم یکسان نیست، پس بازبینی انسانی تک‌تک سؤال‌ها اجباری است.
