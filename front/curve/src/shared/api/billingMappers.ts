@@ -89,6 +89,25 @@ export function resetsAtLabel(resetsAt: string | null | undefined, now: Date = n
 export type PaymentCallbackTone = 'success' | 'failure' | 'pending'
 
 /**
+ * The store-payment button and its hint, naming the store the app came from.
+ * Each store rejects an app that sends its buyers to a rival, so the Myket
+ * build must never say «بازار». Anything that is not `myket` is Bazaar, the
+ * same default `billingChannel()` falls back to.
+ */
+export function storePaymentCopy(channel: string): { button: string; hint: string } {
+  if (channel === 'myket') {
+    return {
+      button: 'پرداخت با مایکت',
+      hint: 'صفحهٔ پرداخت مایکت باز می‌شود؛ بعد از خرید به همین‌جا برمی‌گردید.',
+    }
+  }
+  return {
+    button: 'پرداخت با کافه‌بازار',
+    hint: 'صفحهٔ پرداخت بازار باز می‌شود؛ بعد از خرید به همین‌جا برمی‌گردید.',
+  }
+}
+
+/**
  * Copy for `CallbackPage`'s `?status=` query param. `BillingService.
  * handle_callback` writes exactly two terminal values to `payment.status` —
  * `"paid"` and `"failed"` — but a Zarinpal transport failure inside

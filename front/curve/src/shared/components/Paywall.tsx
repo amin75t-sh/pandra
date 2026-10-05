@@ -12,6 +12,7 @@ import {
   planFeatureLines,
   planMonthlyPriceLabel,
   planSavingLabel,
+  storePaymentCopy,
 } from '../api/billingMappers'
 import { usePlanPurchase } from '../hooks/usePlanPurchase'
 
@@ -49,6 +50,7 @@ export function Paywall({
   const purchase = usePlanPurchase(channel, onCredited)
   const selected = plans.find((p) => p.id === selectedId) ?? plans[0]
   const store = isStoreChannel(channel)
+  const paymentCopy = storePaymentCopy(channel)
 
   function select(plan: Plan) {
     if (purchase.buyingId) return
@@ -107,9 +109,9 @@ export function Paywall({
           </Typography>
         ) : purchase.pending && purchase.pending.planId === selected?.id ? (
           <>
-            <PrimaryButton href={purchase.pending.link}>پرداخت با کافه‌بازار</PrimaryButton>
+            <PrimaryButton href={purchase.pending.link}>{paymentCopy.button}</PrimaryButton>
             <Typography sx={{ fontSize: 11.5, color: tokens.muted, textAlign: 'center', lineHeight: 1.8 }}>
-              صفحهٔ پرداخت بازار باز می‌شود؛ بعد از خرید به همین‌جا برمی‌گردید.
+              {paymentCopy.hint}
             </Typography>
           </>
         ) : (

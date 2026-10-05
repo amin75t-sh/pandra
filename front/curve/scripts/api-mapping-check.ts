@@ -45,6 +45,7 @@ import {
   planMonthlyPriceLabel,
   planSavingLabel,
   plansThatHelp,
+  storePaymentCopy,
 } from '../src/shared/api/billingMappers.ts'
 
 let passed = 0
@@ -550,6 +551,17 @@ check('upgrade sheet title branches on PLAN_REQUIRED vs QUOTA_EXCEEDED, body is 
     upgradeSheetCopy({ code: 'QUOTA_EXCEEDED', message: 'سهمیهٔ امروز تمام شد.' }),
     { title: 'سهمیه تمام شد', body: 'سهمیهٔ امروز تمام شد.' },
   )
+})
+
+check('store payment copy names the store the app was installed from', () => {
+  assert.deepEqual(storePaymentCopy('myket'), {
+    button: 'پرداخت با مایکت',
+    hint: 'صفحهٔ پرداخت مایکت باز می‌شود؛ بعد از خرید به همین‌جا برمی‌گردید.',
+  })
+  assert.deepEqual(storePaymentCopy('bazaar'), {
+    button: 'پرداخت با کافه‌بازار',
+    hint: 'صفحهٔ پرداخت بازار باز می‌شود؛ بعد از خرید به همین‌جا برمی‌گردید.',
+  })
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)
