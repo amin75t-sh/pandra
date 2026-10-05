@@ -36,6 +36,8 @@ const MockPayPage = lazy(() => import('../pages/Plans/MockPayPage').then((m) => 
 const CallbackPage = lazy(() => import('../pages/Plans/CallbackPage').then((m) => ({ default: m.CallbackPage })))
 const QuizPage = lazy(() => import('../pages/Quiz/QuizPage').then((m) => ({ default: m.QuizPage })))
 const DailyChallengePage = lazy(() => import('../pages/DailyChallenge/DailyChallengePage').then((m) => ({ default: m.DailyChallengePage })))
+const FinalExamsPage = lazy(() => import('../pages/FinalExams/FinalExamsPage').then((m) => ({ default: m.FinalExamsPage })))
+const FinalExamAttemptPage = lazy(() => import('../pages/FinalExams/FinalExamAttemptPage').then((m) => ({ default: m.FinalExamAttemptPage })))
 const ResultPage = lazy(() => import('../pages/Result/ResultPage').then((m) => ({ default: m.ResultPage })))
 const ProgressPage = lazy(() => import('../pages/Progress/ProgressPage').then((m) => ({ default: m.ProgressPage })))
 const NotificationsPage = lazy(() => import('../pages/Notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })))
@@ -159,6 +161,14 @@ export const router = createBrowserRouter([
       {
         element: <AppLayout subtle pb="180px" />,
         children: [{ path: '/app/daily-challenge', element: suspended(<DailyChallengePage />) }],
+      },
+      // Final exam bank: its own destination, like the daily challenge.
+      {
+        element: <AppLayout subtle pb="120px" />,
+        children: [
+          { path: '/app/final-exams', element: suspended(<FinalExamsPage />) },
+          { path: '/app/final-exams/attempts/:id', element: suspended(<FinalExamAttemptPage />) },
+        ],
       },
       // Result hides the bottom nav entirely.
       {

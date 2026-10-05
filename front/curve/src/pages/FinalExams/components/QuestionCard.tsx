@@ -1,0 +1,60 @@
+import { Box, Button, Typography } from '@mui/material'
+import type { AttemptQuestion } from '../../../shared/api/finalExamApi'
+import { formatScore, refLabel } from '../../../shared/api/finalExamMappers'
+import { MarkdownText } from '../../../shared/components/MarkdownText'
+import { tokens, radii } from '../../../theme/tokens'
+import { toFa } from '../../../utils/faDigits'
+import { AuthedImage } from './AuthedImage'
+import { ScorePicker } from './ScorePicker'
+
+export function QuestionCard({ question: q, canReveal, busy, onReveal, onScore }: {
+  question: AttemptQuestion
+  canReveal: boolean
+  busy: boolean
+  onReveal: () => void
+  onScore: (score: number) => void
+}) {
+  return (
+    <Box component="article" className="ta-card"
+      sx={{ p: '14px', mb: '12px', backgroundColor: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: `${radii.md}px` }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: '8px' }}>
+        <Typography component="h2" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.fg }}>
+          سؤال {toFa(q.label)}
+        </Typography>
+        <Typography sx={{ fontSize: 12, color: tokens.muted }}>بارم {toFa(formatScore(q.maxScore))}</Typography>
+      </Box>
+
+      <MarkdownText>{q.bodyMd}</MarkdownText>
+      {q.figures.map((f, i) => (
+        <Box key={f} sx={{ mt: '8px' }}><AuthedImage path={f} alt={`شکل ${toFa(i + 1)} سؤال ${toFa(q.label)}`} /></Box>
+      ))}
+
+      {!q.revealed && (
+        <Button fullWidth variant="outlined" disabled={!canReveal || busy} onClick={onReveal} sx={{ mt: '12px' }}>
+          {canReveal ? 'نمایش جواب' : 'جواب‌ها بعد از پایان امتحان باز می‌شوند'}
+        </Button>
+      )}
+
+      {q.revealed && q.answer && (
+        <Box sx={{ mt: '12px', display: 'grid', gap: '10px' }}>
+          <Box sx={{ p: '10px 12px', borderRadius: '10px', backgroundColor: tokens.accentPale }}>
+            <Typography sx={{ fontSize: 12, fontWeight: 800, color: tokens.accentStrong, mb: '4px' }}>پاسخ رسمی (راهنمای تصحیح)</Typography>
+            <MarkdownText variant="compact">{q.answer.officialAnswerMd}</MarkdownText>
+          </Box>
+          {q.answer.explanationMd && (
+            <Box sx={{ p: '10px 12px', borderRadius: '10px', backgroundColor: tokens.surfaceSunk }}>
+              <Typography sx={{ fontSize: 12, fontWeight: 800, color: tokens.fg, mb: '4px' }}>توضیح قدم‌به‌قدم</Typography>
+              <MarkdownText variant="compact">{q.answer.explanationMd}</MarkdownText>
+            </Box>
+          )}
+          {q.answer.textbookRefs.length > 0 && (
+            <Typography sx={{ fontSize: 12, color: tokens.muted }}>
+              کتاب درسی: {q.answer.textbookRefs.map(refLabel).join(' · ')}
+            </Typography>
+          )}
+          <ScorePicker max={q.maxScore} value={q.selfScore} disabled={busy} onPick={onScore} />
+        </Box>
+      )}
+    </Box>
+  )
+}

@@ -7,6 +7,7 @@ import { HomeHeader } from './components/HomeHeader'
 import { HeroCarousel } from './components/HeroCarousel'
 import { QuickTileGrid } from './components/QuickTileGrid'
 import { DailyChallengeCard } from './components/DailyChallengeCard'
+import { FinalExamCard } from './components/FinalExamCard'
 import { PlanList } from './components/PlanList'
 import { RoadmapTeaser } from './components/RoadmapTeaser'
 import { useHomeData } from './useHomeData'
@@ -64,6 +65,8 @@ export function HomePage() {
           <QuickTileGrid continueTo={continueTo} quizTo={quizTo} />
 
           <DailyChallengeCard />
+
+          <FinalExamCard />
 
           {home.active && home.plan.length > 0 && (
             <Box sx={{ mb: '16px' }}>
