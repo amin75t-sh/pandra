@@ -197,7 +197,7 @@ Router جدید `backend/app/api/routes/final_exam.py` با پیشوند `/api/f
 
 ## فرانت
 
-- **ورود:** کاشی «امتحان نهایی» در `pages/Home/components/QuickTileGrid.tsx`.
+- **ورود:** کارت «امتحان نهایی» در `pages/Home/components/FinalExamCard.tsx`، زیر چالش روزانه (فقط وقتی نقشهٔ راه دارد و `VITE_FINAL_EXAM_ENABLED` روشن است).
 - **`/app/final-exams`** (`pages/FinalExams/`):
   - تراشه‌های رشته: همه، ریاضی، تجربی، انسانی. انتخاب در `localStorage` ذخیره می‌شود، داخل try/catch.
   - فهرست درس‌ها، که هر درس دو زبانهٔ «امتحان‌ها» و «فصل‌ها» دارد.
