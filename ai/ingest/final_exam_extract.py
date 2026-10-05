@@ -1,0 +1,168 @@
+# ai/ingest/final_exam_extract.py
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Vision readings of exam pages -> matched (question, official answer) pairs.
+
+Nothing here fails an exam for one bad page or one missing answer: the output
+is a DRAFT that a person reviews, so every gap becomes a Persian warning on the
+exam instead of an exception. The vision call is injected (`read_page`) so the
+whole module is testable offline."""
+import re
+from dataclasses import dataclass, field
+from typing import Callable, Optional
+
+from ai.ingest.final_exam_pages import RenderedPage
+
+_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_SOURCE_FA = {"questions": "فایل سؤال", "key": "فایل راهنما", "combined": "فایل"}
+PAGE_KINDS = ("questions", "key", "other")
+
+
+def normalize_label(raw) -> str:
+    """«۳», "3", " 3) " all name row 3 — the guide and the paper rarely agree on digits."""
+    return re.sub(r"[\s\-–—.():]+", "", str(raw or "").translate(_DIGITS))
+
+
+def to_number(raw) -> Optional[float]:
+    """Scores are printed as ۱/۷۵ — a slash is the Persian decimal point."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    text = str(raw).translate(_DIGITS).replace("/", ".").replace("٫", ".").strip()
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+@dataclass
+class Figure:
+    page_index: int
+    source: str
+    bbox: list
+
+
+@dataclass
+class _Question:
+    label: str
+    body_md: str
+    max_score: Optional[float]
+    figures: list = field(default_factory=list)
+
+
+@dataclass
+class _Answer:
+    label: str
+    answer_md: str
+    pages: list = field(default_factory=list)
+
+
+@dataclass
+class _Reading:
+    kind: str
+    questions: list
+    answers: list
+
+
+@dataclass
+class MatchedQuestion:
+    position: int
+    label: str
+    body_md: str
+    max_score: float
+    figures: list
+    answer_md: str
+    book_pages: list
+
+
+@dataclass
+class Extraction:
+    questions: list
+    warnings: list
+
+
+def _parse(data: dict, page: RenderedPage) -> _Reading:
+    kind = data.get("page_kind")
+    if kind not in PAGE_KINDS:
+        raise ValueError(f"unknown page_kind {kind!r}")
+    questions = []
+    for q in data.get("questions") or []:
+        label, body = normalize_label(q.get("label")), str(q.get("body_md") or "").strip()
+        if not label or not body:
+            raise ValueError("a question without label or text")
+        figures = [Figure(page.index, page.source, list(f["bbox"]))
+                   for f in (q.get("figures") or [])
+                   if isinstance(f, dict) and isinstance(f.get("bbox"), list) and len(f["bbox"]) == 4]
+        questions.append(_Question(label, body, to_number(q.get("max_score")), figures))
+    answers = []
+    for a in data.get("answers") or []:
+        label, text = normalize_label(a.get("label")), str(a.get("answer_md") or "").strip()
+        if not label or not text:
+            raise ValueError("an answer without label or text")
+        pages = [int(n) for n in (to_number(p) for p in (a.get("pages") or [])) if n and n > 0]
+        answers.append(_Answer(label, text, pages))
+    return _Reading(kind, questions, answers)
+
+
+def _merge_by_label(items, merge):
+    out, index = [], {}
+    for item in items:
+        if item.label in index:
+            merge(out[index[item.label]], item)
+        else:
+            index[item.label] = len(out)
+            out.append(item)
+    return out
+
+
+def _merge_question(a: _Question, b: _Question) -> None:
+    a.body_md = f"{a.body_md}\n\n{b.body_md}"
+    a.figures += b.figures
+    if a.max_score is None:
+        a.max_score = b.max_score
+
+
+def _merge_answer(a: _Answer, b: _Answer) -> None:
+    a.answer_md = f"{a.answer_md}\n\n{b.answer_md}"
+    a.pages += [p for p in b.pages if p not in a.pages]
+
+
+def _match(questions, answers: dict, total_score: float) -> Extraction:
+    warnings, out = [], []
+    for position, q in enumerate(questions, start=1):
+        ans = answers.get(q.label)
+        if ans is None:
+            warnings.append(f"سؤال {q.label}: پاسخی در راهنمای تصحیح پیدا نشد.")
+        if q.max_score is None:
+            warnings.append(f"سؤال {q.label}: بارم خوانده نشد.")
+        out.append(MatchedQuestion(position, q.label, q.body_md, q.max_score or 0.0, q.figures,
+                                   ans.answer_md if ans else "", list(ans.pages) if ans else []))
+    labels = {q.label for q in questions}
+    warnings += [f"پاسخ {label}: سؤالی با این شماره پیدا نشد." for label in answers if label not in labels]
+    total = sum(m.max_score for m in out)
+    if abs(total - total_score) > 1e-6:
+        warnings.append(f"جمع بارم‌ها {total:g} است، نه {total_score:g}.")
+    return Extraction(out, warnings)
+
+
+def extract_exam(pages: list[RenderedPage], read_page: Callable[[RenderedPage], dict],
+                 total_score: float = 20.0) -> Extraction:
+    readings, warnings = [], []
+    for page in pages:
+        where = f"{_SOURCE_FA.get(page.source, 'فایل')} صفحهٔ {page.index + 1}"
+        try:
+            reading = _parse(read_page(page), page)
+        except Exception as exc:   # one bad page must not lose the rest of the exam
+            warnings.append(f"{where}: خوانده نشد ({exc}).")
+            continue
+        if {page.source, reading.kind} == {"questions", "key"}:   # a guide page in the question file, or vice versa
+            warnings.append(f"{where}: نوع صفحه با فایل جور نیست ({reading.kind}).")
+        readings.append(reading)
+    questions = _merge_by_label([q for r in readings if r.kind == "questions" for q in r.questions],
+                                _merge_question)
+    answers = {a.label: a for a in _merge_by_label(
+        [a for r in readings if r.kind == "key" for a in r.answers], _merge_answer)}
+    result = _match(questions, answers, total_score)
+    result.warnings = warnings + result.warnings
+    return result

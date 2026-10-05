@@ -10,6 +10,7 @@ See docs/superpowers/specs/2026-09-18-tutor-image-analysis-design.md.
 No DB, no FastAPI — pure AI boundary, so the whole safety contract is unit
 testable with no network.
 """
+import base64
 import json
 import os
 import re
@@ -154,3 +155,26 @@ def revise_reading(previous: Dict[str, Any], correction: str, *,
         previous=json.dumps(previous, ensure_ascii=False),
         correction=correction.strip(), subject=subject or "نامشخص")
     return _with_one_retry([{"role": "user", "content": system}], "revise_reading")
+
+
+def read_page_json(image_png: bytes, prompt: str, *, max_tokens: int = 6000) -> Dict[str, Any]:
+    """One page image in, one JSON object out — for OFFLINE ingest (the final
+    exam bank), not the tutor flow. Same paranoia as `read_image`: a cut-off
+    reply or non-JSON is refused, with exactly one retry. Shape validation is
+    the caller's job (ai/ingest/final_exam_extract.py)."""
+    b64 = base64.b64encode(image_png).decode("ascii")
+    messages = [{"role": "user", "content": [
+        {"type": "text", "text": prompt},
+        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+    ]}]
+    payload = _payload(messages)
+    payload["max_tokens"] = max_tokens
+
+    def attempt() -> Dict[str, Any]:
+        return _parse(_extract(_post_chat(payload)))
+
+    try:
+        return attempt()
+    except VisionError as first:
+        log.warning("read_page_json: first attempt rejected (%s); retrying once", first)
+        return attempt()

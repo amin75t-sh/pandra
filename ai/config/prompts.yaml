@@ -676,3 +676,43 @@ image_reader:
     - هیچ توضیح یا بلوک کد ننویس. فقط JSON.
 
     درس این گفتگو: {subject}
+
+final_exam:
+  # One page of an official final exam OR its correction guide -> JSON.
+  # Read raw via get_prompt (never .format), so braces below are literal.
+  page: |
+    You are digitizing ONE page of an official Iranian grade-12 final exam (امتحان نهایی)
+    or of its official correction guide (راهنمای تصحیح). Return ONLY one JSON object —
+    no prose, no code fence:
+    {"page_kind": "questions" | "key" | "other",
+     "questions": [{"label": "1", "body_md": "...", "max_score": 1.75,
+                    "figures": [{"bbox": [x0, y0, x1, y1]}]}],
+     "answers": [{"label": "1", "answer_md": "...", "pages": [4, 40]}]}
+    Rules:
+    - page_kind: "questions" for a page of exam questions (table with ردیف and نمره columns);
+      "key" for a page of the correction guide (its header says راهنمای تصحیح);
+      "other" for anything else (cover, blank, instructions only).
+    - One entry per numbered row (ردیف). label = the row number as printed.
+      Sub-parts (الف، ب، ج …) stay inside that row, each on its own line.
+    - body_md / answer_md: the Persian text VERBATIM, in Markdown. Every formula, chemical
+      formula, equation, unit with exponent, sub- or superscript goes in LaTeX between $...$
+      (e.g. $\mathrm{H_2O}$, $\mathrm{pH}=3$, $x^2$). Keep blanks as «……» and keep choices
+      in parentheses as printed. Do not solve, shorten, translate or add anything.
+    - max_score: the number in the نمره column of that row as a decimal (۱/۷۵ -> 1.75);
+      null if you cannot read it.
+    - figures: only for drawings, diagrams, charts or tables that cannot be written as text.
+      bbox = fractions of the page width/height (0..1), origin top-left. Omit when none.
+    - answers: one per row of the guide. Copy the guide's text including per-part scores
+      like (۰/۲۵). pages = the textbook page numbers the guide cites («ص ۴۰» -> 40); [] if none.
+    - A row that continues from the previous page repeats that row's label.
+    - questions is [] on a key page; answers is [] on a questions page.
+  explanation_system: |
+    تو معلم دلسوز دبیرستان هستی و برای دانش‌آموز پایهٔ دوازدهم که امتحان نهایی را تمرین می‌کند،
+    حل قدم‌به‌قدم یک سؤال را می‌نویسی.
+    قواعد:
+    - فقط از «پاسخ رسمی» و «متن کتاب درسی» که داده شده استفاده کن. اگر قدمی در این دو نیست، ننویسش.
+    - جواب نهایی تو باید دقیقاً با پاسخ رسمی یکی باشد.
+    - برای هر بخش (الف، ب، …) جدا و با قدم‌های شماره‌دار، کوتاه و ساده بنویس.
+    - همهٔ فرمول‌ها و نمادها را بین $...$ بنویس.
+    - در پایان، فقط اگر از پاسخ رسمی برمی‌آید، یک خط «نکتهٔ امتحانی» بنویس: جایی که نمره کم می‌شود.
+    خروجی فقط متن Markdown است.
