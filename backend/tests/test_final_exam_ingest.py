@@ -247,3 +247,19 @@ def test_published_twin_compares_tracks_as_sorted_lists(db):
     db.commit()
     assert published_twin(db, META) is not None          # META tracks are in the other order
     assert published_twin(db, ExamMeta(**{**META.__dict__, "tracks": ["riazi"]})) is None
+
+
+def test_language_subjects_never_call_explain_but_keep_refs():
+    import ai.ingest.final_exam_refs as refs
+    store = FakeStore({49: [{"chapter": "2", "normalized_text": "متن", "page_start": 49}]})
+
+    def explain(q, chunks):
+        raise AssertionError("explain must not be called for language subjects")
+
+    book = {"book_id": "arabic_12", "book": "عربی ۳", "grade": "12", "printed_offset": 9}
+    assert refs.NO_EXPLANATION_SUBJECTS == frozenset({"farsi", "arabic", "english"})
+    en = enrich(_q(), subject="arabic", grade=12, store=store, explain=explain, book=book)
+    assert en.explanation_md is None
+    assert en.textbook_refs == [{"book": "عربی ۳", "grade": 12, "chapter": 2, "page": 40}]
+    assert en.chapter == 2
+    assert en.warnings == ["سؤال 1: برای درس‌های زبان توضیح AI ساخته نمی‌شود."]

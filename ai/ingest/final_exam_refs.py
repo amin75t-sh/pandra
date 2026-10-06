@@ -14,6 +14,10 @@ from ai.config.books import get_books_meta
 from ai.config.subjects import get_subject_record
 
 
+# Language subjects: AI explanations added little and repeated extraction errors.
+NO_EXPLANATION_SUBJECTS = frozenset({"farsi", "arabic", "english"})
+
+
 @dataclass
 class Enrichment:
     chapter: Optional[int]
@@ -97,6 +101,9 @@ def enrich(q, *, subject: str, grade: int, store, explain: Callable,
     refs = [{"book": book["book"], "grade": int(book["grade"]), "chapter": chapter, "page": p}
             for p in pages]
     explanation = None
+    if subject in NO_EXPLANATION_SUBJECTS:
+        warnings.append(f"سؤال {q.label}: برای درس‌های زبان توضیح AI ساخته نمی‌شود.")
+        return Enrichment(chapter, refs, None, warnings)
     if chunks and q.answer_md:
         try:
             explanation = explain(q, chunks)
