@@ -111,3 +111,17 @@ def test_revise_reading_sends_no_image(monkeypatch):
     content = seen["messages"][0]["content"]
     assert isinstance(content, str), "revision is text-only; no content parts"
     assert out["query"] == "آونگ ساده دورهٔ تناوب"
+
+
+def test_ingest_and_tutor_use_separate_models(monkeypatch):
+    page = json.dumps({"page_kind": "other", "questions": [], "answers": []})
+    models = []
+    monkeypatch.setattr(vision, "_post_chat", lambda p: (models.append(p["model"]), _gateway_reply(page))[1])
+    vision.read_page_json(b"png", "prompt")
+    assert models == [vision.INGEST_VISION_MODEL]
+
+    models.clear()
+    monkeypatch.setattr(vision, "_post_chat", lambda p: (models.append(p["model"]), _gateway_reply(GOOD))[1])
+    vision.read_image("Zm9v", subject="فیزیک")
+    assert models == [vision.VISION_MODEL]
+    assert vision.INGEST_VISION_MODEL != vision.VISION_MODEL
