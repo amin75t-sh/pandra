@@ -263,3 +263,27 @@ def test_language_subjects_never_call_explain_but_keep_refs():
     assert en.textbook_refs == [{"book": "عربی ۳", "grade": 12, "chapter": 2, "page": 40}]
     assert en.chapter == 2
     assert en.warnings == ["سؤال 1: برای درس‌های زبان توضیح AI ساخته نمی‌شود."]
+
+
+def test_each_ref_carries_its_own_pages_chapter():
+    store = FakeStore({
+        49: [{"chapter": "2", "normalized_text": "الف", "page_start": 49}],
+        64: [{"chapter": "3", "normalized_text": "ب", "page_start": 64},
+             {"chapter": "3", "normalized_text": "پ", "page_start": 64}],
+    })
+    en = enrich(_q(pages=(40, 55, 70)), subject="chemistry", grade=12, store=store,
+                explain=lambda q, c: "حل", book=BOOK)
+    assert [(r["page"], r["chapter"]) for r in en.textbook_refs] == [(40, 2), (55, 3), (70, None)]
+    assert en.chapter == 3          # question-level chapter stays the majority vote
+
+
+def test_search_path_refs_carry_their_own_pages_chapter(monkeypatch):
+    import ai.ingest.final_exam_refs as refs
+    monkeypatch.setattr(refs, "_search", lambda *a, **k: [
+        {"chapter": "2", "normalized_text": "الف", "page_start": 49},
+        {"chapter": "3", "normalized_text": "ب", "page_start": 64},
+        {"chapter": "3", "normalized_text": "پ", "page_start": 64}])
+    en = enrich(_q(pages=()), subject="chemistry", grade=12, store=None,
+                explain=lambda q, c: "حل", book=BOOK)
+    assert [(r["page"], r["chapter"]) for r in en.textbook_refs] == [(40, 2), (55, 3)]
+    assert en.chapter == 3

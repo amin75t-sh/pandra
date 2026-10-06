@@ -98,7 +98,12 @@ def enrich(q, *, subject: str, grade: int, store, explain: Callable,
                 pages = sorted({int(c["page_start"]) - offset for c in chunks
                                 if c.get("page_start") and int(c["page_start"]) - offset > 0})
     chapter = _chapter_of(chunks)
-    refs = [{"book": book["book"], "grade": int(book["grade"]), "chapter": chapter, "page": p}
+    by_page: dict = {}              # printed page -> the chunks printed on it
+    for c in chunks:
+        if offset is not None and c.get("page_start"):
+            by_page.setdefault(int(c["page_start"]) - offset, []).append(c)
+    refs = [{"book": book["book"], "grade": int(book["grade"]),
+             "chapter": _chapter_of(by_page.get(p, [])), "page": p}
             for p in pages]
     explanation = None
     if subject in NO_EXPLANATION_SUBJECTS:
