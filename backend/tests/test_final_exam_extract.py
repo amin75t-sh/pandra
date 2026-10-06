@@ -175,3 +175,64 @@ def test_page_prompt_demands_verbatim_copy_and_marks_outside_math():
     prompt = get_prompt("final_exam.page")
     assert "NEVER correct spelling" in prompt
     assert "OUTSIDE $...$" in prompt
+
+
+# ---- Hybrid extraction: PDF text layer -------------------------------------
+def _write_pdf(path, pages_text):
+    """Tiny real PDF (Helvetica text, one string per page)."""
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>"]
+    kids = " ".join(f"{3 + 2 * i} 0 R" for i in range(len(pages_text)))
+    objs.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(pages_text)} >>")
+    font_id = 3 + 2 * len(pages_text)
+    for i, text in enumerate(pages_text):
+        stream = f"BT /F1 10 Tf 20 150 Td ({text}) Tj ET"
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] "
+                    f"/Contents {4 + 2 * i} 0 R /Resources << /Font << /F1 {font_id} 0 R >> >> >>")
+        objs.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
+    objs.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for n, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{n} 0 obj\n{body}\nendobj\n".encode()
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{o:010d} 00000 n \n" for o in offsets).encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    path.write_bytes(out)
+
+
+LONG = "The quick brown fox jumps over the lazy dog while reading exam question number one and then reading question number two"
+
+
+def test_render_pdf_fills_the_text_layer_and_blanks_a_thin_one(tmp_path):
+    from ai.ingest.final_exam_pages import render_pdf
+    pdf = tmp_path / "t.pdf"
+    _write_pdf(pdf, [LONG, "tiny watermark"])
+    pages = render_pdf(str(pdf), "questions")
+    assert pages[0].text_layer == LONG
+    assert "\r" not in pages[0].text_layer
+    assert pages[1].text_layer == ""
+
+
+def test_text_layer_is_nfkc_normalised_with_unix_newlines(monkeypatch, tmp_path):
+    import ai.ingest.final_exam_pages as pg
+    pdf = tmp_path / "t.pdf"
+    _write_pdf(pdf, [LONG])
+    raw = "ﻻﻻ" + "x" * 90 + "\r\nline two  \r\n"
+    monkeypatch.setattr(pg, "_raw_text_layers", lambda path: [raw])
+    page = pg.render_pdf(str(pdf), "questions")[0]
+    assert page.text_layer.startswith("لالا")  # U+FEFB -> NFKC «لا»
+    assert "\r" not in page.text_layer and "\n" in page.text_layer
+    assert page.text_layer == page.text_layer.strip()
+
+
+def test_text_layer_failure_leaves_blank_and_does_not_crash(monkeypatch, tmp_path):
+    import ai.ingest.final_exam_pages as pg
+    pdf = tmp_path / "t.pdf"
+    _write_pdf(pdf, [LONG])
+    def boom(path):
+        raise RuntimeError("pdfium exploded")
+    monkeypatch.setattr(pg, "_raw_text_layers", boom)
+    pages = pg.render_pdf(str(pdf), "questions")
+    assert len(pages) == 1 and pages[0].text_layer == ""
