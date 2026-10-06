@@ -704,6 +704,8 @@ final_exam:
       bbox = fractions of the page width/height (0..1), origin top-left. Omit when none.
     - answers: one per row of the guide. Copy the guide's text including per-part scores
       like (۰/۲۵). pages = the textbook page numbers the guide cites («ص ۴۰» -> 40); [] if none.
+    - Copy text EXACTLY as printed, character by character. NEVER correct spelling, grammar or diacritics — exam questions often contain deliberate misspellings or errors the student must find; "fixing" them destroys the question. Keep every Arabic/Persian letter, diacritic (حرکت/تشدید/تنوین) and half-space as printed.
+    - Per-part scores like (۰/۲۵) are plain text, OUTSIDE $...$: write "x=2 (۰/۲۵)", never "$x^{(۰/۲۵)}$" or "$x_{(۰/۲۵)}$".
     - A row that continues from the previous page repeats that row's label.
     - questions is [] on a key page; answers is [] on a questions page.
     - Inside JSON strings every LaTeX backslash must be escaped: write \\times, \\frac, \\mathrm (two backslashes).

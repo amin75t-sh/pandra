@@ -168,3 +168,10 @@ def test_an_unknown_page_kind_still_drops_the_page():
     result = extract_exam([_page(0)], lambda p: {"page_kind": "weird"})
     assert result.questions == []
     assert any("خوانده نشد" in w for w in result.warnings)
+
+
+def test_page_prompt_demands_verbatim_copy_and_marks_outside_math():
+    from ai.config.prompts import get_prompt
+    prompt = get_prompt("final_exam.page")
+    assert "NEVER correct spelling" in prompt
+    assert "OUTSIDE $...$" in prompt
