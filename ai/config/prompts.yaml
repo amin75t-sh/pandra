@@ -706,6 +706,7 @@ final_exam:
       like (۰/۲۵). pages = the textbook page numbers the guide cites («ص ۴۰» -> 40); [] if none.
     - A row that continues from the previous page repeats that row's label.
     - questions is [] on a key page; answers is [] on a questions page.
+    - Inside JSON strings every LaTeX backslash must be escaped: write \\times, \\frac, \\mathrm (two backslashes).
   explanation_system: |
     تو معلم دلسوز دبیرستان هستی و برای دانش‌آموز پایهٔ دوازدهم که امتحان نهایی را تمرین می‌کند،
     حل قدم‌به‌قدم یک سؤال را می‌نویسی.

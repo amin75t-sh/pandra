@@ -157,6 +157,58 @@ def revise_reading(previous: Dict[str, Any], correction: str, *,
     return _with_one_retry([{"role": "user", "content": system}], "revise_reading")
 
 
+_JSON_ESCAPE_LETTERS = "ntrbf"
+_HEX = "0123456789abcdefABCDEF"
+
+
+def _latex_safe_json(text: str) -> str:
+    r"""Repair single-backslash LaTeX inside a JSON reply, before json.loads.
+
+    The vision model writes `$4 \times 10$` with ONE backslash. Strict JSON
+    then either fails (`\m`, `\%`, `\alpha`: invalid escape) or, worse,
+    silently corrupts (`\times` -> TAB + "imes", `\frac` -> FF + "rac").
+
+    Scan left to right; at each backslash look at the next character:
+      - `\\`, `\"`, `\/`, or `\u` + 4 hex digits: keep (valid, already escaped).
+      - one of n t r b f followed by an ASCII letter: a LaTeX command
+        (`\times`, `\frac`, `\nu`...), so double the backslash.
+      - one of n t r b f followed by anything else: a real JSON escape, keep.
+      - any other character: invalid JSON, so it must be LaTeX; double it.
+
+    Known, accepted ambiguity: a genuine newline escape directly followed by an
+    ASCII letter (`"\nA)"`) becomes a literal `\nA)`. Rare in Persian text and
+    caught by staff review. Backslashes the model already doubled are never
+    touched, so a correctly escaped reply passes through unchanged.
+    """
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c != "\\":
+            out.append(c)
+            i += 1
+            continue
+        nxt = text[i + 1] if i + 1 < n else ""
+        if nxt in ("\\", '"', "/"):
+            out.append(c + nxt)
+            i += 2
+        elif nxt == "u" and len(text[i + 2:i + 6]) == 4 and all(h in _HEX for h in text[i + 2:i + 6]):
+            out.append(text[i:i + 6])
+            i += 6
+        elif nxt and nxt in _JSON_ESCAPE_LETTERS:
+            after = text[i + 2] if i + 2 < n else ""
+            if after.isascii() and after.isalpha():
+                out.append("\\\\")  # LaTeX command: \times
+                i += 1
+            else:
+                out.append(c + nxt)
+                i += 2
+        else:
+            out.append("\\\\")  # invalid JSON escape: LaTeX
+            i += 1
+    return "".join(out)
+
+
 def read_page_json(image_png: bytes, prompt: str, *, max_tokens: int = 6000) -> Dict[str, Any]:
     """One page image in, one JSON object out — for OFFLINE ingest (the final
     exam bank), not the tutor flow. Same paranoia as `read_image`: a cut-off
@@ -171,7 +223,7 @@ def read_page_json(image_png: bytes, prompt: str, *, max_tokens: int = 6000) -> 
     payload["max_tokens"] = max_tokens
 
     def attempt() -> Dict[str, Any]:
-        return _parse(_extract(_post_chat(payload)))
+        return _parse(_latex_safe_json(_extract(_post_chat(payload))))
 
     try:
         return attempt()
