@@ -236,3 +236,28 @@ def test_text_layer_failure_leaves_blank_and_does_not_crash(monkeypatch, tmp_pat
     monkeypatch.setattr(pg, "_raw_text_layers", boom)
     pages = pg.render_pdf(str(pdf), "questions")
     assert len(pages) == 1 and pages[0].text_layer == ""
+
+
+def _capture_payloads(monkeypatch):
+    seen = []
+    def fake(payload):
+        seen.append(payload)
+        return {"choices": [{"finish_reason": "stop", "message": {"content": '{"page_kind": "other"}'}}]}
+    monkeypatch.setattr(vision, "_post_chat", fake)
+    return seen
+
+
+def test_read_page_json_appends_the_text_layer_after_the_image(monkeypatch):
+    seen = _capture_payloads(monkeypatch)
+    vision.read_page_json(b"png", "prompt", text_layer="قرامت")
+    parts = seen[0]["messages"][0]["content"]
+    assert [p["type"] for p in parts] == ["text", "image_url", "text"]
+    assert parts[2]["text"] == "<<<TEXT_LAYER\nقرامت\nTEXT_LAYER>>>"
+
+
+def test_read_page_json_without_a_text_layer_adds_no_part(monkeypatch):
+    seen = _capture_payloads(monkeypatch)
+    vision.read_page_json(b"png", "prompt")
+    vision.read_page_json(b"png", "prompt", text_layer="")
+    for payload in seen:
+        assert [p["type"] for p in payload["messages"][0]["content"]] == ["text", "image_url"]

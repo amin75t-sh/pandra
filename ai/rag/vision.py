@@ -212,16 +212,22 @@ def _latex_safe_json(text: str) -> str:
     return "".join(out)
 
 
-def read_page_json(image_png: bytes, prompt: str, *, max_tokens: int = 6000) -> Dict[str, Any]:
+def read_page_json(image_png: bytes, prompt: str, *, max_tokens: int = 6000,
+                   text_layer: str = "") -> Dict[str, Any]:
     """One page image in, one JSON object out — for OFFLINE ingest (the final
     exam bank), not the tutor flow. Same paranoia as `read_image`: a cut-off
     reply or non-JSON is refused, with exactly one retry. Shape validation is
-    the caller's job (ai/ingest/final_exam_extract.py)."""
+    the caller's job (ai/ingest/final_exam_extract.py). `text_layer`, when
+    given, is the PDF's embedded text, sent after the image between the
+    TEXT_LAYER delimiters the prompt refers to."""
     b64 = base64.b64encode(image_png).decode("ascii")
-    messages = [{"role": "user", "content": [
+    content = [
         {"type": "text", "text": prompt},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-    ]}]
+    ]
+    if text_layer:
+        content.append({"type": "text", "text": f"<<<TEXT_LAYER\n{text_layer}\nTEXT_LAYER>>>"})
+    messages = [{"role": "user", "content": content}]
     payload = _payload(messages)
     payload["model"] = INGEST_VISION_MODEL
     payload["max_tokens"] = max_tokens
