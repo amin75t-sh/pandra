@@ -80,7 +80,8 @@ def main(argv=None) -> int:
              else render_pdf(a.questions, "questions") + render_pdf(a.key, "key"))
     prompt = get_prompt("final_exam.page")
     print(f"reading {len(pages)} page(s) with vision…", file=sys.stderr)
-    extraction = extract_exam(pages, lambda page: read_page_json(page.png(), prompt), a.total_score)
+    extraction = extract_exam(pages, lambda page: read_page_json(page.png(), prompt, text_layer=page.text_layer),
+                              a.total_score)
     collection = collection_for(a.subject)
     store = get_store(collection) if collection else None
     enrichments = {m.position: enrich(m, subject=a.subject, grade=a.grade, store=store,

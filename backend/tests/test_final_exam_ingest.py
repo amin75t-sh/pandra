@@ -214,6 +214,31 @@ def test_cli_prints_the_draft_summary_after_saving(db, monkeypatch, capsys):
     assert "draft exam" in out and "1 question(s)" in out and "هشدار" in out
 
 
+def test_cli_passes_each_pages_text_layer_to_vision(db, monkeypatch, capsys):
+    import ai.ingest.final_exam_extract as ext
+    import ai.ingest.final_exam_pages as pg
+    import ai.ingest.final_exam_refs as refs
+    import ai.rag.vision as vision
+    import backend.app.database as database
+    from backend.scripts.ingest_final_exam import main
+    page = RenderedPage(0, "questions", Image.new("RGB", (100, 100), "white"), "قرامت")
+    seen = []
+    monkeypatch.setattr(pg, "render_pdf", lambda path, kind: [page])
+    monkeypatch.setattr(vision, "read_page_json",
+                        lambda png, prompt, **kw: (seen.append(kw), {})[1])
+    def fake_extract(pages, read, total):
+        read(pages[0])
+        return _extraction()
+    monkeypatch.setattr(ext, "extract_exam", fake_extract)
+    monkeypatch.setattr(refs, "collection_for", lambda subject: None)
+    monkeypatch.setattr(refs, "enrich", lambda m, **k: _enrichments()[1])
+    monkeypatch.setattr(database, "init_db", lambda: None)
+    monkeypatch.setattr(database, "SessionLocal", lambda: db)
+    assert main(["--combined", "x.pdf", "--subject", "chemistry", "--title", "شیمی ۳",
+                 "--tracks", "riazi", "--session", "خرداد ۱۴۰۳", "--year", "1403"]) == 0
+    assert seen == [{"text_layer": "قرامت"}]
+
+
 def test_cli_refuses_a_published_twin_before_rendering_anything(db, monkeypatch, capsys):
     import ai.ingest.final_exam_pages as pg
     import backend.app.database as database
