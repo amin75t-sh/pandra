@@ -261,3 +261,10 @@ def test_read_page_json_without_a_text_layer_adds_no_part(monkeypatch):
     vision.read_page_json(b"png", "prompt", text_layer="")
     for payload in seen:
         assert [p["type"] for p in payload["messages"][0]["content"]] == ["text", "image_url"]
+
+
+def test_page_prompt_makes_the_text_layer_authoritative():
+    from ai.config.prompts import get_prompt
+    prompt = get_prompt("final_exam.page")
+    assert "TEXT_LAYER" in prompt and "AUTHORITATIVE" in prompt
+    assert "If there is no TEXT_LAYER block, read the image as before." in prompt

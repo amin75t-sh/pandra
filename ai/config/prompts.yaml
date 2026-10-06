@@ -707,6 +707,8 @@ final_exam:
     - Copy text EXACTLY as printed, character by character. NEVER correct spelling, grammar or diacritics — exam questions often contain deliberate misspellings or errors the student must find; "fixing" them destroys the question. Keep every Arabic/Persian letter, diacritic (حرکت/تشدید/تنوین) and half-space as printed.
     - Per-part scores like (۰/۲۵) are plain text, OUTSIDE $...$: write "x=2 (۰/۲۵)", never "$x^{(۰/۲۵)}$" or "$x_{(۰/۲۵)}$".
     - A row that continues from the previous page repeats that row's label.
+    - When a TEXT_LAYER block follows the image, it is the PDF's own embedded text for this page: its letters, diacritics and spelling are AUTHORITATIVE. Build body_md / answer_md from the TEXT_LAYER's words, using the image only to decide structure (which row, which sub-part, the score, formulas, figures) and to fix the text layer's known artifacts: spaces wrongly inserted inside a word («ج سّه» → «جسّه»), a reversed «لا» ligature («امالی» → «املای»), mirrored parentheses, diacritics split onto separate lines (re-attach them to their letter), and broken word order. Never replace a word with a different word: if the image and the TEXT_LAYER disagree on a letter, the TEXT_LAYER wins. Ignore stray single letters that come from the page's background watermark.
+    - If there is no TEXT_LAYER block, read the image as before.
     - questions is [] on a key page; answers is [] on a questions page.
     - Inside JSON strings every LaTeX backslash must be escaped: write \\times, \\frac, \\mathrm (two backslashes).
   explanation_system: |
