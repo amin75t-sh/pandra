@@ -88,12 +88,6 @@ def test_plans_lists_live_packs_in_order_on_the_web():
                         "credits": 50, "price_rials": 200_000}
 
 
-def test_a_store_channel_sells_no_bamboo_in_phase_one():
-    for channel in ("bazaar", "myket"):
-        body = client.get(f"/api/app/billing/plans?channel={channel}", headers=_auth()).json()
-        assert body["credit_packs"] == []
-
-
 def test_buying_a_pack_credits_bamboo_and_no_subscription():
     auth = _auth()
     assert _checkout(auth).status_code == 200
@@ -168,7 +162,7 @@ def test_an_archived_or_unknown_pack_is_not_for_sale():
     assert _checkout(auth, "nope").status_code == 404
 
 
-def test_a_store_channel_cannot_check_out_a_pack(monkeypatch):
+def test_a_pack_without_a_myket_sku_cannot_be_checked_out_on_myket(monkeypatch):
     monkeypatch.setattr(settings, "MYKET_ACCESS_TOKEN", "token")
     res = client.post("/api/app/billing/checkout",
                       json={"credit_pack_id": "b50", "channel": "myket"}, headers=_auth())

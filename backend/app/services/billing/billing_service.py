@@ -57,7 +57,10 @@ class BillingService:
             raise bad_request("پرداخت از این نسخه فعلاً در دسترس نیست.")
         name = allowed[0]
         if name in gateways.STORE_GATEWAYS:
-            return self._store_checkout(user_id, plan, channel, name)
+            return self._store_checkout(
+                user_id, channel, name, sku=(plan.gateway_skus or {}).get(name),
+                missing="این پلن در بازار تعریف نشده است.",
+                plan_id=plan.id, amount_rials=plan.price_rials)
 
         return self._redirect_checkout(
             name, user_id=user_id, plan_id=plan.id, channel=channel,
@@ -75,9 +78,11 @@ class BillingService:
             raise bad_request("پرداخت از این نسخه فعلاً در دسترس نیست.")
         name = allowed[0]
         if name in gateways.STORE_GATEWAYS:
-            # Phase 1 sells bamboo through the web gateway only; the stores'
-            # consumable flows are phases 2 and 3 of the pay-as-you-go spec.
-            raise bad_request("خرید بامبو از این نسخه هنوز ممکن نیست.")
+            return self._store_checkout(
+                user_id, channel, name, sku=(pack.gateway_skus or {}).get(name),
+                missing="این بستهٔ بامبو در این فروشگاه فروخته نمی‌شود.",
+                credit_pack_id=pack.id, credits=pack.credits,
+                amount_rials=pack.price_rials)
         return self._redirect_checkout(
             name, user_id=user_id, credit_pack_id=pack.id, channel=channel,
             # Both snapshotted: what this order costs and what it delivers.
@@ -130,8 +135,8 @@ class BillingService:
         self.db.commit()
         return payment, started.redirect_url
 
-    def _store_checkout(self, user_id: str, plan: Plan, channel: str,
-                        name: str) -> tuple[Payment, str]:
+    def _store_checkout(self, user_id: str, channel: str, name: str, *, sku: Optional[str],
+                        missing: str, **fields) -> tuple[Payment, str]:
         """A store purchase has no redirect: the app buys through the store's
         SDK. What the caller gets back instead is the link that opens the
         app's purchase screen, `pandra://purchase?sku=…&order=…`.
@@ -139,21 +144,20 @@ class BillingService:
         The pending Payment's id is the `order`: the only thing that later says
         whose purchase this is, since the app that verifies it has no session.
         A uuid4, so it cannot be guessed — the verify endpoint takes no bearer
-        token and relies on exactly that.
+        token and relies on exactly that. `fields` is what the order buys
+        (plan_id, or credit_pack_id + credits) and its display-only
+        `amount_rials` — the store console owns the price it charges.
         """
-        sku = (plan.gateway_skus or {}).get(name)
         if not sku:
-            raise bad_request("این پلن در بازار تعریف نشده است.")
+            raise bad_request(missing)
         # Idempotent: tapping "buy" twice (or retrying after a dropped
         # response) hands back the same pending order, not a second one.
         payment = self.repo.open_store_payment(
-            user_id, plan.id, name, channel, _now() - _OPEN_ORDER_WINDOW)
+            user_id, name, channel, _now() - _OPEN_ORDER_WINDOW,
+            plan_id=fields.get("plan_id"), credit_pack_id=fields.get("credit_pack_id"))
         if payment is None:
-            payment = Payment(user_id=user_id, plan_id=plan.id,
-                              # Display-only for a store: the store console owns
-                              # the price and charges it. See `verify_store_purchase`.
-                              amount_rials=plan.price_rials,
-                              gateway=name, channel=channel, status="pending")
+            payment = Payment(user_id=user_id, gateway=name, channel=channel,
+                              status="pending", **fields)
             self.db.add(payment)
             self.db.commit()
             self.db.refresh(payment)
@@ -181,17 +185,22 @@ class BillingService:
         payment = self.repo.payment_by_id_for_update(order)
         if payment is None or payment.gateway != name:
             raise not_found("PAYMENT_NOT_FOUND", "این سفارش پیدا نشد.")
-        # A bamboo order never reaches a store in phase 1 (checkout_pack refuses
-        # store channels), and a pack is not a plan: refuse it as a mismatch.
-        plan = self.repo.plan_by_id(payment.plan_id) if payment.plan_id else None
-        sku = (plan.gateway_skus or {}).get(name) if plan else None
-        if not sku or product_id != sku:
-            raise bad_request("این رسید برای پلن این سفارش نیست.")
-        if name == "bazaar" and product_id not in gateways.BAZAAR_PRODUCT_IDS:
-            # Includes Bazaar's own `trial_subscription`: never a paid plan.
-            raise bad_request("این رسید برای پلن این سفارش نیست.")
-        if name == "myket" and product_id not in gateways.MYKET_PRODUCT_IDS:
-            raise bad_request("این رسید برای پلن این سفارش نیست.")
+        is_pack = bool(payment.credit_pack_id)
+        if is_pack:
+            pack = self.repo.credit_pack_by_id(payment.credit_pack_id)
+            sku = (pack.gateway_skus or {}).get(name) if pack else None
+            if not sku or product_id != sku or not gateways.is_bamboo_sku(product_id):
+                raise bad_request("این رسید برای بستهٔ این سفارش نیست.")
+        else:
+            plan = self.repo.plan_by_id(payment.plan_id) if payment.plan_id else None
+            sku = (plan.gateway_skus or {}).get(name) if plan else None
+            if not sku or product_id != sku:
+                raise bad_request("این رسید برای پلن این سفارش نیست.")
+            if name == "bazaar" and product_id not in gateways.BAZAAR_PRODUCT_IDS:
+                # Includes Bazaar's own `trial_subscription`: never a paid plan.
+                raise bad_request("این رسید برای پلن این سفارش نیست.")
+            if name == "myket" and product_id not in gateways.MYKET_PRODUCT_IDS:
+                raise bad_request("این رسید برای پلن این سفارش نیست.")
         self._check_store_binding(payment, payload, package_name)
         self._check_store_receipt(payment, product_id, purchase_token,
                                   original_json, data_signature)
@@ -219,6 +228,7 @@ class BillingService:
                 payment.verified_at = _now()
             self.db.commit()
             raise APIError(422, "PURCHASE_NOT_ACTIVE",
+                           "فروشگاه این خرید را تأیید نکرد." if is_pack else
                            "فروشگاه این خرید را به‌عنوان اشتراک فعال تأیید نکرد.",
                            {"reason": verdict.reason})
 
@@ -236,9 +246,10 @@ class BillingService:
         if credited is not None and credited.id != payment.id:
             return self._already_credited(payment, credited, verdict)
         if payment.status == "paid":
-            self._sync_store_subscription(payment, verdict.valid_until)
-            payment.valid_until = verdict.valid_until
-            payment.auto_renewing = verdict.auto_renewing
+            if not is_pack:
+                self._sync_store_subscription(payment, verdict.valid_until)
+                payment.valid_until = verdict.valid_until
+                payment.auto_renewing = verdict.auto_renewing
             self.db.commit()
             return payment
 
@@ -251,9 +262,7 @@ class BillingService:
         payment.raw = verdict.raw
         payment.verified_at = _now()
         # One commit for both rows, as in `handle_callback`.
-        sub = self.activate(payment, ends_at=verdict.valid_until)
-        payment.status = "paid"
-        payment.subscription_id = sub.id
+        self.settle(payment, ends_at=verdict.valid_until)
         try:
             self.db.commit()
         except IntegrityError:
@@ -275,12 +284,17 @@ class BillingService:
         credited, and bring its end date up to date. Someone else: refuse —
         one store account's subscription is one learner's access, and the
         first to redeem it holds it. The new order is left pending, like any
-        checkout that was never completed.
+        checkout that was never completed. For a bamboo pack the same rule
+        holds and nothing is credited again.
         """
         if credited.user_id != payment.user_id:
+            if payment.credit_pack_id:
+                raise conflict("PURCHASE_OWNED_BY_ANOTHER_ACCOUNT",
+                               "این خرید قبلاً برای حساب دیگری ثبت شده است.")
             raise conflict("SUBSCRIPTION_OWNED_BY_ANOTHER_ACCOUNT",
                            "این اشتراک قبلاً برای حساب دیگری ثبت شده است.")
-        self._sync_store_subscription(credited, verdict.valid_until)
+        if not payment.credit_pack_id:
+            self._sync_store_subscription(credited, verdict.valid_until)
         payment.raw = {"already_credited_by": credited.id}
         self.db.commit()
         return credited
