@@ -26,7 +26,8 @@ export function CallbackPage() {
   const nav = useNavigate()
   const [params] = useSearchParams()
   useDocumentTitle('نتیجهٔ پرداخت')
-  const copy = paymentCallbackCopy(params.get('status'))
+  const credits = Number(params.get('credits')) || null
+  const copy = paymentCallbackCopy(params.get('status'), credits)
 
   const goHome = () => nav('/app/home', { replace: true })
 

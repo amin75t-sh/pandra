@@ -25,6 +25,30 @@ export function formatRials(rials: number): string {
   return `${toFa(rials.toLocaleString('en-US'))} ریال`
 }
 
+/** `50` -> «۵۰ بامبو». Bamboo is the learner-facing name for credits. */
+export function formatBamboo(amount: number): string {
+  return `${toFa(amount.toLocaleString('en-US'))} بامبو`
+}
+
+/** The upgrade sheet's bamboo line, or `null` when bamboo can't pass this
+ *  wall (no price, or a subscriber's 402, which carries no bamboo fields). */
+export function bambooOfferLine(wall: { credit_price?: number | null; credit_balance?: number }): string | null {
+  if (typeof wall.credit_price !== 'number') return null
+  return `این کار ${formatBamboo(wall.credit_price)} است؛ موجودی شما ${formatBamboo(wall.credit_balance ?? 0)}.`
+}
+
+/** Packs that would actually get the learner past this wall: the feature is
+ *  sold for bamboo and the pack plus the current balance covers one use. */
+export function packsThatHelp<P extends { credits: number }>(
+  packs: P[],
+  wall: { credit_price?: number | null; credit_balance?: number },
+): P[] {
+  const price = wall.credit_price
+  if (typeof price !== 'number') return []
+  const balance = wall.credit_balance ?? 0
+  return packs.filter((p) => balance + p.credits >= price)
+}
+
 /** `30` -> `«۳۰ روزه»`. `0` (nothing purchasable ever has this) renders empty
  * rather than the nonsensical «۰ روزه». */
 export function planDurationLabel(days: number): string {
@@ -49,9 +73,16 @@ function scopeLabel(
  * `limit: null` (unlimited), and a normal `{limit, used}` pair must never
  * collapse into the same text (see `FeatureState`'s doc comment).
  */
-export function featureUsageLine(feature: FeatureState | undefined): string {
+export function featureUsageLine(
+  feature: FeatureState | undefined,
+  bambooOnSale = true,
+): string {
   if (!feature) return ''
-  if (feature.locked) return `${feature.label_fa}: در پلن شما نیست`
+  if (feature.locked) {
+    return bambooOnSale && typeof feature.credit_price === 'number'
+      ? `${feature.label_fa}: با ${formatBamboo(feature.credit_price)}`
+      : `${feature.label_fa}: در پلن شما نیست`
+  }
   const parts = [scopeLabel(feature.daily, 'امروز'), scopeLabel(feature.monthly, 'این ماه')].filter(
     (p): p is string => p !== null,
   )
@@ -118,15 +149,20 @@ export function storePaymentCopy(channel: string): { button: string; hint: strin
  * `"paid"` as a flat failure would tell an already-charged learner to pay
  * again — so `"pending"` (and any other/missing value) gets its own,
  * non-committal copy rather than collapsing into `"failure"`.
+ *
+ * `credits`: a bamboo order's size, from the callback's `?credits=`.
  */
 export function paymentCallbackCopy(
   status: string | null,
+  credits?: number | null,
 ): { tone: PaymentCallbackTone; title: string; body: string } {
   if (status === 'paid') {
     return {
       tone: 'success',
       title: 'پرداخت با موفقیت انجام شد',
-      body: 'پلن شما فعال شد. می‌توانید از امکانات جدید استفاده کنید.',
+      body: credits
+        ? `${formatBamboo(credits)} به حساب شما اضافه شد.`
+        : 'پلن شما فعال شد. می‌توانید از امکانات جدید استفاده کنید.',
     }
   }
   if (status === 'failed') {
@@ -156,12 +192,18 @@ export function mockPayReturnUrl(callback: string, ref: string, result: 'ok' | '
  * are only populated for `QUOTA_EXCEEDED`, so this branches on `code` first
  * and only ever reads the backend's own `message` for the body, never
  * reconstructing one from those fields. */
-export function upgradeSheetCopy(detail: { code?: string; message?: string }): {
+export function upgradeSheetCopy(
+  detail: { code?: string; message?: string; plan_message?: string },
+  bambooOnSale = false,
+): {
   title: string
   body: string
 } {
   const title = detail.code === 'PLAN_REQUIRED' ? 'این قابلیت در پلن شما نیست' : 'سهمیه تمام شد'
-  return { title, body: detail.message ?? '' }
+  // `message` offers bamboo; unless a pack is actually on the sheet, the
+  // plain-plan text (when the backend sent one) is the honest body.
+  const body = bambooOnSale ? detail.message : (detail.plan_message ?? detail.message)
+  return { title, body: body ?? '' }
 }
 
 /** One row of a paywall's feature checklist. */

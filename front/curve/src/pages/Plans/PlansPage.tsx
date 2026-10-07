@@ -28,7 +28,7 @@ export function PlansPage() {
     useCallback(async () => {
       const [plans, me] = await Promise.all([billingApi.getPlans(channel), billingApi.getMe()])
       const labels = Object.fromEntries(Object.entries(me.features).map(([key, f]) => [key, f.label_fa]))
-      return { ...plans, labels }
+      return { ...plans, labels, balance: me.credits?.balance ?? 0 }
     }, [channel]),
     { fallbackMessage: 'دریافت پلن‌ها ناموفق بود.' },
   )
@@ -40,11 +40,13 @@ export function PlansPage() {
       {res.error ? (
         <ErrorState message={res.error} onRetry={() => void res.reload()} />
       ) : res.data ? (
-        res.data.plans.length === 0 ? (
+        res.data.plans.length === 0 && (res.data.credit_packs ?? []).length === 0 ? (
           <EmptyState title="در حال حاضر پلنی برای خرید موجود نیست." />
         ) : (
           <Paywall
             plans={res.data.plans}
+            packs={res.data.credit_packs ?? []}
+            balance={res.data.balance}
             labels={res.data.labels}
             channel={channel}
             canPay={res.data.gateways.length > 0}

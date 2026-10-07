@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { billingApi, isStoreChannel } from '../api/billingApi'
-import type { BillingMe, Plan } from '../api/billingApi'
+import type { BillingMe, CreditPack, Plan } from '../api/billingApi'
 import { errorMessage } from '../api/client'
 import { useToast } from '../components/Toast'
 
@@ -29,6 +29,9 @@ export interface PlanPurchase {
   /** On a store channel, the purchase waiting on its second tap. */
   pending: StorePurchase | null
   buy: (plan: Plan) => Promise<void>
+  /** Buy a bamboo pack: web gateway only in phase 1 (no pack reaches a store
+   *  channel), so this is always a redirect. */
+  buyPack: (pack: CreditPack) => Promise<void>
   /** Drop a pending store purchase — its link carries one plan's SKU and
    *  order, so it must not survive the learner picking another plan. */
   reset: () => void
@@ -90,6 +93,21 @@ export function usePlanPurchase(
     [buyingId, store, channel, toast],
   )
 
+  const buyPack = useCallback(
+    async (pack: CreditPack) => {
+      if (buyingId) return
+      setBuyingId(pack.id)
+      try {
+        const { redirect_url } = await billingApi.checkoutPack(pack.id, channel)
+        window.location.href = redirect_url
+      } catch (e) {
+        toast.show(errorMessage(e, 'شروع خرید ناموفق بود.'))
+        setBuyingId(null)
+      }
+    },
+    [buyingId, channel, toast],
+  )
+
   const reset = useCallback(() => setPending(null), [])
 
   useEffect(() => {
@@ -127,5 +145,5 @@ export function usePlanPurchase(
     }
   }, [pending])
 
-  return { buyingId, pending, buy, reset }
+  return { buyingId, pending, buy, buyPack, reset }
 }

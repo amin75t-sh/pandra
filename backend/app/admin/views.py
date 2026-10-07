@@ -141,6 +141,12 @@ COLUMN_LABELS: dict[str, str] = {
     "total_questions": "تعداد پرسش",
     "plan_id": "پلن",
     "feature_key": "قابلیت",
+    "credits": "بامبو",
+    "balance": "موجودی بامبو",
+    "delta": "تغییر",
+    "ref": "شناسهٔ کار",
+    "note": "دلیل",
+    "credit_pack_id": "بستهٔ بامبو",
     "ends_at": "پایان اشتراک",
     "starts_at": "شروع اشتراک",
     "limits": "سقف‌ها",
@@ -537,6 +543,152 @@ class UsageCounterView(ReadOnlyView):
     fields_default_sort = [("day", True)]
 
 
+def _positive_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+_PACK_STORES = ("myket", "bazaar")
+_PACK_SKU_PREFIX = "bamboo_"
+
+
+class CreditPackView(BaseView):
+    """Bamboo packs: product configuration, like plans. Never deleted — a
+    Payment keeps pointing at the pack it bought — only archived.
+
+    A store SKU must start with `bamboo_`: the store gateways accept a fixed
+    set of subscription products plus that prefix, so a pack named like a
+    subscription (or Bazaar's `trial_subscription`) cannot slip through.
+    """
+    fields = ["id", "key", "title_fa", "credits", "price_rials", "gateway_skus",
+              "is_archived", "sort_order", "created_at", "updated_at"]
+    exclude_fields_from_create = ["id", "created_at", "updated_at"]
+    exclude_fields_from_edit = ["id", "created_at", "updated_at"]
+    searchable_fields = ["key", "title_fa"]
+    sortable_fields = ["sort_order", "price_rials", "created_at"]
+    fields_default_sort = [("sort_order", False)]
+
+    @staticmethod
+    def pack_errors(data: dict) -> dict:
+        errors = {}
+        if not _positive_int(data.get("credits")):
+            errors["credits"] = "تعداد بامبو باید عدد صحیح مثبت باشد."
+        if not _positive_int(data.get("price_rials")):
+            errors["price_rials"] = "قیمت باید عدد صحیح مثبت باشد."
+        skus = data.get("gateway_skus") or {}
+        if isinstance(skus, str):
+            import json
+            try:
+                skus = json.loads(skus or "{}")
+            except ValueError:
+                errors["gateway_skus"] = "SKUها JSON معتبر نیستند."
+                return errors
+        if not isinstance(skus, dict):
+            errors["gateway_skus"] = "SKUها باید یک شیء JSON باشند."
+            return errors
+        for store, sku in skus.items():
+            if store not in _PACK_STORES:
+                errors["gateway_skus"] = (f"فروشگاه ناشناخته: {store}. "
+                                          f"مجاز: {'، '.join(_PACK_STORES)}")
+                break
+            if not isinstance(sku, str) or not sku.startswith(_PACK_SKU_PREFIX):
+                errors["gateway_skus"] = f"SKU «{sku}» باید با {_PACK_SKU_PREFIX} شروع شود."
+                break
+        return errors
+
+    async def validate(self, request: Request, data: dict) -> None:
+        errors = self.pack_errors(data)
+        if errors:
+            raise FormValidationError(errors)
+        await super().validate(request, data)
+
+    def can_delete(self, request: Request) -> bool:
+        return False
+
+
+class FeatureCreditPriceView(BaseView):
+    """What one use costs in bamboo. Deleting a row is the reversible way to
+    stop selling a feature for bamboo. The key is checked against the closed
+    registry, for the same reason `PlanView.validate_limits` checks it."""
+    fields = ["feature_key", "credits"]
+    exclude_fields_from_edit = ["feature_key"]
+
+    @staticmethod
+    def price_errors(data: dict) -> dict:
+        from backend.app.services.billing.features import (
+            CREDIT_CHARGEABLE_KEYS, FEATURE_KEYS, FEATURE_LABELS_FA)
+        errors = {}
+        if "feature_key" in data and data["feature_key"] not in FEATURE_KEYS:
+            errors["feature_key"] = (f"کلید ناشناخته: {data['feature_key']}. "
+                                     f"کلیدهای مجاز: {', '.join(sorted(FEATURE_KEYS))}")
+        elif ("feature_key" in data
+              and data["feature_key"] not in CREDIT_CHARGEABLE_KEYS):
+            label = FEATURE_LABELS_FA[data["feature_key"]]
+            errors["feature_key"] = f"«{label}» هنوز با بامبو فروخته نمی‌شود."
+        if not _positive_int(data.get("credits")):
+            errors["credits"] = "قیمت بامبویی باید عدد صحیح مثبت باشد."
+        return errors
+
+    async def validate(self, request: Request, data: dict) -> None:
+        errors = self.price_errors(data)
+        if errors:
+            raise FormValidationError(errors)
+        await super().validate(request, data)
+
+
+class CreditBalanceView(ReadOnlyView):
+    """For answering "my bamboo is wrong". Changed only through the ledger."""
+    searchable_fields = ["user_id"]
+    sortable_fields = ["balance", "updated_at"]
+    fields_default_sort = [("updated_at", True)]
+
+
+class CreditLedgerEntryView(BaseView):
+    """The bamboo ledger: read-only history, plus one way in — a staff grant
+    (positive) or correction (negative) with a reason. The create form never
+    writes a row directly; it goes through `CreditService.grant`, so the
+    balance moves in the same transaction and cannot be overdrawn."""
+    fields = ["id", "user_id", "delta", "kind", "feature_key", "ref",
+              "payment_id", "note", "created_at"]
+    exclude_fields_from_create = ["id", "kind", "feature_key", "ref",
+                                  "payment_id", "created_at"]
+    searchable_fields = ["user_id", "ref", "payment_id"]
+    sortable_fields = ["created_at"]
+    fields_default_sort = [("created_at", True)]
+
+    def can_edit(self, request: Request) -> bool:
+        return False
+
+    def can_delete(self, request: Request) -> bool:
+        return False
+
+    async def create(self, request: Request, data: dict):
+        from backend.app.services.billing.credit_service import CreditService
+        session = request.state.session
+        user_id = (data.get("user_id") or "").strip()
+        delta = data.get("delta")
+        try:
+            delta = int(delta) if isinstance(delta, str) else delta
+        except (TypeError, ValueError):
+            pass  # left as-is; the check below reports it
+        note = (data.get("note") or "").strip()
+        errors = {}
+        if not user_id or session.get(auth.User, user_id) is None:
+            errors["user_id"] = "کاربری با این شناسه پیدا نشد."
+        if not isinstance(delta, int) or isinstance(delta, bool) or delta == 0:
+            errors["delta"] = "مقدار باید عدد صحیح غیرصفر باشد."
+        if not note:
+            errors["note"] = "دلیل اعطا یا کسر را بنویسید."
+        if errors:
+            raise FormValidationError(errors)
+        try:
+            entry = CreditService(session).grant(user_id, delta, note)
+        except ValueError as exc:
+            raise FormValidationError({"delta": str(exc)}) from exc
+        audit.record(request, "create", view_identity=self.key, tier=self.tier,
+                     row_pk=entry.id, detail=f"bamboo:{delta}")
+        return entry
+
+
 class AuditLogView(ReadOnlyView):
     """The audit trail itself (PRD §8.2), owner-only.
 
@@ -781,6 +933,16 @@ def build_views() -> list:
                         display_name="پرداخت", tier=Tier.BILLING),
             UsageCounterView(billing.UsageCounter, menu_label="مصرف",
                              display_name="مصرف", tier=Tier.BILLING),
+            # Bamboo pricing is the owner's call, like plans; balances and the
+            # ledger are a learner's money, where support answers tickets.
+            CreditPackView(billing.CreditPack, menu_label="بسته‌های بامبو",
+                           display_name="بستهٔ بامبو", tier=Tier.OPERATIONAL),
+            FeatureCreditPriceView(billing.FeatureCreditPrice, menu_label="قیمت بامبویی",
+                                   display_name="قیمت بامبویی", tier=Tier.OPERATIONAL),
+            CreditBalanceView(billing.CreditBalance, menu_label="موجودی بامبو",
+                              display_name="موجودی بامبو", tier=Tier.BILLING),
+            CreditLedgerEntryView(billing.CreditLedgerEntry, menu_label="دفتر بامبو",
+                                  display_name="ردیف دفتر بامبو", tier=Tier.BILLING),
         ]),
         DropDown("اعلان‌ها", icon="fa fa-bell", views=[
             PushMessageView(push.PushMessage, menu_label="ارسال اعلان",

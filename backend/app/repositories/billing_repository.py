@@ -9,12 +9,24 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from backend.app.models.billing import Plan, Payment, Subscription, UsageCounter
+from backend.app.models.billing import CreditPack, Plan, Payment, Subscription, UsageCounter
 from backend.app.services.billing import windows
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def dialect_insert(db: Session):
+    """`ON CONFLICT` is dialect-specific and this app runs on SQLite in dev
+    and PostgreSQL in prod, so the construct is chosen per bind rather than
+    imported once. Shared by every UPSERT in billing (usage and bamboo)."""
+    name = db.get_bind().dialect.name
+    if name == "postgresql":
+        return pg_insert
+    if name == "sqlite":
+        return sqlite_insert
+    raise RuntimeError(f"billing: unsupported dialect {name!r} for UPSERT")
 
 
 class BillingRepository:
@@ -43,6 +55,14 @@ class BillingRepository:
 
     def plan_by_id(self, plan_id: str) -> Optional[Plan]:
         return self.db.get(Plan, plan_id)
+
+    def credit_pack_by_id(self, pack_id: str) -> Optional[CreditPack]:
+        return self.db.get(CreditPack, pack_id)
+
+    def purchasable_credit_packs(self) -> list[CreditPack]:
+        return list(self.db.execute(
+            select(CreditPack).where(CreditPack.is_archived.is_(False))
+            .order_by(CreditPack.sort_order, CreditPack.price_rials)).scalars())
 
     def plan_by_key(self, key: str) -> Optional[Plan]:
         return self.db.execute(
@@ -73,15 +93,7 @@ class BillingRepository:
         return int(daily), int(monthly)
 
     def _insert(self):
-        """`ON CONFLICT` is dialect-specific and this app runs on SQLite in dev
-        and PostgreSQL in prod, so the construct is chosen per bind rather than
-        imported once."""
-        name = self.db.get_bind().dialect.name
-        if name == "postgresql":
-            return pg_insert
-        if name == "sqlite":
-            return sqlite_insert
-        raise RuntimeError(f"billing: unsupported dialect {name!r} for usage UPSERT")
+        return dialect_insert(self.db)
 
     def _floor0(self, expr):
         """`GREATEST(expr, 0)` on PostgreSQL, `MAX(expr, 0)` on SQLite.

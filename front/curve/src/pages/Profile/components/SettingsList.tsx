@@ -9,7 +9,7 @@ import { useToast } from '../../../shared/components/Toast'
 import { errorMessage } from '../../../shared/api/client'
 import { updateSettings } from '../../../shared/api/accountApi'
 import type { AppSettings } from '../../../shared/api/accountApi'
-import { billingApi } from '../../../shared/api/billingApi'
+import { billingApi, billingChannel, isStoreChannel } from '../../../shared/api/billingApi'
 import { useAsync } from '../../../shared/hooks/useAsync'
 import { featureUsageLine, planExpiryLabel, TUTOR_MESSAGE_FEATURE_KEY } from '../../../shared/api/billingMappers'
 import { toFa } from '../../../utils/faDigits'
@@ -32,7 +32,10 @@ function PlanRow() {
 
   const { plan, features } = res.data
   const expiry = planExpiryLabel(plan.ends_at)
-  const usage = featureUsageLine(features[TUTOR_MESSAGE_FEATURE_KEY])
+  const usage = featureUsageLine(
+    features[TUTOR_MESSAGE_FEATURE_KEY],
+    !isStoreChannel(billingChannel()),
+  )
 
   return (
     <Box

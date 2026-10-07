@@ -5,8 +5,10 @@ import { tokens } from '../../theme/tokens'
 import { PrimaryButton } from './Buttons'
 import { AppIcon } from '../icons/AppIcon'
 import { isStoreChannel } from '../api/billingApi'
-import type { BillingMe, Plan } from '../api/billingApi'
+import type { BillingMe, CreditPack, Plan } from '../api/billingApi'
+import bambooIcon from '../../assets/bamboo.svg'
 import {
+  formatBamboo,
   formatRials,
   planDurationLabel,
   planFeatureLines,
@@ -18,6 +20,10 @@ import { usePlanPurchase } from '../hooks/usePlanPurchase'
 
 export interface PaywallProps {
   plans: Plan[]
+  /** Bamboo packs on offer, under the plans. Empty or absent: none shown. */
+  packs?: CreditPack[]
+  /** The learner's bamboo balance, shown above the packs. */
+  balance?: number
   /** Feature key -> Persian label, from `GET /billing/me`. */
   labels: Record<string, string>
   channel: string
@@ -44,18 +50,19 @@ export interface PaywallProps {
  * sheet the call to action stays in reach; on a page it simply flows.
  */
 export function Paywall({
-  plans, labels, channel, canPay, highlight, header, onCredited, onLegal,
+  plans, packs = [], balance, labels, channel, canPay, highlight, header, onCredited, onLegal,
 }: PaywallProps) {
-  const [selectedId, setSelectedId] = useState(plans[0]?.id)
+  const [selectedId, setSelectedId] = useState(plans[0]?.id ?? packs[0]?.id)
   const purchase = usePlanPurchase(channel, onCredited)
-  const selected = plans.find((p) => p.id === selectedId) ?? plans[0]
+  const selected = plans.find((p) => p.id === selectedId) ?? (packs.length ? undefined : plans[0])
+  const selectedPack = packs.find((k) => k.id === selectedId)
   const store = isStoreChannel(channel)
   const paymentCopy = storePaymentCopy(channel)
 
-  function select(plan: Plan) {
+  function select(id: string) {
     if (purchase.buyingId) return
-    setSelectedId(plan.id)
-    if (purchase.pending && purchase.pending.planId !== plan.id) purchase.reset()
+    setSelectedId(id)
+    if (purchase.pending && purchase.pending.planId !== id) purchase.reset()
   }
 
   const features = selected ? planFeatureLines(selected.limits, labels, highlight) : []
@@ -89,17 +96,42 @@ export function Paywall({
           </Box>
         )}
 
-        <Box role="radiogroup" aria-label="انتخاب پلن" sx={{ display: 'grid', gap: '12px', pt: '6px', pb: '4px' }}>
-          {plans.map((plan) => (
-            <PlanOption
-              key={plan.id}
-              plan={plan}
-              saving={plans.length > 1 ? planSavingLabel(plan, plans) : null}
-              selected={plan.id === selected?.id}
-              onSelect={() => select(plan)}
-            />
-          ))}
-        </Box>
+        {plans.length > 0 && (
+          <Box role="radiogroup" aria-label="انتخاب پلن" sx={{ display: 'grid', gap: '12px', pt: '6px', pb: '4px' }}>
+            {plans.map((plan) => (
+              <PlanOption
+                key={plan.id}
+                plan={plan}
+                saving={plans.length > 1 ? planSavingLabel(plan, plans) : null}
+                selected={plan.id === selected?.id}
+                onSelect={() => select(plan.id)}
+              />
+            ))}
+          </Box>
+        )}
+
+        {packs.length > 0 && (
+          <Box sx={{ pt: plans.length ? '18px' : '6px' }}>
+            <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', mb: '10px' }}>
+              <Typography component="h3" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.fg }}>
+                خرید بامبو
+              </Typography>
+              {balance != null && (
+                <Typography sx={{ fontSize: 12, color: tokens.muted }}>موجودی شما: {formatBamboo(balance)}</Typography>
+              )}
+            </Box>
+            <Box role="radiogroup" aria-label="انتخاب بستهٔ بامبو" sx={{ display: 'grid', gap: '12px', pb: '4px' }}>
+              {packs.map((pack) => (
+                <PackOption
+                  key={pack.id}
+                  pack={pack}
+                  selected={pack.id === selectedPack?.id}
+                  onSelect={() => select(pack.id)}
+                />
+              ))}
+            </Box>
+          </Box>
+        )}
       </Box>
 
       <Box sx={{ pt: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -115,7 +147,13 @@ export function Paywall({
             </Typography>
           </>
         ) : (
-          <PrimaryButton disabled={busy || !selected} onClick={() => selected && void purchase.buy(selected)}>
+          <PrimaryButton
+            disabled={busy || (!selected && !selectedPack)}
+            onClick={() => {
+              if (selectedPack) void purchase.buyPack(selectedPack)
+              else if (selected) void purchase.buy(selected)
+            }}
+          >
             {busy ? (store ? 'در حال آماده‌سازی خرید…' : 'در حال انتقال به درگاه…') : 'ادامه'}
           </PrimaryButton>
         )}
@@ -196,6 +234,40 @@ function PlanOption({
         <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{formatRials(plan.price_rials)}</Typography>
         {monthly && <Typography sx={{ fontSize: 11, color: tokens.muted }}>{monthly}</Typography>}
       </Box>
+    </Box>
+  )
+}
+
+function PackOption({
+  pack, selected, onSelect,
+}: { pack: CreditPack; selected: boolean; onSelect: () => void }) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      sx={{
+        display: 'flex', alignItems: 'center', gap: '12px',
+        width: '100%', minHeight: 64, p: '14px 14px', textAlign: 'start',
+        fontFamily: 'inherit', cursor: 'pointer',
+        borderRadius: '18px',
+        border: `2px solid ${selected ? tokens.accent : tokens.border}`,
+        bgcolor: selected ? tokens.accentPale : tokens.surface,
+        color: tokens.fg,
+        transition: 'border-color 120ms, background-color 120ms',
+        '&:focus-visible': { outline: `2px solid ${tokens.accent}`, outlineOffset: '2px' },
+      }}
+    >
+      <Box component="img" src={bambooIcon} alt="" sx={{ width: 28, height: 28, flexShrink: 0 }} />
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography sx={{ fontSize: 14.5, fontWeight: 800, color: tokens.fg }}>{pack.title_fa}</Typography>
+        <Typography sx={{ fontSize: 12, color: tokens.muted }}>{formatBamboo(pack.credits)}</Typography>
+      </Box>
+      <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg, flexShrink: 0 }}>
+        {formatRials(pack.price_rials)}
+      </Typography>
     </Box>
   )
 }
