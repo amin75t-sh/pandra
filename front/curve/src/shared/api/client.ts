@@ -12,6 +12,10 @@ export interface ApiErrorDetails {
   limit?: number | null
   used?: number
   resets_at?: string | null
+  /** Bamboo per use of this feature, `null` when it can't be bought with
+   *  bamboo. Present only for a learner without a subscription. */
+  credit_price?: number | null
+  credit_balance?: number
   [key: string]: unknown
 }
 

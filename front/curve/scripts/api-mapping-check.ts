@@ -46,6 +46,9 @@ import {
   planSavingLabel,
   plansThatHelp,
   storePaymentCopy,
+  formatBamboo,
+  bambooOfferLine,
+  packsThatHelp,
 } from '../src/shared/api/billingMappers.ts'
 
 let passed = 0
@@ -500,6 +503,48 @@ check('payment callback copy: paid vs. failed vs. an unsettled/unknown status', 
   // learner to pay again.
   assert.equal(paymentCallbackCopy('pending').tone, 'pending')
   assert.equal(paymentCallbackCopy(null).tone, 'pending')
+})
+
+// ---- bamboo (pay-as-you-go) --------------------------------------------------
+check('bamboo amounts use Persian digits and the name «بامبو»', () => {
+  assert.equal(formatBamboo(50), '۵۰ بامبو')
+  assert.equal(formatBamboo(1200), '۱,۲۰۰ بامبو')
+})
+
+check('a wall bamboo can pass names its price and the balance; one it cannot is null', () => {
+  assert.equal(
+    bambooOfferLine({ credit_price: 3, credit_balance: 1 }),
+    'این کار ۳ بامبو است؛ موجودی شما ۱ بامبو.',
+  )
+  assert.equal(bambooOfferLine({ credit_price: null, credit_balance: 4 }), null)
+  // A subscriber's 402 carries no bamboo fields at all.
+  assert.equal(bambooOfferLine({}), null)
+})
+
+check('only packs that would get the learner past the wall are offered', () => {
+  const packs = [{ id: 'a', credits: 1 }, { id: 'b', credits: 10 }]
+  assert.deepEqual(packsThatHelp(packs, { credit_price: 3, credit_balance: 1 }).map((p) => p.id), ['b'])
+  assert.deepEqual(packsThatHelp(packs, { credit_price: 3, credit_balance: 2 }).map((p) => p.id), ['a', 'b'])
+  assert.deepEqual(packsThatHelp(packs, { credit_price: null }), [])
+  assert.deepEqual(packsThatHelp(packs, {}), [])
+})
+
+check('a paid bamboo order says how much bamboo arrived', () => {
+  const copy = paymentCallbackCopy('paid', 50)
+  assert.equal(copy.tone, 'success')
+  assert.equal(copy.body, '۵۰ بامبو به حساب شما اضافه شد.')
+  assert.notEqual(paymentCallbackCopy('paid').body, copy.body)
+})
+
+check('a feature locked on the plan but sold for bamboo says so', () => {
+  assert.equal(
+    featureUsageLine({ locked: true, label_fa: 'یادگیری تطبیقی', credit_price: 3 }),
+    'یادگیری تطبیقی: با ۳ بامبو',
+  )
+  assert.equal(
+    featureUsageLine({ locked: true, label_fa: 'یادگیری تطبیقی', credit_price: null }),
+    'یادگیری تطبیقی: در پلن شما نیست',
+  )
 })
 
 // ---- billing: GET /billing/me -> profile row + upgrade sheet -----------------

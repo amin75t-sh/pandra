@@ -35,6 +35,16 @@ export interface Plan {
   limits: Record<string, { daily: number | null; monthly: number | null }>
 }
 
+/** A bamboo pack (pay-as-you-go credits). Sold on the web only in phase 1:
+ *  the backend sends none to a store channel. */
+export interface CreditPack {
+  id: string
+  key: string
+  title_fa: string
+  credits: number
+  price_rials: number
+}
+
 /** One feature's standing under the caller's current plan.
  *
  * `locked: true` means the feature key is absent from the plan entirely — a
@@ -46,17 +56,21 @@ export interface FeatureState {
   label_fa: string
   daily?: { limit: number | null; used: number }
   monthly?: { limit: number | null; used: number }
+  /** Bamboo per use; `null` when not sold for bamboo, and always `null` for
+   *  a subscriber (bamboo is never spent while subscribed). */
+  credit_price?: number | null
 }
 
 export interface BillingMe {
   plan: { key: string | null; title_fa: string; ends_at: string | null }
   features: Record<string, FeatureState>
+  credits: { balance: number }
 }
 
 export const billingApi = {
   /** Plans purchasable on `channel` (defaults to this session's channel). */
   getPlans: (channel: string = billingChannel()) =>
-    apiFetch<{ plans: Plan[]; gateways: string[] }>(
+    apiFetch<{ plans: Plan[]; credit_packs: CreditPack[]; gateways: string[] }>(
       `/api/app/billing/plans?channel=${encodeURIComponent(channel)}`,
       { headers: { Authorization: `Bearer ${getToken() ?? ''}` } },
     ),
@@ -70,6 +84,17 @@ export const billingApi = {
         method: 'POST',
         headers: { Authorization: `Bearer ${getToken() ?? ''}` },
         body: JSON.stringify({ plan_id: planId, channel }),
+      },
+    ),
+
+  /** Start a bamboo purchase. Web gateway only in phase 1. */
+  checkoutPack: (packId: string, channel: string = billingChannel()) =>
+    apiFetch<{ payment_id: string; redirect_url: string }>(
+      '/api/app/billing/checkout',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+        body: JSON.stringify({ credit_pack_id: packId, channel }),
       },
     ),
 
