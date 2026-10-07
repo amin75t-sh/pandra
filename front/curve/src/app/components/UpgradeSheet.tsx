@@ -8,14 +8,16 @@ import { AppIcon } from '../../shared/icons/AppIcon'
 import { PAYMENT_REQUIRED_EVENT } from '../../shared/api/client'
 import type { PaymentRequiredDetail } from '../../shared/api/client'
 import { billingApi, billingChannel } from '../../shared/api/billingApi'
-import type { Plan } from '../../shared/api/billingApi'
-import { plansThatHelp, upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
+import type { CreditPack, Plan } from '../../shared/api/billingApi'
+import { bambooOfferLine, packsThatHelp, plansThatHelp, upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
 import { router } from '../router'
 
 /** What the paywall needs, fetched each time the sheet opens. */
 interface Offer {
   channel: string
   plans: Plan[]
+  packs: CreditPack[]
+  balance: number
   canPay: boolean
   labels: Record<string, string>
 }
@@ -72,7 +74,11 @@ export function UpgradeSheet() {
           // Only plans that lift this wall: selling one that leaves the
           // learner where they are would be worse than selling nothing.
           const plans = plansThatHelp(res.plans, wall ?? {})
-          setOffer({ channel, plans, canPay: res.gateways.length > 0, labels })
+          // Bamboo only when this wall can be passed with it (the backend sends
+          // the price only to a learner without a subscription).
+          const packs = packsThatHelp(res.credit_packs, wall ?? {})
+          setOffer({ channel, plans, packs, balance: me.credits.balance,
+                     canPay: res.gateways.length > 0, labels })
         })
         .catch(() => {
           // The message-only fallback below is the whole answer here.
@@ -91,7 +97,8 @@ export function UpgradeSheet() {
   // QUOTA_EXCEEDED (PLAN_REQUIRED only ever carries {feature}).
   const copy = detail && upgradeSheetCopy(detail)
   const resets = detail?.code === 'QUOTA_EXCEEDED' ? resetsAtLabel(detail.resets_at) : null
-  const sellable = offer && offer.canPay && offer.plans.length > 0 ? offer : null
+  const sellable = offer && offer.canPay && (offer.plans.length > 0 || offer.packs.length > 0) ? offer : null
+  const bamboo = detail && bambooOfferLine(detail)
 
   const heading = copy && (
     <Box sx={{ textAlign: 'center', mb: '20px' }}>
@@ -115,6 +122,11 @@ export function UpgradeSheet() {
       {resets && (
         <Typography sx={{ mt: '4px', color: tokens.faint, fontSize: 11 }}>
           بازنشانی: {resets}
+        </Typography>
+      )}
+      {bamboo && (
+        <Typography sx={{ mt: '6px', color: tokens.fg, fontSize: 12.5, fontWeight: 700 }}>
+          {bamboo}
         </Typography>
       )}
     </Box>
@@ -165,6 +177,8 @@ export function UpgradeSheet() {
           // purchase belong to the moment the learner hit the wall.
           key={openKey}
           plans={sellable.plans}
+          packs={sellable.packs}
+          balance={sellable.balance}
           labels={sellable.labels}
           channel={sellable.channel}
           canPay
