@@ -3,6 +3,7 @@
 """SQLAlchemy 2.x engine/session. SQLite for local dev, PostgreSQL via DATABASE_URL."""
 import logging
 import os
+import re
 from sqlalchemy import (create_engine, inspect as sa_inspect, or_ as sa_or,
                         text as sa_text, update as sa_update)
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
@@ -129,6 +130,66 @@ def _drop_legacy_tutor_session_unique(bind) -> None:
     log.warning("init_db: rebuilt tutor_sessions to drop %s", _LEGACY_TUTOR_UNIQUE)
 
 
+def _relax_payment_plan_id(bind) -> None:
+    """Drop NOT NULL from `payments.plan_id`, once.
+
+    A bamboo purchase is a Payment with `credit_pack_id` and no plan. A table
+    created before that carries `plan_id NOT NULL`, which `_sync_missing_columns`
+    (additive only) cannot change. PostgreSQL: one ALTER. SQLite cannot alter a
+    column, so the table is rebuilt from its own stored DDL with only that
+    constraint removed — every other column, both unique constraints and the
+    indexes come back exactly as they were. Idempotent: returns when the column
+    is already nullable (a fresh database, or a second boot).
+    """
+    insp = sa_inspect(bind)
+    if "payments" not in set(insp.get_table_names()):
+        return
+    col = next((c for c in insp.get_columns("payments") if c["name"] == "plan_id"), None)
+    if col is None or col["nullable"]:
+        return
+
+    if bind.dialect.name != "sqlite":
+        with bind.begin() as conn:
+            conn.execute(sa_text("ALTER TABLE payments ALTER COLUMN plan_id DROP NOT NULL"))
+        log.warning("init_db: dropped NOT NULL from payments.plan_id")
+        return
+
+    with bind.connect() as conn:
+        ddl = conn.execute(sa_text(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='payments'")).scalar()
+        index_ddl = [row[0] for row in conn.execute(sa_text(
+            "SELECT sql FROM sqlite_master WHERE type='index' "
+            "AND tbl_name='payments' AND sql IS NOT NULL"))]
+    new_ddl, relaxed = re.subn(r"(\bplan_id\s+VARCHAR\(36\))\s+NOT NULL", r"\1", ddl, count=1)
+    new_ddl, renamed = re.subn(r'^CREATE TABLE\s+"?payments"?', 'CREATE TABLE "payments_new"',
+                               new_ddl, count=1)
+    if relaxed != 1 or renamed != 1:
+        raise RuntimeError("init_db: payments DDL has an unexpected shape; "
+                           "relax payments.plan_id by hand")
+    cols = ", ".join(f'"{c["name"]}"' for c in insp.get_columns("payments"))
+    # Same transaction dance as `_drop_legacy_tutor_session_unique`.
+    with bind.connect() as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        conn.exec_driver_sql("BEGIN")
+        try:
+            conn.exec_driver_sql(new_ddl)
+            conn.exec_driver_sql(
+                f'INSERT INTO "payments_new" ({cols}) SELECT {cols} FROM "payments"')
+            conn.exec_driver_sql('DROP TABLE "payments"')
+            conn.exec_driver_sql('ALTER TABLE "payments_new" RENAME TO "payments"')
+            for sql in index_ddl:
+                conn.exec_driver_sql(sql)
+            conn.exec_driver_sql("PRAGMA foreign_key_check")
+            conn.exec_driver_sql("COMMIT")
+        except Exception:
+            conn.exec_driver_sql("ROLLBACK")
+            raise
+        finally:
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+    log.warning("init_db: rebuilt payments to drop NOT NULL from plan_id")
+
+
+
 def init_db() -> None:
     """Create tables, then additively sync any columns added to models since the
     DB was first created. (Project has no Alembic; create_all is the dev pattern.)"""
@@ -147,6 +208,7 @@ def init_db() -> None:
     import backend.app.models.app_release  # noqa: F401  frontend releases
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
+    _relax_payment_plan_id(engine)
     _drop_legacy_tutor_session_unique(engine)
     _backfill_admin_roles(engine)
     _seed_free_plan()
