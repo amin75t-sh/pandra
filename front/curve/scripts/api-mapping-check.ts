@@ -417,7 +417,7 @@ check('formats a plan duration in days, empty for a non-purchasable 0-day plan',
 
 // ---- billing: GET /billing/plans -> the paywall sheet -------------------------
 check('paywall features: only what the plan lists, unlimited vs capped kept apart, hit feature first', () => {
-  const labels = { 'tutor.message': 'گفتگو با همدرس', 'roadmap.generate': 'ساخت نقشهٔ راه', 'daily_challenge': 'چالش روزانه' }
+  const labels = { 'tutor.message': 'گفتگو با پاندرابات', 'roadmap.generate': 'ساخت نقشهٔ راه', 'daily_challenge': 'چالش روزانه' }
   const lines = planFeatureLines(
     { 'roadmap.generate': { daily: 3, monthly: 2000 }, 'tutor.message': { daily: null, monthly: null }, 'daily_challenge': {} },
     labels,
@@ -509,19 +509,19 @@ check('payment callback copy: paid vs. failed vs. an unsettled/unknown status', 
 // ---- billing: GET /billing/me -> profile row + upgrade sheet -----------------
 check('feature usage line: locked, unlimited, and metered never collapse into the same text', () => {
   assert.equal(
-    featureUsageLine({ locked: true, label_fa: 'گفتگو با همدرس' }),
-    'گفتگو با همدرس: در پلن شما نیست',
+    featureUsageLine({ locked: true, label_fa: 'گفتگو با پاندرابات' }),
+    'گفتگو با پاندرابات: در پلن شما نیست',
   )
   assert.equal(
-    featureUsageLine({ locked: false, label_fa: 'گفتگو با همدرس', daily: { limit: null, used: 4 } }),
-    'گفتگو با همدرس: امروز: نامحدود',
+    featureUsageLine({ locked: false, label_fa: 'گفتگو با پاندرابات', daily: { limit: null, used: 4 } }),
+    'گفتگو با پاندرابات: امروز: نامحدود',
   )
   assert.equal(
     featureUsageLine({
-      locked: false, label_fa: 'گفتگو با همدرس',
+      locked: false, label_fa: 'گفتگو با پاندرابات',
       daily: { limit: 10, used: 3 }, monthly: { limit: 150, used: 40 },
     }),
-    'گفتگو با همدرس: امروز ۳ از ۱۰ · این ماه ۴۰ از ۱۵۰',
+    'گفتگو با پاندرابات: امروز ۳ از ۱۰ · این ماه ۴۰ از ۱۵۰',
   )
 })
 

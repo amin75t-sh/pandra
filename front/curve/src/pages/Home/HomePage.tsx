@@ -48,7 +48,7 @@ export function HomePage() {
         <Box className="ta-home-empty" sx={{ textAlign: 'center', mt: '32px', px: 2 }}>
           <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>هنوز نقشهٔ راهی نساخته‌ای</Typography>
           <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px' }}>
-            با همدرس صحبت کن تا اولین نقشهٔ راه یادگیری‌ات را از روی کتاب بسازد.
+            با پاندرابات صحبت کن تا اولین نقشهٔ راه یادگیری‌ات را از روی کتاب بسازد.
           </Typography>
           <PrimaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />} onClick={() => nav('/app/tutor')}>
             ساخت اولین نقشه

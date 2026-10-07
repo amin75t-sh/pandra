@@ -51,8 +51,8 @@ export default defineConfig(({ mode, command }) => {
         registerType: 'prompt',
         manifest: {
           id: '/',
-          name: 'همدرس — دستیار آموزشی',
-          short_name: 'همدرس',
+          name: 'پاندرابات — دستیار آموزشی',
+          short_name: 'پاندرابات',
           description: 'هر روز چند دقیقه تمرین، پیشرفت واقعی در درس‌ها.',
           lang: 'fa',
           dir: 'rtl',

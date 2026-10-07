@@ -378,7 +378,7 @@ export function LessonPage() {
           آزمون این مرحله
         </SecondaryButton>
         <SecondaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />} onClick={() => nav('/app/tutor')}>
-          پرسش از همدرس
+          پرسش از پاندرابات
         </SecondaryButton>
       </Box>
     </Box>

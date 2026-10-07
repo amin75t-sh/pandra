@@ -113,7 +113,7 @@ export function TutorPage() {
   const profileRes = useAsync(getProfile)
   const composerAvatar = avatarByIdOrDefault(profileRes.data?.avatarId)
 
-  useDocumentTitle('همدرس')
+  useDocumentTitle('پاندرابات')
 
   // load subject list on mount
   useEffect(() => {

@@ -951,7 +951,7 @@ def build_views() -> list:
             AuthTokenView(auth.AuthToken, menu_label="نشست‌های ورود",
                           display_name="نشست ورود", tier=Tier.IDENTITY),
         ]),
-        DropDown("همدرس", icon="fa fa-comments", views=[
+        DropDown("پاندرابات", icon="fa fa-comments", views=[
             # The session title is derived from the learner's first question, so
             # the list page alone leaks what they asked about.
             TutorSessionView(tutor.TutorSession, menu_label="گفتگوها",
