@@ -25,7 +25,7 @@ export function ReportSheet({ open, busy, error, onSubmit, onClose }: {
           ))}
         </Box>
         <TextField fullWidth multiline minRows={2} sx={{ mt: '12px' }} value={note}
-          onChange={(e) => setNote(e.target.value.slice(0, 500))} placeholder="توضیح (اختیاری)" />
+          onChange={(e) => setNote(e.target.value.slice(0, 500))} placeholder="توضیح (اختیاری) — اطلاعات شخصی ننویس" />
         {error && <Typography sx={{ color: tokens.error, fontSize: 12.5, mt: '8px' }}>{error}</Typography>}
         <Box sx={{ display: 'flex', gap: '8px', mt: '16px' }}>
           <Button fullWidth variant="contained" disabled={!reason || busy}
