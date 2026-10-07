@@ -392,3 +392,8 @@ def test_bare_file_page_warning_still_means_full_review(db):
     exam = _exam_n(db, 4, warnings=["فایل صفحهٔ 1: خوانده نشد (x)."])
     assert full_review_ids(exam) == {q.id for q in exam.questions}
 
+
+
+def test_report_view_hides_learner_identity():
+    names = [f if isinstance(f, str) else f.name for f in FinalExamReportView.fields]
+    assert "user_id" not in names and "user" not in names
