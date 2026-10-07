@@ -101,8 +101,8 @@ export function LessonStageCard({
                 disabled={busy || answered}
                 onClick={() => onSelectChoice(i)}
               >
-                {/* Not `variant="inline"`: its element allowlist unwraps KaTeX's
-                    spans, which prints each formula three times as raw text.
+                {/* `compact`, not `inline`: an option can be several paragraphs
+                    or carry a display equation, which `inline` flattens.
                     `fit-content` keeps a math-only (dir=ltr) option beside the
                     radio instead of drifting to the far edge. */}
                 <MarkdownText variant="compact" color="inherit" sx={{ fontSize: 14, width: 'fit-content', maxWidth: '100%' }}>{opt}</MarkdownText>
