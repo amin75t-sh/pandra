@@ -30,6 +30,7 @@ class AttemptQuestionOut(BaseModel):
     revealed: bool
     selfScore: Optional[float] = None
     answer: Optional[AnswerOut] = None
+    underReview: bool = False
 
 
 class AttemptOut(BaseModel):
@@ -100,3 +101,13 @@ class ScoresRequest(BaseModel):
 class FreePickOut(BaseModel):
     subject: str
     examId: str
+
+
+class ReportRequest(BaseModel):
+    reason: Literal["text", "answer", "score", "figure", "other"]
+    note: Optional[str] = Field(default="", max_length=500)
+
+
+class ReportOut(BaseModel):
+    reported: bool
+    alreadyReported: bool

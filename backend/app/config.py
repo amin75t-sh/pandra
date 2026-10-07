@@ -87,6 +87,7 @@ class Settings(BaseSettings):
     FINAL_EXAM_ENABLED: bool = False        # off until the first exams are reviewed
     FINAL_EXAM_CHAPTER_MAX_QUESTIONS: int = 30
     FINAL_EXAM_FIGURES_DIR: str = ""        # empty -> <OUTPUT_DIR>/final_exam_figures
+    FINAL_EXAM_REPORT_HIDE_THRESHOLD: int = 3   # unresolved reports that hide a question
 
     # ---- frontend releases (PWA update sheet) ----
     # shared secret the frontend container sends as `X-Internal-Token` to

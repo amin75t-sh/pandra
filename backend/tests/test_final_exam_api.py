@@ -148,3 +148,15 @@ def test_figure_is_served_as_png_and_traversal_is_404(tmp_path):
     r = client.get(f"/api/final-exams/figures/{exam_id}/q1-1.png", headers=h)
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
     assert client.get(f"/api/final-exams/figures/{exam_id}/..%2Fx.png", headers=h).status_code == 404
+
+
+def test_report_endpoint():
+    h = _login()
+    exam_id, qid = _exam()
+    a = client.post(f"/api/final-exams/{exam_id}/attempts", headers=h).json()
+    r = client.post(f"/api/final-exams/attempts/{a['id']}/questions/{qid}/report",
+                    json={"reason": "answer", "note": "پاسخ با کتاب نمی‌خواند"}, headers=h)
+    assert r.status_code == 200 and r.json() == {"reported": True, "alreadyReported": False}
+    bad = client.post(f"/api/final-exams/attempts/{a['id']}/questions/{qid}/report",
+                      json={"reason": "spam"}, headers=h)
+    assert bad.status_code == 400

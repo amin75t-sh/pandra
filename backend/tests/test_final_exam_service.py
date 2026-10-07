@@ -15,7 +15,8 @@ from backend.app.database import Base
 from backend.app.errors import APIError
 import backend.app.models.auth  # noqa: F401
 from backend.app.models.billing import Plan, Subscription
-from backend.app.models.final_exam import FinalExam, FinalExamFreePick, FinalExamQuestion
+from backend.app.models.final_exam import (
+    FinalExam, FinalExamFreePick, FinalExamQuestion, FinalExamQuestionReport)
 from backend.app.repositories.billing_repository import BillingRepository
 from backend.app.services.billing import windows
 from backend.app.services.final_exam_service import FinalExamService, is_valid_score
@@ -439,3 +440,74 @@ def test_catalog_entitled_learner_cannot_pick(db):
     _exam(db)
     s = FinalExamService(db).catalog("paid", None)["subjects"][0]
     assert s["canPickFree"] is False and s["freePickExamId"] is None
+
+
+# ---- report a mistake --------------------------------------------------------
+def _three_learners_on(db, exam):
+    svc = FinalExamService(db)
+    return svc, [svc.start_exam(u, exam.id) for u in ("u1", "u2", "u3")]
+
+
+def test_report_is_recorded_once_per_user(db):
+    exam = _exam(db, is_free=True)
+    svc, (a, *_rest) = _three_learners_on(db, exam)
+    qid = a["questions"][0]["id"]
+    assert svc.report("u1", a["id"], qid, "text", "  غلط تایپی  ") == {"reported": True, "alreadyReported": False}
+    # Review Focus 2: the same learner reporting again is a no-op, not a second vote
+    assert svc.report("u1", a["id"], qid, "answer", "") == {"reported": True, "alreadyReported": True}
+    assert db.query(FinalExamQuestionReport).count() == 1
+    assert db.query(FinalExamQuestionReport).one().note == "غلط تایپی"
+
+
+def test_three_reports_hide_the_question(db, monkeypatch):
+    monkeypatch.setattr(settings, "FINAL_EXAM_REPORT_HIDE_THRESHOLD", 3)
+    exam = _exam(db, is_free=True)
+    svc, attempts = _three_learners_on(db, exam)
+    qid = attempts[0]["questions"][0]["id"]
+    for user, a in zip(("u1", "u2"), attempts):
+        svc.report(user, a["id"], qid, "text", "")
+    assert db.get(FinalExamQuestion, qid).hidden_at is None
+    svc.report("u3", attempts[2]["id"], qid, "text", "")
+    assert db.get(FinalExamQuestion, qid).hidden_at is not None
+
+
+def test_report_of_a_question_outside_the_attempt_is_404(db):
+    exam, other = _exam(db, is_free=True), _exam(db, is_free=True, year=1402)
+    svc = FinalExamService(db)
+    a = svc.start_exam("u1", exam.id)
+    with pytest.raises(APIError) as e:
+        svc.report("u1", a["id"], other.questions[0].id, "text", "")
+    assert e.value.code == "QUESTION_NOT_IN_ATTEMPT"
+
+
+# Review Focus 3: a question hidden mid-attempt must not break the attempt
+def test_hidden_question_mid_attempt(db):
+    exam = _exam(db, is_free=True)
+    svc = FinalExamService(db)
+    a = svc.start_exam("u1", exam.id)
+    q1, q2 = (q["id"] for q in a["questions"])
+    db.get(FinalExamQuestion, q2).hidden_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.commit()
+    view = svc.finish("u1", a["id"])
+    hidden = next(q for q in view["questions"] if q["id"] == q2)
+    assert hidden["underReview"] is True and hidden["bodyMd"] == "" and hidden["figures"] == []
+    assert view["maxTotal"] == 1.25
+    for call in (lambda: svc.reveal("u1", a["id"], q2),
+                 lambda: svc.set_scores("u1", a["id"], {q2: 0.25})):
+        with pytest.raises(APIError) as e:
+            call()
+        assert e.value.code == "QUESTION_UNDER_REVIEW"
+    svc.reveal("u1", a["id"], q1)
+    done = svc.set_scores("u1", a["id"], {q1: 1.0})
+    assert done["gradedAt"] is not None and done["totalScore"] == 1.0
+
+
+def test_hidden_question_is_left_out_of_new_attempts_and_counts(db):
+    exam = _exam(db, is_free=True, n=3)
+    hidden = exam.questions[0]
+    hidden.hidden_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.commit()
+    svc = FinalExamService(db)
+    assert hidden.id not in [q["id"] for q in svc.start_exam("u1", exam.id)["questions"]]
+    assert hidden.id not in [q["id"] for q in svc.start_chapter("paid", "chemistry", 1)["questions"]]
+    assert svc.catalog("u1", None)["subjects"][0]["exams"][0]["questionCount"] == 2

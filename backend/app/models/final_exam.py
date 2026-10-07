@@ -21,6 +21,7 @@ EXAM_STATUSES = ("draft", "published", "archived")
 REVIEW_STATUSES = ("draft", "approved")
 TRACKS = ("riazi", "tajrobi", "ensani", "common")
 ATTEMPT_MODES = ("exam", "chapter")
+REPORT_REASONS = ("text", "answer", "score", "figure", "other")
 
 
 def _uuid() -> str:
@@ -74,6 +75,9 @@ class FinalExamQuestion(Base):
     textbook_refs: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     chapter: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
     review_status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False)
+    # Set when learner reports reach FINAL_EXAM_REPORT_HIDE_THRESHOLD; cleared by
+    # staff ("رفع گزارش‌ها"). Nullable so _sync_missing_columns can add it.
+    hidden_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
     exam: Mapped[FinalExam] = relationship(back_populates="questions")
 
@@ -112,4 +116,22 @@ class FinalExamFreePick(Base):
 
     __table_args__ = (
         UniqueConstraint("user_id", "subject", name="uq_final_exam_free_pick_user_subject"),
+    )
+
+
+class FinalExamQuestionReport(Base):
+    """A learner's «گزارش اشتباه» on one question. One per (question, user)."""
+    __tablename__ = "final_exam_question_reports"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    question_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("final_exam_questions.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    reason: Mapped[str] = mapped_column(String(20))
+    note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("question_id", "user_id", name="uq_final_exam_report_question_user"),
     )

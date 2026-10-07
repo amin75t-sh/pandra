@@ -212,6 +212,8 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/final-exams/attempts/{attempt_id}/finish"),
     ("POST", "/api/final-exams/attempts/{attempt_id}/questions/{question_id}/reveal"),
     ("PUT", "/api/final-exams/attempts/{attempt_id}/scores"),
+    # a learner flagging a wrong question — never metered
+    ("POST", "/api/final-exams/attempts/{attempt_id}/questions/{question_id}/report"),
     ("GET", "/api/final-exams/figures/{exam_id}/{name}"),
 
     # -- generation jobs: quota-ing the poll would kill a job mid-flight ----

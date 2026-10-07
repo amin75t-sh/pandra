@@ -27,7 +27,8 @@ from sqlalchemy.orm import Session
 from ai.config.paths import OUTPUT_DIR
 from backend.app.config import settings
 from backend.app.errors import APIError, conflict, not_found
-from backend.app.models.final_exam import FinalExamAttempt, FinalExamQuestion
+from backend.app.models.final_exam import (
+    REPORT_REASONS, FinalExamAttempt, FinalExamQuestion)
 from backend.app.repositories.final_exam_repository import FinalExamRepository
 from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.services.billing.features import FINAL_EXAM_OPEN
@@ -131,7 +132,7 @@ class FinalExamService:
             self.ent.check(user_id, FINAL_EXAM_OPEN)
         attempt = self.repo.add(FinalExamAttempt(
             user_id=user_id, mode="exam", exam_id=exam.id, subject=exam.subject,
-            question_ids=[q.id for q in self.repo.questions_for_exam(exam.id)]))
+            question_ids=[q.id for q in self.repo.questions_for_exam(exam.id) if q.hidden_at is None]))
         if first_paid_open:
             try:
                 self.ent.consume(user_id, FINAL_EXAM_OPEN)
@@ -189,12 +190,18 @@ class FinalExamService:
             q = qs.get(qid)
             if q is None:
                 continue
+            if q.hidden_at is not None:
+                items.append({"id": q.id, "label": q.label, "bodyMd": "", "figures": [],
+                              "maxScore": q.max_score, "revealed": False, "selfScore": None,
+                              "answer": None, "underReview": True})
+                continue
             items.append({
                 "id": q.id, "label": q.label, "bodyMd": q.body_md,
                 "figures": [figure_url(q.exam_id, f) for f in (q.figures or [])],
                 "maxScore": q.max_score, "revealed": qid in revealed,
                 "selfScore": scores.get(qid),
                 "answer": _answer(q) if qid in revealed else None,
+                "underReview": False,
             })
         exam = self.repo.get_exam(attempt.exam_id) if attempt.exam_id else None
         if exam is None and qs:
@@ -210,7 +217,7 @@ class FinalExamService:
             "durationMinutes": exam.duration_minutes if exam else None,
             "startedAt": attempt.started_at, "finishedAt": attempt.finished_at,
             "gradedAt": attempt.graded_at, "totalScore": attempt.total_score,
-            "maxTotal": sum(i["maxScore"] for i in items), "questions": items,
+            "maxTotal": sum(i["maxScore"] for i in items if not i["underReview"]), "questions": items,
         }
 
     # ---- acting on an attempt ----------------------------------------------------
@@ -232,6 +239,8 @@ class FinalExamService:
         q = self.repo.questions_by_ids([question_id]).get(question_id)
         if q is None:
             raise not_found("QUESTION_NOT_IN_ATTEMPT", "این سؤال در این جلسه نیست.")
+        if q.hidden_at is not None:
+            raise conflict("QUESTION_UNDER_REVIEW", "این سؤال در حال بررسی است.")
         if question_id not in (attempt.revealed or []):
             attempt.revealed = [*(attempt.revealed or []), question_id]   # new list: JSON change tracking
             self.repo.save(attempt)
@@ -241,10 +250,13 @@ class FinalExamService:
         attempt = self._attempt(user_id, attempt_id)
         ids = set(attempt.question_ids or [])
         revealed = set(attempt.revealed or [])
-        qs = self.repo.questions_by_ids([qid for qid in scores if qid in ids])
+        qs = self.repo.questions_by_ids(ids)
+        visible = {qid for qid in ids if qid in qs and qs[qid].hidden_at is None}
         for qid, score in scores.items():
             if qid not in ids or qid not in qs:
                 raise not_found("QUESTION_NOT_IN_ATTEMPT", "این سؤال در این جلسه نیست.")
+            if qid not in visible:
+                raise conflict("QUESTION_UNDER_REVIEW", "این سؤال در حال بررسی است.")
             if qid not in revealed:
                 raise conflict("ANSWER_NOT_REVEALED", "اول جواب این سؤال را ببین، بعد نمره بده.")
             if not is_valid_score(float(score), qs[qid].max_score):
@@ -252,11 +264,26 @@ class FinalExamService:
                                "نمره باید بین ۰ و بارم سؤال و مضربی از ۰٫۲۵ باشد.")
         merged = {**(attempt.self_scores or {}), **{k: float(v) for k, v in scores.items()}}
         attempt.self_scores = merged
-        attempt.total_score = round(sum(v for k, v in merged.items() if k in ids), 2)
-        if attempt.graded_at is None and ids and ids <= set(merged):
+        attempt.total_score = round(sum(v for k, v in merged.items() if k in visible), 2)
+        if attempt.graded_at is None and visible and visible <= set(merged):
             attempt.graded_at = _now()
         self.repo.save(attempt)
         return self.view(attempt)
+
+    def report(self, user_id: str, attempt_id: str, question_id: str,
+               reason: str, note: str) -> dict:
+        attempt = self._attempt(user_id, attempt_id)
+        q = self.repo.questions_by_ids([question_id]).get(question_id)
+        if question_id not in (attempt.question_ids or []) or q is None:
+            raise not_found("QUESTION_NOT_IN_ATTEMPT", "این سؤال در این جلسه نیست.")
+        if reason not in REPORT_REASONS:
+            raise APIError(422, "INVALID_REASON", "نوع گزارش نامعتبر است.")
+        created = self.repo.add_report(question_id, user_id, reason, (note or "").strip()[:500])
+        if created and q.hidden_at is None and \
+                self.repo.unresolved_report_count(question_id) >= settings.FINAL_EXAM_REPORT_HIDE_THRESHOLD:
+            q.hidden_at = _now()
+            self.repo.save(q)
+        return {"reported": True, "alreadyReported": not created}
 
     # ---- figures ----------------------------------------------------------------
     def figure_path(self, user_id: str, exam_id: str, name: str) -> str:

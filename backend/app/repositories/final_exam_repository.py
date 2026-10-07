@@ -8,7 +8,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.models.final_exam import (
-    FinalExam, FinalExamAttempt, FinalExamFreePick, FinalExamQuestion)
+    FinalExam, FinalExamAttempt, FinalExamFreePick, FinalExamQuestion,
+    FinalExamQuestionReport)
 
 
 class FinalExamRepository:
@@ -42,7 +43,8 @@ class FinalExamRepository:
             return {}
         rows = self.db.execute(
             select(FinalExamQuestion.exam_id, func.count())
-            .where(FinalExamQuestion.exam_id.in_(exam_ids))
+            .where(FinalExamQuestion.exam_id.in_(exam_ids),
+                   FinalExamQuestion.hidden_at.is_(None))
             .group_by(FinalExamQuestion.exam_id)).all()
         return {exam_id: n for exam_id, n in rows}
 
@@ -53,7 +55,8 @@ class FinalExamRepository:
         return [tuple(r) for r in self.db.execute(
             select(FinalExamQuestion.exam_id, FinalExamQuestion.chapter)
             .where(FinalExamQuestion.exam_id.in_(exam_ids),
-                   FinalExamQuestion.chapter.is_not(None))).all()]
+                   FinalExamQuestion.chapter.is_not(None),
+                   FinalExamQuestion.hidden_at.is_(None))).all()]
 
     def chapter_questions(self, subject: str, chapter: int,
                           exam_ids: Optional[set[str]],
@@ -66,7 +69,8 @@ class FinalExamRepository:
         stmt = (select(FinalExamQuestion)
                 .join(FinalExam, FinalExam.id == FinalExamQuestion.exam_id)
                 .where(FinalExam.status == "published", FinalExam.subject == subject,
-                       FinalExamQuestion.chapter == chapter)
+                       FinalExamQuestion.chapter == chapter,
+                       FinalExamQuestion.hidden_at.is_(None))
                 .order_by(FinalExam.year.desc(), FinalExam.session_label,
                           FinalExamQuestion.position))
         if exam_ids is not None:
@@ -105,6 +109,24 @@ class FinalExamRepository:
         self.db.commit()
         self.db.refresh(obj)
         return obj
+
+    # ---- reports ------------------------------------------------------------
+    def add_report(self, question_id: str, user_id: str, reason: str, note: str) -> bool:
+        """False when this user already reported this question."""
+        self.db.add(FinalExamQuestionReport(question_id=question_id, user_id=user_id,
+                                            reason=reason, note=note))
+        try:
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            return False
+        return True
+
+    def unresolved_report_count(self, question_id: str) -> int:
+        return self.db.execute(
+            select(func.count()).select_from(FinalExamQuestionReport)
+            .where(FinalExamQuestionReport.question_id == question_id,
+                   FinalExamQuestionReport.resolved_at.is_(None))).scalar_one()
 
     def save(self, obj):
         self.db.commit()

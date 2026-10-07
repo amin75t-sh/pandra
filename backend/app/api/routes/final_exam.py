@@ -17,7 +17,8 @@ from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.errors import not_found
 from backend.app.schemas.final_exam import (
-    AnswerOut, AttemptOut, CatalogOut, ChapterAttemptRequest, FreePickOut, ScoresRequest)
+    AnswerOut, AttemptOut, CatalogOut, ChapterAttemptRequest, FreePickOut, ReportOut, ReportRequest,
+    ScoresRequest)
 from backend.app.services.final_exam_service import FinalExamService
 
 
@@ -85,3 +86,9 @@ def get_figure(exam_id: str, name: str, db: Session = Depends(get_db),
                user=Depends(get_current_user)):
     return FileResponse(FinalExamService(db).figure_path(user.id, exam_id, name),
                         media_type="image/png")
+
+
+@router.post("/attempts/{attempt_id}/questions/{question_id}/report", response_model=ReportOut)
+def report_question(attempt_id: str, question_id: str, req: ReportRequest,
+                    db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return FinalExamService(db).report(user.id, attempt_id, question_id, req.reason, req.note or "")
