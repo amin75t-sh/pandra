@@ -69,6 +69,10 @@ export function FinalExamsPage() {
         else void reload()
         return
       }
+      if (e instanceof ApiError && e.status === 409 && (e.code === 'ALREADY_SUBSCRIBED' || e.code === 'FREE_PICK_USED')) {
+        void reload()   // the catalog was stale; ALREADY_SUBSCRIBED then simply opens, so no error for it
+        if (e.code === 'ALREADY_SUBSCRIBED') return
+      }
       // 402 already opened the upgrade sheet (client.ts); nothing to add here.
       if (!(e instanceof ApiError && e.status === 402)) setError(errorText(e))
     } finally { setBusy(null) }
