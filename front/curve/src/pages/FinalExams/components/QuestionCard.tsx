@@ -1,19 +1,36 @@
+import { useState } from 'react'
 import { Box, Button, Typography } from '@mui/material'
-import type { AttemptQuestion } from '../../../shared/api/finalExamApi'
+import { reportQuestion, type AttemptQuestion, type ReportReason } from '../../../shared/api/finalExamApi'
 import { formatScore, refLabel } from '../../../shared/api/finalExamMappers'
 import { MarkdownText } from '../../../shared/components/MarkdownText'
 import { tokens, radii } from '../../../theme/tokens'
 import { toFa } from '../../../utils/faDigits'
 import { AuthedImage } from './AuthedImage'
+import { ReportSheet } from './ReportSheet'
 import { ScorePicker } from './ScorePicker'
 
-export function QuestionCard({ question: q, canReveal, busy, onReveal, onScore }: {
+export function QuestionCard({ attemptId, question: q, canReveal, busy, onReveal, onScore }: {
+  attemptId: string
   question: AttemptQuestion
   canReveal: boolean
   busy: boolean
   onReveal: () => void
   onScore: (score: number) => void
 }) {
+  const [reporting, setReporting] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [sending, setSending] = useState(false)
+
+  if (q.underReview) {
+    return (
+      <Box component="article" className="ta-card"
+        sx={{ minWidth: 0, p: '14px', mb: '12px', backgroundColor: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: `${radii.md}px` }}>
+        <Typography component="h2" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.fg }}>سؤال {toFa(q.label)}</Typography>
+        <Typography sx={{ fontSize: 13, color: tokens.muted, mt: '6px' }}>این سؤال به خاطر گزارش اشتباه در حال بررسی است.</Typography>
+      </Box>
+    )
+  }
+
   return (
     <Box component="article" className="ta-card"
       sx={{ minWidth: 0, p: '14px', mb: '12px', backgroundColor: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: `${radii.md}px` }}>
@@ -55,6 +72,18 @@ export function QuestionCard({ question: q, canReveal, busy, onReveal, onScore }
           <ScorePicker max={q.maxScore} value={q.selfScore} disabled={busy} onPick={onScore} />
         </Box>
       )}
+
+      <Button size="small" variant="text" disabled={sent} onClick={() => setReporting(true)}
+        sx={{ mt: '6px', color: tokens.muted, fontSize: 12 }}>
+        {sent ? 'گزارش ثبت شد؛ ممنون' : 'گزارش اشتباه'}
+      </Button>
+      <ReportSheet open={reporting} busy={sending} onClose={() => setReporting(false)}
+        onSubmit={async (reason: ReportReason, note: string) => {
+          setSending(true)
+          try { await reportQuestion(attemptId, q.id, reason, note); setSent(true); setReporting(false) }
+          catch { /* the global client already toasts network errors; keep the sheet open */ }
+          finally { setSending(false) }
+        }} />
     </Box>
   )
 }

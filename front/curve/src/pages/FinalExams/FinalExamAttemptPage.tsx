@@ -100,7 +100,7 @@ export function FinalExamAttemptPage() {
       {error && <Typography sx={{ color: tokens.error, fontSize: 13, mb: '8px' }}>{error}</Typography>}
 
       {attempt.questions.map((q) => (
-        <QuestionCard key={q.id} question={q} canReveal={revealOpen} busy={busy}
+        <QuestionCard key={q.id} attemptId={attempt.id} question={q} canReveal={revealOpen} busy={busy}
           onReveal={() => reveal(q.id)} onScore={(s) => score(q.id, s)} />
       ))}
 

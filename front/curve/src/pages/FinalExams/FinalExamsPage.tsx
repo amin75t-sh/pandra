@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Box, CircularProgress, Typography } from '@mui/material'
 import { ApiError } from '../../shared/api/client'
 import {
-  getFinalExamCatalog, startChapterAttempt, startExamAttempt,
+  getFinalExamCatalog, pickFreeExam, startChapterAttempt, startExamAttempt,
   type CatalogSubject, type FinalExamAttempt, type FinalExamCatalog, type Track,
 } from '../../shared/api/finalExamApi'
 import { TRACK_LABELS, examBadge, formatScore } from '../../shared/api/finalExamMappers'
@@ -11,6 +11,8 @@ import { AppIcon } from '../../shared/icons/AppIcon'
 import { tokens, radii } from '../../theme/tokens'
 import { toFa } from '../../utils/faDigits'
 import { getFinalExamTrack, saveFinalExamTrack } from '../../utils/storage'
+
+import { FreePickDialog } from './components/FreePickDialog'
 
 const TRACKS: (Track | null)[] = [null, 'riazi', 'tajrobi', 'ensani']
 
@@ -31,6 +33,7 @@ export function FinalExamsPage() {
   const [catalog, setCatalog] = useState<FinalExamCatalog | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [pick, setPick] = useState<{ examId: string; subjectTitle: string; sessionLabel: string } | null>(null)
   const [tabs, setTabs] = useState<Record<string, 'exams' | 'chapters'>>({})
 
   useEffect(() => {
@@ -48,6 +51,12 @@ export function FinalExamsPage() {
       const a = await start()
       nav(`/app/final-exams/attempts/${a.id}`)
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'FREE_PICK_AVAILABLE') {
+        const subj = catalog?.subjects.find((x) => x.exams.some((ex) => ex.id === key))
+        const ex = subj?.exams.find((x) => x.id === key)
+        if (subj && ex) setPick({ examId: ex.id, subjectTitle: subj.titleFa, sessionLabel: ex.sessionLabel })
+        return
+      }
       // 402 already opened the upgrade sheet (client.ts); nothing to add here.
       if (!(e instanceof ApiError && e.status === 402)) setError(errorText(e))
     } finally { setBusy(null) }
@@ -91,11 +100,17 @@ export function FinalExamsPage() {
               </Box>
             </Box>
 
+            {tab === 'exams' && s.canPickFree && (
+              <Typography sx={{ fontSize: 11.5, color: tokens.muted, mb: '8px' }}>یک امتحان از این درس را رایگان انتخاب کن.</Typography>
+            )}
+
             {tab === 'exams' && s.exams.map((e) => {
               const badge = examBadge(e)
               return (
                 <Box key={e.id} component="button" type="button" disabled={busy !== null}
-                  onClick={() => open(e.id, () => startExamAttempt(e.id))}
+                  onClick={() => (s.canPickFree && e.locked)
+                    ? setPick({ examId: e.id, subjectTitle: s.titleFa, sessionLabel: e.sessionLabel })
+                    : open(e.id, () => startExamAttempt(e.id))}
                   sx={{
                     width: '100%', display: 'flex', alignItems: 'center', gap: '12px', p: '12px', mb: '8px',
                     textAlign: 'start', fontFamily: 'inherit', cursor: 'pointer',
@@ -114,11 +129,17 @@ export function FinalExamsPage() {
                     </Typography>
                   </Box>
                   {badge === 'free' && <Typography sx={{ fontSize: 11, fontWeight: 800, color: tokens.accent }}>رایگان</Typography>}
+                  {badge === 'pick' && <Typography sx={{ fontSize: 11, fontWeight: 800, color: tokens.accent }}>رایگانِ تو</Typography>}
                   {busy === e.id ? <CircularProgress size={16} /> : <AppIcon name="chevron" sx={{ color: tokens.accent, '& svg': { width: 14, height: 14 } }} />}
                 </Box>
               )
             })}
 
+            {tab === 'chapters' && s.chaptersLocked && (
+              <Typography sx={{ fontSize: 12, color: tokens.muted, mb: '8px' }}>
+                تمرین فصلی مخصوص مشترک‌هاست؛ سؤال‌های نهایی هر فصل از همهٔ دوره‌ها کنار هم.
+              </Typography>
+            )}
             {tab === 'chapters' && (s.chapters.length === 0
               ? <Typography sx={{ color: tokens.muted, fontSize: 13 }}>فصل‌بندی این درس هنوز آماده نیست.</Typography>
               : s.chapters.map((c) => {
@@ -131,7 +152,10 @@ export function FinalExamsPage() {
                       fontFamily: 'inherit', cursor: 'pointer', backgroundColor: tokens.surface,
                       border: `1px solid ${tokens.border}`, borderRadius: `${radii.md}px`,
                     }}>
-                    <Typography sx={{ fontSize: 14, fontWeight: 700, color: tokens.fg }}>فصل {toFa(c.chapter)}</Typography>
+                    <Typography sx={{ fontSize: 14, fontWeight: 700, color: tokens.fg, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {s.chaptersLocked && <AppIcon name="lock" sx={{ '& svg': { width: 14, height: 14 } }} />}
+                      فصل {toFa(c.chapter)}
+                    </Typography>
                     <Typography sx={{ fontSize: 12, color: tokens.muted }}>
                       {busy === key ? '…' : `${toFa(c.questionCount)} سؤال`}
                     </Typography>
@@ -141,6 +165,16 @@ export function FinalExamsPage() {
           </Box>
         )
       })}
+
+      <FreePickDialog open={pick !== null} subjectTitle={pick?.subjectTitle ?? ''}
+        sessionLabel={pick?.sessionLabel ?? ''} busy={busy !== null}
+        onClose={() => setPick(null)}
+        onConfirm={() => {
+          const p = pick
+          if (!p) return
+          setPick(null)
+          open(p.examId, async () => { await pickFreeExam(p.examId); return startExamAttempt(p.examId) })
+        }} />
     </Box>
   )
 }
