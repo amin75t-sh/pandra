@@ -103,8 +103,15 @@ def test_full_exam_flow():
 
 
 def test_paid_exam_returns_the_402_envelope():
+    from backend.app.models.auth import User
+    from backend.app.services.final_exam_service import FinalExamService
+    h = _login()
+    picked, _ = _exam(is_free=False)
     exam_id, _ = _exam(is_free=False)
-    r = client.post(f"/api/final-exams/{exam_id}/attempts", headers=_login())
+    db = _Session()
+    FinalExamService(db).pick_free(db.query(User).one().id, picked)   # the free pick is spent
+    db.close()
+    r = client.post(f"/api/final-exams/{exam_id}/attempts", headers=h)
     assert r.status_code == 402
     assert r.json()["error"]["code"] == "PLAN_REQUIRED"
     assert r.json()["error"]["details"]["feature"] == "final_exam.open"
