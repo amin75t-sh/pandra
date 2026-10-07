@@ -19,8 +19,10 @@
 - **با اشتراک فعال، بامبو مصرف نمی‌شود.** اشتراک دقیقاً مثل امروز کار می‌کند؛
   وقتی سهمیه‌اش تمام شود، کاربر قفل می‌شود.
 - **بدون اشتراک:** اول سهمیهٔ پلن رایگان مصرف می‌شود و بعد بامبو.
-- **ویژگی‌هایی که در پلن رایگان قفل‌اند** (یادگیری تطبیقی، خواندن تصویر،
-  چالش روزانه، …) اگر قیمت بامبویی داشته باشند، با بامبو باز می‌شوند.
+- **ویژگی‌هایی که در پلن رایگان قفل‌اند** (یادگیری تطبیقی، خواندن تصویر، …)
+  اگر قیمت بامبویی داشته باشند، با بامبو باز می‌شوند.
+- **چالش روزانه فقط در پلن‌هاست** و هیچ‌وقت با بامبو فروخته نمی‌شود (تصمیم
+  محصول؛ `CREDIT_CHARGEABLE_KEYS` در `features.py` آن را بیرون نگه می‌دارد).
 - **کانال‌های فروش:** زرین‌پال (وب/PWA)، مایکت و بازار.
 - **انقضا:** بامبو منقضی نمی‌شود.
 - **خرید بامبو در حین اشتراک مجاز است.** بامبو می‌ماند و بعد از پایان اشتراک
@@ -246,14 +248,23 @@ checkout بسته روی کانال فروشگاه ۴۰۰ می‌دهد و `GET 
 
 ### بازار (فاز ۳)
 
-- `BazaarGateway.verify_inapp_receipt(payment, token, product_id)`: API خرید
-  درون‌برنامه‌ای بازار (نه subscriptions). آدرس دقیق endpoint و شکل پاسخ باید
-  اول فاز ۳ با مستندات بازار تأیید شود.
-- `verify_store_purchase` برای پرداخت بسته این متد را صدا می‌زند.
-- لینک checkout برای بسته `pandra://purchase?sku=…&order=…&type=inapp` است.
-- اپ اندروید: `PurchaseActivity` برای `type=inapp` با Poolakey
-  `purchaseProduct` می‌خرد و بعد از پاسخ ۲xx سرور `consumePurchase` می‌کند.
-  `SubscriptionVerifier` به endpoint فعلی verify می‌فرستد.
+- `BazaarGateway.verify_receipt` برای SKU ِ بامبو به `_verify_inapp` می‌رود:
+  `GET .../devapi/v2/api/validate/<package>/inapp/<sku>/purchases/<token>/` با
+  همان header ِ `CAFEBAZAAR-PISHKHAN-API-SECRET` (تأییدشده از مستندات بازار).
+  `kind` باید `androidpublisher#inappPurchase` باشد؛ `purchaseState` ۰ یعنی
+  پرداخت‌شده و ۱ یعنی refund. `consumptionState` تصمیمی نمی‌گیرد و فقط در `raw`
+  می‌ماند، چون تأیید ما قبل از consume است و مستندات بازار معنای ۰/۱ آن را
+  برعکسِ Google تعریف کرده.
+- **تشخیص بسته با پیشوند است، نه پارامتر لینک.** لینک checkout همان
+  `pandra://purchase?sku=…&order=…` است. SKUای که با `bamboo_` (و دست‌کم یک
+  نویسهٔ بعدش) شروع شود consumable است؛ backend (`gateways.is_bamboo_sku`) و
+  اپ (`StoreCatalog.isConsumable`) همین یک قانون را دارند.
+- اپ اندروید: `BazaarBillingProvider` برای بسته `getPurchasedProducts` و
+  `purchaseProduct` را صدا می‌زند و در `complete()` — یعنی فقط بعد از پاسخ ۲xx
+  سرور — `consumeProduct` می‌کند. بستهٔ خریده‌شده اما consume‌نشده در اجرای بعدی
+  دوباره برای تأیید فرستاده می‌شود و سرور آن را بدون اعتبار دوباره جواب می‌دهد.
+  مایکت همین الان همه‌چیز را consume می‌کند و فقط `StoreCatalog` باید SKU را
+  بپذیرد.
 
 ---
 
@@ -285,9 +296,9 @@ checkout بسته روی کانال فروشگاه ۴۰۰ می‌دهد و `GET 
 - **`Paywall` / `UpgradeSheet` هنگام ۴۰۲:** اگر `details.credit_price` عدد
   باشد، متن «این کار X بامبو است؛ موجودی شما Y بامبو» و بسته‌های بامبو کنار
   پلن‌ها نمایش داده می‌شوند.
-- **`usePlanPurchase`:** در فاز ۱ بسته فقط روی وب و با redirect خریده می‌شود.
-  تشخیص «اعمال شد» با بیشتر شدن `credits.balance` برای خرید از فروشگاه، در فاز ۲
-  اضافه می‌شود.
+- **`usePlanPurchase`:** روی وب، بسته با redirect خریده می‌شود. داخل اپ، مثل
+  پلن دو مرحله‌ای است، و «اعمال شد» با بیشتر شدن `credits.balance` نسبت به لحظهٔ
+  شروع خرید تشخیص داده می‌شود (`bambooArrived`).
 - **`CallbackPage`:** پیام «X بامبو به حساب شما اضافه شد».
 - **`featureUsageLine`:** برای ویژگی قفل با قیمت: «{label}: با {price} بامبو».
 - **آیکون بامبو:** یک asset جدا. سکهٔ پاندا فقط برای XP می‌ماند.
