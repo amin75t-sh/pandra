@@ -20,6 +20,7 @@ from backend.app.errors import APIError, bad_request, conflict, not_found
 from backend.app.models.billing import Payment, Plan, Subscription
 from backend.app.repositories.billing_repository import BillingRepository
 from backend.app.services.billing import gateways
+from backend.app.services.billing.credit_service import CreditService
 
 log = logging.getLogger("billing")
 
@@ -58,6 +59,35 @@ class BillingService:
         if name in gateways.STORE_GATEWAYS:
             return self._store_checkout(user_id, plan, channel, name)
 
+        return self._redirect_checkout(
+            name, user_id=user_id, plan_id=plan.id, channel=channel,
+            # snapshot: editing the plan later must not rewrite what this
+            # learner was asked to pay
+            amount_rials=plan.price_rials)
+
+    def checkout_pack(self, user_id: str, pack_id: str,
+                      channel: str) -> tuple[Payment, str]:
+        pack = self.repo.credit_pack_by_id(pack_id)
+        if pack is None or pack.is_archived:
+            raise not_found("CREDIT_PACK_NOT_FOUND", "این بستهٔ بامبو پیدا نشد.")
+        allowed = gateways.available_gateways(channel)
+        if not allowed:
+            raise bad_request("پرداخت از این نسخه فعلاً در دسترس نیست.")
+        name = allowed[0]
+        if name in gateways.STORE_GATEWAYS:
+            # Phase 1 sells bamboo through the web gateway only; the stores'
+            # consumable flows are phases 2 and 3 of the pay-as-you-go spec.
+            raise bad_request("خرید بامبو از این نسخه هنوز ممکن نیست.")
+        return self._redirect_checkout(
+            name, user_id=user_id, credit_pack_id=pack.id, channel=channel,
+            # Both snapshotted: what this order costs and what it delivers.
+            amount_rials=pack.price_rials, credits=pack.credits)
+
+    def _redirect_checkout(self, name: str, **fields) -> tuple[Payment, str]:
+        """Open a pending Payment at a redirect gateway and hand back where to
+        send the learner. Shared by plan and bamboo checkouts; `fields` is
+        what the Payment buys (plan_id, or credit_pack_id + credits) and its
+        snapshot `amount_rials`."""
         # `available_gateways` is only a channel policy filter (browser vs.
         # store); it says nothing about whether `name` is actually usable —
         # Zarinpal fails closed here (RuntimeError) when its merchant id is
@@ -71,11 +101,7 @@ class BillingService:
             raise APIError(503, "PAYMENT_GATEWAY_UNAVAILABLE",
                            "درگاه پرداخت موقتاً در دسترس نیست. لطفاً بعداً دوباره تلاش کنید.")
 
-        payment = Payment(user_id=user_id, plan_id=plan.id,
-                          # snapshot: editing the plan later must not rewrite
-                          # what this learner was asked to pay
-                          amount_rials=plan.price_rials,
-                          gateway=name, channel=channel, status="pending")
+        payment = Payment(gateway=name, status="pending", **fields)
         self.db.add(payment)
         self.db.commit()
         self.db.refresh(payment)
@@ -155,7 +181,9 @@ class BillingService:
         payment = self.repo.payment_by_id_for_update(order)
         if payment is None or payment.gateway != name:
             raise not_found("PAYMENT_NOT_FOUND", "این سفارش پیدا نشد.")
-        plan = self.repo.plan_by_id(payment.plan_id)
+        # A bamboo order never reaches a store in phase 1 (checkout_pack refuses
+        # store channels), and a pack is not a plan: refuse it as a mismatch.
+        plan = self.repo.plan_by_id(payment.plan_id) if payment.plan_id else None
         sku = (plan.gateway_skus or {}).get(name) if plan else None
         if not sku or product_id != sku:
             raise bad_request("این رسید برای پلن این سفارش نیست.")
@@ -429,7 +457,7 @@ class BillingService:
             self.db.commit()
             return payment
 
-        # `activate()` no longer commits on its own (see its docstring) --
+        # `settle()` no longer commits on its own (see `activate`'s docstring) --
         # its Subscription write and this Payment write land in the SAME
         # transaction, committed together right here. Before this fix,
         # `activate()` committed internally and `handle_callback` committed
@@ -441,11 +469,21 @@ class BillingService:
         # One commit means one atomic outcome: either both rows land, or
         # neither does, and a retry after a real crash starts completely
         # fresh instead of finding a half-applied prior attempt.
-        sub = self.activate(payment)
-        payment.status = "paid"
-        payment.subscription_id = sub.id
+        self.settle(payment)
         self.db.commit()
         return payment
+
+    def settle(self, payment: Payment, ends_at: Optional[datetime] = None) -> None:
+        """Turn a verified payment into what it bought: bamboo for a pack, a
+        subscription for a plan. Does not commit — the caller commits this
+        together with the Payment, for the reason given at the call site in
+        `handle_callback`."""
+        if payment.credit_pack_id:
+            CreditService(self.db).grant_purchase(payment)
+        else:
+            sub = self.activate(payment, ends_at=ends_at)
+            payment.subscription_id = sub.id
+        payment.status = "paid"
 
     def activate(self, payment: Payment,
                  ends_at: Optional[datetime] = None) -> Subscription:

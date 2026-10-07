@@ -20,7 +20,7 @@ from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.models.billing import Subscription
 from backend.app.schemas.billing import (
     BazaarVerifyRequest, BazaarVerifyResponse, CheckoutRequest, CheckoutResponse,
-    MeResponse, MyketVerifyRequest, MyketVerifyResponse, PlanOut, PlansResponse)
+    CreditPackOut, MeResponse, MyketVerifyRequest, MyketVerifyResponse, PlanOut, PlansResponse)
 
 log = logging.getLogger("billing")
 router = APIRouter(prefix="/api/app/billing", tags=["billing"])
@@ -29,7 +29,11 @@ router = APIRouter(prefix="/api/app/billing", tags=["billing"])
 @router.get("/plans", response_model=PlansResponse)
 def list_plans(channel: str = Query(default="web"),
                user=Depends(get_current_user), db: Session = Depends(get_db)):
-    plans = BillingRepository(db).purchasable_plans()
+    repo = BillingRepository(db)
+    plans = repo.purchasable_plans()
+    # Phase 1 sells bamboo on the web only; a store channel gets none rather
+    # than a buy button whose checkout can only answer 400.
+    packs = [] if channel in gateways.STORE_CHANNELS else repo.purchasable_credit_packs()
     if channel in gateways.STORE_CHANNELS:
         # A store sells only what its console defines: a plan with no SKU
         # there would show a buy button whose checkout can only answer 400.
@@ -38,14 +42,20 @@ def list_plans(channel: str = Query(default="web"),
         plans=[PlanOut(id=p.id, key=p.key, title_fa=p.title_fa,
                        price_rials=p.price_rials, duration_days=p.duration_days,
                        limits=p.limits or {}) for p in plans],
+        credit_packs=[CreditPackOut(id=k.id, key=k.key, title_fa=k.title_fa,
+                                    credits=k.credits, price_rials=k.price_rials)
+                      for k in packs],
         gateways=gateways.available_gateways(channel))
 
 
 @router.post("/checkout", response_model=CheckoutResponse)
 def checkout(req: CheckoutRequest, user=Depends(get_current_user),
              db: Session = Depends(get_db)):
-    payment, redirect_url = BillingService(db).checkout(
-        user.id, req.plan_id, req.channel)
+    svc = BillingService(db)
+    if req.credit_pack_id is not None:
+        payment, redirect_url = svc.checkout_pack(user.id, req.credit_pack_id, req.channel)
+    else:
+        payment, redirect_url = svc.checkout(user.id, req.plan_id, req.channel)
     return CheckoutResponse(payment_id=payment.id, redirect_url=redirect_url)
 
 
@@ -58,8 +68,10 @@ def callback(gateway: str, request: Request, db: Session = Depends(get_db)):
     """
     payment = BillingService(db).handle_callback(gateway, dict(request.query_params))
     base = (settings.PAYMENT_CALLBACK_BASE_URL or settings.PUBLIC_BASE_URL).rstrip("/")
-    return RedirectResponse(
-        url=f"{base}/app/plans/callback?status={payment.status}", status_code=303)
+    query = f"status={payment.status}"
+    if payment.credit_pack_id and payment.status == "paid":
+        query += f"&credits={payment.credits}"
+    return RedirectResponse(url=f"{base}/app/plans/callback?{query}", status_code=303)
 
 
 @router.post("/bazaar/verify", response_model=BazaarVerifyResponse)

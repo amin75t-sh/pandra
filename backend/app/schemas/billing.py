@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Request/response shapes for /api/app/billing."""
 from typing import Any, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class PlanOut(BaseModel):
@@ -14,14 +14,31 @@ class PlanOut(BaseModel):
     limits: dict
 
 
+class CreditPackOut(BaseModel):
+    id: str
+    key: str
+    title_fa: str
+    credits: int
+    price_rials: int
+
+
 class PlansResponse(BaseModel):
     plans: list[PlanOut]
+    credit_packs: list[CreditPackOut] = Field(default_factory=list)
     gateways: list[str]
 
 
 class CheckoutRequest(BaseModel):
-    plan_id: str
+    """Buys exactly one thing: a plan or a bamboo pack."""
+    plan_id: Optional[str] = None
+    credit_pack_id: Optional[str] = None
     channel: str = Field(default="web")
+
+    @model_validator(mode="after")
+    def _exactly_one(self):
+        if (self.plan_id is None) == (self.credit_pack_id is None):
+            raise ValueError("دقیقاً یکی از plan_id یا credit_pack_id لازم است.")
+        return self
 
 
 class CheckoutResponse(BaseModel):
