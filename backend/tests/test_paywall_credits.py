@@ -224,3 +224,28 @@ def test_a_failed_roadmap_build_paid_with_bamboo_gets_its_bamboo_back(db, monkey
         build_svc, "m1", "u1", "عنوان", "شیمی", windows.tehran_today(), "accept-roadmap:r1")
 
     assert _balance(db) == 3 + 2
+
+
+def test_a_check_only_feature_is_never_sold_for_bamboo_even_with_a_price_row(db):
+    db.add(FeatureCreditPrice(feature_key="daily_challenge", credits=1))
+    db.commit()
+    _bamboo(db, 5)
+    assert CreditService(db).price("daily_challenge") is None
+    with pytest.raises(APIError) as err:
+        EntitlementService(db).check("u1", "daily_challenge")
+    assert err.value.code == "PLAN_REQUIRED"
+    assert err.value.details["credit_price"] is None
+
+
+def test_plan_message_keeps_the_pre_bamboo_text_only_when_bamboo_is_offered(db):
+    _bamboo(db, 2)
+    with pytest.raises(APIError) as err:
+        EntitlementService(db).consume("u1", "adaptive.generate")
+    e = err.value
+    label = FEATURE_LABELS_FA["adaptive.generate"]
+    assert e.details["plan_message"] == (
+        f"«{label}» در پلن فعلی شما نیست. برای استفاده، پلن خود را ارتقا دهید.")
+    assert "بامبو" not in e.details["plan_message"]
+    with pytest.raises(APIError) as err2:
+        EntitlementService(db).check("u1", "daily_challenge")
+    assert "plan_message" not in err2.value.details

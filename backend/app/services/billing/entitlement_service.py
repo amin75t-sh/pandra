@@ -132,6 +132,8 @@ class EntitlementService:
         details = {**wall.details, "credit_price": price, "credit_balance": balance}
         message = wall.message
         if price is not None:
+            # What a client that cannot sell bamboo (the store channels) shows.
+            details["plan_message"] = wall.message
             label = FEATURE_LABELS_FA[feature_key]
             if wall.code == "PLAN_REQUIRED":
                 message = (f"«{label}» در پلن رایگان نیست. "
@@ -172,7 +174,10 @@ class EntitlementService:
         decrement, not a rollback; its floor-at-zero keeps that safe against a
         concurrent refund. The DAILY scope is exact. The MONTHLY scope is a SUM
         re-read after the daily write, so two racers can each see the other's
-        write and both back out — over-denying, never over-granting.
+        write and both back out — over-denying, never over-granting. For a
+        learner without a subscription and with a bamboo price, both then pay
+        bamboo even though one free unit remained: rare, never over-grants, may
+        overcharge one unit.
         """
         day = windows.tehran_today()
         new_daily = self.repo.bump(user_id, feature_key, day, amount)

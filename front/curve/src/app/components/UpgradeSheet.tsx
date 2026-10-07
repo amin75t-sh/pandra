@@ -76,8 +76,8 @@ export function UpgradeSheet() {
           const plans = plansThatHelp(res.plans, wall ?? {})
           // Bamboo only when this wall can be passed with it (the backend sends
           // the price only to a learner without a subscription).
-          const packs = packsThatHelp(res.credit_packs, wall ?? {})
-          setOffer({ channel, plans, packs, balance: me.credits.balance,
+          const packs = packsThatHelp(res.credit_packs ?? [], wall ?? {})
+          setOffer({ channel, plans, packs, balance: me.credits?.balance ?? 0,
                      canPay: res.gateways.length > 0, labels })
         })
         .catch(() => {
@@ -95,10 +95,12 @@ export function UpgradeSheet() {
 
   // Narrow on `code` before trusting `resets_at` — it's only populated for
   // QUOTA_EXCEEDED (PLAN_REQUIRED only ever carries {feature}).
-  const copy = detail && upgradeSheetCopy(detail)
   const resets = detail?.code === 'QUOTA_EXCEEDED' ? resetsAtLabel(detail.resets_at) : null
   const sellable = offer && offer.canPay && (offer.plans.length > 0 || offer.packs.length > 0) ? offer : null
-  const bamboo = detail && bambooOfferLine(detail)
+  // Bamboo is mentioned only when a pack is actually offered below.
+  const bambooOnSale = (sellable?.packs.length ?? 0) > 0
+  const copy = detail && upgradeSheetCopy(detail, bambooOnSale)
+  const bamboo = detail && bambooOnSale ? bambooOfferLine(detail) : null
 
   const heading = copy && (
     <Box sx={{ textAlign: 'center', mb: '20px' }}>

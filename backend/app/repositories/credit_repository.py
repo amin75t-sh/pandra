@@ -27,6 +27,9 @@ class CreditRepository:
         return int(value or 0)
 
     def price(self, feature_key: str) -> Optional[int]:
+        from backend.app.services.billing.features import CREDIT_CHARGEABLE_KEYS
+        if feature_key not in CREDIT_CHARGEABLE_KEYS:
+            return None
         row = self.db.get(FeatureCreditPrice, feature_key)
         return row.credits if row is not None and row.credits > 0 else None
 

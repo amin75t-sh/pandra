@@ -230,6 +230,13 @@ def test_a_bamboo_price_needs_a_registered_feature_and_a_positive_amount():
     assert "credits" in errors({"feature_key": "tutor.message", "credits": 0})
 
 
+def test_the_panel_refuses_a_bamboo_price_on_a_check_only_feature():
+    errors = _view_for(FeatureCreditPrice).price_errors
+    result = errors({"feature_key": "daily_challenge", "credits": 1})
+    assert "feature_key" in result
+    assert "چالش روزانه" in result["feature_key"]
+
+
 def test_bamboo_balances_are_read_only_and_the_ledger_only_takes_grants():
     assert _view_for(CreditBalance).can_edit(_request()) is False
     ledger = _view_for(CreditLedgerEntry)

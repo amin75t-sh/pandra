@@ -545,6 +545,19 @@ check('a feature locked on the plan but sold for bamboo says so', () => {
     featureUsageLine({ locked: true, label_fa: 'یادگیری تطبیقی', credit_price: null }),
     'یادگیری تطبیقی: در پلن شما نیست',
   )
+  // Where bamboo cannot be bought (the store channels) a price is not advertised.
+  assert.equal(
+    featureUsageLine({ locked: true, label_fa: 'یادگیری تطبیقی', credit_price: 3 }, false),
+    'یادگیری تطبیقی: در پلن شما نیست',
+  )
+})
+
+check('upgrade sheet body: bamboo message only when bamboo is on sale, else the plan text', () => {
+  const wall = { code: 'PLAN_REQUIRED', message: 'با ۳ بامبو استفاده کن.', plan_message: 'پلن خود را ارتقا دهید.' }
+  assert.equal(upgradeSheetCopy(wall, true).body, 'با ۳ بامبو استفاده کن.')
+  assert.equal(upgradeSheetCopy(wall, false).body, 'پلن خود را ارتقا دهید.')
+  assert.equal(upgradeSheetCopy(wall).body, 'پلن خود را ارتقا دهید.')
+  assert.equal(upgradeSheetCopy({ code: 'PLAN_REQUIRED', message: 'متن.' }, false).body, 'متن.')
 })
 
 // ---- billing: GET /billing/me -> profile row + upgrade sheet -----------------

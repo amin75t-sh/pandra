@@ -614,11 +614,16 @@ class FeatureCreditPriceView(BaseView):
 
     @staticmethod
     def price_errors(data: dict) -> dict:
-        from backend.app.services.billing.features import FEATURE_KEYS
+        from backend.app.services.billing.features import (
+            CREDIT_CHARGEABLE_KEYS, FEATURE_KEYS, FEATURE_LABELS_FA)
         errors = {}
         if "feature_key" in data and data["feature_key"] not in FEATURE_KEYS:
             errors["feature_key"] = (f"کلید ناشناخته: {data['feature_key']}. "
                                      f"کلیدهای مجاز: {', '.join(sorted(FEATURE_KEYS))}")
+        elif ("feature_key" in data
+              and data["feature_key"] not in CREDIT_CHARGEABLE_KEYS):
+            label = FEATURE_LABELS_FA[data["feature_key"]]
+            errors["feature_key"] = f"«{label}» هنوز با بامبو فروخته نمی‌شود."
         if not _positive_int(data.get("credits")):
             errors["credits"] = "قیمت بامبویی باید عدد صحیح مثبت باشد."
         return errors

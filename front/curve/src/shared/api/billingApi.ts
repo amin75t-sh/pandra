@@ -64,13 +64,13 @@ export interface FeatureState {
 export interface BillingMe {
   plan: { key: string | null; title_fa: string; ends_at: string | null }
   features: Record<string, FeatureState>
-  credits: { balance: number }
+  credits?: { balance: number }
 }
 
 export const billingApi = {
   /** Plans purchasable on `channel` (defaults to this session's channel). */
   getPlans: (channel: string = billingChannel()) =>
-    apiFetch<{ plans: Plan[]; credit_packs: CreditPack[]; gateways: string[] }>(
+    apiFetch<{ plans: Plan[]; credit_packs?: CreditPack[]; gateways: string[] }>(
       `/api/app/billing/plans?channel=${encodeURIComponent(channel)}`,
       { headers: { Authorization: `Bearer ${getToken() ?? ''}` } },
     ),

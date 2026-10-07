@@ -73,10 +73,13 @@ function scopeLabel(
  * `limit: null` (unlimited), and a normal `{limit, used}` pair must never
  * collapse into the same text (see `FeatureState`'s doc comment).
  */
-export function featureUsageLine(feature: FeatureState | undefined): string {
+export function featureUsageLine(
+  feature: FeatureState | undefined,
+  bambooOnSale = true,
+): string {
   if (!feature) return ''
   if (feature.locked) {
-    return typeof feature.credit_price === 'number'
+    return bambooOnSale && typeof feature.credit_price === 'number'
       ? `${feature.label_fa}: با ${formatBamboo(feature.credit_price)}`
       : `${feature.label_fa}: در پلن شما نیست`
   }
@@ -189,12 +192,18 @@ export function mockPayReturnUrl(callback: string, ref: string, result: 'ok' | '
  * are only populated for `QUOTA_EXCEEDED`, so this branches on `code` first
  * and only ever reads the backend's own `message` for the body, never
  * reconstructing one from those fields. */
-export function upgradeSheetCopy(detail: { code?: string; message?: string }): {
+export function upgradeSheetCopy(
+  detail: { code?: string; message?: string; plan_message?: string },
+  bambooOnSale = false,
+): {
   title: string
   body: string
 } {
   const title = detail.code === 'PLAN_REQUIRED' ? 'این قابلیت در پلن شما نیست' : 'سهمیه تمام شد'
-  return { title, body: detail.message ?? '' }
+  // `message` offers bamboo; unless a pack is actually on the sheet, the
+  // plain-plan text (when the backend sent one) is the honest body.
+  const body = bambooOnSale ? detail.message : (detail.plan_message ?? detail.message)
+  return { title, body: body ?? '' }
 }
 
 /** One row of a paywall's feature checklist. */
