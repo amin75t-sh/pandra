@@ -98,8 +98,10 @@
 
 ### تغییر در `payments`
 
-- ستون جدید `credit_pack_id` (String(36)، nullable) که `_sync_missing_columns`
-  خودش اضافه می‌کند.
+- ستون‌های جدید `credit_pack_id` (String(36)، nullable) و `credits` (Integer،
+  nullable؛ snapshot تعداد بامبوی بسته هنگام checkout) که `_sync_missing_columns`
+  خودش اضافه می‌کند. snapshot نمی‌تواند در `raw` باشد، چون `handle_callback`
+  قبل از تسویه `payment.raw = verdict.raw` می‌نویسد.
 - **`plan_id` باید nullable شود.** `_sync_missing_columns` این کار را نمی‌کند،
   پس یک مهاجرت یک‌بارهٔ امن به اسم `_relax_payment_plan_id(bind)` در
   `database.py` اضافه می‌شود، به همان الگوی `_drop_legacy_tutor_session_unique`:
@@ -182,7 +184,7 @@
 | محل | `ref` |
 |---|---|
 | `tutor.py`، استریم پیام | `uuid4()` که قبل از `consume` ساخته و در `_refund` نگه داشته می‌شود |
-| `tutor.py`، `accept_roadmap` و `_build_roadmap_and_refund_on_failure` | `f"accept-roadmap:{message_id}"` |
+| `tutor.py`، `accept_roadmap` و `_build_roadmap_and_refund_on_failure` | `f"accept-roadmap:{uuid4()}"` که در route ساخته و به background task داده می‌شود (یک پیشنهاد می‌تواند دوباره پذیرفته شود؛ `message_id` تکراری می‌شد) |
 | `adaptive_learning.py`، `generate_roadmap` و `lesson_stage`، و `adaptive_jobs._refund_reserved_unit` | `f"job:{job.id}"` |
 
 ### `snapshot()`، یعنی پاسخ `GET /billing/me`
@@ -199,7 +201,7 @@
 
 - `POST /billing/checkout`: `CheckoutRequest` یک فیلد `credit_pack_id:
   Optional[str]` می‌گیرد و `plan_id` اختیاری می‌شود. اگر هر دو یا هیچ‌کدام پر
-  باشند، ۴۲۲.
+  باشند، ۴۰۰ (`BAD_REQUEST`؛ `main.py` خطای validation را ۴۰۰ برمی‌گرداند).
 - `GET /billing/plans`: یک فهرست `credit_packs` هم برمی‌گرداند (بسته‌های
   بایگانی‌نشده، مرتب با `sort_order`). روی کانال فروشگاه فقط بسته‌هایی که برای
   آن فروشگاه SKU دارند برمی‌گردند.
@@ -210,8 +212,8 @@
 انتخاب می‌کند:
 - **`payment.credit_pack_id`:** `CreditService.grant_purchase(payment)`. ردیف
   `purchase` با `delta = pack.credits` و `payment_id` در دفتر ثبت و موجودی
-  زیاد می‌شود. مقدار بامبو هنگام checkout از بسته در `payment.raw` ثبت می‌شود
-  تا ویرایش بسته در پنل، خریدِ در جریان را تغییر ندهد. این متد commit نمی‌کند؛
+  زیاد می‌شود. مقدار بامبو هنگام checkout از بسته در `payment.credits` ثبت
+  می‌شود تا ویرایش بسته در پنل، خریدِ در جریان را تغییر ندهد. این متد commit نمی‌کند؛
   caller با `payment.status = "paid"` یکجا commit می‌کند، همان قاعدهٔ `activate`.
 - **در غیر این صورت:** همان `activate()` فعلی.
 
@@ -221,7 +223,9 @@
 ### زرین‌پال
 
 `checkout` برای بسته یک `Payment` با `credit_pack_id`،
-`amount_rials = pack.price_rials` و snapshot بامبو در `raw` می‌سازد. callback و
+`amount_rials = pack.price_rials` و `credits = pack.credits` می‌سازد. در فاز ۱،
+checkout بسته روی کانال فروشگاه ۴۰۰ می‌دهد و `GET /plans` روی کانال فروشگاه
+بسته‌ای برنمی‌گرداند. callback و
 بررسی مبلغ تغییری نمی‌کنند.
 
 ### مایکت (فاز ۲)
@@ -262,8 +266,8 @@
   می‌شوند. حذف نداریم، فقط `is_archived`.
 - **`FeatureCreditPriceView`:** `feature_key` باید در `FEATURE_KEYS` باشد،
   وگرنه هنگام ذخیره خطا می‌دهد؛ همان الگوی `PlanView`. `credits > 0`.
-- **`CreditBalanceView` و `CreditLedgerView`:** هر دو `ReadOnlyView`.
-- **`CreditGrantView`:** فرمی فقط برای ساختن، با فیلدهای کاربر، مقدار (مثبت یا
+- **`CreditBalanceView`:** `ReadOnlyView`.
+- **اعطای دستی (در همان `CreditLedgerView`، که فقط «ساختن» دارد و ویرایش و حذف ندارد):** فرمی با فیلدهای کاربر، مقدار (مثبت یا
   منفی) و دلیل. از `CreditService.grant` می‌گذرد و ردیف `grant` با `note`
   می‌سازد. کسر بیشتر از موجودی رد می‌شود. مثل اعطای دستی اشتراک در لاگ ممیزی
   ثبت می‌شود.
@@ -281,9 +285,11 @@
 - **`Paywall` / `UpgradeSheet` هنگام ۴۰۲:** اگر `details.credit_price` عدد
   باشد، متن «این کار X بامبو است؛ موجودی شما Y بامبو» و بسته‌های بامبو کنار
   پلن‌ها نمایش داده می‌شوند.
-- **`usePlanPurchase`:** برای خرید بسته از فروشگاه، «اعمال شد» را با بیشتر شدن
-  `credits.balance` نسبت به قبل از خرید تشخیص می‌دهد.
+- **`usePlanPurchase`:** در فاز ۱ بسته فقط روی وب و با redirect خریده می‌شود.
+  تشخیص «اعمال شد» با بیشتر شدن `credits.balance` برای خرید از فروشگاه، در فاز ۲
+  اضافه می‌شود.
 - **`CallbackPage`:** پیام «X بامبو به حساب شما اضافه شد».
+- **`featureUsageLine`:** برای ویژگی قفل با قیمت: «{label}: با {price} بامبو».
 - **آیکون بامبو:** یک asset جدا. سکهٔ پاندا فقط برای XP می‌ماند.
 - **`scripts/api-mapping-check.ts`:** با فیلدهای جدید به‌روز می‌شود.
 
