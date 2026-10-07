@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Box, CircularProgress, Typography } from '@mui/material'
 import { ApiError } from '../../shared/api/client'
@@ -36,7 +36,10 @@ export function FinalExamsPage() {
   const [pick, setPick] = useState<{ examId: string; subjectTitle: string; sessionLabel: string } | null>(null)
   const [tabs, setTabs] = useState<Record<string, 'exams' | 'chapters'>>({})
 
+  const trackRef = useRef(track)
+
   useEffect(() => {
+    trackRef.current = track
     let alive = true
     setCatalog(null); setError(null)
     getFinalExamCatalog(track).then((c) => alive && setCatalog(c)).catch((e) => alive && setError(errorText(e)))
@@ -44,7 +47,12 @@ export function FinalExamsPage() {
   }, [track])
 
   /** Refetch without blanking the page (after a pick, or when the catalog is stale). */
-  const reload = () => getFinalExamCatalog(track).then(setCatalog).catch(() => { /* keep the current catalog */ })
+  const reload = () => {
+    const forTrack = track
+    return getFinalExamCatalog(forTrack)
+      .then((c) => { if (trackRef.current === forTrack) setCatalog(c) })
+      .catch(() => { /* keep the current catalog */ })
+  }
 
   const pickTrack = (t: Track | null) => { setTrack(t); saveFinalExamTrack(t) }
 

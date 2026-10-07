@@ -86,7 +86,8 @@ export function QuestionCard({ attemptId, question: q, canReveal, busy, onReveal
           catch (e) {
             // 401/402 are handled globally (login / upgrade sheet); anything else is shown in the sheet.
             if (!(e instanceof ApiError && (e.status === 401 || e.status === 402))) {
-              setReportError(e instanceof ApiError ? e.message : 'ارسال گزارش ناموفق بود. دوباره تلاش کن.')
+              const persian = e instanceof ApiError && e.status !== 400 && /[\u0600-\u06FF]/.test(e.message)
+              setReportError(persian ? (e as ApiError).message : 'ارسال گزارش ناموفق بود. دوباره تلاش کن.')
             }
           }
           finally { setSending(false) }
