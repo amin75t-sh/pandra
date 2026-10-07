@@ -44,6 +44,8 @@ class CreditService:
         `ref` names the unit of work; a refund finds this charge by it. A ref
         charged twice is a caller bug, refused as 409 rather than billed twice.
         """
+        if not isinstance(units, int) or isinstance(units, bool) or units < 1:
+            raise ValueError("units must be a positive integer")
         price = self.repo.price(feature_key)
         if price is None:
             return False
@@ -100,7 +102,10 @@ class CreditService:
     def grant_purchase(self, payment: Payment) -> None:
         """Credit a settled pack purchase. Does NOT commit: the caller commits
         it together with `payment.status = "paid"`, the same rule
-        `BillingService.activate` follows, so the two can never disagree."""
+        `BillingService.activate` follows, so the two can never disagree.
+        A second call for the same payment raises IntegrityError
+        (uq_credit_ledger_payment), and the caller rolls back the whole
+        purchase."""
         credits = payment.credits or 0
         if credits <= 0:
             raise ValueError(f"payment {payment.id} carries no bamboo to credit")

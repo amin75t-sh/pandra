@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """Bamboo bookkeeping: atomic debit, idempotent refund, ledger == balance."""
 import pytest
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -168,4 +169,29 @@ def test_grant_purchase_credits_the_payments_snapshot_without_committing(db):
     CreditService(db).grant_purchase(db.get(Payment, "pay2"))
     db.commit()
     assert CreditService(db).balance("u1") == 50
+    _in_sync(db)
+
+
+@pytest.mark.parametrize("units", [0, -1])
+def test_non_positive_units_are_rejected_and_write_nothing(db, units):
+    svc = CreditService(db)
+    svc.grant("u1", 5, "x")
+    with pytest.raises(ValueError):
+        svc.spend("u1", "tutor.message", "r1", units=units)
+    assert svc.balance("u1") == 5
+    assert db.query(CreditLedgerEntry).filter_by(kind="spend").count() == 0
+    _in_sync(db)
+
+
+def test_grant_purchase_twice_for_one_payment_raises_and_rolls_back(db):
+    db.add(Payment(id="pay1", user_id="u1", credit_pack_id="k1", credits=50,
+                   amount_rials=1, gateway="mock", channel="web"))
+    db.flush()
+    svc = CreditService(db)
+    svc.grant_purchase(db.get(Payment, "pay1"))
+    db.commit()
+    with pytest.raises(IntegrityError):
+        svc.grant_purchase(db.get(Payment, "pay1"))
+    db.rollback()
+    assert svc.balance("u1") == 50
     _in_sync(db)
