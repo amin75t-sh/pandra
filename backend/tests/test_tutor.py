@@ -671,6 +671,41 @@ def test_a_failed_stream_gives_the_message_credit_back(monkeypatch):
     assert _tutor_messages_used(h) == 0
 
 
+def test_a_failed_stream_paid_with_bamboo_gives_the_bamboo_back(monkeypatch):
+    """Same rule as the quota refund above, when bamboo paid: the stream's
+    charge ref leads the refund back to bamboo, not to the quota counter."""
+    from ai.rag.clients import StreamIncomplete
+    from backend.app.models.billing import FeatureCreditPrice
+    from backend.app.services.billing.credit_service import CreditService
+
+    def _half(self, subject, text, role="student", history=None,
+              plan=None, original_text=None, **_kw):
+        def _g():
+            yield "نیمه "
+            raise StreamIncomplete("length")
+        return ({"grounding_status": "grounded", "sources": [],
+                 "evidence": {"sources": [{"content": "x"}]}}, _g())
+    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _half)
+    h = _auth(_login())
+    uid = client.get("/api/auth/me", headers=h).json()["id"]
+    db = _TestSession()
+    free = db.query(Plan).filter_by(key="free").one()
+    free.limits = {k: v for k, v in free.limits.items() if k != "tutor.message"}
+    db.add(FeatureCreditPrice(feature_key="tutor.message", credits=1))
+    db.commit()
+    CreditService(db).grant(uid, 3, "test")
+    db.close()
+
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    assert "INCOMPLETE_ANSWER" in _stream(h, sid)
+
+    db = _TestSession()
+    try:
+        assert CreditService(db).balance(uid) == 3
+    finally:
+        db.close()
+
+
 def test_a_busy_planner_gives_the_message_credit_back(monkeypatch):
     _planner_down(monkeypatch)
     h = _auth(_login())

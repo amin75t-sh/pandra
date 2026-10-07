@@ -179,3 +179,48 @@ def test_snapshot_shows_a_subscriber_no_bamboo_prices(db):
     _subscribe(db, {"tutor.message": {"daily": 5, "monthly": 50}})
     snap = EntitlementService(db).snapshot("u1")
     assert all(f["credit_price"] is None for f in snap["features"].values())
+
+
+def test_a_failed_adaptive_job_paid_with_bamboo_gets_its_bamboo_back(db, monkeypatch):
+    """The worker's refund must find the bamboo charge by the job's ref."""
+    from backend.app.services.generation_queue import GenerationQueue
+    from backend.app.workers import adaptive_jobs as jobs_mod
+
+    _bamboo(db, 5)
+    job, created = GenerationQueue(db, rq_queue=None).enqueue(
+        "roadmap", "u1", "s1", "bamboo-worker-key", {})
+    assert created
+    job_id = job.id  # the worker closes the shared session, detaching `job`
+    EntitlementService(db).consume("u1", "adaptive.generate", ref=f"job:{job_id}")
+    assert _balance(db) == 2
+
+    def _boom(*a, **k):
+        raise RuntimeError("planner exploded")
+
+    monkeypatch.setattr(jobs_mod, "SessionLocal", lambda: db)
+    monkeypatch.setattr(jobs_mod, "_HANDLERS", {"roadmap": _boom})
+    jobs_mod.run_generation_job(job_id)
+    jobs_mod.run_generation_job(job_id)  # a retried failure refunds nothing more
+
+    assert _balance(db) == 5
+    assert _daily(db, "adaptive.generate") == 0
+
+
+def test_a_failed_roadmap_build_paid_with_bamboo_gets_its_bamboo_back(db, monkeypatch):
+    from types import SimpleNamespace
+    import backend.app.api.routes.tutor as tutor_mod
+
+    db.add(FeatureCreditPrice(feature_key="roadmap.generate", credits=2))
+    db.commit()
+    _bamboo(db, 5)
+    EntitlementService(db).consume("u1", "roadmap.generate", ref="accept-roadmap:r1")
+    assert _balance(db) == 3
+
+    monkeypatch.setattr(tutor_mod, "SessionLocal", lambda: db)
+    monkeypatch.setattr(tutor_mod.TutorRepository, "get_message",
+                        lambda self, mid: SimpleNamespace(roadmap_suggestion_status="failed"))
+    build_svc = SimpleNamespace(_build_roadmap=lambda *a: None)
+    tutor_mod._build_roadmap_and_refund_on_failure(
+        build_svc, "m1", "u1", "عنوان", "شیمی", windows.tehran_today(), "accept-roadmap:r1")
+
+    assert _balance(db) == 3 + 2

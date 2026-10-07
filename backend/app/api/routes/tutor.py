@@ -10,6 +10,8 @@ delegates grounded answering to the TutorRagService boundary.
 import json
 import logging
 import os
+from typing import Optional
+from uuid import uuid4
 from urllib.error import URLError
 
 from fastapi import (APIRouter, BackgroundTasks, Depends, File, HTTPException,
@@ -178,7 +180,7 @@ def skip_reading(session_id: str, message_id: str,
 def _build_roadmap_and_refund_on_failure(build_svc: RoadmapSuggestionService,
                                          message_id: str, user_id: str,
                                          title: str, subject: str,
-                                         charge_day) -> None:
+                                         charge_day, charge_ref: Optional[str] = None) -> None:
     """BackgroundTasks entry point for the accepted-roadmap build.
 
     The unit was charged when the build was queued (see `accept_roadmap`
@@ -197,14 +199,17 @@ def _build_roadmap_and_refund_on_failure(build_svc: RoadmapSuggestionService,
     visible timeout, so a build straddling local midnight is entirely
     plausible; re-deriving the day here would under-refund the day that was
     actually charged and could decrement a new day's counter the learner has
-    already earned legitimate usage on."""
+    already earned legitimate usage on.
+
+    `charge_ref` is the ref `accept_roadmap` charged with; it is what sends a
+    bamboo charge back to bamboo."""
     build_svc._build_roadmap(message_id, user_id, title, subject)
     db = SessionLocal()
     try:
         message = TutorRepository(db).get_message(message_id)
         if message is not None and message.roadmap_suggestion_status == "failed":
             EntitlementService(db).refund(user_id, billing_features.ROADMAP_GENERATE,
-                                          day=charge_day)
+                                          day=charge_day, ref=charge_ref)
             db.commit()
     except Exception:  # noqa: BLE001
         db.rollback()
@@ -228,13 +233,16 @@ def accept_roadmap(session_id: str, message_id: str,
     # rather than recomputed once it finally runs — see
     # _build_roadmap_and_refund_on_failure's docstring.
     charge_day = billing_windows.tehran_today()
+    # Per attempt, not per message: a suggestion whose build failed can be
+    # accepted again, and a message-derived ref would then collide.
+    charge_ref = f"accept-roadmap:{uuid4()}"
     background_tasks.add_task(
         _build_roadmap_and_refund_on_failure, build_svc, mid, user.id, title, subject,
-        charge_day)
+        charge_day, charge_ref)
     # Charged when the build is queued, not when it completes — the build
     # itself runs in the background task above. A build that later fails is
     # refunded by _build_roadmap_and_refund_on_failure once it's done.
-    billing.consume(user.id, billing_features.ROADMAP_GENERATE)
+    billing.consume(user.id, billing_features.ROADMAP_GENERATE, ref=charge_ref)
     return {"status": "accepted"}
 
 
@@ -307,7 +315,8 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
     # returned, the only channel left is an SSE error frame, which the
     # frontend's manual reader never sees as a normal error response. A spent
     # quota must come back as a plain JSON 402 here, before generation starts.
-    billing.consume(user.id, billing_features.TUTOR_MESSAGE)
+    charge_ref = f"tutor-stream:{uuid4()}"
+    billing.consume(user.id, billing_features.TUTOR_MESSAGE, ref=charge_ref)
     # Captured at charge time: a stream that fails after local midnight must
     # refund the day it was charged on (see EntitlementService.refund).
     charge_day = billing_windows.tehran_today()
@@ -315,7 +324,8 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
         user, session_id, req.text, background_tasks=background_tasks)
 
     def _refund():
-        billing.refund(user.id, billing_features.TUTOR_MESSAGE, day=charge_day)
+        billing.refund(user.id, billing_features.TUTOR_MESSAGE, day=charge_day,
+                       ref=charge_ref)
 
     return StreamingResponse(_stream_message(gen, on_error=_refund),
                              media_type="text/event-stream",

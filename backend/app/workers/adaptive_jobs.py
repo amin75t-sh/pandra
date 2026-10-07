@@ -46,11 +46,14 @@ def _refund_reserved_unit(job: GenerationJob, db) -> None:
     straddles local midnight before failing must credit back the day it was
     actually charged on. Re-deriving "today" at refund time would silently
     under-refund the charged day and, worse, decrement a new day's counter
-    the learner may have already earned legitimate usage on."""
+    the learner may have already earned legitimate usage on.
+
+    The ref is the one the enqueuing route charged with (`job:{id}`), so a
+    unit paid with bamboo returns as bamboo."""
     try:
         charge_day = billing_windows.tehran_today(job.created_at)
         EntitlementService(db).refund(job.owner_id, billing_features.ADAPTIVE_GENERATE,
-                                      day=charge_day)
+                                      day=charge_day, ref=f"job:{job.id}")
         db.commit()
     except Exception:  # noqa: BLE001
         db.rollback()
