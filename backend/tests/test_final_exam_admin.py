@@ -376,3 +376,19 @@ def test_resolve_question_reports_unhides(db):
     assert resolve_question_reports(db, q) == 3
     assert q.hidden_at is None
     assert all(r.resolved_at is not None for r in db.query(FinalExamQuestionReport))
+
+
+def test_question_scoped_page_number_warning_marks_only_that_question(db):
+    exam = _exam_n(db, 4, warnings=["سؤال 3: شمارهٔ صفحهٔ چاپی این کتاب معلوم نیست؛ ارجاع صفحه ساخته نشد."])
+    assert {q.label for q in exam.questions if q.id in full_review_ids(exam)} == {"3"}
+
+
+def test_guide_file_page_warning_still_means_full_review(db):
+    exam = _exam_n(db, 4, warnings=["فایل راهنما صفحهٔ 2: خوانده نشد (x)."])
+    assert full_review_ids(exam) == {q.id for q in exam.questions}
+
+
+def test_bare_file_page_warning_still_means_full_review(db):
+    exam = _exam_n(db, 4, warnings=["فایل صفحهٔ 1: خوانده نشد (x)."])
+    assert full_review_ids(exam) == {q.id for q in exam.questions}
+

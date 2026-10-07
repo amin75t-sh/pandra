@@ -132,7 +132,8 @@ def _check_no_published_twin(db: Session, exam: FinalExam) -> None:
 # ingest warned about get a full read; everything else rides on a random sample.
 FULL_REVIEW_SUBJECTS = frozenset({"farsi", "arabic", "english"})
 _LABELED_WARNING = re.compile(r"^(?:سؤال|پاسخ)\s+(\S+?)\s*:")
-_PAGE_WARNING = re.compile(r"صفحهٔ")
+# the extractor's own form: «فایل سؤال صفحهٔ 4:», «فایل راهنما صفحهٔ 2:», «فایل صفحهٔ 1:»
+_PAGE_WARNING = re.compile(r"^فایل(?:\s+\S+)?\s+صفحهٔ\s+\d+\s*:")
 
 
 def full_review_ids(exam: FinalExam) -> set[str]:
@@ -141,11 +142,12 @@ def full_review_ids(exam: FinalExam) -> set[str]:
         return {q.id for q in questions}
     labels = set()
     for warning in exam.ingest_warnings or []:
-        if _PAGE_WARNING.search(warning):          # a lost page: any question may be broken
-            return {q.id for q in questions}
-        m = _LABELED_WARNING.match(warning.strip())
+        warning = warning.strip()
+        m = _LABELED_WARNING.match(warning)
         if m:
             labels.add(m.group(1))
+        elif _PAGE_WARNING.match(warning):         # a lost page: any question may be broken
+            return {q.id for q in questions}
     return {q.id for q in questions if q.label in labels}
 
 
