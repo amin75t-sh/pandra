@@ -8,6 +8,7 @@ import { useAsync } from '../../shared/hooks/useAsync'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { useToast } from '../../shared/components/Toast'
 import { billingApi, billingChannel } from '../../shared/api/billingApi'
+import { formatBamboo } from '../../shared/api/billingMappers'
 
 /**
  * The plans screen — entirely backend-driven. `billingApi.getPlans()` is the
@@ -53,6 +54,10 @@ export function PlansPage() {
             onCredited={(plan) => {
               toast.show(`اشتراک «${plan.title_fa}» فعال شد.`)
               nav('/app/profile/settings', { replace: true })
+            }}
+            onBambooCredited={(balance) => {
+              toast.show(`موجودی بامبوی شما ${formatBamboo(balance)} شد.`)
+              void res.reload()
             }}
             onLegal={() => nav('/app/profile/legal')}
           />

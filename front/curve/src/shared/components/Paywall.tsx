@@ -34,6 +34,8 @@ export interface PaywallProps {
   /** Rendered above the checklist, inside the scrolling part. */
   header?: ReactNode
   onCredited: (plan: BillingMe['plan']) => void
+  /** A bamboo pack bought in the store app landed; the new balance. */
+  onBambooCredited?: (balance: number) => void
   onLegal: () => void
 }
 
@@ -50,10 +52,10 @@ export interface PaywallProps {
  * sheet the call to action stays in reach; on a page it simply flows.
  */
 export function Paywall({
-  plans, packs = [], balance, labels, channel, canPay, highlight, header, onCredited, onLegal,
+  plans, packs = [], balance, labels, channel, canPay, highlight, header, onCredited, onBambooCredited, onLegal,
 }: PaywallProps) {
   const [selectedId, setSelectedId] = useState(plans[0]?.id ?? packs[0]?.id)
-  const purchase = usePlanPurchase(channel, onCredited)
+  const purchase = usePlanPurchase(channel, onCredited, onBambooCredited)
   const selected = plans.find((p) => p.id === selectedId) ?? (packs.length ? undefined : plans[0])
   const selectedPack = packs.find((k) => k.id === selectedId)
   const store = isStoreChannel(channel)
@@ -62,7 +64,7 @@ export function Paywall({
   function select(id: string) {
     if (purchase.buyingId) return
     setSelectedId(id)
-    if (purchase.pending && purchase.pending.planId !== id) purchase.reset()
+    if (purchase.pending && purchase.pending.itemId !== id) purchase.reset()
   }
 
   const features = selected ? planFeatureLines(selected.limits, labels, highlight) : []
@@ -139,7 +141,7 @@ export function Paywall({
           <Typography sx={{ color: tokens.warningText, fontSize: 12, textAlign: 'center' }}>
             پرداخت از این نسخه در دسترس نیست.
           </Typography>
-        ) : purchase.pending && purchase.pending.planId === selected?.id ? (
+        ) : purchase.pending && purchase.pending.itemId === (selectedPack?.id ?? selected?.id) ? (
           <>
             <PrimaryButton href={purchase.pending.link}>{paymentCopy.button}</PrimaryButton>
             <Typography sx={{ fontSize: 11.5, color: tokens.muted, textAlign: 'center', lineHeight: 1.8 }}>

@@ -49,6 +49,7 @@ import {
   formatBamboo,
   bambooOfferLine,
   packsThatHelp,
+  bambooArrived,
 } from '../src/shared/api/billingMappers.ts'
 
 let passed = 0
@@ -620,6 +621,12 @@ check('store payment copy names the store the app was installed from', () => {
     button: 'پرداخت با کافه‌بازار',
     hint: 'صفحهٔ پرداخت بازار باز می‌شود؛ بعد از خرید به همین‌جا برمی‌گردید.',
   })
+})
+
+check('a store pack counts as credited only once the balance grew', () => {
+  assert.equal(bambooArrived(10, { credits: { balance: 60 } }), true)
+  assert.equal(bambooArrived(10, { credits: { balance: 10 } }), false)
+  assert.equal(bambooArrived(0, {}), false)
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)
