@@ -4,6 +4,8 @@
 """What staff can and cannot do to an exam: publish only a fully reviewed one,
 never delete one learners took, and only from the CURRICULUM tier."""
 import json
+import random
+from datetime import datetime
 
 import pytest
 from sqlalchemy import create_engine
@@ -11,14 +13,15 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.app.admin.final_exam_preview import render_exam_preview
 from backend.app.admin.roles import Role, Tier, can_read, can_write
-from backend.app.admin.views import FinalExamQuestionView, FinalExamView, build_views
+from backend.app.admin.views import (
+    FinalExamQuestionView, FinalExamReportView, FinalExamView, build_views)
 from backend.app.database import Base
 import backend.app.models.auth  # noqa: F401
-from backend.app.models.final_exam import FinalExam, FinalExamQuestion
+from backend.app.models.final_exam import FinalExam, FinalExamQuestion, FinalExamQuestionReport
 from backend.app.services.final_exam_publish import (
-    PublishError, archive_exam, ensure_deletable, exam_field_errors, publish_exam,
+    FULL_REVIEW_SUBJECTS, PublishError, archive_exam, draw_review_sample, full_review_ids, ensure_deletable, exam_field_errors, publish_exam,
     published_exam_edit_errors, published_question_edit_errors, question_field_errors,
-    restore_exam)
+    resolve_question_reports, restore_exam)
 
 
 @pytest.fixture
@@ -55,6 +58,7 @@ def test_publish_happy_path(db):
 ])
 def test_publish_refuses_an_incomplete_exam(db, kwargs, needle):
     exam = _exam(db, **kwargs)
+    exam.review_sample = [q.id for q in exam.questions]   # sample drawn: reach the other rules
     with pytest.raises(PublishError) as e:
         publish_exam(db, exam)
     assert needle in str(e.value)
@@ -95,8 +99,8 @@ def test_views_are_registered_on_the_curriculum_tier():
         for v in items:
             yield from (flat(v.views) if hasattr(v, "views") else [v])
     views = list(flat(build_views()))
-    exam_views = [v for v in views if isinstance(v, (FinalExamView, FinalExamQuestionView))]
-    assert len(exam_views) == 2
+    exam_views = [v for v in views if isinstance(v, (FinalExamView, FinalExamQuestionView, FinalExamReportView))]
+    assert len(exam_views) == 3
     assert all(v.tier == Tier.CURRICULUM for v in exam_views)
 
 
@@ -297,3 +301,78 @@ def test_preview_keeps_tex_escapes_intact_in_the_embedded_json(db):
     exam.questions[0].body_md = body
     html = render_exam_preview(exam, exam.questions)
     assert _embedded(html)[0]["body"] == body
+
+
+def _exam_n(db, n=10, *, subject="chemistry", warnings=(), approved=()):
+    exam = FinalExam(subject=subject, title_fa="شیمی ۳", tracks=["riazi"], session_label="دی ۱۴۰۳",
+                     year=1403, status="draft", total_score=float(n), ingest_warnings=list(warnings))
+    for i in range(n):
+        exam.questions.append(FinalExamQuestion(
+            position=i + 1, label=str(i + 1), body_md="سؤال", max_score=1.0,
+            official_answer_md="پاسخ", review_status="approved" if str(i + 1) in approved else "draft"))
+    db.add(exam)
+    db.commit()
+    return exam
+
+
+def test_full_review_is_everything_for_language_subjects(db):
+    assert FULL_REVIEW_SUBJECTS == {"farsi", "arabic", "english"}
+    exam = _exam_n(db, 4, subject="arabic")
+    assert full_review_ids(exam) == {q.id for q in exam.questions}
+
+
+def test_full_review_follows_question_warnings(db):
+    exam = _exam_n(db, 4, warnings=["سؤال 2: بارم خوانده نشد.", "پاسخ 3: سؤالی با این شماره پیدا نشد.",
+                                    "جمع بارم‌ها 19 است، نه 20."])
+    labels = {q.label for q in exam.questions if q.id in full_review_ids(exam)}
+    assert labels == {"2", "3"}
+
+
+# Review Focus 4
+def test_page_level_warning_means_full_review_of_everything(db):
+    exam = _exam_n(db, 4, warnings=["فایل سؤال صفحهٔ 4: خوانده نشد (vision reply is not JSON)."])
+    assert full_review_ids(exam) == {q.id for q in exam.questions}
+
+
+def test_sample_size_is_20_percent_min_3_of_the_rest(db):
+    exam = _exam_n(db, 20, warnings=["سؤال 1: بارم خوانده نشد."])
+    sample = draw_review_sample(exam, random.Random(1))
+    full = full_review_ids(exam)
+    assert len(sample) == 4 and not (set(sample) & full)        # ceil(0.2 * 19) = 4
+    small = _exam_n(db, 2)
+    assert len(draw_review_sample(small, random.Random(1))) == 2  # capped at what exists
+
+
+def test_publish_with_light_review(db):
+    exam = _exam_n(db, 10, warnings=["سؤال 1: بارم خوانده نشد."])
+    with pytest.raises(PublishError) as e:
+        publish_exam(db, exam)
+    assert "نمونهٔ تصادفی" in str(e.value)
+    exam.review_sample = draw_review_sample(exam, random.Random(2))
+    db.commit()
+    with pytest.raises(PublishError):
+        publish_exam(db, exam)                                     # sample + Q1 not approved yet
+    for q in exam.questions:
+        if q.label == "1" or q.id in exam.review_sample:
+            q.review_status = "approved"
+    db.commit()
+    publish_exam(db, exam)                                         # the other 6 stay draft
+    assert exam.status == "published"
+
+
+def test_fully_approved_exam_needs_no_sample(db):
+    exam = _exam_n(db, 4, approved={"1", "2", "3", "4"})
+    publish_exam(db, exam)
+    assert exam.status == "published"
+
+
+def test_resolve_question_reports_unhides(db):
+    exam = _exam_n(db, 2)
+    q = exam.questions[0]
+    q.hidden_at = datetime(2026, 10, 7)
+    db.add_all([FinalExamQuestionReport(question_id=q.id, user_id=f"u{i}", reason="text")
+                for i in range(3)])
+    db.commit()
+    assert resolve_question_reports(db, q) == 3
+    assert q.hidden_at is None
+    assert all(r.resolved_at is not None for r in db.query(FinalExamQuestionReport))

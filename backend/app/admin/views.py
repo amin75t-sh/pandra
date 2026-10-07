@@ -45,7 +45,8 @@ from backend.app.models import app_release, tutor_attachment
 from backend.app.models import final_exam
 from backend.app.admin.final_exam_preview import render_exam_preview
 from backend.app.services.final_exam_publish import (PublishError, archive_exam,
-                                                     ensure_deletable, exam_field_errors,
+                                                     draw_review_sample, ensure_deletable,
+                                                     exam_field_errors, resolve_question_reports,
                                                      publish_exam, published_exam_edit_errors,
                                                      published_question_edit_errors,
                                                      question_field_errors, restore_exam)
@@ -76,6 +77,11 @@ COLUMN_LABELS: dict[str, str] = {
     "ended_at": "پایان",
     "completed_at": "تکمیل",
     "resolved_at": "رسیدگی",
+    "hidden_at": "پنهان از",
+    "reason": "نوع گزارش",
+    "note": "توضیح",
+    "question_id": "سؤال",
+    "review_sample": "نمونهٔ بازبینی",
     "submitted_at": "ارسال",
     "expires_at": "انقضا",
     "consumed_at": "مصرف‌شده در",
@@ -508,7 +514,7 @@ class FinalExamView(BaseView):
     exclude_fields_from_edit = ["id", "status", "ingest_warnings", "source_questions_pdf",
                                 "source_key_pdf", "created_at"]
     sortable_fields = ["year", "subject", "status", "created_at"]
-    actions = ["publish", "archive", "restore", "delete"]
+    actions = ["sample", "publish", "archive", "restore", "delete"]
     row_actions = ["view", "edit", "preview", "delete"]
 
     def can_create(self, request: Request) -> bool:
@@ -557,6 +563,24 @@ class FinalExamView(BaseView):
             audit.record(request, verb, view_identity=self.key, tier=self.tier, row_pk=pk)
         return f"{len(pks)} امتحان انجام شد."
 
+    @action(name="sample", text="انتخاب نمونهٔ بازبینی",
+            confirmation="برای امتحان‌های انتخاب‌شده نمونهٔ تصادفی بازبینی انتخاب شود؟",
+            submit_btn_text="انتخاب")
+    async def sample_action(self, request: Request, pks) -> str:
+        self._guard(request)
+        session = request.state.session
+        lines = []
+        for pk in pks:
+            exam = session.get(final_exam.FinalExam, pk)
+            if exam is None or exam.status != "draft":
+                continue
+            exam.review_sample = draw_review_sample(exam)
+            labels = [q.label for q in exam.questions if q.id in exam.review_sample]
+            lines.append(f"{exam.title_fa} {exam.session_label}: سؤال‌های {'، '.join(labels)}")
+            audit.record(request, "sample", view_identity=self.key, tier=self.tier, row_pk=pk)
+        session.commit()
+        return " | ".join(lines) or "هیچ پیش‌نویسی انتخاب نشد."
+
     @action(name="publish", text="انتشار", confirmation="امتحان‌های انتخاب‌شده منتشر شوند؟",
             submit_btn_text="انتشار")
     async def publish_action(self, request: Request, pks) -> str:
@@ -587,15 +611,15 @@ class FinalExamQuestionView(BaseView):
     list comes from one paper, so a fix to its shape is a re-ingest."""
     fields = ["id", "exam_id", "position", "label",
               EnumField("review_status", choices=(("draft", "پیش‌نویس"), ("approved", "تأییدشده"))),
-              "max_score", "chapter", TextAreaField("body_md"),
+              "hidden_at", "max_score", "chapter", TextAreaField("body_md"),
               TextAreaField("official_answer_md"), TextAreaField("explanation_md"),
               "textbook_refs", "figures"]
     exclude_fields_from_list = ["body_md", "official_answer_md", "explanation_md",
                                 "textbook_refs", "figures"]
-    exclude_fields_from_edit = ["id", "exam_id", "figures"]
+    exclude_fields_from_edit = ["id", "exam_id", "figures", "hidden_at"]
     searchable_fields = ["exam_id", "label"]
     sortable_fields = ["exam_id", "position"]
-    actions = ["approve"]
+    actions = ["approve", "resolve_reports"]
 
     def can_create(self, request: Request) -> bool:
         return False
@@ -631,6 +655,42 @@ class FinalExamQuestionView(BaseView):
         audit.record(request, "approve", view_identity=self.key, tier=self.tier,
                      row_pk=",".join(str(p) for p in pks)[:64])
         return f"{len(pks)} سؤال تأیید شد."
+
+    @action(name="resolve_reports", text="رفع گزارش‌ها و نمایش دوباره",
+            confirmation="گزارش‌های این سؤال‌ها بسته و سؤال‌ها دوباره نمایش داده شوند؟",
+            submit_btn_text="انجام")
+    async def resolve_reports_action(self, request: Request, pks) -> str:
+        if not can_write(self._role(request), self.tier):
+            raise ActionFailed("اجازهٔ این کار را ندارید.")
+        session = request.state.session
+        total = 0
+        for pk in pks:
+            q = session.get(final_exam.FinalExamQuestion, pk)
+            if q is not None:
+                total += resolve_question_reports(session, q)
+        audit.record(request, "resolve_reports", view_identity=self.key, tier=self.tier,
+                     row_pk=",".join(str(p) for p in pks)[:64])
+        return f"{total} گزارش بسته شد."
+
+
+class FinalExamReportView(BaseView):
+    """Learners' «گزارش اشتباه» reports. Read-only: staff fix the question in
+    «سؤال‌ها» and close its reports there with «رفع گزارش‌ها»."""
+    fields = ["id", "question_id", EnumField("reason", choices=(
+                  ("text", "متن سؤال"), ("answer", "پاسخ"), ("score", "بارم"),
+                  ("figure", "شکل"), ("other", "سایر"))),
+              "note", "created_at", "resolved_at"]
+    sortable_fields = ["created_at", "resolved_at"]
+    searchable_fields = ["question_id"]
+
+    def can_create(self, request: Request) -> bool:
+        return False
+
+    def can_edit(self, request: Request) -> bool:
+        return False
+
+    def can_delete(self, request: Request) -> bool:
+        return False
 
 
 class SubscriptionView(BaseView):
@@ -919,6 +979,8 @@ def build_views() -> list:
                           display_name="امتحان", tier=Tier.CURRICULUM),
             FinalExamQuestionView(final_exam.FinalExamQuestion, menu_label="سؤال‌ها",
                                   display_name="سؤال", tier=Tier.CURRICULUM),
+            FinalExamReportView(final_exam.FinalExamQuestionReport, menu_label="گزارش‌های اشتباه",
+                                display_name="گزارش", tier=Tier.CURRICULUM),
         ]),
         DropDown("یادگیری تطبیقی", icon="fa fa-diagram-project", views=[
             ReadOnlyView(adaptive_learning.LearningSession, menu_label="نشست‌های یادگیری",

@@ -55,7 +55,7 @@ const root = document.getElementById('root');
 for (const q of qs) {
   const el = document.createElement('div'); el.className = 'q';
   el.innerHTML = `<h3>سؤال ${esc(q.label)} <span class="meta">بارم ${esc(q.maxScore)} · فصل ${esc(q.chapter ?? '—')}</span>
-    <span class="${q.status === 'approved' ? 'ok' : 'draft'}">${esc(q.status)}</span></h3>
+    <span class="${q.status === 'approved' ? 'ok' : 'draft'}">${esc(q.status)}</span>${q.fullReview ? '<span class="draft">بازبینی کامل</span>' : ''}${q.sampled ? '<span class="draft">نمونه</span>' : ''}${q.hidden ? '<span class="draft">پنهان (گزارش)</span>' : ''}</h3>
     <div>${md(q.body)}</div>${q.figures.map((f) => `<img src="${esc(f)}">`).join('')}
     <div class="box"><b>پاسخ رسمی</b>${md(q.answer)}</div>
     <div class="box"><b>توضیح</b>${md(q.explanation || '—')}</div>
@@ -75,12 +75,16 @@ def figure_data_uri(exam_id: str, name: str) -> str:
 
 
 def render_exam_preview(exam, questions) -> str:
+    from backend.app.services.final_exam_publish import full_review_ids  # lazy: avoids an import cycle
+    full = full_review_ids(exam)
+    sample = set(exam.review_sample or [])
     data = [{
         "label": q.label, "maxScore": q.max_score, "chapter": q.chapter,
         "status": q.review_status, "body": q.body_md,
         "answer": q.official_answer_md, "explanation": q.explanation_md or "",
         "figures": [u for u in (figure_data_uri(exam.id, f) for f in (q.figures or [])) if u],
         "refs": list(q.textbook_refs or []),
+        "fullReview": q.id in full, "sampled": q.id in sample, "hidden": q.hidden_at is not None,
     } for q in sorted(questions, key=lambda q: q.position)]
     payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     title = html.escape(f"{exam.title_fa} — {exam.session_label}")

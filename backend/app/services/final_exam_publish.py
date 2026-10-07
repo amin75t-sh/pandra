@@ -4,7 +4,8 @@
 """What it takes for an exam to reach learners, and what can never be undone.
 
 Publishing is the one gate between AI-extracted text and a student, so it
-refuses anything not fully reviewed. Deleting is allowed only for drafts: a
+requires every full-review question and every sampled question to be
+approved. Deleting is allowed only for drafts: a
 published or archived exam has attempts pointing at it, and those are a
 learner's record. Archiving is the reversible form of "take it down":
 `restore_exam` moves an archived exam back to published, under the same
@@ -12,11 +13,14 @@ one-published-copy-per-paper rule as `publish_exam`.
 """
 import json
 import math
+import random
+import re
+from datetime import datetime, timezone
 
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from backend.app.models.final_exam import TRACKS, FinalExam
+from backend.app.models.final_exam import TRACKS, FinalExam, FinalExamQuestionReport
 from backend.app.schemas.final_exam import TextbookRef
 from backend.app.services.final_exam_service import is_valid_score
 
@@ -124,13 +128,60 @@ def _check_no_published_twin(db: Session, exam: FinalExam) -> None:
         raise PublishError("نسخهٔ منتشرشدهٔ دیگری از همین امتحان هست؛ اول آن را بایگانی کن.")
 
 
+# Light review (spec «تصمیم‌های محصول»): language subjects and anything the
+# ingest warned about get a full read; everything else rides on a random sample.
+FULL_REVIEW_SUBJECTS = frozenset({"farsi", "arabic", "english"})
+_LABELED_WARNING = re.compile(r"^(?:سؤال|پاسخ)\s+(\S+?)\s*:")
+_PAGE_WARNING = re.compile(r"صفحهٔ")
+
+
+def full_review_ids(exam: FinalExam) -> set[str]:
+    questions = list(exam.questions)
+    if exam.subject in FULL_REVIEW_SUBJECTS:
+        return {q.id for q in questions}
+    labels = set()
+    for warning in exam.ingest_warnings or []:
+        if _PAGE_WARNING.search(warning):          # a lost page: any question may be broken
+            return {q.id for q in questions}
+        m = _LABELED_WARNING.match(warning.strip())
+        if m:
+            labels.add(m.group(1))
+    return {q.id for q in questions if q.label in labels}
+
+
+def draw_review_sample(exam: FinalExam, rng=random) -> list[str]:
+    full = full_review_ids(exam)
+    rest = [q for q in exam.questions if q.id not in full]
+    k = min(len(rest), max(3, math.ceil(0.2 * len(rest))))
+    return [q.id for q in rng.sample(rest, k)]
+
+
+def resolve_question_reports(db: Session, question) -> int:
+    reports = db.query(FinalExamQuestionReport).filter(
+        FinalExamQuestionReport.question_id == question.id,
+        FinalExamQuestionReport.resolved_at.is_(None)).all()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    for r in reports:
+        r.resolved_at = now
+    question.hidden_at = None
+    db.commit()
+    return len(reports)
+
+
 def publish_exam(db: Session, exam: FinalExam) -> None:
     if exam.status != "draft":
         raise PublishError("فقط امتحانِ پیش‌نویس منتشر می‌شود.")
     questions = list(exam.questions)
     if not questions:
         raise PublishError("این امتحان هیچ سؤالی ندارد.")
-    pending = [q.label for q in questions if q.review_status != "approved"]
+    full = full_review_ids(exam)
+    sample = set(exam.review_sample or [])
+    unread_rest = [q for q in questions if q.id not in full and q.review_status != "approved"]
+    if unread_rest and not sample:
+        raise PublishError("نمونهٔ تصادفی بازبینی هنوز انتخاب نشده است؛ "
+                           "اول «انتخاب نمونهٔ بازبینی» را بزن.")
+    pending = [q.label for q in questions
+               if (q.id in full or q.id in sample) and q.review_status != "approved"]
     if pending:
         raise PublishError("این سؤال‌ها هنوز تأیید نشده‌اند: " + "، ".join(pending))
     unanswered = [q.label for q in questions if not (q.official_answer_md or "").strip()]

@@ -51,6 +51,9 @@ class FinalExam(Base):
     source_questions_pdf: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     source_key_pdf: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     ingest_warnings: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    # Question ids drawn for the light-review spot check (see final_exam_publish).
+    # Nullable so _sync_missing_columns can add it; None reads as "not drawn".
+    review_sample: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
