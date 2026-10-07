@@ -1,4 +1,4 @@
-import type { CatalogExam, FinalExamAttempt, TextbookRef, Track } from './finalExamApi'
+import type { CatalogExam, FinalExamAttempt, ReportReason, TextbookRef, Track } from './finalExamApi'
 
 export const SCORE_STEP = 0.25
 
@@ -25,9 +25,18 @@ export function attemptProgress(a: FinalExamAttempt) {
 
 export const canReveal = (a: FinalExamAttempt): boolean => a.mode === 'chapter' || a.finishedAt !== null
 
-export function examBadge(e: Pick<CatalogExam, 'isFree' | 'locked'>): 'free' | 'locked' | 'open' {
+export function examBadge(e: Pick<CatalogExam, 'isFree' | 'locked' | 'isFreePick'>): 'free' | 'pick' | 'locked' | 'open' {
   if (e.isFree) return 'free'
+  if (e.isFreePick) return 'pick'
   return e.locked ? 'locked' : 'open'
+}
+
+export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
+  text: 'متن سؤال اشتباه است',
+  answer: 'پاسخ رسمی اشتباه است',
+  score: 'بارم اشتباه است',
+  figure: 'شکل مشکل دارد',
+  other: 'مشکل دیگر',
 }
 
 /** The backend stores naive UTC (SQLite drops the zone). A bare timestamp is UTC, not local. */

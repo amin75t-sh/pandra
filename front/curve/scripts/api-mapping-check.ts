@@ -49,7 +49,7 @@ import {
 } from '../src/shared/api/billingMappers.ts'
 import {
   scoreSteps, formatScore, attemptProgress, canReveal, examBadge, parseServerTime,
-  remainingSeconds, formatClock, refLabel, isTrack,
+  remainingSeconds, formatClock, refLabel, isTrack, REPORT_REASON_LABELS,
 } from '../src/shared/api/finalExamMappers.ts'
 
 let passed = 0
@@ -603,7 +603,7 @@ check('final exam: answers open after finish in exam mode, always in chapter mod
 })
 
 check('final exam: card badge', () => {
-  const e = { isFree: false, locked: true } as Parameters<typeof examBadge>[0]
+  const e = { isFree: false, locked: true, isFreePick: false } as Parameters<typeof examBadge>[0]
   assert.equal(examBadge(e), 'locked')
   assert.equal(examBadge({ ...e, locked: false }), 'open')
   assert.equal(examBadge({ ...e, isFree: true, locked: false }), 'free')
@@ -631,6 +631,18 @@ check('final exam: textbook ref label and track guard', () => {
   assert.equal(refLabel({ book: 'شیمی ۳', grade: 12, chapter: null, page: 7 }), 'شیمی ۳، ص ۷')
   assert.equal(isTrack('tajrobi'), true)
   assert.equal(isTrack('art'), false)
+})
+
+check('final exam: badge shows the free pick', () => {
+  const base = { isFree: false, locked: false, isFreePick: false } as Parameters<typeof examBadge>[0]
+  assert.equal(examBadge({ ...base, isFreePick: true }), 'pick')
+  assert.equal(examBadge({ ...base, isFree: true }), 'free')
+  assert.equal(examBadge({ ...base, locked: true }), 'locked')
+})
+
+check('final exam: report reasons are labelled in Persian', () => {
+  assert.deepEqual(Object.keys(REPORT_REASON_LABELS), ['text', 'answer', 'score', 'figure', 'other'])
+  assert.equal(REPORT_REASON_LABELS.answer, 'پاسخ رسمی اشتباه است')
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)

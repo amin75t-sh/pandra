@@ -26,6 +26,8 @@ export interface AttemptQuestion {
   revealed: boolean
   selfScore: number | null
   answer: FinalExamAnswer | null
+  /** Hidden after reports: bodyMd is "" and figures is []. */
+  underReview: boolean
 }
 
 export interface FinalExamAttempt {
@@ -53,6 +55,7 @@ export interface CatalogExam {
   totalScore: number
   questionCount: number
   isFree: boolean
+  isFreePick: boolean
   locked: boolean
   tracks: string[]
   lastAttempt: { id: string; totalScore: number; gradedAt: string | null } | null
@@ -63,6 +66,9 @@ export interface CatalogSubject {
   titleFa: string
   exams: CatalogExam[]
   chapters: { chapter: number; questionCount: number }[]
+  freePickExamId: string | null
+  canPickFree: boolean
+  chaptersLocked: boolean
 }
 
 export interface FinalExamCatalog { subjects: CatalogSubject[] }
@@ -104,3 +110,17 @@ export async function fetchFigureBlobUrl(path: string): Promise<string> {
   if (!res.ok) throw new Error(`figure ${res.status}`)
   return URL.createObjectURL(await res.blob())
 }
+
+export type ReportReason = 'text' | 'answer' | 'score' | 'figure' | 'other'
+
+/** Choose this exam as the learner's one free exam for its subject (permanent). */
+export const pickFreeExam = (examId: string) =>
+  apiFetch<{ subject: string; examId: string }>(`${P}/${examId}/free-pick`, {
+    method: 'POST', headers: authHeader(),
+  })
+
+export const reportQuestion = (attemptId: string, questionId: string, reason: ReportReason, note = '') =>
+  apiFetch<{ reported: boolean; alreadyReported: boolean }>(
+    `${P}/attempts/${attemptId}/questions/${questionId}/report`, {
+      method: 'POST', body: JSON.stringify({ reason, note }), headers: authHeader(),
+    })
