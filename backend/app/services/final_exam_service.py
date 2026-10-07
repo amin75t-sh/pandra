@@ -3,11 +3,12 @@
 """Final exam bank (spec: docs/superpowers/specs/2026-10-06-final-exam-bank-design.md).
 
 The access rule, in one place:
-  * a free exam is open to everyone;
-  * a paid exam needs `final_exam.open`, and the quota is charged ONCE — the
-    first time a learner opens that exam; reopening it is free;
-  * chapter practice never charges: an entitled learner draws from every
-    published exam, anyone else only from free ones.
+  * an exam an admin marked free (`is_free`) is open to everyone;
+  * a learner whose plan lacks `final_exam.open` may open exactly ONE exam per
+    subject for free — the one they pick (`pick_free`); the pick is permanent;
+  * a learner whose plan grants `final_exam.open` opens any exam; the quota is
+    charged ONCE — the first time they open that exam; reopening is free;
+  * chapter practice is for entitled learners only and never charges.
 
 An attempt is a snapshot. Whatever questions it was started with stay
 readable, revealable and scorable even if the exam is later archived, made
@@ -80,6 +81,7 @@ class FinalExamService:
         exams = [e for e in self.repo.published_exams()
                  if not track or track in (e.tracks or []) or "common" in (e.tracks or [])]
         entitled = self._entitled(user_id)
+        picks = self.repo.free_picks(user_id)
         latest: dict[str, FinalExamAttempt] = {}
         for a in self.repo.user_attempts(user_id):          # newest first
             if a.exam_id and a.exam_id not in latest:
@@ -95,13 +97,16 @@ class FinalExamService:
         subjects: dict[str, dict] = {}
         for e in exams:
             s = subjects.setdefault(e.subject, {"subject": e.subject, "titleFa": e.title_fa,
-                                                "exams": [], "chapters": []})
+                                                "exams": [], "chapters": [],
+                                                "freePickExamId": None if entitled else picks.get(e.subject),
+                                                "canPickFree": not entitled and e.subject not in picks})
             a = latest.get(e.id)
             s["exams"].append({
                 "id": e.id, "sessionLabel": e.session_label, "year": e.year,
                 "durationMinutes": e.duration_minutes, "totalScore": e.total_score,
                 "questionCount": counts.get(e.id, 0), "isFree": e.is_free,
-                "locked": not (e.is_free or entitled or a is not None),
+                "isFreePick": not entitled and picks.get(e.subject) == e.id,
+                "locked": not (e.is_free or entitled or a is not None or picks.get(e.subject) == e.id),
                 "tracks": list(e.tracks or []),
                 "lastAttempt": None if a is None else {
                     "id": a.id, "totalScore": a.total_score, "gradedAt": a.graded_at},
@@ -116,8 +121,14 @@ class FinalExamService:
         exam = self.repo.get_exam(exam_id)
         if exam is None or exam.status != "published":
             raise not_found("EXAM_NOT_FOUND", "این امتحان پیدا نشد.")
-        first_paid_open = not exam.is_free and not self.repo.has_exam_attempt(user_id, exam.id)
+        picks = self.repo.free_picks(user_id)
+        free_for_user = exam.is_free or picks.get(exam.subject) == exam.id
+        first_paid_open = not free_for_user and not self.repo.has_exam_attempt(user_id, exam.id)
         if first_paid_open:
+            if not self._entitled(user_id) and exam.subject not in picks:
+                raise conflict("FREE_PICK_AVAILABLE",
+                               "می‌توانی این امتحان را امتحان رایگانِ این درس انتخاب کنی.",
+                               {"examId": exam.id, "subject": exam.subject})
             self.ent.check(user_id, FINAL_EXAM_OPEN)
         attempt = self.repo.add(FinalExamAttempt(
             user_id=user_id, mode="exam", exam_id=exam.id, subject=exam.subject,
@@ -129,6 +140,22 @@ class FinalExamService:
                 self.repo.delete(attempt)   # lost a race for the last unit
                 raise
         return self.view(attempt)
+
+    def pick_free(self, user_id: str, exam_id: str) -> dict:
+        exam = self.repo.get_exam(exam_id)
+        if exam is None or exam.status != "published":
+            raise not_found("EXAM_NOT_FOUND", "این امتحان پیدا نشد.")
+        if self._entitled(user_id):
+            raise conflict("ALREADY_SUBSCRIBED", "اشتراک داری؛ همهٔ امتحان‌ها برایت باز است.")
+        current = self.repo.free_picks(user_id).get(exam.subject)
+        if current is None and self.repo.add_free_pick(user_id, exam.subject, exam.id):
+            current = exam.id
+        if current is None:          # lost a race: re-read what the winner stored
+            current = self.repo.free_picks(user_id).get(exam.subject)
+        if current != exam.id:
+            raise conflict("FREE_PICK_USED", "امتحان رایگانِ این درس را قبلاً انتخاب کرده‌ای.",
+                           {"examId": current})
+        return {"subject": exam.subject, "examId": exam.id}
 
     def start_chapter(self, user_id: str, subject: str, chapter: int) -> dict:
         limit = settings.FINAL_EXAM_CHAPTER_MAX_QUESTIONS
@@ -246,7 +273,9 @@ class FinalExamService:
         if exam is None:
             raise missing
         allowed = self.repo.user_saw_exam(user_id, exam_id) or (
-            exam.status == "published" and (exam.is_free or self._entitled(user_id)))
+            exam.status == "published" and (
+                exam.is_free or self._entitled(user_id)
+                or self.repo.free_picks(user_id).get(exam.subject) == exam.id))
         if not allowed:
             raise missing     # a locked exam's figures are as hidden as its text
         path = os.path.join(figures_dir(), exam_id, name)

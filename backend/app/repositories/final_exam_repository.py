@@ -4,9 +4,11 @@
 from typing import Iterable, Optional
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.app.models.final_exam import FinalExam, FinalExamAttempt, FinalExamQuestion
+from backend.app.models.final_exam import (
+    FinalExam, FinalExamAttempt, FinalExamFreePick, FinalExamQuestion)
 
 
 class FinalExamRepository:
@@ -112,3 +114,20 @@ class FinalExamRepository:
     def delete(self, obj) -> None:
         self.db.delete(obj)
         self.db.commit()
+
+    # ---- free picks ----------------------------------------------------------
+    def free_picks(self, user_id: str) -> dict[str, str]:
+        rows = self.db.execute(
+            select(FinalExamFreePick.subject, FinalExamFreePick.exam_id)
+            .where(FinalExamFreePick.user_id == user_id)).all()
+        return {subject: exam_id for subject, exam_id in rows}
+
+    def add_free_pick(self, user_id: str, subject: str, exam_id: str) -> bool:
+        """False when another request already took this subject's pick."""
+        self.db.add(FinalExamFreePick(user_id=user_id, subject=subject, exam_id=exam_id))
+        try:
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            return False
+        return True

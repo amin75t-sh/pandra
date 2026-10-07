@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.database import Base
@@ -96,3 +96,20 @@ class FinalExamAttempt(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     graded_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class FinalExamFreePick(Base):
+    """The one exam per subject a non-subscriber chose to open for free
+    (spec «تصمیم‌های محصول»). Permanent: a pick is never changed or released."""
+    __tablename__ = "final_exam_free_picks"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    subject: Mapped[str] = mapped_column(String(40))
+    # No cascade: a published exam is archived, never deleted.
+    exam_id: Mapped[str] = mapped_column(String(36), ForeignKey("final_exams.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "subject", name="uq_final_exam_free_pick_user_subject"),
+    )

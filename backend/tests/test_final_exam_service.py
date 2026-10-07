@@ -15,7 +15,7 @@ from backend.app.database import Base
 from backend.app.errors import APIError
 import backend.app.models.auth  # noqa: F401
 from backend.app.models.billing import Plan, Subscription
-from backend.app.models.final_exam import FinalExam, FinalExamQuestion
+from backend.app.models.final_exam import FinalExam, FinalExamFreePick, FinalExamQuestion
 from backend.app.repositories.billing_repository import BillingRepository
 from backend.app.services.billing import windows
 from backend.app.services.final_exam_service import FinalExamService, is_valid_score
@@ -79,10 +79,12 @@ def test_free_exam_opens_for_a_free_user_without_charging(db):
     assert _used(db, "u1") == 0
 
 
-def test_paid_exam_refuses_a_free_user_with_402(db):
-    exam = _exam(db)
+def test_paid_exam_refuses_a_free_user_who_already_picked_with_402(db):
+    picked, other = _exam(db, year=1402), _exam(db, year=1403)
+    svc = FinalExamService(db)
+    svc.pick_free("u1", picked.id)
     with pytest.raises(APIError) as e:
-        FinalExamService(db).start_exam("u1", exam.id)
+        svc.start_exam("u1", other.id)
     assert e.value.status_code == 402 and e.value.code == "PLAN_REQUIRED"
 
 
@@ -352,3 +354,96 @@ def test_chapter_drill_uses_random_sample_and_keeps_list_order(db, monkeypatch):
     view = FinalExamService(db).start_chapter("u1", "chemistry", 1)
     assert seen == {"n": 5, "k": 2}
     assert [q["label"] for q in view["questions"]] == ["2", "4"]
+
+
+# ---- free pick (one exam per subject, learner's choice) -------------------
+def test_free_user_without_pick_gets_free_pick_available(db):
+    exam = _exam(db)
+    with pytest.raises(APIError) as e:
+        FinalExamService(db).start_exam("u1", exam.id)
+    assert e.value.status_code == 409 and e.value.code == "FREE_PICK_AVAILABLE"
+    assert e.value.details == {"examId": exam.id, "subject": "chemistry"}
+
+
+def test_pick_then_open_without_charging(db):
+    exam = _exam(db)
+    svc = FinalExamService(db)
+    assert svc.pick_free("u1", exam.id) == {"subject": "chemistry", "examId": exam.id}
+    view = svc.start_exam("u1", exam.id)
+    assert len(view["questions"]) == 2
+    assert _used(db, "u1") == 0
+
+
+def test_second_exam_of_same_subject_is_plan_required_after_pick(db):
+    a, b = _exam(db, year=1402), _exam(db, year=1403)
+    svc = FinalExamService(db)
+    svc.pick_free("u1", a.id)
+    with pytest.raises(APIError) as e:
+        svc.start_exam("u1", b.id)
+    assert e.value.status_code == 402 and e.value.code == "PLAN_REQUIRED"
+
+
+def test_pick_is_per_subject(db):
+    chem, phys = _exam(db), _exam(db, subject="physics")
+    svc = FinalExamService(db)
+    svc.pick_free("u1", chem.id)
+    svc.pick_free("u1", phys.id)
+    assert svc.start_exam("u1", phys.id)["examId"] == phys.id
+
+
+def test_picking_twice_same_exam_is_idempotent_other_exam_is_refused(db):
+    a, b = _exam(db, year=1402), _exam(db, year=1403)
+    svc = FinalExamService(db)
+    svc.pick_free("u1", a.id)
+    assert svc.pick_free("u1", a.id) == {"subject": "chemistry", "examId": a.id}
+    with pytest.raises(APIError) as e:
+        svc.pick_free("u1", b.id)
+    assert e.value.code == "FREE_PICK_USED" and e.value.details == {"examId": a.id}
+
+
+# Review Focus 1: a double tap must not create two picks or a 500
+def test_concurrent_pick_loser_gets_free_pick_used(db):
+    a, b = _exam(db, year=1402), _exam(db, year=1403)
+    db.add(FinalExamFreePick(user_id="u1", subject="chemistry", exam_id=a.id))
+    db.commit()
+    svc = FinalExamService(db)
+    svc.repo.free_picks = lambda user_id: {}          # the race: the read saw no pick
+    with pytest.raises(APIError) as e:
+        svc.pick_free("u1", b.id)
+    assert e.value.code == "FREE_PICK_USED"
+    assert db.query(FinalExamFreePick).count() == 1
+
+
+# Review Focus 5
+def test_entitled_learner_cannot_free_pick(db):
+    exam = _exam(db)
+    with pytest.raises(APIError) as e:
+        FinalExamService(db).pick_free("paid", exam.id)
+    assert e.value.code == "ALREADY_SUBSCRIBED"
+    assert db.query(FinalExamFreePick).count() == 0
+
+
+def test_pick_of_unpublished_exam_is_404(db):
+    exam = _exam(db, status="draft")
+    with pytest.raises(APIError) as e:
+        FinalExamService(db).pick_free("u1", exam.id)
+    assert e.value.code == "EXAM_NOT_FOUND"
+
+
+def test_catalog_shows_pick_state(db):
+    a, b = _exam(db, year=1402), _exam(db, year=1403)
+    svc = FinalExamService(db)
+    s = svc.catalog("u1", None)["subjects"][0]
+    assert s["canPickFree"] is True and s["freePickExamId"] is None
+    svc.pick_free("u1", a.id)
+    s = svc.catalog("u1", None)["subjects"][0]
+    assert s["canPickFree"] is False and s["freePickExamId"] == a.id
+    by_id = {e["id"]: e for e in s["exams"]}
+    assert by_id[a.id]["isFreePick"] is True and by_id[a.id]["locked"] is False
+    assert by_id[b.id]["isFreePick"] is False and by_id[b.id]["locked"] is True
+
+
+def test_catalog_entitled_learner_cannot_pick(db):
+    _exam(db)
+    s = FinalExamService(db).catalog("paid", None)["subjects"][0]
+    assert s["canPickFree"] is False and s["freePickExamId"] is None
