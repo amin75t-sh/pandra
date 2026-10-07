@@ -1483,6 +1483,8 @@ These steps change live configuration, so a person runs them. **Do not run them 
 
 - [ ] **Step 1: Add the entitlement to every paid plan.** In the admin panel go to «اشتراک و پرداخت» → plans. For every non-free, non-archived plan, add `"final_exam.open": {}` (unlimited) to `limits`, or a monthly cap if the owner wants one. Do NOT add it to the free plan: free users get their free pick instead.
 
+- [ ] **Step 1b: Audit admin `is_free` flags.** The spec says the learner's free pick replaces admin-chosen free exams. `is_free=True` now opens an exam for everyone on top of their pick. In the admin panel, filter exams by `is_free` and clear the flag unless the owner wants that exam as a deliberate promo.
+
 - [ ] **Step 2: Give existing subscribers the entitlement.** From web-pwa run `venv/bin/python -m backend.scripts.backfill_final_exam_entitlement` (a dry run, which prints what would change). Read the output, then rerun it with `--apply`.
 
 - [ ] **Step 3: Turn the feature on.** Set `FINAL_EXAM_ENABLED=true` in the backend env and `VITE_FINAL_EXAM_ENABLED=true` in the frontend build, then redeploy.
