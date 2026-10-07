@@ -87,7 +87,8 @@ export const billingApi = {
       },
     ),
 
-  /** Start a bamboo purchase. Web gateway only in phase 1. */
+  /** Start a bamboo purchase: a redirect gateway on the web, or — in the
+   *  Android app (Myket/Bazaar) — a `pandra://purchase` link to the store. */
   checkoutPack: (packId: string, channel: string = billingChannel()) =>
     apiFetch<{ payment_id: string; redirect_url: string }>(
       '/api/app/billing/checkout',

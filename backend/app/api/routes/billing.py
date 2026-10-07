@@ -34,9 +34,13 @@ def list_plans(channel: str = Query(default="web"),
     packs = repo.purchasable_credit_packs()
     if channel in gateways.STORE_CHANNELS:
         # A store sells only what its console defines: a plan with no SKU
-        # there would show a buy button whose checkout can only answer 400.
-        plans = [p for p in plans if (p.gateway_skus or {}).get(channel)]
-        packs = [k for k in packs if (k.gateway_skus or {}).get(channel)]
+        # there — or a plan SKU that is not a plan, or a pack SKU that is not
+        # a bamboo SKU — would show a buy button whose checkout can only
+        # answer 400.
+        plans = [p for p in plans if gateways.is_store_plan_sku(
+            channel, (p.gateway_skus or {}).get(channel))]
+        packs = [k for k in packs if gateways.is_bamboo_sku(
+            (k.gateway_skus or {}).get(channel))]
     return PlansResponse(
         plans=[PlanOut(id=p.id, key=p.key, title_fa=p.title_fa,
                        price_rials=p.price_rials, duration_days=p.duration_days,

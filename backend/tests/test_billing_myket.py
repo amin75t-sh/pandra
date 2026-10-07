@@ -143,6 +143,32 @@ def test_confirmed_consumable_credits_exactly_one_plan_duration(store):
     assert before + timedelta(days=29) < subscription.ends_at < before + timedelta(days=31)
 
 
+def test_a_second_purchase_on_a_paid_order_extends_the_plan(store):
+    # Myket plans are consumables: a new token on an order already paid is a
+    # second purchase, not a re-send, and must not be swallowed with a 2xx.
+    order = _checkout(_auth())
+    store.paid("tok-1")
+    store.paid("tok-2")
+    assert _verify(order, token="tok-1").status_code == 200
+    [subscription] = _subscriptions()
+    first_end = subscription.ends_at
+
+    assert _verify(order, token="tok-2").status_code == 200
+    [subscription] = _subscriptions()
+    assert subscription.ends_at - first_end > timedelta(days=29)
+    # Re-sending either token changes nothing.
+    assert _verify(order, token="tok-2").status_code == 200
+    assert _verify(order, token="tok-1").status_code == 200
+    [subscription] = _subscriptions()
+    assert subscription.ends_at - first_end < timedelta(days=31)
+    db = _Session()
+    try:
+        paid = db.query(Payment).filter_by(plan_id="pro1", status="paid").all()
+        assert len(paid) == 2
+    finally:
+        db.close()
+
+
 def test_payload_package_and_sku_are_bound_before_myket_is_asked(store):
     order = _checkout(_auth())
     store.paid("tok-1")
@@ -236,6 +262,7 @@ def test_the_myket_adapter_accepts_a_bamboo_product():
         seen["url"] = url
         return 200, {"purchaseState": 0}
     gw = MyketGateway("ir.pandra.bot", "access-secret", http_post=http_post)
+    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo20").status == "paid"
+    assert seen["url"].endswith("/purchases/products/bamboo20/verify")
     assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo_50").status == "paid"
-    assert seen["url"].endswith("/purchases/products/bamboo_50/verify")
-    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo_").reason == "unsupported_product"
+    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo").reason == "unsupported_product"

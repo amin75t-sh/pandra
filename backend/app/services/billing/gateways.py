@@ -270,16 +270,26 @@ MYKET_PRODUCT_IDS = frozenset({"1month", "3month", "1year"})
 
 _INAPP_KIND = "androidpublisher#inappPurchase"
 
-# A bamboo pack's store product. Packs are consumable one-off products, so
-# they can never collide with the subscription SKUs above, and the prefix is
-# the whole rule for telling one from the other — the Android app holds the
-# same rule in StoreCatalog.isConsumable.
-BAMBOO_SKU_PREFIX = "bamboo_"
+# A bamboo pack's store product, e.g. Bazaar's `bamboo20`, `bamboo100` and
+# `bamboo300` (ids fixed in the store console). Packs are consumable one-off
+# products, so they can never collide with the subscription SKUs above, and
+# the prefix is the whole rule for telling one from the other — the Android
+# app holds the same rule in StoreCatalog.isConsumable.
+BAMBOO_SKU_PREFIX = "bamboo"
 
 
 def is_bamboo_sku(sku: str) -> bool:
     return (isinstance(sku, str) and sku.startswith(BAMBOO_SKU_PREFIX)
             and len(sku) > len(BAMBOO_SKU_PREFIX))
+
+
+_STORE_PLAN_PRODUCT_IDS = {"bazaar": BAZAAR_PRODUCT_IDS, "myket": MYKET_PRODUCT_IDS}
+
+
+def is_store_plan_sku(store: str, sku: Optional[str]) -> bool:
+    """A plan SKU this store's console sells. Anything else — a bamboo SKU
+    above all, which the app would buy and consume as a pack — is not."""
+    return sku in _STORE_PLAN_PRODUCT_IDS.get(store, frozenset())
 _SUBSCRIPTION_KIND = "androidpublisher#subscriptionPurchase"
 
 # (status code, parsed JSON body or {}). Injectable so the adapter's decisions
@@ -324,7 +334,7 @@ def _ms_to_naive_utc(value) -> datetime:
 
 class BazaarGateway:
     """Cafe Bazaar subscriptions, checked against Bazaar's developer API.
-    Bamboo packs (SKU prefix bamboo_) are consumables and go to _verify_inapp.
+    Bamboo packs (SKU prefix bamboo, e.g. bamboo20) are consumables and go to _verify_inapp.
 
     The purchase itself happens in the Android app (Poolakey); the app then
     posts the purchase token here, and this adapter asks Bazaar whether it is

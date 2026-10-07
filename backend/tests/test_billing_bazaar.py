@@ -523,9 +523,9 @@ INAPP = "androidpublisher#inappPurchase"
 
 def test_a_bamboo_sku_is_checked_on_the_inapp_purchase_endpoint():
     gw, seen = _gateway(404, {"error": "not_found"})
-    gw.verify_receipt(Payment(id="p"), "tok/1", "bamboo_50")
+    gw.verify_receipt(Payment(id="p"), "tok/1", "bamboo20")
     assert seen["url"] == ("https://pardakht.cafebazaar.ir/devapi/v2/api/validate/"
-                           "ir.pandra.bot/inapp/bamboo_50/purchases/tok%2F1/")
+                           "ir.pandra.bot/inapp/bamboo20/purchases/tok%2F1/")
     assert seen["headers"] == {"CAFEBAZAAR-PISHKHAN-API-SECRET": "secret"}
 
 
@@ -534,7 +534,7 @@ def test_a_paid_bamboo_purchase_is_paid_whatever_its_consumption_state():
         gw, _ = _gateway(200, {"kind": INAPP, "purchaseState": 0,
                                "consumptionState": consumed,
                                "developerPayload": "p", "purchaseTime": 1414181378566})
-        verdict = gw.verify_receipt(Payment(id="p"), "tok", "bamboo_50")
+        verdict = gw.verify_receipt(Payment(id="p"), "tok", "bamboo20")
         assert verdict.status == "paid"
         assert verdict.gateway_ref == ""
         assert verdict.raw["consumptionState"] == consumed
@@ -542,31 +542,33 @@ def test_a_paid_bamboo_purchase_is_paid_whatever_its_consumption_state():
 
 def test_a_refunded_bamboo_purchase_is_refused():
     gw, _ = _gateway(200, {"kind": INAPP, "purchaseState": 1, "consumptionState": 1})
-    verdict = gw.verify_receipt(Payment(id="p"), "tok", "bamboo_50")
+    verdict = gw.verify_receipt(Payment(id="p"), "tok", "bamboo20")
     assert (verdict.status, verdict.reason) == ("failed", "purchase_state_1")
 
 
 def test_a_bamboo_answer_of_the_wrong_kind_is_refused():
     gw, _ = _gateway(200, {"kind": KIND, "purchaseState": 0})
-    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo_50").reason == "unexpected_kind"
+    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo20").reason == "unexpected_kind"
 
 
 def test_an_unknown_bamboo_purchase_is_refused_and_other_errors_stay_pending():
     gw, _ = _gateway(404, {"error": "not_found"})
-    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo_50").status == "failed"
+    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo20").status == "failed"
     gw, _ = _gateway(404, {"error": "invalid_value"})
-    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo_50").status == "pending"
+    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo20").status == "pending"
     gw, _ = _gateway(500, {})
-    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo_50").status == "pending"
+    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo20").status == "pending"
     gw, _ = _gateway(0, URLError("down"))
-    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo_50").status == "pending"
+    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo20").status == "pending"
     gw, _ = _gateway(200, {"kind": INAPP, "purchaseState": "x"})
-    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo_50").status == "pending"
+    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo20").status == "pending"
 
 
 def test_the_bare_prefix_is_not_a_bamboo_sku():
     from backend.app.services.billing.gateways import is_bamboo_sku
-    assert is_bamboo_sku("bamboo_50")
-    assert not is_bamboo_sku("bamboo_")
+    for sku in ("bamboo20", "bamboo100", "bamboo300", "bamboo_50", "bamboo_"):
+        assert is_bamboo_sku(sku), sku
+    assert not is_bamboo_sku("bamboo")
+    assert not is_bamboo_sku(None)
     assert not is_bamboo_sku("1month")
     assert not is_bamboo_sku("trial_subscription")
