@@ -153,3 +153,12 @@ class FinalExamRepository:
             self.db.rollback()
             return False
         return True
+
+    def move_free_pick(self, user_id: str, subject: str, exam_id: str) -> None:
+        """Re-point an existing pick (its exam was archived) at another exam."""
+        row = self.db.execute(
+            select(FinalExamFreePick).where(FinalExamFreePick.user_id == user_id,
+                                            FinalExamFreePick.subject == subject)).scalar_one_or_none()
+        if row is not None:
+            row.exam_id = exam_id
+            self.db.commit()

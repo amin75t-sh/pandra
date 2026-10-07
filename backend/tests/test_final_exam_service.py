@@ -511,3 +511,56 @@ def test_hidden_question_is_left_out_of_new_attempts_and_counts(db):
     assert hidden.id not in [q["id"] for q in svc.start_exam("u1", exam.id)["questions"]]
     assert hidden.id not in [q["id"] for q in svc.start_chapter("paid", "chemistry", 1)["questions"]]
     assert svc.catalog("u1", None)["subjects"][0]["exams"][0]["questionCount"] == 2
+
+
+# ---- a pick on an archived exam is void -----------------------------------------
+def _archive(db, exam):
+    exam.status = "archived"
+    db.commit()
+
+
+def test_archived_pick_is_void_for_pick_and_start(db):
+    a, b = _exam(db, year=1402), _exam(db, year=1403)
+    svc = FinalExamService(db)
+    svc.pick_free("u1", a.id)
+    _archive(db, a)
+    with pytest.raises(APIError) as e:
+        svc.start_exam("u1", b.id)
+    assert e.value.status_code == 409 and e.value.code == "FREE_PICK_AVAILABLE"
+    assert svc.pick_free("u1", b.id) == {"subject": "chemistry", "examId": b.id}
+    assert db.query(FinalExamFreePick).count() == 1
+    assert svc.start_exam("u1", b.id)["examId"] == b.id
+    assert _used(db, "u1") == 0
+
+
+def test_catalog_treats_an_archived_pick_as_unpicked(db):
+    a, b = _exam(db, year=1402), _exam(db, year=1403)
+    svc = FinalExamService(db)
+    svc.pick_free("u1", a.id)
+    _archive(db, a)
+    s = svc.catalog("u1", None)["subjects"][0]
+    assert s["canPickFree"] is True and s["freePickExamId"] is None
+    assert [x["id"] for x in s["exams"]] == [b.id]
+    assert s["exams"][0]["isFreePick"] is False and s["exams"][0]["locked"] is True
+
+
+def test_pick_on_published_exam_of_another_track_is_still_respected(db):
+    a = _exam(db, year=1402, tracks=("ensani",))
+    _exam(db, year=1403)
+    svc = FinalExamService(db)
+    svc.pick_free("u1", a.id)
+    s = svc.catalog("u1", "riazi")["subjects"][0]
+    assert s["canPickFree"] is False and s["freePickExamId"] == a.id
+
+
+def test_restored_pick_works_again_and_is_idempotent(db):
+    a = _exam(db, year=1402)
+    svc = FinalExamService(db)
+    svc.pick_free("u1", a.id)
+    _archive(db, a)
+    a.status = "published"
+    db.commit()
+    assert svc.pick_free("u1", a.id) == {"subject": "chemistry", "examId": a.id}
+    assert svc.start_exam("u1", a.id)["examId"] == a.id
+    s = svc.catalog("u1", None)["subjects"][0]
+    assert s["freePickExamId"] == a.id and s["canPickFree"] is False

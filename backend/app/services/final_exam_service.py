@@ -77,12 +77,20 @@ class FinalExamService:
         a caps dict (even `{}`, unlimited) means granted."""
         return self.ent.limits_for(user_id).get(FINAL_EXAM_OPEN) is not None
 
+    def _live_picks(self, user_id: str, published_ids: set[str]) -> dict[str, str]:
+        """The learner's picks whose exam is still published. A pick on an
+        archived exam is void: the learner may pick again."""
+        return {subject: exam_id for subject, exam_id in self.repo.free_picks(user_id).items()
+                if exam_id in published_ids}
+
     # ---- catalog ------------------------------------------------------------
     def catalog(self, user_id: str, track: Optional[str]) -> dict:
-        exams = [e for e in self.repo.published_exams()
+        published = self.repo.published_exams()
+        exams = [e for e in published
                  if not track or track in (e.tracks or []) or "common" in (e.tracks or [])]
         entitled = self._entitled(user_id)
-        picks = self.repo.free_picks(user_id)
+        # checked against ALL published exams, not the track-filtered list
+        picks = self._live_picks(user_id, {e.id for e in published})
         latest: dict[str, FinalExamAttempt] = {}
         for a in self.repo.user_attempts(user_id):          # newest first
             if a.exam_id and a.exam_id not in latest:
@@ -121,7 +129,7 @@ class FinalExamService:
         exam = self.repo.get_exam(exam_id)
         if exam is None or exam.status != "published":
             raise not_found("EXAM_NOT_FOUND", "این امتحان پیدا نشد.")
-        picks = self.repo.free_picks(user_id)
+        picks = self._live_picks(user_id, {e.id for e in self.repo.published_exams()})
         free_for_user = exam.is_free or picks.get(exam.subject) == exam.id
         first_paid_open = not free_for_user and not self.repo.has_exam_attempt(user_id, exam.id)
         if first_paid_open:
@@ -148,6 +156,11 @@ class FinalExamService:
         if self._entitled(user_id):
             raise conflict("ALREADY_SUBSCRIBED", "اشتراک داری؛ همهٔ امتحان‌ها برایت باز است.")
         current = self.repo.free_picks(user_id).get(exam.subject)
+        if current is not None and current != exam.id:
+            old = self.repo.get_exam(current)
+            if old is None or old.status != "published":      # void pick: move it
+                self.repo.move_free_pick(user_id, exam.subject, exam.id)
+                current = exam.id
         if current is None and self.repo.add_free_pick(user_id, exam.subject, exam.id):
             current = exam.id
         if current is None:          # lost a race: re-read what the winner stored
