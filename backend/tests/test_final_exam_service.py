@@ -564,3 +564,19 @@ def test_restored_pick_works_again_and_is_idempotent(db):
     assert svc.start_exam("u1", a.id)["examId"] == a.id
     s = svc.catalog("u1", None)["subjects"][0]
     assert s["freePickExamId"] == a.id and s["canPickFree"] is False
+
+
+def test_learner_can_report_again_after_staff_resolve_the_earlier_report(db):
+    from backend.app.services.final_exam_publish import resolve_question_reports
+    exam = _exam(db, is_free=True)
+    svc, (a, *_rest) = _three_learners_on(db, exam)
+    qid = a["questions"][0]["id"]
+    assert svc.report("u1", a["id"], qid, "text", "اول")["alreadyReported"] is False
+    resolve_question_reports(db, db.get(FinalExamQuestion, qid))
+    assert svc.repo.unresolved_report_count(qid) == 0
+    assert svc.report("u1", a["id"], qid, "answer", "دوباره") == {"reported": True, "alreadyReported": False}
+    assert svc.repo.unresolved_report_count(qid) == 1
+    row = db.query(FinalExamQuestionReport).one()
+    assert row.reason == "answer" and row.note == "دوباره" and row.resolved_at is None
+    # an unresolved report still blocks a duplicate
+    assert svc.report("u1", a["id"], qid, "text", "")["alreadyReported"] is True

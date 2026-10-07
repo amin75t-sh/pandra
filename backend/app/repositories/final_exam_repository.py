@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """DB access for the final exam bank. No rules here — FinalExamService owns them."""
+from datetime import datetime, timezone
 from typing import Iterable, Optional
 
 from sqlalchemy import func, select
@@ -112,14 +113,26 @@ class FinalExamRepository:
 
     # ---- reports ------------------------------------------------------------
     def add_report(self, question_id: str, user_id: str, reason: str, note: str) -> bool:
-        """False when this user already reported this question."""
+        """False when this user already has an open report on this question.
+        A report staff already resolved is reopened, so the learner can flag a
+        question that broke again."""
         self.db.add(FinalExamQuestionReport(question_id=question_id, user_id=user_id,
                                             reason=reason, note=note))
         try:
             self.db.commit()
         except IntegrityError:
             self.db.rollback()
-            return False
+            row = self.db.execute(
+                select(FinalExamQuestionReport).where(
+                    FinalExamQuestionReport.question_id == question_id,
+                    FinalExamQuestionReport.user_id == user_id)).scalar_one_or_none()
+            if row is None or row.resolved_at is None:
+                return False
+            row.resolved_at = None
+            row.reason = reason
+            row.note = note
+            row.created_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            self.db.commit()
         return True
 
     def unresolved_report_count(self, question_id: str) -> int:
