@@ -125,6 +125,21 @@ def test_chapter_attempt_validates_its_body():
     assert r.json()["error"]["code"] == "BAD_REQUEST"
 
 
+def test_free_pick_flow_over_http():
+    h = _login()
+    exam_id, _ = _exam(is_free=False)
+    r = client.post(f"/api/final-exams/{exam_id}/attempts", headers=h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "FREE_PICK_AVAILABLE"
+    assert r.json()["error"]["details"]["examId"] == exam_id
+    r = client.post(f"/api/final-exams/{exam_id}/free-pick", headers=h)
+    assert r.status_code == 200 and r.json() == {"subject": "chemistry", "examId": exam_id}
+    cat = client.get("/api/final-exams/catalog", headers=h).json()["subjects"][0]
+    assert cat["freePickExamId"] == exam_id and cat["canPickFree"] is False
+    assert cat["exams"][0]["isFreePick"] is True and cat["exams"][0]["locked"] is False
+    assert cat["chaptersLocked"] is True
+    assert client.post(f"/api/final-exams/{exam_id}/attempts", headers=h).status_code == 200
+
+
 def test_figure_is_served_as_png_and_traversal_is_404(tmp_path):
     exam_id, _ = _exam(figures=["q1-1.png"])
     os.makedirs(tmp_path / exam_id)

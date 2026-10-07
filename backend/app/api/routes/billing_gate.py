@@ -200,11 +200,14 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/daily-challenge/{challenge_id}/answers"),
 
     # -- final exam bank: reads, grading and snapshots of already-opened
-    #    attempts. chapter-attempts filters by entitlement and never charges
-    #    (a non-entitled learner just gets the free questions); figures are
-    #    access-checked by the service but serving a stored file costs nothing.
+    #    attempts. chapter-attempts requires entitlement (402 otherwise) and
+    #    never charges; figures are access-checked by the service but serving
+    #    a stored file costs nothing.
     ("GET", "/api/final-exams/catalog"),
     ("POST", "/api/final-exams/chapter-attempts"),
+    # records which single exam per subject a non-subscriber opens for free —
+    # a choice, not a charge; the open itself is the gated call
+    ("POST", "/api/final-exams/{exam_id}/free-pick"),
     ("GET", "/api/final-exams/attempts/{attempt_id}"),
     ("POST", "/api/final-exams/attempts/{attempt_id}/finish"),
     ("POST", "/api/final-exams/attempts/{attempt_id}/questions/{question_id}/reveal"),

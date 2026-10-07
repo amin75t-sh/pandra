@@ -17,7 +17,7 @@ from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.errors import not_found
 from backend.app.schemas.final_exam import (
-    AnswerOut, AttemptOut, CatalogOut, ChapterAttemptRequest, ScoresRequest)
+    AnswerOut, AttemptOut, CatalogOut, ChapterAttemptRequest, FreePickOut, ScoresRequest)
 from backend.app.services.final_exam_service import FinalExamService
 
 
@@ -42,6 +42,12 @@ def get_catalog(track: Optional[Literal["riazi", "tajrobi", "ensani"]] = None,
 def start_chapter_attempt(req: ChapterAttemptRequest, db: Session = Depends(get_db),
                           user=Depends(get_current_user)):
     return FinalExamService(db).start_chapter(user.id, req.subject, req.chapter)
+
+
+@router.post("/{exam_id}/free-pick", response_model=FreePickOut)
+def pick_free_exam(exam_id: str, db: Session = Depends(get_db),
+                   user=Depends(get_current_user)):
+    return FinalExamService(db).pick_free(user.id, exam_id)
 
 
 @router.post("/{exam_id}/attempts", response_model=AttemptOut)

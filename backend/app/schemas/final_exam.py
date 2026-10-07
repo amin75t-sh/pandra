@@ -66,6 +66,7 @@ class CatalogExamOut(BaseModel):
     locked: bool
     tracks: list[str]
     lastAttempt: Optional[LastAttemptOut] = None
+    isFreePick: bool = False
 
 
 class CatalogChapterOut(BaseModel):
@@ -78,6 +79,9 @@ class CatalogSubjectOut(BaseModel):
     titleFa: str
     exams: list[CatalogExamOut]
     chapters: list[CatalogChapterOut]
+    freePickExamId: Optional[str] = None
+    canPickFree: bool = False
+    chaptersLocked: bool = True
 
 
 class CatalogOut(BaseModel):
@@ -91,3 +95,8 @@ class ChapterAttemptRequest(BaseModel):
 
 class ScoresRequest(BaseModel):
     scores: dict[str, float] = Field(min_length=1, max_length=60)
+
+
+class FreePickOut(BaseModel):
+    subject: str
+    examId: str
