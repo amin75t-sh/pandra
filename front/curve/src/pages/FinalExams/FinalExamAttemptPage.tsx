@@ -87,7 +87,7 @@ export function FinalExamAttemptPage() {
             {toFa(formatScore(attempt.totalScore))} از {toFa(formatScore(attempt.maxTotal))}
           </Typography>
           <Box component="ul" sx={{ listStyle: 'none', m: '10px 0 0', p: 0, fontSize: 12.5, color: tokens.accentStrong, textAlign: 'start' }}>
-            {attempt.questions.map((q) => (
+            {attempt.questions.filter((q) => !q.underReview).map((q) => (
               <li key={q.id}>
                 سؤال {toFa(q.label)}: {toFa(formatScore(q.selfScore ?? 0))} از {toFa(formatScore(q.maxScore))}
               </li>
