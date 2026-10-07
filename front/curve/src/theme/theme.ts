@@ -11,7 +11,7 @@ import { value } from './schemes'
  * heading face had no design source and is gone (which also drops three woff2
  * subsets from the bundle).
  */
-const FONT_STACK = '"Vazirmatn Variable", "Vazirmatn", "IRANSansX", "Dana", Tahoma, system-ui, sans-serif'
+export const FONT_STACK ='"Vazirmatn Variable", "Vazirmatn", "IRANSansX", "Dana", Tahoma, system-ui, sans-serif'
 
 /** Resolved palette colours — MUI cannot use var() in every palette slot. */
 const palette = {
