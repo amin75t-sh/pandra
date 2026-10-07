@@ -213,12 +213,20 @@ def test_bamboo_packs_are_authored_but_never_deleted():
 
 def test_a_pack_sku_must_start_with_bamboo_and_name_a_known_store():
     errors = _view_for(CreditPack).pack_errors
-    assert errors({"credits": 50, "price_rials": 1000,
-                   "gateway_skus": {"myket": "bamboo_50"}}) == {}
-    assert "gateway_skus" in errors({"credits": 50, "price_rials": 1000,
-                                     "gateway_skus": {"myket": "1month"}})
-    assert "gateway_skus" in errors({"credits": 50, "price_rials": 1000,
-                                     "gateway_skus": {"googleplay": "bamboo_50"}})
+    for sku in ("bamboo20", "bamboo100", "bamboo300", "bamboo_50"):
+        assert errors({"credits": 20, "price_rials": 1000,
+                       "gateway_skus": {"bazaar": sku, "myket": sku}}) == {}, sku
+    # Not a bamboo SKU, or not a shape the app's purchase link accepts.
+    for sku in ("1month", "bamboo", "trial_subscription", "bamboo۲۰", "bamboo 20",
+                "bamboo20\n", "bamboo/20", "bamboo" + "0" * 123, 20):
+        res = errors({"credits": 20, "price_rials": 1000, "gateway_skus": {"myket": sku}})
+        assert "gateway_skus" in res, sku
+    assert "bamboo" in errors({"credits": 20, "price_rials": 1000,
+                               "gateway_skus": {"myket": "1month"}})["gateway_skus"]
+    assert errors({"credits": 20, "price_rials": 1000,
+                   "gateway_skus": {"myket": "bamboo" + "0" * 122}}) == {}
+    assert "gateway_skus" in errors({"credits": 20, "price_rials": 1000,
+                                     "gateway_skus": {"googleplay": "bamboo20"}})
     assert "credits" in errors({"credits": 0, "price_rials": 1000, "gateway_skus": {}})
     assert "price_rials" in errors({"credits": 5, "price_rials": 0, "gateway_skus": {}})
 

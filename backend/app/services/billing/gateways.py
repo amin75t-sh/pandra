@@ -267,6 +267,29 @@ _MYKET_API = "https://developer.myket.ir/api/partners"
 # into a paid plan (a receipt for it is refused before Bazaar is even asked).
 BAZAAR_PRODUCT_IDS = frozenset({"1month", "3month", "1year"})
 MYKET_PRODUCT_IDS = frozenset({"1month", "3month", "1year"})
+
+_INAPP_KIND = "androidpublisher#inappPurchase"
+
+# A bamboo pack's store product, e.g. Bazaar's `bamboo20`, `bamboo100` and
+# `bamboo300` (ids fixed in the store console). Packs are consumable one-off
+# products, so they can never collide with the subscription SKUs above, and
+# the prefix is the whole rule for telling one from the other — the Android
+# app holds the same rule in StoreCatalog.isConsumable.
+BAMBOO_SKU_PREFIX = "bamboo"
+
+
+def is_bamboo_sku(sku: str) -> bool:
+    return (isinstance(sku, str) and sku.startswith(BAMBOO_SKU_PREFIX)
+            and len(sku) > len(BAMBOO_SKU_PREFIX))
+
+
+_STORE_PLAN_PRODUCT_IDS = {"bazaar": BAZAAR_PRODUCT_IDS, "myket": MYKET_PRODUCT_IDS}
+
+
+def is_store_plan_sku(store: str, sku: Optional[str]) -> bool:
+    """A plan SKU this store's console sells. Anything else — a bamboo SKU
+    above all, which the app would buy and consume as a pack — is not."""
+    return sku in _STORE_PLAN_PRODUCT_IDS.get(store, frozenset())
 _SUBSCRIPTION_KIND = "androidpublisher#subscriptionPurchase"
 
 # (status code, parsed JSON body or {}). Injectable so the adapter's decisions
@@ -311,6 +334,7 @@ def _ms_to_naive_utc(value) -> datetime:
 
 class BazaarGateway:
     """Cafe Bazaar subscriptions, checked against Bazaar's developer API.
+    Bamboo packs (SKU prefix bamboo, e.g. bamboo20) are consumables and go to _verify_inapp.
 
     The purchase itself happens in the Android app (Poolakey); the app then
     posts the purchase token here, and this adapter asks Bazaar whether it is
@@ -350,8 +374,52 @@ class BazaarGateway:
         self._get = http_get or _http_get
         self._now = now or (lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
+    def _verify_inapp(self, payment: Payment, purchase_token: str,
+                      product_id: str) -> Verdict:
+        """A bamboo pack: a consumable one-off product, checked on Bazaar's
+        in-app purchase endpoint with the same Pishkhan header.
+
+        `consumptionState` decides nothing. Our verify runs BEFORE the app
+        consumes (the app consumes only after a 2xx), and Bazaar's own docs
+        define its 0/1 the opposite way round from Google's — so it is kept
+        in `raw` for the record and never read. `purchaseState` is: 0 paid,
+        1 refunded. Idempotency is the purchase token's hash (BillingService),
+        so the verdict carries no `gateway_ref`.
+        """
+        url = (f"{self._base}/validate/{quote(self._package, safe='')}"
+               f"/inapp/{quote(product_id, safe='')}"
+               f"/purchases/{quote(purchase_token, safe='')}/")
+        try:
+            status, body = self._get(
+                url, {"CAFEBAZAAR-PISHKHAN-API-SECRET": self._secret}, self._timeout)
+        except (URLError, TimeoutError, OSError) as exc:
+            log.warning("billing: bazaar unreachable for payment %s: %s",
+                        payment.id, type(exc).__name__)
+            return Verdict(status="pending", raw={"error": type(exc).__name__},
+                           reason="unreachable")
+        if status == 404 and body.get("error") == "not_found":
+            return Verdict(status="failed", raw=_safe_raw(body), reason="not_found")
+        if status != 200:
+            log.error("billing: bazaar answered %s for payment %s (error=%s)",
+                      status, payment.id, body.get("error"))
+            return Verdict(status="pending",
+                           raw={"status": status, "error": body.get("error")},
+                           reason="bazaar_error")
+        if body.get("kind") != _INAPP_KIND:
+            return Verdict(status="failed", raw=_safe_raw(body), reason="unexpected_kind")
+        try:
+            state = int(body["purchaseState"])
+        except (KeyError, TypeError, ValueError):
+            return Verdict(status="pending", raw=_safe_raw(body), reason="bazaar_error")
+        if state != 0:
+            return Verdict(status="failed", raw=_safe_raw(body),
+                           reason=f"purchase_state_{state}")
+        return Verdict(status="paid", raw=_safe_raw(body))
+
     def verify_receipt(self, payment: Payment, purchase_token: str,
                        product_id: str) -> Verdict:
+        if is_bamboo_sku(product_id):
+            return self._verify_inapp(payment, purchase_token, product_id)
         if product_id not in BAZAAR_PRODUCT_IDS:
             return Verdict(status="failed", reason="unsupported_product")
         url = (f"{self._base}/applications/{quote(self._package, safe='')}"
@@ -415,7 +483,7 @@ class MyketGateway:
 
     def verify_receipt(self, payment: Payment, purchase_token: str,
                        product_id: str) -> Verdict:
-        if product_id not in MYKET_PRODUCT_IDS:
+        if product_id not in MYKET_PRODUCT_IDS and not is_bamboo_sku(product_id):
             return Verdict(status="failed", reason="unsupported_product")
         url = (f"{self._base}/applications/{quote(self._package, safe='')}"
                f"/purchases/products/{quote(product_id, safe='')}/verify")

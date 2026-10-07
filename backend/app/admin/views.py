@@ -25,6 +25,8 @@ a control; the URL still resolves), and a read of an `AUDITED_READ_TIERS` view
 leaves a row in `admin_audit_log`. A new view without an explicit tier inherits
 `LEARNER_CONTENT`, so forgetting to classify one fails closed.
 """
+import re
+
 from starlette.requests import Request
 from starlette_admin import BooleanField, DropDown, EnumField, StringField, TextAreaField
 from starlette_admin.contrib.sqla import ModelView
@@ -36,6 +38,7 @@ from backend.app.admin.roles import (AUDITED_READ_TIERS, Role, Tier,
 from backend.app.models import account, adaptive_learning, auth, billing, daily_challenge
 from backend.app.models import admin_audit, notification, progress, push, roadmaps, tutor
 from backend.app.models import app_release, tutor_attachment
+from backend.app.services.billing import gateways
 
 # Column name -> Persian label, applied to every view by `BaseView`. Column names
 # repeat across the schema (`id`, `user_id`, `created_at`, `status`, ...), so one
@@ -548,16 +551,20 @@ def _positive_int(value) -> bool:
 
 
 _PACK_STORES = ("myket", "bazaar")
-_PACK_SKU_PREFIX = "bamboo_"
+# The shape the Android app's purchase link accepts (PurchaseLink.isIdentifier):
+# a SKU outside it would show a buy button whose link the app drops.
+_STORE_SKU_SHAPE = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 
 
 class CreditPackView(BaseView):
     """Bamboo packs: product configuration, like plans. Never deleted — a
     Payment keeps pointing at the pack it bought — only archived.
 
-    A store SKU must start with `bamboo_`: the store gateways accept a fixed
-    set of subscription products plus that prefix, so a pack named like a
-    subscription (or Bazaar's `trial_subscription`) cannot slip through.
+    A store SKU must be a bamboo SKU (`gateways.is_bamboo_sku`: the prefix
+    `bamboo` and at least one character after it, e.g. Bazaar's `bamboo20`):
+    the store gateways accept a fixed set of subscription products plus that
+    prefix, so a pack named like a subscription (or Bazaar's
+    `trial_subscription`) cannot slip through.
     """
     fields = ["id", "key", "title_fa", "credits", "price_rials", "gateway_skus",
               "is_archived", "sort_order", "created_at", "updated_at"]
@@ -590,8 +597,11 @@ class CreditPackView(BaseView):
                 errors["gateway_skus"] = (f"فروشگاه ناشناخته: {store}. "
                                           f"مجاز: {'، '.join(_PACK_STORES)}")
                 break
-            if not isinstance(sku, str) or not sku.startswith(_PACK_SKU_PREFIX):
-                errors["gateway_skus"] = f"SKU «{sku}» باید با {_PACK_SKU_PREFIX} شروع شود."
+            if (not isinstance(sku, str) or not _STORE_SKU_SHAPE.fullmatch(sku)
+                    or not gateways.is_bamboo_sku(sku)):
+                errors["gateway_skus"] = (
+                    f"SKU «{sku}» باید با {gateways.BAMBOO_SKU_PREFIX} شروع شود و فقط "
+                    "حروف و ارقام انگلیسی و . _ : - داشته باشد.")
                 break
         return errors
 

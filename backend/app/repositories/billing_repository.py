@@ -152,13 +152,17 @@ class BillingRepository:
                                   Payment.purchase_token_hash == token_hash)
         ).scalars().first()
 
-    def open_store_payment(self, user_id: str, plan_id: str, gateway: str,
-                           channel: str, since: datetime) -> Optional[Payment]:
-        """The learner's still-pending order for this plan, if one was started
-        recently: a second tap on "buy" reuses it instead of piling up orders."""
+    def open_store_payment(self, user_id: str, gateway: str, channel: str,
+                           since: datetime, *, plan_id: Optional[str] = None,
+                           credit_pack_id: Optional[str] = None) -> Optional[Payment]:
+        """The learner's still-pending order for this plan or pack, if one was
+        started recently: a second tap on "buy" reuses it instead of piling up
+        orders. Exactly one of `plan_id` / `credit_pack_id` is given."""
+        item = (Payment.credit_pack_id == credit_pack_id if credit_pack_id
+                else Payment.plan_id == plan_id)
         return self.db.execute(
             select(Payment).where(
-                Payment.user_id == user_id, Payment.plan_id == plan_id,
+                Payment.user_id == user_id, item,
                 Payment.gateway == gateway, Payment.channel == channel,
                 Payment.status == "pending", Payment.created_at >= since)
             .order_by(Payment.created_at.desc())).scalars().first()

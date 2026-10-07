@@ -9,7 +9,7 @@ import { PAYMENT_REQUIRED_EVENT } from '../../shared/api/client'
 import type { PaymentRequiredDetail } from '../../shared/api/client'
 import { billingApi, billingChannel } from '../../shared/api/billingApi'
 import type { CreditPack, Plan } from '../../shared/api/billingApi'
-import { bambooOfferLine, packsThatHelp, plansThatHelp, upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
+import { bambooOfferLine, formatBamboo, packsThatHelp, plansThatHelp, upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
 import { router } from '../router'
 
 /** What the paywall needs, fetched each time the sheet opens. */
@@ -188,6 +188,10 @@ export function UpgradeSheet() {
           header={heading}
           onCredited={(plan) => {
             toast.show(`اشتراک «${plan.title_fa}» فعال شد.`)
+            close()
+          }}
+          onBambooCredited={(balance) => {
+            toast.show(`موجودی بامبوی شما ${formatBamboo(balance)} شد.`)
             close()
           }}
           onLegal={() => {

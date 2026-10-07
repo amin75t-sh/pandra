@@ -35,8 +35,8 @@ export interface Plan {
   limits: Record<string, { daily: number | null; monthly: number | null }>
 }
 
-/** A bamboo pack (pay-as-you-go credits). Sold on the web only in phase 1:
- *  the backend sends none to a store channel. */
+/** A bamboo pack (pay-as-you-go credits). Store channels list only the
+ *  packs that have a SKU for that store. */
 export interface CreditPack {
   id: string
   key: string
@@ -87,7 +87,8 @@ export const billingApi = {
       },
     ),
 
-  /** Start a bamboo purchase. Web gateway only in phase 1. */
+  /** Start a bamboo purchase: a redirect gateway on the web, or — in the
+   *  Android app (Myket/Bazaar) — a `pandra://purchase` link to the store. */
   checkoutPack: (packId: string, channel: string = billingChannel()) =>
     apiFetch<{ payment_id: string; redirect_url: string }>(
       '/api/app/billing/checkout',

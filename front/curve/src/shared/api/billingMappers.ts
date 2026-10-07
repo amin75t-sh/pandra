@@ -25,6 +25,13 @@ export function formatRials(rials: number): string {
   return `${toFa(rials.toLocaleString('en-US'))} ریال`
 }
 
+/** A bamboo pack bought in the store app has landed: the balance grew past
+ *  what it was when the purchase started. Unlike a plan, nothing else about
+ *  the learner changes, so the balance is the only signal. */
+export function bambooArrived(before: number, me: { credits?: { balance: number } }): boolean {
+  return (me.credits?.balance ?? 0) > before
+}
+
 /** `50` -> «۵۰ بامبو». Bamboo is the learner-facing name for credits. */
 export function formatBamboo(amount: number): string {
   return `${toFa(amount.toLocaleString('en-US'))} بامبو`
