@@ -64,7 +64,7 @@ class BillingService:
                 raise bad_request("این پلن در این فروشگاه قابل خریداری نیست.")
             return self._store_checkout(
                 user_id, channel, name, sku=sku,
-                missing="این پلن در بازار تعریف نشده است.",
+                missing="این پلن در این فروشگاه فروخته نمی‌شود.",
                 plan_id=plan.id, amount_rials=plan.price_rials)
 
         return self._redirect_checkout(
