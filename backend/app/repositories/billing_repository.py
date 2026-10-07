@@ -17,6 +17,18 @@ def _now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def dialect_insert(db: Session):
+    """`ON CONFLICT` is dialect-specific and this app runs on SQLite in dev
+    and PostgreSQL in prod, so the construct is chosen per bind rather than
+    imported once. Shared by every UPSERT in billing (usage and bamboo)."""
+    name = db.get_bind().dialect.name
+    if name == "postgresql":
+        return pg_insert
+    if name == "sqlite":
+        return sqlite_insert
+    raise RuntimeError(f"billing: unsupported dialect {name!r} for UPSERT")
+
+
 class BillingRepository:
     def __init__(self, db: Session):
         self.db = db
@@ -73,15 +85,7 @@ class BillingRepository:
         return int(daily), int(monthly)
 
     def _insert(self):
-        """`ON CONFLICT` is dialect-specific and this app runs on SQLite in dev
-        and PostgreSQL in prod, so the construct is chosen per bind rather than
-        imported once."""
-        name = self.db.get_bind().dialect.name
-        if name == "postgresql":
-            return pg_insert
-        if name == "sqlite":
-            return sqlite_insert
-        raise RuntimeError(f"billing: unsupported dialect {name!r} for usage UPSERT")
+        return dialect_insert(self.db)
 
     def _floor0(self, expr):
         """`GREATEST(expr, 0)` on PostgreSQL, `MAX(expr, 0)` on SQLite.
