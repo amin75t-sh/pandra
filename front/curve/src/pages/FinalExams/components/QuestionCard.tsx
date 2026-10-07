@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Box, Button, Typography } from '@mui/material'
+import { ApiError } from '../../../shared/api/client'
 import { reportQuestion, type AttemptQuestion, type ReportReason } from '../../../shared/api/finalExamApi'
 import { formatScore, refLabel } from '../../../shared/api/finalExamMappers'
 import { MarkdownText } from '../../../shared/components/MarkdownText'
@@ -20,6 +21,7 @@ export function QuestionCard({ attemptId, question: q, canReveal, busy, onReveal
   const [reporting, setReporting] = useState(false)
   const [sent, setSent] = useState(false)
   const [sending, setSending] = useState(false)
+  const [reportError, setReportError] = useState<string | null>(null)
 
   if (q.underReview) {
     return (
@@ -73,15 +75,20 @@ export function QuestionCard({ attemptId, question: q, canReveal, busy, onReveal
         </Box>
       )}
 
-      <Button size="small" variant="text" disabled={sent} onClick={() => setReporting(true)}
+      <Button size="small" variant="text" disabled={sent} onClick={() => { setReportError(null); setReporting(true) }}
         sx={{ mt: '6px', color: tokens.muted, fontSize: 12 }}>
         {sent ? 'گزارش ثبت شد؛ ممنون' : 'گزارش اشتباه'}
       </Button>
-      <ReportSheet open={reporting} busy={sending} onClose={() => setReporting(false)}
+      <ReportSheet open={reporting} busy={sending} error={reportError} onClose={() => setReporting(false)}
         onSubmit={async (reason: ReportReason, note: string) => {
-          setSending(true)
+          setSending(true); setReportError(null)
           try { await reportQuestion(attemptId, q.id, reason, note); setSent(true); setReporting(false) }
-          catch { /* the global client already toasts network errors; keep the sheet open */ }
+          catch (e) {
+            // 401/402 are handled globally (login / upgrade sheet); anything else is shown in the sheet.
+            if (!(e instanceof ApiError && (e.status === 401 || e.status === 402))) {
+              setReportError(e instanceof ApiError ? e.message : 'ارسال گزارش ناموفق بود. دوباره تلاش کن.')
+            }
+          }
           finally { setSending(false) }
         }} />
     </Box>

@@ -596,6 +596,12 @@ check('final exam: progress counts revealed and scored questions', () => {
   assert.deepEqual(attemptProgress(feAttempt()), { revealed: 1, scored: 1, total: 2, allScored: false })
 })
 
+check('final exam: progress ignores questions under review', () => {
+  const a = feAttempt()
+  const withHidden = { ...a, questions: [...a.questions, { ...a.questions[0], id: 'hid', underReview: true, revealed: false, selfScore: null }] }
+  assert.deepEqual(attemptProgress(withHidden), { revealed: 1, scored: 1, total: 2, allScored: false })
+})
+
 check('final exam: answers open after finish in exam mode, always in chapter mode', () => {
   assert.equal(canReveal(feAttempt()), false)
   assert.equal(canReveal(feAttempt({ finishedAt: '2026-10-06T09:00:00' })), true)

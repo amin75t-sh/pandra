@@ -6,8 +6,8 @@ import { tokens } from '../../../theme/tokens'
 
 const REASONS = Object.keys(REPORT_REASON_LABELS) as ReportReason[]
 
-export function ReportSheet({ open, busy, onSubmit, onClose }: {
-  open: boolean; busy: boolean
+export function ReportSheet({ open, busy, error, onSubmit, onClose }: {
+  open: boolean; busy: boolean; error?: string | null
   onSubmit: (reason: ReportReason, note: string) => void; onClose: () => void
 }) {
   const [reason, setReason] = useState<ReportReason | null>(null)
@@ -26,6 +26,7 @@ export function ReportSheet({ open, busy, onSubmit, onClose }: {
         </Box>
         <TextField fullWidth multiline minRows={2} sx={{ mt: '12px' }} value={note}
           onChange={(e) => setNote(e.target.value.slice(0, 500))} placeholder="توضیح (اختیاری)" />
+        {error && <Typography sx={{ color: tokens.error, fontSize: 12.5, mt: '8px' }}>{error}</Typography>}
         <Box sx={{ display: 'flex', gap: '8px', mt: '16px' }}>
           <Button fullWidth variant="contained" disabled={!reason || busy}
             onClick={() => reason && onSubmit(reason, note.trim())}>ارسال</Button>

@@ -43,6 +43,9 @@ export function FinalExamsPage() {
     return () => { alive = false }
   }, [track])
 
+  /** Refetch without blanking the page (after a pick, or when the catalog is stale). */
+  const reload = () => getFinalExamCatalog(track).then(setCatalog).catch(() => { /* keep the current catalog */ })
+
   const pickTrack = (t: Track | null) => { setTrack(t); saveFinalExamTrack(t) }
 
   const open = async (key: string, start: () => Promise<FinalExamAttempt>) => {
@@ -55,6 +58,7 @@ export function FinalExamsPage() {
         const subj = catalog?.subjects.find((x) => x.exams.some((ex) => ex.id === key))
         const ex = subj?.exams.find((x) => x.id === key)
         if (subj && ex) setPick({ examId: ex.id, subjectTitle: subj.titleFa, sessionLabel: ex.sessionLabel })
+        else void reload()
         return
       }
       // 402 already opened the upgrade sheet (client.ts); nothing to add here.
@@ -173,7 +177,11 @@ export function FinalExamsPage() {
           const p = pick
           if (!p) return
           setPick(null)
-          open(p.examId, async () => { await pickFreeExam(p.examId); return startExamAttempt(p.examId) })
+          open(p.examId, async () => {
+            await pickFreeExam(p.examId)
+            void reload()   // the pick is permanent, so the catalog is stale even if the start fails
+            return startExamAttempt(p.examId)
+          })
         }} />
     </Box>
   )

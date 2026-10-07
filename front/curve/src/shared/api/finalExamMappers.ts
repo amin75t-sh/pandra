@@ -18,9 +18,10 @@ export function scoreSteps(max: number): number[] {
 export const formatScore = (n: number): string => String(Math.round(n * 100) / 100)
 
 export function attemptProgress(a: FinalExamAttempt) {
-  const revealed = a.questions.filter((q) => q.revealed).length
-  const scored = a.questions.filter((q) => q.selfScore !== null).length
-  return { revealed, scored, total: a.questions.length, allScored: scored === a.questions.length }
+  const live = a.questions.filter((q) => !q.underReview)   // hidden questions can't be revealed or scored
+  const revealed = live.filter((q) => q.revealed).length
+  const scored = live.filter((q) => q.selfScore !== null).length
+  return { revealed, scored, total: live.length, allScored: scored === live.length }
 }
 
 export const canReveal = (a: FinalExamAttempt): boolean => a.mode === 'chapter' || a.finishedAt !== null
