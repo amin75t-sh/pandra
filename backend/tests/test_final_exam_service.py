@@ -122,18 +122,18 @@ def test_catalog_marks_paid_exams_locked_and_never_leaks_question_text(db):
     exams = cat["subjects"][0]["exams"]
     assert [(e["year"], e["isFree"], e["locked"]) for e in exams] == [
         (1403, False, True), (1402, True, False)]
-    assert cat["subjects"][0]["chapters"] == [{"chapter": 1, "questionCount": 2}]   # free only
+    assert cat["subjects"][0]["chapters"] == [{"chapter": 1, "questionCount": 4}]   # every published question
     assert "سؤال" not in str(cat)
 
 
-def test_catalog_chapter_counts_match_what_the_learner_can_drill(db):
-    _exam(db, is_free=True, year=1402, n=2, chapter=1)
-    _exam(db, year=1403, n=3, chapter=1)
-    _exam(db, year=1401, n=4, chapter=2)                 # paid only
-    free = FinalExamService(db).catalog("u1", None)["subjects"][0]["chapters"]
-    assert free == [{"chapter": 1, "questionCount": 2}, {"chapter": 2, "questionCount": 0}]
-    paid = FinalExamService(db).catalog("paid", None)["subjects"][0]["chapters"]
-    assert paid == [{"chapter": 1, "questionCount": 5}, {"chapter": 2, "questionCount": 4}]
+def test_catalog_chapter_counts_are_full_and_locked_for_free_users(db):
+    _exam(db, is_free=True, year=1402)
+    _exam(db, year=1403)
+    free = FinalExamService(db).catalog("u1", None)["subjects"][0]
+    assert free["chapters"] == [{"chapter": 1, "questionCount": 4}]
+    assert free["chaptersLocked"] is True
+    paid = FinalExamService(db).catalog("paid", None)["subjects"][0]
+    assert paid["chaptersLocked"] is False
 
 
 def test_catalog_filters_by_track(db):
@@ -150,25 +150,17 @@ def test_catalog_shows_last_attempt(db):
 
 
 # ---- chapter practice -----------------------------------------------------
-def test_chapter_practice_gives_a_free_user_only_free_questions(db):
-    free = _exam(db, is_free=True, year=1402)
-    _exam(db, year=1403)
-    view = FinalExamService(db).start_chapter("u1", "chemistry", 1)
-    ids = {q.id for q in free.questions}
-    assert {q["id"] for q in view["questions"]} == ids
-
-
-def test_chapter_practice_402_when_only_paid_questions_exist(db):
-    _exam(db)
+def test_chapter_practice_is_402_for_a_free_user_even_with_free_exams(db):
+    _exam(db, is_free=True)
     with pytest.raises(APIError) as e:
         FinalExamService(db).start_chapter("u1", "chemistry", 1)
-    assert e.value.status_code == 402
+    assert e.value.status_code == 402 and e.value.code == "PLAN_REQUIRED"
 
 
 def test_empty_chapter_is_404(db):
     _exam(db, is_free=True, chapter=1)
     with pytest.raises(APIError) as e:
-        FinalExamService(db).start_chapter("u1", "chemistry", 5)
+        FinalExamService(db).start_chapter("paid", "chemistry", 5)
     assert e.value.code == "CHAPTER_EMPTY"
 
 
@@ -229,10 +221,10 @@ def test_reveal_waits_for_finish_in_exam_mode(db):
 def test_chapter_mode_reveals_immediately_and_cannot_finish(db):
     _exam(db, is_free=True)
     svc = FinalExamService(db)
-    a = svc.start_chapter("u1", "chemistry", 1)
-    svc.reveal("u1", a["id"], a["questions"][0]["id"])
+    a = svc.start_chapter("paid", "chemistry", 1)
+    svc.reveal("paid", a["id"], a["questions"][0]["id"])
     with pytest.raises(APIError) as e:
-        svc.finish("u1", a["id"])
+        svc.finish("paid", a["id"])
     assert e.value.code == "NOT_EXAM_MODE"
 
 
@@ -240,7 +232,7 @@ def test_reveal_of_a_question_outside_the_attempt_is_404(db):
     exam = _exam(db, is_free=True)
     other = _exam(db, is_free=True, year=1402)
     svc = FinalExamService(db)
-    a = svc.start_chapter("u1", "chemistry", 1)
+    a = svc.start_chapter("paid", "chemistry", 1)
     b = svc.start_exam("u1", exam.id)
     svc.finish("u1", b["id"])
     foreign = other.questions[0].id
@@ -262,28 +254,28 @@ def test_another_users_attempt_is_404(db):
 def test_scores_need_a_revealed_answer_and_a_valid_step(db):
     _exam(db, is_free=True)
     svc = FinalExamService(db)
-    a = svc.start_chapter("u1", "chemistry", 1)
+    a = svc.start_chapter("paid", "chemistry", 1)
     q1 = a["questions"][0]["id"]
     with pytest.raises(APIError) as e:
-        svc.set_scores("u1", a["id"], {q1: 1.0})
+        svc.set_scores("paid", a["id"], {q1: 1.0})
     assert e.value.code == "ANSWER_NOT_REVEALED"
-    svc.reveal("u1", a["id"], q1)
+    svc.reveal("paid", a["id"], q1)
     for bad in (1.1, -0.25, 1.5):
         with pytest.raises(APIError) as e:
-            svc.set_scores("u1", a["id"], {q1: bad})
+            svc.set_scores("paid", a["id"], {q1: bad})
         assert e.value.status_code == 422 and e.value.code == "INVALID_SCORE"
 
 
 def test_total_and_graded_at_follow_the_scores(db):
     _exam(db, is_free=True)
     svc = FinalExamService(db)
-    a = svc.start_chapter("u1", "chemistry", 1)
+    a = svc.start_chapter("paid", "chemistry", 1)
     q1, q2 = (q["id"] for q in a["questions"])
     for q in (q1, q2):
-        svc.reveal("u1", a["id"], q)
-    view = svc.set_scores("u1", a["id"], {q1: 0.75})
+        svc.reveal("paid", a["id"], q)
+    view = svc.set_scores("paid", a["id"], {q1: 0.75})
     assert view["totalScore"] == 0.75 and view["gradedAt"] is None
-    view = svc.set_scores("u1", a["id"], {q2: 1.25})
+    view = svc.set_scores("paid", a["id"], {q2: 1.25})
     assert view["totalScore"] == 2.0 and view["gradedAt"] is not None
     assert view["maxTotal"] == 2.5
 
@@ -336,7 +328,7 @@ def test_chapter_drill_samples_from_every_eligible_question(db, monkeypatch):
         eligible |= {q.id for q in _exam(db, is_free=True, year=y, n=2).questions}
     eligible_n = len(eligible)
     assert eligible_n == 6
-    view = FinalExamService(db).start_chapter("u1", "chemistry", 1)
+    view = FinalExamService(db).start_chapter("paid", "chemistry", 1)
     ids = [q["id"] for q in view["questions"]]
     assert len(ids) == 2 and set(ids) <= eligible
 
@@ -351,7 +343,7 @@ def test_chapter_drill_uses_random_sample_and_keeps_list_order(db, monkeypatch):
         seen["n"], seen["k"] = len(population), k
         return [population[3], population[1]]      # deliberately out of order
     monkeypatch.setattr(mod.random, "sample", fake_sample)
-    view = FinalExamService(db).start_chapter("u1", "chemistry", 1)
+    view = FinalExamService(db).start_chapter("paid", "chemistry", 1)
     assert seen == {"n": 5, "k": 2}
     assert [q["label"] for q in view["questions"]] == ["2", "4"]
 

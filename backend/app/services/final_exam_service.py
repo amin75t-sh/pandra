@@ -90,14 +90,13 @@ class FinalExamService:
         counts = self.repo.question_counts(list(by_id))
         chapters: dict[str, Counter] = defaultdict(Counter)
         for exam_id, chapter in self.repo.chapters_for_exams(list(by_id)):
-            # what the learner can actually drill: a free plan only reaches free exams;
-            # a chapter with none stays listed at 0 (the tap leads to the 402 upsell)
-            chapters[by_id[exam_id].subject][chapter] += 1 if (entitled or by_id[exam_id].is_free) else 0
+            chapters[by_id[exam_id].subject][chapter] += 1
 
         subjects: dict[str, dict] = {}
         for e in exams:
             s = subjects.setdefault(e.subject, {"subject": e.subject, "titleFa": e.title_fa,
                                                 "exams": [], "chapters": [],
+                                                "chaptersLocked": not entitled,
                                                 "freePickExamId": None if entitled else picks.get(e.subject),
                                                 "canPickFree": not entitled and e.subject not in picks})
             a = latest.get(e.id)
@@ -158,18 +157,13 @@ class FinalExamService:
         return {"subject": exam.subject, "examId": exam.id}
 
     def start_chapter(self, user_id: str, subject: str, chapter: int) -> dict:
+        if not self._entitled(user_id):
+            self.ent.check(user_id, FINAL_EXAM_OPEN)        # raises PLAN_REQUIRED (402)
         limit = settings.FINAL_EXAM_CHAPTER_MAX_QUESTIONS
-        entitled = self._entitled(user_id)
-        exam_ids = None
-        if not entitled:
-            exam_ids = {e.id for e in self.repo.published_exams()
-                        if e.is_free and e.subject == subject}
-        pool = self.repo.chapter_questions(subject, chapter, exam_ids)
+        pool = self.repo.chapter_questions(subject, chapter, None)
         picked = {q.id for q in random.sample(pool, min(len(pool), limit))}
         questions = [q for q in pool if q.id in picked]      # keep the natural order
         if not questions:
-            if not entitled and self.repo.chapter_questions(subject, chapter, None, 1):
-                self.ent.check(user_id, FINAL_EXAM_OPEN)   # raises the 402
             raise not_found("CHAPTER_EMPTY", "برای این فصل هنوز سؤالی منتشر نشده است.")
         attempt = self.repo.add(FinalExamAttempt(
             user_id=user_id, mode="chapter", subject=subject, chapter=chapter,
