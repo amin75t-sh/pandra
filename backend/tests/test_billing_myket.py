@@ -227,3 +227,15 @@ def test_adapter_only_accepts_purchase_state_zero_and_retries_transport_errors(c
     gateway, _ = _gateway(0, URLError("https://x/tok-secret"))
     assert gateway.verify_receipt(Payment(id="p"), "tok-secret", SKU).status == "pending"
     assert "tok-secret" not in caplog.text and "access-secret" not in caplog.text
+
+
+def test_the_myket_adapter_accepts_a_bamboo_product():
+    seen = {}
+
+    def http_post(url, headers, payload, timeout):
+        seen["url"] = url
+        return 200, {"purchaseState": 0}
+    gw = MyketGateway("ir.pandra.bot", "access-secret", http_post=http_post)
+    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo_50").status == "paid"
+    assert seen["url"].endswith("/purchases/products/bamboo_50/verify")
+    assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo_").reason == "unsupported_product"
