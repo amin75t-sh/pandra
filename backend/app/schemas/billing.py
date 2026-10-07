@@ -32,6 +32,7 @@ class CheckoutResponse(BaseModel):
 class MeResponse(BaseModel):
     plan: dict
     features: dict
+    credits: dict
 
 
 class BazaarVerifyRequest(BaseModel):
