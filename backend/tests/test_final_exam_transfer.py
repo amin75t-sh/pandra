@@ -22,7 +22,7 @@ from backend.scripts import final_exam_transfer as tr
 def _session():
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
-    return sessionmaker(bind=engine)()
+    return sessionmaker(bind=engine, autoflush=False)()
 
 
 @pytest.fixture
@@ -290,3 +290,141 @@ def test_cli_requires_arguments():
         tr.main(["export"])
     with pytest.raises(SystemExit):
         tr.main(["import"])
+
+
+def _exported(src, dirs, tmp_path):
+    pub, _ = _seed(src, dirs[0])
+    out = tmp_path / "b.tar.gz"
+    tr.export_bundle(src, str(out))
+    return pub, out
+
+
+def test_figure_copy_failure_after_commit_then_rerun_backfills(
+        src, dst, dirs, tmp_path, monkeypatch, capsys):
+    pub, out = _exported(src, dirs, tmp_path)
+    _use(monkeypatch, dirs[1])
+    real = tr._copy_figures
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(tr, "_copy_figures", boom)
+    monkeypatch.setattr("backend.app.database.init_db", lambda: None)
+    monkeypatch.setattr("backend.app.database.SessionLocal", lambda: dst)
+    monkeypatch.setattr(dst, "close", lambda: None)
+    assert tr.main(["import", "--bundle", str(out)]) == 1
+    err = capsys.readouterr().err
+    assert "1 exam(s) committed to the database; copying figures failed: disk full" in err
+    assert "Re-run the same import to backfill the missing figures." in err
+    assert "nothing was written" not in err
+    assert dst.query(FinalExam).count() == 1
+    assert not (dirs[1] / pub.id / "q1-1.png").exists()
+
+    monkeypatch.setattr(tr, "_copy_figures", real)
+    res = tr.import_bundle(dst, str(out))
+    assert res["skipped"] == [{"id": pub.id, "reason": "already present"}]
+    assert res["figures_backfilled"] == 1
+    assert (dirs[1] / pub.id / "q1-1.png").read_bytes() == b"\x89PNG-bytes"
+
+
+def test_backfill_never_overwrites_and_dry_run_writes_nothing(src, dst, dirs, tmp_path, monkeypatch):
+    pub, out = _exported(src, dirs, tmp_path)
+    _use(monkeypatch, dirs[1])
+    tr.import_bundle(dst, str(out))
+    os.remove(dirs[1] / pub.id / "q1-1.png")
+    res = tr.import_bundle(dst, str(out), dry_run=True)
+    assert res["figures_backfilled"] == 1 and not (dirs[1] / pub.id / "q1-1.png").exists()
+    (dirs[1] / pub.id / "q1-1.png").write_bytes(b"mine")
+    res = tr.import_bundle(dst, str(out))
+    assert res["figures_backfilled"] == 0
+    assert (dirs[1] / pub.id / "q1-1.png").read_bytes() == b"mine"
+
+
+def test_figure_write_is_atomic(src, dst, dirs, tmp_path, monkeypatch):
+    pub, out = _exported(src, dirs, tmp_path)
+    _use(monkeypatch, dirs[1])
+    monkeypatch.setattr(tr.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("crash")))
+    with pytest.raises(tr.FigureCopyError):
+        tr.import_bundle(dst, str(out))
+    assert os.listdir(dirs[1] / pub.id) == []        # no partial or temp file left
+
+
+def test_dry_run_surfaces_database_errors(src, dst, dirs, tmp_path, monkeypatch, capsys):
+    pub, out = _exported(src, dirs, tmp_path)
+    clash = _exam(dst, subject="biology", n=0)
+    qid = pub.questions[0].id
+    dst.add(FinalExamQuestion(id=qid, exam_id=clash.id, position=1, label="1", body_md="x",
+                              max_score=1.0))
+    dst.commit()
+    _use(monkeypatch, dirs[1])
+    with pytest.raises(tr.DryRunFailed, match="dry run found a database error"):
+        tr.import_bundle(dst, str(out), dry_run=True)
+    assert dst.query(FinalExam).count() == 1 and dst.query(FinalExamQuestion).count() == 1
+    assert os.listdir(dirs[1]) == []
+    monkeypatch.setattr("backend.app.database.init_db", lambda: None)
+    monkeypatch.setattr("backend.app.database.SessionLocal", lambda: dst)
+    monkeypatch.setattr(dst, "close", lambda: None)
+    assert tr.main(["import", "--bundle", str(out), "--dry-run"]) == 1
+    assert "dry run found a database error" in capsys.readouterr().err
+
+
+def test_trailing_newline_names_refused(dst, dirs, tmp_path):
+    bundle = {"format": "final-exam-bundle", "version": 1, "exams": []}
+    out = tmp_path / "n.tar.gz"
+    _tar(out, ["figures/" + "a" * 36 + "/x.png\n"], bundle)
+    with pytest.raises(tr.TransferRefused):
+        tr.import_bundle(dst, str(out))
+
+
+def test_trailing_newline_ids_refused(src, dst, dirs, tmp_path):
+    _seed(src, dirs[0])
+    out = tmp_path / "b.tar.gz"
+    tr.export_bundle(src, str(out))
+    with tarfile.open(out) as t:
+        bundle = json.load(t.extractfile("bundle.json"))
+    bundle["exams"][0]["id"] += "\n"
+    bad = tmp_path / "bad.tar.gz"
+    _tar(bad, [], bundle)
+    with pytest.raises(tr.TransferRefused):
+        tr.import_bundle(dst, str(bad))
+
+
+def test_archive_caps(dst, dirs, tmp_path, monkeypatch):
+    bundle = {"format": "final-exam-bundle", "version": 1, "exams": []}
+    name = "figures/" + "a" * 36 + "/x.png"
+    out = tmp_path / "c.tar.gz"
+    _tar(out, [name], bundle)                     # figure is 3 bytes
+    for attr, val in (("MAX_FIGURE_BYTES", 2), ("MAX_TOTAL_BYTES", 2), ("MAX_MEMBERS", 1)):
+        monkeypatch.setattr(tr, attr, val)
+        with pytest.raises(tr.TransferRefused):
+            tr.import_bundle(dst, str(out))
+        monkeypatch.undo()
+
+
+def test_export_refuses_bad_figure_name(src, dirs, tmp_path):
+    pub, _ = _seed(src, dirs[0])
+    pub.questions[0].figures = ["../evil.png"]
+    src.commit()
+    out = tmp_path / "b.tar.gz"
+    with pytest.raises(tr.TransferRefused, match="figure name"):
+        tr.export_bundle(src, str(out))
+    assert not out.exists()
+
+
+def test_invalid_status_refused(src, dst, dirs, tmp_path):
+    _seed(src, dirs[0])
+    out = tmp_path / "b.tar.gz"
+    tr.export_bundle(src, str(out))
+    with tarfile.open(out) as t:
+        bundle = json.load(t.extractfile("bundle.json"))
+    bundle["exams"][0]["status"] = "bogus"
+    bad = tmp_path / "bad.tar.gz"
+    _tar(bad, [], bundle)
+    with pytest.raises(tr.TransferRefused, match="status"):
+        tr.import_bundle(dst, str(bad))
+
+
+def test_export_failure_message(monkeypatch, capsys):
+    monkeypatch.setattr("backend.app.database.SessionLocal",
+                        lambda: (_ for _ in ()).throw(RuntimeError("no db")))
+    assert tr.main(["export", "--out", "x.tar.gz"]) == 1
+    assert "export failed: RuntimeError: no db" in capsys.readouterr().err

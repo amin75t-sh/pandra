@@ -10,20 +10,30 @@ and the figures folder; never users, plans, attempts, free picks or reports.
       [--dry-run] [--status-override {published,draft}]
 
 Safe production procedure (local SQLite -> server):
-  1. Locally:  python -m backend.scripts.final_exam_transfer export --out final_exams.tar.gz
-  2. Copy the archive to the server:  scp final_exams.tar.gz user@server:~/
-  3. On the server, BACK UP the database first:
-         cp output/roadmaps.db output/roadmaps.db.bak-$(date +%F)
-  4. docker compose cp final_exams.tar.gz backend:/tmp/
-     docker compose exec backend python -m backend.scripts.final_exam_transfer \
+  1. Deploy the new code (the tables) to the server FIRST; import needs them.
+  2. Locally, from the REPO ROOT:
+         python -m backend.scripts.final_exam_transfer export --out final_exams.tar.gz
+  3. Copy the archive to the server:  scp final_exams.tar.gz user@server:~/final_exams.tar.gz
+  4. On the server, BACK UP the database first with SQLite's online backup (a plain
+     `cp` of a live database can be torn):
+         docker compose exec backend python -c "import sqlite3,datetime; s=sqlite3.connect('/app/output/roadmaps.db'); d=sqlite3.connect('/app/output/roadmaps.db.bak-'+datetime.date.today().isoformat()); s.backup(d); d.close(); s.close()"
+     Alternative: stop backend+worker, `cp output/roadmaps.db output/roadmaps.db.bak-$(date +%F)`,
+     then start them again.
+  5. docker compose cp ~/final_exams.tar.gz backend:/tmp/
+     docker compose exec -u app backend python -m backend.scripts.final_exam_transfer \
        import --bundle /tmp/final_exams.tar.gz --dry-run
-  5. Read the output, then run the same command WITHOUT --dry-run.
-  6. The new code (tables) must be deployed BEFORE the import.
+     (-u app: the image runs the app as user `app`, so new figure files get the right
+     owner; without it they are root-owned until the next restart, when
+     docker-entrypoint.sh chowns the data dirs.)
+  6. Read the output, then run the same command WITHOUT --dry-run.
+  7. If it reports that copying figures failed, the exams are already committed:
+     re-run the same import; it backfills the missing figures and changes nothing else.
 
 Import rules, per exam: same id already present -> skipped; a non-archived exam
 with the same (subject, grade, session, tracks) but another id -> skipped (archive
 it first to replace it); otherwise inserted with the SAME ids. All inserts are one
-transaction; figures are copied only after the commit.
+transaction; figures are copied only after the commit (atomically, never over an
+existing file). Exams skipped as "already present" still get missing figures backfilled.
 """
 import argparse
 import io
@@ -32,19 +42,23 @@ import os
 import re
 import sys
 import tarfile
+import tempfile
 from datetime import datetime, timezone
 
-from backend.app.models.final_exam import FinalExam, FinalExamQuestion
+from backend.app.models.final_exam import EXAM_STATUSES, FinalExam, FinalExamQuestion
 from backend.app.services.final_exam_service import figures_dir
 
 FORMAT = "final-exam-bundle"
 VERSION = 1
 _ID = r"[0-9a-fA-F-]{36}"
 _FIG = r"[A-Za-z0-9_-]{1,64}\.png"
-ID_RE = re.compile(rf"^{_ID}$")
-FIG_RE = re.compile(rf"^{_FIG}$")
-MEMBER_RE = re.compile(rf"^figures/({_ID})/({_FIG})$")
+ID_RE = re.compile(_ID)
+FIG_RE = re.compile(_FIG)
+MEMBER_RE = re.compile(rf"figures/({_ID})/({_FIG})")       # always used with .fullmatch
 MAX_BUNDLE_JSON = 64 * 1024 * 1024
+MAX_FIGURE_BYTES = 10 * 1024 * 1024
+MAX_TOTAL_BYTES = 500 * 1024 * 1024
+MAX_MEMBERS = 20_000
 
 EXAM_COLS = [c.name for c in FinalExam.__table__.columns if c.name not in ("created_at", "updated_at")]
 QUESTION_COLS = [c.name for c in FinalExamQuestion.__table__.columns]
@@ -52,6 +66,19 @@ QUESTION_COLS = [c.name for c in FinalExamQuestion.__table__.columns]
 
 class TransferRefused(Exception):
     """Bad input; the CLI exits 2 and nothing has been written."""
+
+
+class DryRunFailed(Exception):
+    """The dry run hit a database error (constraint clash); nothing was written."""
+
+
+class FigureCopyError(Exception):
+    """Rows are already committed but copying figures failed; a re-run backfills."""
+
+    def __init__(self, committed: int, cause: Exception):
+        super().__init__(f"{committed} exam(s) committed to the database; copying figures failed: "
+                         f"{cause}. Re-run the same import to backfill the missing figures.")
+        self.committed = committed
 
 
 def _natural_key(subject, grade, session_label, tracks) -> tuple:
@@ -83,12 +110,18 @@ def export_bundle(db, out_path, *, include_drafts=False, exam_ids=None) -> dict:
             qd = {c: getattr(q, c) for c in QUESTION_COLS}
             qd["hidden_at"] = q.hidden_at.isoformat() if q.hidden_at else None
             doc["questions"].append(qd)
-            names += [n for n in (q.figures or []) if n not in names]
+            for n in q.figures or []:
+                if not isinstance(n, str) or not FIG_RE.fullmatch(n):
+                    raise TransferRefused(
+                        f"exam {exam.id}: question {q.id} has an invalid figure name {n!r}; "
+                        f"import would refuse it")
+                if n not in names:
+                    names.append(n)
         n_questions += len(doc["questions"])
         docs.append(doc)
         for name in names:
             path = os.path.join(figures_dir(), exam.id, name)
-            if not FIG_RE.match(str(name)) or not os.path.isfile(path):
+            if not os.path.isfile(path):
                 warnings.append(f"exam {exam.id}: figure {name} is missing on disk; skipped")
                 continue
             figure_files.append((f"figures/{exam.id}/{name}", path))
@@ -116,11 +149,20 @@ def _read_archive(bundle_path) -> tuple[dict, set]:
     except (tarfile.TarError, OSError) as exc:
         raise TransferRefused(f"cannot open archive: {exc}")
     with t:
-        figures, has_bundle = set(), False
-        for m in t.getmembers():
+        figures, has_bundle, total = set(), False, 0
+        members = t.getmembers()
+        if len(members) > MAX_MEMBERS:
+            raise TransferRefused(f"refusing archive: more than {MAX_MEMBERS} members")
+        for m in members:
+            total += m.size
+            if total > MAX_TOTAL_BYTES:
+                raise TransferRefused("refusing archive: uncompressed size is too large")
             if m.name == "bundle.json" and m.isfile():
                 has_bundle = True
-            elif m.isfile() and MEMBER_RE.match(m.name):
+            elif m.isfile() and MEMBER_RE.fullmatch(m.name):
+                if m.size > MAX_FIGURE_BYTES:
+                    raise TransferRefused(f"refusing archive: {m.name} is larger than "
+                                          f"{MAX_FIGURE_BYTES} bytes")
                 figures.add(m.name)
             else:
                 raise TransferRefused(f"refusing archive: unexpected member {m.name!r}")
@@ -147,16 +189,18 @@ def _check_exam_doc(doc) -> None:
         missing = [c for c in EXAM_COLS if c not in doc]
         if missing or not isinstance(doc.get("questions"), list):
             raise TransferRefused(f"exam {doc.get('id')!r}: missing fields {missing or ['questions']}")
-        if not isinstance(doc["id"], str) or not ID_RE.match(doc["id"]):
+        if not isinstance(doc["id"], str) or not ID_RE.fullmatch(doc["id"]):
             raise TransferRefused(f"exam id {doc['id']!r} is not a valid id")
+        if doc["status"] not in EXAM_STATUSES:
+            raise TransferRefused(f"exam {doc['id']}: invalid status {doc['status']!r}")
         for q in doc["questions"]:
             gone = [c for c in QUESTION_COLS if c not in q]
             if gone:
                 raise TransferRefused(f"exam {doc['id']}: question missing fields {gone}")
-            if not isinstance(q["id"], str) or not ID_RE.match(q["id"]):
+            if not isinstance(q["id"], str) or not ID_RE.fullmatch(q["id"]):
                 raise TransferRefused(f"question id {q['id']!r} is not a valid id")
             for name in q.get("figures") or []:
-                if not isinstance(name, str) or not FIG_RE.match(name):
+                if not isinstance(name, str) or not FIG_RE.fullmatch(name):
                     raise TransferRefused(f"exam {doc['id']}: bad figure name {name!r}")
     except (TypeError, AttributeError) as exc:
         raise TransferRefused(f"malformed exam entry: {exc}")
@@ -175,23 +219,53 @@ def _new_exam(doc, status_override) -> FinalExam:
     return exam
 
 
-def _copy_figures(bundle_path, wanted: list[tuple[str, str, str]]) -> tuple[int, list[str]]:
-    copied, warnings = 0, []
+def _write_atomic(dest: str, data: bytes) -> None:
+    """Temp file in the same directory, then os.replace: never a partial final file."""
+    folder = os.path.dirname(dest)
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".tmp-", suffix=".part")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, dest)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
+def _copy_figures(bundle_path, wanted: list) -> tuple[int, int, list[str]]:
+    """wanted: (member, exam_id, name, is_new). Never overwrites an existing file.
+    Returns (copied for new exams, backfilled for present exams, warnings)."""
+    copied = backfilled = 0
+    warnings = []
     with tarfile.open(bundle_path, "r:gz") as t:
-        for member, exam_id, name in wanted:
-            data = t.extractfile(member).read()
+        for member, exam_id, name, is_new in wanted:
             dest = os.path.join(figures_dir(), exam_id, name)
             if os.path.exists(dest):
-                with open(dest, "rb") as f:
-                    if f.read() != data:
+                if is_new:
+                    with open(dest, "rb") as f:
+                        same = f.read() == t.extractfile(member).read()
+                    if not same:
                         warnings.append(f"figure {exam_id}/{name} already exists with different "
                                         f"content; kept the existing file")
                 continue
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            with open(dest, "wb") as f:
-                f.write(data)
-            copied += 1
-    return copied, warnings
+            _write_atomic(dest, t.extractfile(member).read())
+            if is_new:
+                copied += 1
+            else:
+                backfilled += 1
+    return copied, backfilled, warnings
+
+
+def _figure_members(doc, members, exam_id):
+    """(member, name) for each distinct figure of the doc; names missing from the archive
+    are returned separately."""
+    found, missing = [], []
+    for name in dict.fromkeys(n for q in doc["questions"] for n in (q["figures"] or [])):
+        member = f"figures/{exam_id}/{name}"
+        (found if member in members else missing).append((member, name))
+    return found, missing
 
 
 def import_bundle(db, bundle_path, *, dry_run=False, status_override=None) -> dict:
@@ -200,13 +274,16 @@ def import_bundle(db, bundle_path, *, dry_run=False, status_override=None) -> di
     for doc in docs:
         _check_exam_doc(doc)
 
-    inserted, skipped, warnings, wanted = [], [], [], []
+    inserted, skipped, warnings, wanted, backfill = [], [], [], [], []
     seen_keys: dict = {}
     try:
         for doc in docs:
             exam_id = doc["id"]
             if db.get(FinalExam, exam_id) is not None or exam_id in inserted:
                 skipped.append({"id": exam_id, "reason": "already present"})
+                found, _ = _figure_members(doc, members, exam_id)
+                backfill += [(m, exam_id, n, False) for m, n in found
+                             if not os.path.exists(os.path.join(figures_dir(), exam_id, n))]
                 continue
             key = _natural_key(doc["subject"], doc["grade"], doc["session_label"], doc["tracks"])
             twin = next((e for e in db.query(FinalExam).filter(
@@ -226,13 +303,14 @@ def import_bundle(db, bundle_path, *, dry_run=False, status_override=None) -> di
             if (status_override or doc["status"]) != "archived":
                 seen_keys[key] = exam_id
             inserted.append(exam_id)
-            for name in dict.fromkeys(n for q in doc["questions"] for n in (q["figures"] or [])):
-                member = f"figures/{exam_id}/{name}"
-                if member in members:
-                    wanted.append((member, exam_id, name))
-                else:
-                    warnings.append(f"exam {exam_id}: figure {name} is not in the archive")
+            found, missing = _figure_members(doc, members, exam_id)
+            wanted += [(m, exam_id, n, True) for m, n in found]
+            warnings += [f"exam {exam_id}: figure {n} is not in the archive" for _, n in missing]
         if dry_run:
+            try:
+                db.flush()          # production sessions have autoflush off: surface constraint errors
+            except Exception as exc:
+                raise DryRunFailed(f"dry run found a database error: {exc}") from exc
             db.rollback()
         else:
             db.commit()
@@ -240,12 +318,19 @@ def import_bundle(db, bundle_path, *, dry_run=False, status_override=None) -> di
         db.rollback()
         raise
 
-    copied = 0
-    if not dry_run:
-        copied, fig_warnings = _copy_figures(bundle_path, wanted)
-        warnings += fig_warnings
-    return {"inserted": inserted, "skipped": skipped, "warnings": warnings,
-            "figures_copied": copied, "figures_planned": len(wanted), "dry_run": dry_run}
+    result = {"inserted": inserted, "skipped": skipped, "warnings": warnings,
+              "figures_copied": 0, "figures_backfilled": 0,
+              "figures_planned": len(wanted), "dry_run": dry_run}
+    if dry_run:
+        result["figures_backfilled"] = len(backfill)
+        return result
+    try:
+        copied, backfilled, fig_warnings = _copy_figures(bundle_path, wanted + backfill)
+    except Exception as exc:
+        raise FigureCopyError(len(inserted), exc) from exc
+    result.update(figures_copied=copied, figures_backfilled=backfilled)
+    warnings += fig_warnings
+    return result
 
 
 # ---------------------------------------------------------------- CLI
@@ -271,6 +356,7 @@ def main(argv=None) -> int:
     # Heavy imports after argument checks so --help and bad args stay instant.
     from backend.app.database import SessionLocal, init_db
 
+    label = "export" if a.cmd == "export" else "import"
     try:
         if a.cmd == "export":
             db = SessionLocal()
@@ -293,8 +379,15 @@ def main(argv=None) -> int:
     except TransferRefused as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
+    except DryRunFailed as exc:
+        print(f"{exc}; nothing was written", file=sys.stderr)
+        return 1
+    except FigureCopyError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     except Exception as exc:
-        print(f"import failed, nothing was written: {type(exc).__name__}: {exc}", file=sys.stderr)
+        tail = ", nothing was written" if label == "import" else ""
+        print(f"{label} failed{tail}: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
 
     verb = "would insert" if r["dry_run"] else "inserted"
@@ -310,9 +403,11 @@ def main(argv=None) -> int:
         reasons[key] = reasons.get(key, 0) + 1
     detail = ", ".join(f"{n} {k}" for k, n in reasons.items()) or "none"
     figs = r["figures_planned"] if r["dry_run"] else r["figures_copied"]
+    back = r["figures_backfilled"]
     print(f"{'DRY RUN: ' if r['dry_run'] else ''}{verb} {len(r['inserted'])} exam(s), "
           f"skipped {len(r['skipped'])} ({detail}), {figs} figure(s) "
-          f"{'to copy' if r['dry_run'] else 'copied'}")
+          f"{'to copy' if r['dry_run'] else 'copied'}, "
+          f"{back} figure(s) {'to backfill' if r['dry_run'] else 'backfilled'}")
     return 0
 
 
