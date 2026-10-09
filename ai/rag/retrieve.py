@@ -13,7 +13,7 @@ Usage:
 """
 import os, sys, re, json
 from collections import Counter
-from ai.rag.clients import embed_texts, rerank, chat, chat_stream
+from ai.rag.clients import embed_texts, rerank, chat, chat_stream, decide
 from ai.rag.lexical import get_index as get_bm25_index
 from ai.index.vector_store import get_store
 from ai.rag.query_normalizer import normalize_query
@@ -96,13 +96,19 @@ MMR_DISABLED = os.environ.get("RAG_MMR_DISABLED", "").strip().lower() in {"1", "
 # whole shortlist in ONE call and returns an ordering, so cost is flat in the
 # candidate count. It is less precise than a real cross-encoder, but a ranking
 # that arrives is worth more than a better one that times out.
-LLM_RERANK = os.environ.get("RAG_LLM_RERANK", "1").strip().lower() in {"1", "true", "yes"}
+#
+# Which ranker orders the fused pool: "jev" (default, `_jev_rerank`), "llm" (the
+# listwise ranker above, kept for rollback) or "cross" (the bge cross-encoder).
+# Jev replaced the LLM after a 110-question benchmark across 9 subjects: the gold
+# chunk reached the answer prompt in 99% of questions vs 92% for the LLM, with no
+# subject losing, at ~1.8s median vs ~11s.
+RERANKER = os.environ.get("RAG_RERANKER", "").strip().lower() or "jev"
 LLM_RERANK_MAX_DOCS = int(os.environ.get("RAG_LLM_RERANK_MAX_DOCS", "40"))
 # Chars of each chunk shown to the ranker. Relevance is judged from the opening
 # of a chunk; sending all ~665 chars of 40 chunks would be a 26k-char prompt for
 # a decision that does not need it.
 LLM_RERANK_DOC_CHARS = int(os.environ.get("RAG_LLM_RERANK_DOC_CHARS", "320"))
-# Cap for the cross-encoder path (RAG_LLM_RERANK=0), measured at ~0.5s/doc.
+# Cap for the cross-encoder path (RAG_RERANKER=cross and the fallback), ~0.5s/doc.
 CROSS_RERANK_MAX_DOCS = int(os.environ.get("RAG_CROSS_RERANK_MAX_DOCS", "24"))
 
 # Prompt text lives in ai/config/prompts.yaml (retrieve.rerank_system) so it
@@ -139,19 +145,65 @@ def _llm_rerank(query, docs):
             for rank, i in enumerate(final)]
 
 
+JEV_MAX_DOCS = int(os.environ.get("RAG_JEV_MAX_DOCS", "40"))
+# Chars of each chunk Jev reads. Unlike the LLM ranker's 320, Jev is billed per
+# input token at a tiny rate and judges each passage on its own, so it gets most
+# of the chunk: at 320 chars it ranked WORSE than the LLM, at 800 clearly better
+# (the answer often sits past a chunk's opening).
+JEV_DOC_CHARS = int(os.environ.get("RAG_JEV_DOC_CHARS", "800"))
+# All passages travel in one state and each noul question names its passage id.
+# Putting each passage inside its own question instead ranked worse.
+_JEV_INSTRUCTIONS = (
+    "state.query is a high-school student's question about an Iranian textbook; "
+    "state.passages holds candidate textbook passages keyed by id. "
+    "Does passage {pid} contain information that helps answer state.query?")
+_JEV_CRITERIA = {
+    "true": "The passage states facts, definitions, rules, examples or worked "
+            "steps that directly help answer the question.",
+    "false": "The passage is only on a nearby topic, merely shares words with the "
+             "question, or does not help answer it.",
+}
+
+
+def _jev_rerank(query, docs):
+    """Score every doc in ONE Jev call (one noul question per passage) and order
+    by the yes-probability.
+
+    Same [{index, document, score}] shape as `rerank`, but here the score IS a
+    calibrated probability. Raises on any failure, including a missing answer
+    for some passage; the caller falls back.
+    """
+    passages = {f"p{i}": (d or "")[:JEV_DOC_CHARS] for i, d in enumerate(docs)}
+    questions = {pid: {"type": "noul",
+                       "instructions": _JEV_INSTRUCTIONS.format(pid=pid),
+                       "criteria": _JEV_CRITERIA}
+                 for pid in passages}
+    answers = decide({"query": query, "passages": passages}, questions)
+    scored = []
+    for i, d in enumerate(docs):
+        prob = (answers.get(f"p{i}") or {}).get("noul")
+        if not isinstance(prob, (int, float)):
+            raise ValueError(f"jev: no noul for p{i}: {answers.get(f'p{i}')!r}")
+        scored.append({"index": i, "document": d, "score": float(prob)})
+    # Stable on ties, so equal probabilities keep the fused order.
+    return sorted(scored, key=lambda r: r["score"], reverse=True)
+
+
 def _rank_docs(query, docs):
     """Rank `docs` with whichever ranker is configured, degrading safely.
 
-    LLM ranker (when enabled) -> cross-encoder -> incoming order. A ranking
-    failure must never fail the answer; it only costs ordering quality.
+    Jev or LLM ranker (per RERANKER) -> cross-encoder -> incoming order. A
+    ranking failure must never fail the answer; it only costs ordering quality.
     """
-    if LLM_RERANK and len(docs) > 1:
+    if RERANKER in {"llm", "jev"} and len(docs) > 1:
+        ranker, cap = ((_jev_rerank, JEV_MAX_DOCS) if RERANKER == "jev"
+                       else (_llm_rerank, LLM_RERANK_MAX_DOCS))
         try:
-            with step("retrieve.llm_rerank", log, docs=len(docs)):
-                return _llm_rerank(query, docs[:LLM_RERANK_MAX_DOCS])
+            with step(f"retrieve.{RERANKER}_rerank", log, docs=len(docs)):
+                return ranker(query, docs[:cap])
         except Exception as e:  # noqa: BLE001 -- ranking is best-effort
-            log.warning("llm_rerank failed, falling back: %s: %s",
-                        type(e).__name__, e)
+            log.warning("%s_rerank failed, falling back: %s: %s",
+                        RERANKER, type(e).__name__, e)
     # Hard cap for the cross-encoder. It costs ~0.5s per document on this host,
     # so an uncapped 64-chunk pool is a 30s+ stall in the middle of a chat turn.
     # Candidates arrive in fused-rank order, so the cap keeps the best ones.
