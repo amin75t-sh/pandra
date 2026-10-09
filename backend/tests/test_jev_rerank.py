@@ -115,13 +115,13 @@ def test_decide_posts_the_decisions_request(monkeypatch):
         posted.update(url=url, payload=payload, headers=headers, proxy=proxy)
         return {"answers": _answers([0.7])}
     monkeypatch.setattr(clients_mod, "_post", post)
-    monkeypatch.setattr(clients_mod, "JEV_API_KEY", "k")
-    monkeypatch.setattr(clients_mod, "JEV_PROXY", "http://proxy:8080")
+    monkeypatch.setattr(clients_mod, "JEV", clients_mod.JEV._replace(
+        api_key="k", proxy="http://proxy:8080"))
 
     out = clients_mod.decide({"query": "q"}, {"p0": {"type": "noul"}})
 
     assert out == _answers([0.7])
-    assert posted["url"] == clients_mod.JEV_URL
+    assert posted["url"] == clients_mod.JEV.url
     assert posted["payload"] == {"model": clients_mod.JEV_MODEL, "state": {"query": "q"},
                                  "questions": {"p0": {"type": "noul"}}}
     assert posted["headers"] == {"Authorization": "Bearer k"}
@@ -129,7 +129,7 @@ def test_decide_posts_the_decisions_request(monkeypatch):
 
 
 def test_decide_without_key_raises(monkeypatch):
-    monkeypatch.setattr(clients_mod, "JEV_API_KEY", None)
+    monkeypatch.setattr(clients_mod, "JEV", clients_mod.JEV._replace(api_key=None))
     monkeypatch.setattr(clients_mod, "_post",
                         lambda *a, **k: pytest.fail("posted without a key"))
     with pytest.raises(RuntimeError):
