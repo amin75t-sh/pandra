@@ -2,9 +2,10 @@
 # -*- coding: utf-8 -*-
 """Vision reading boundary: an image in, a validated structured reading out.
 
-This module is the ONLY place that sends an image to the chat gateway. It is
-deliberately paranoid, because every failure mode here looks like success:
-a truncated reply still parses, and a fabricated reading still reads fluently.
+This module is the ONLY place a learner's image reaches the chat gateway (the
+book OCR tools use clients.ocr_image). It is deliberately paranoid, because
+every failure mode here looks like success: a truncated reply still parses, and
+a fabricated reading still reads fluently.
 See docs/superpowers/specs/2026-09-18-tutor-image-analysis-design.md.
 
 No DB, no FastAPI — pure AI boundary, so the whole safety contract is unit
@@ -17,7 +18,7 @@ from typing import Any, Dict
 
 from ai.common.logging import get_logger
 from ai.config.prompts import render_prompt
-from ai.rag.clients import CHAT_API_KEY, CHAT_URL, _post
+from ai.rag.clients import post_chat
 
 log = get_logger("ai.rag.vision")
 
@@ -43,10 +44,7 @@ class VisionError(RuntimeError):
 
 def _post_chat(payload: dict) -> dict:
     """Seam for tests. The only network call in this module."""
-    headers = {}
-    if CHAT_API_KEY:
-        headers["Authorization"] = f"Bearer {CHAT_API_KEY}"
-    return _post(CHAT_URL, payload, headers=headers, timeout=VISION_TIMEOUT_S)
+    return post_chat(payload, timeout=VISION_TIMEOUT_S)
 
 
 def _payload(messages: list) -> dict:
