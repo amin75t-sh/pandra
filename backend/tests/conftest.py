@@ -19,6 +19,10 @@ os.environ.setdefault("CHAT_URL", "http://test.invalid/chat")
 # fail fast: on some networks test.invalid resolves and RESETS the connection,
 # which is retryable, so the default 4 attempts add ~13s of backoff per call.
 os.environ.setdefault("RAG_HTTP_MAX_ATTEMPTS", "1")
+# The production ranker is Jev, a paid live API whose key may sit in ai/.env.
+# Tests that want a ranker set it themselves; everything else gets the
+# cross-encoder path, which every retrieval test already mocks.
+os.environ.setdefault("RAG_RERANKER", "cross")
 
 import pytest
 

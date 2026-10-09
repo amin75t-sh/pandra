@@ -90,6 +90,15 @@ RERANK_DISABLED = os.environ.get("RERANK_DISABLED", "").strip().lower() in {"1",
 # from the payload when unset, so non-reasoning providers are unaffected.
 CHAT_REASONING_EFFORT = os.environ.get("CHAT_REASONING_EFFORT")
 EMBED_DIM = 1024
+# Jev (TypeSafe's decision model), the retrieval reranker: it returns a calibrated
+# yes-probability per passage instead of generated text. Called on TypeSafe's own
+# System One API. JEV_PROXY (http://host:port), when set, routes ONLY these
+# requests through a proxy; embeddings and chat keep their direct routes.
+JEV_URL = os.environ.get("JEV_URL", "https://api.typesafe.ai/v1/systemone")
+JEV_MODEL = os.environ.get("JEV_MODEL", "jev-latest")
+JEV_API_KEY = os.environ.get("JEV_API_KEY")
+JEV_PROXY = os.environ.get("JEV_PROXY")
+JEV_TIMEOUT = int(os.environ.get("JEV_TIMEOUT", "15"))
 
 
 def reranker_available() -> bool:
@@ -104,7 +113,8 @@ _RETRY_STATUS = {500, 502, 503, 504}
 # connection (rather than refusing it) doesn't pay four backoffs per call.
 _MAX_ATTEMPTS = int(os.environ.get("RAG_HTTP_MAX_ATTEMPTS", "4"))
 
-def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
+def _post(url: str, payload: dict, timeout=120, headers=None, proxy=None,
+          attempts=None) -> dict:
     hdrs = {"Content-Type": "application/json"}
     if headers:
         hdrs.update(headers)
@@ -113,11 +123,18 @@ def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
     log.info("HTTP req #%d POST %s (%d bytes)", rid, url, len(body))
     if LOG_BODY:
         log.debug("HTTP req #%d body: %s", rid, json.dumps(payload, ensure_ascii=False)[:1000])
+    max_attempts = min(attempts, _MAX_ATTEMPTS) if attempts else _MAX_ATTEMPTS
+    # A per-request proxy, so routing one provider through it never drags the
+    # others (embeddings, chat) along the way a process-wide HTTPS_PROXY would.
+    opener = (urllib.request.build_opener(
+                  urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+              if proxy else None)
     t0 = time.perf_counter()
-    for attempt in range(1, _MAX_ATTEMPTS + 1):
+    for attempt in range(1, max_attempts + 1):
         req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with (opener.open(req, timeout=timeout) if opener
+                  else urllib.request.urlopen(req, timeout=timeout)) as r:
                 raw = r.read().decode("utf-8")
                 status = r.status
             break
@@ -129,10 +146,10 @@ def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
             except Exception:
                 pass
             log.error("HTTP req #%d FAILED %d (%.0f ms) attempt %d/%d %s :: %s",
-                      rid, e.code, dt, attempt, _MAX_ATTEMPTS, url, detail)
+                      rid, e.code, dt, attempt, max_attempts, url, detail)
             if e.code == 429:                   # rate limited -> distinct, surfaceable error
                 raise RateLimitError(url=url) from e
-            if e.code in _RETRY_STATUS and attempt < _MAX_ATTEMPTS:
+            if e.code in _RETRY_STATUS and attempt < max_attempts:
                 time.sleep(0.5 * 2 ** (attempt - 1))   # 0.5s, 1s, 2s backoff
                 continue
             raise
@@ -142,8 +159,8 @@ def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             dt = (time.perf_counter() - t0) * 1000
             log.error("HTTP req #%d ERROR (%.0f ms) attempt %d/%d %s :: %s: %s",
-                      rid, dt, attempt, _MAX_ATTEMPTS, url, type(e).__name__, e)
-            if attempt < _MAX_ATTEMPTS:         # transient network blip -> retry
+                      rid, dt, attempt, max_attempts, url, type(e).__name__, e)
+            if attempt < max_attempts:         # transient network blip -> retry
                 time.sleep(0.5 * 2 ** (attempt - 1))
                 continue
             raise
@@ -235,6 +252,24 @@ def embed_texts(texts: List[str], batch: int = 32) -> List[List[float]]:
             resp = _post(EMBED_URL, {"embedding_type": "dense", "sentences_1": chunk})
             out.extend(resp["embeddings_1"])
     return out
+
+def decide(state, questions: Dict[str, Dict]) -> Dict[str, Dict]:
+    """One Jev call: `questions` is {key: {type, instructions,
+    criteria}}, the result is the response's `answers` ({key: {type, noul, ...}}).
+    Raises when the key is missing or the call fails; callers fall back.
+
+    Two attempts, not the usual four: this sits in the middle of a chat turn and
+    has a fallback ranker, so a dead route should give up fast.
+    """
+    if not JEV_API_KEY:
+        raise RuntimeError("JEV_API_KEY is not set")
+    resp = _post(JEV_URL, {"model": JEV_MODEL, "state": state, "questions": questions},
+                 timeout=JEV_TIMEOUT, proxy=JEV_PROXY, attempts=2,
+                 headers={"Authorization": f"Bearer {JEV_API_KEY}"})
+    answers = resp.get("answers")
+    if not isinstance(answers, dict):
+        raise ValueError(f"jev: response has no answers: {str(resp)[:200]!r}")
+    return answers
 
 def rerank(query: str, docs: List[str]) -> List[Dict]:
     """Return [{index, document, score}] sorted by score desc.
