@@ -20,7 +20,7 @@ from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.models.billing import Subscription
 from backend.app.schemas.billing import (
     BazaarVerifyRequest, BazaarVerifyResponse, CheckoutRequest, CheckoutResponse,
-    CreditPackOut, MeResponse, MyketVerifyRequest, MyketVerifyResponse, PlanOut, PlansResponse)
+    CreditPackOut, MeResponse, MyketVerifyRequest, MyketVerifyResponse, OrderPurchaseResponse, PlanOut, PlansResponse)
 
 log = logging.getLogger("billing")
 router = APIRouter(prefix="/api/app/billing", tags=["billing"])
@@ -110,6 +110,16 @@ def myket_verify(req: MyketVerifyRequest, db: Session = Depends(get_db)):
     return MyketVerifyResponse(
         status=payment.status,
         ends_at=sub.ends_at.isoformat() if sub is not None else None)
+
+
+@router.get("/orders/{order}/purchase", response_model=OrderPurchaseResponse)
+def order_purchase(order: str, store: str = Query(default=""),
+                   db: Session = Depends(get_db)):
+    """What this order buys at `store`, so the Android app carries no product
+    list. No bearer token, like the verify routes: the unguessable order id is
+    the credential. Every refusal is the same 404."""
+    sku, consumable = BillingService(db).order_purchase(order, store)
+    return OrderPurchaseResponse(sku=sku, consumable=consumable)
 
 
 @router.get("/me", response_model=MeResponse)

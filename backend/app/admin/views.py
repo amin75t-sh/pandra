@@ -420,7 +420,34 @@ class PlanView(BaseView):
                 if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                     raise ValueError(f"سقف «{key}».{scope} باید عدد نامنفی یا خالی باشد.")
 
+    @staticmethod
+    def sku_errors(skus) -> dict:
+        """`gateway_skus`: only known stores, each a valid plan SKU for it."""
+        if isinstance(skus, str):
+            import json
+            try:
+                skus = json.loads(skus or "{}")
+            except ValueError:
+                return {"gateway_skus": "SKUها JSON معتبر نیستند."}
+        if skus is None:
+            return {}
+        if not isinstance(skus, dict):
+            return {"gateway_skus": "SKUها باید یک شیء JSON باشند."}
+        for store, sku in skus.items():
+            if store not in _PACK_STORES:
+                return {"gateway_skus": f"فروشگاه ناشناخته: {store}. "
+                                        f"مجاز: {'، '.join(_PACK_STORES)}"}
+            if not gateways.is_store_plan_sku(store, sku):
+                return {"gateway_skus": (
+                    f"SKU «{sku}» برای پلن معتبر نیست: فقط حروف و ارقام انگلیسی و "
+                    f". _ : - (حداکثر ۱۲۸ نویسه)، بدون پیشوند "
+                    f"{gateways.BAMBOO_SKU_PREFIX} و غیر از trial_subscription.")}
+        return {}
+
     async def validate(self, request: Request, data: dict) -> None:
+        sku_errors = self.sku_errors(data.get("gateway_skus"))
+        if sku_errors:
+            raise FormValidationError(sku_errors)
         raw = data.get("limits")
         if isinstance(raw, str):
             import json
@@ -551,9 +578,9 @@ def _positive_int(value) -> bool:
 
 
 _PACK_STORES = ("myket", "bazaar")
-# The shape the Android app's purchase link accepts (PurchaseLink.isIdentifier):
-# a SKU outside it would show a buy button whose link the app drops.
-_STORE_SKU_SHAPE = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+# A SKU outside the app's identifier shape would show a buy button whose link
+# the app drops; the pattern lives in gateways, its single source.
+_STORE_SKU_SHAPE = gateways.STORE_SKU_SHAPE
 
 
 class CreditPackView(BaseView):

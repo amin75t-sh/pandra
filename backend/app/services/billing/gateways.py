@@ -17,6 +17,7 @@ you it was cut in the wrong place.
 import base64
 import json
 import logging
+import re
 import secrets
 import urllib.request
 from dataclasses import dataclass, field
@@ -262,11 +263,13 @@ STORE_CHANNELS = STORE_GATEWAYS
 _BAZAAR_API = "https://pardakht.cafebazaar.ir/devapi/v2/api"
 _MYKET_API = "https://developer.myket.ir/api/partners"
 
-# The only product ids Bazaar sells for this app. `trial_subscription` is the
-# store's own free trial: it is deliberately absent, so it can never be turned
-# into a paid plan (a receipt for it is refused before Bazaar is even asked).
-BAZAAR_PRODUCT_IDS = frozenset({"1month", "3month", "1year"})
-MYKET_PRODUCT_IDS = frozenset({"1month", "3month", "1year"})
+# The shape the Android app's purchase link accepts (PurchaseLink.isIdentifier).
+# The single source: the admin panel validates SKUs with this same pattern.
+STORE_SKU_SHAPE = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+
+# SKUs that are never a paid plan. `trial_subscription` is Bazaar's own free
+# trial: a receipt for it must never become a paid plan.
+NON_PLAN_SKUS = frozenset({"trial_subscription"})
 
 _INAPP_KIND = "androidpublisher#inappPurchase"
 
@@ -283,13 +286,17 @@ def is_bamboo_sku(sku: str) -> bool:
             and len(sku) > len(BAMBOO_SKU_PREFIX))
 
 
-_STORE_PLAN_PRODUCT_IDS = {"bazaar": BAZAAR_PRODUCT_IDS, "myket": MYKET_PRODUCT_IDS}
-
-
 def is_store_plan_sku(store: str, sku: Optional[str]) -> bool:
-    """A plan SKU this store's console sells. Anything else — a bamboo SKU
-    above all, which the app would buy and consume as a pack — is not."""
-    return sku in _STORE_PLAN_PRODUCT_IDS.get(store, frozenset())
+    """A plan SKU this store may sell. Plan SKUs are data (`Plan.gateway_skus`),
+    so the rule is a shape, not a list: the app's identifier shape, not a
+    bamboo SKU (the whole `bamboo` prefix is reserved for packs: the app would
+    buy and consume it as one) and not on the
+    denylist (`trial_subscription`)."""
+    return (store in STORE_GATEWAYS and isinstance(sku, str)
+            and STORE_SKU_SHAPE.fullmatch(sku) is not None
+            and not sku.startswith(BAMBOO_SKU_PREFIX) and sku not in NON_PLAN_SKUS)
+
+
 _SUBSCRIPTION_KIND = "androidpublisher#subscriptionPurchase"
 
 # (status code, parsed JSON body or {}). Injectable so the adapter's decisions
@@ -420,7 +427,7 @@ class BazaarGateway:
                        product_id: str) -> Verdict:
         if is_bamboo_sku(product_id):
             return self._verify_inapp(payment, purchase_token, product_id)
-        if product_id not in BAZAAR_PRODUCT_IDS:
+        if not is_store_plan_sku("bazaar", product_id):
             return Verdict(status="failed", reason="unsupported_product")
         url = (f"{self._base}/applications/{quote(self._package, safe='')}"
                f"/subscriptions/{quote(product_id, safe='')}"
@@ -483,7 +490,7 @@ class MyketGateway:
 
     def verify_receipt(self, payment: Payment, purchase_token: str,
                        product_id: str) -> Verdict:
-        if product_id not in MYKET_PRODUCT_IDS and not is_bamboo_sku(product_id):
+        if not (is_store_plan_sku("myket", product_id) or is_bamboo_sku(product_id)):
             return Verdict(status="failed", reason="unsupported_product")
         url = (f"{self._base}/applications/{quote(self._package, safe='')}"
                f"/purchases/products/{quote(product_id, safe='')}/verify")

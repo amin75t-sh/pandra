@@ -572,3 +572,16 @@ def test_the_bare_prefix_is_not_a_bamboo_sku():
     assert not is_bamboo_sku(None)
     assert not is_bamboo_sku("1month")
     assert not is_bamboo_sku("trial_subscription")
+
+
+def test_adapter_a_new_plan_sku_goes_to_the_subscription_endpoint():
+    gw, seen = _gateway(200, _body())
+    gw.verify_receipt(Payment(id="p"), "tok-1", "6month")
+    assert "url" in seen and "/subscriptions/6month/purchases/tok-1" in seen["url"]
+
+
+def test_adapter_refuses_a_malformed_product_without_calling_bazaar():
+    gw, seen = _gateway(200, _body())
+    v = gw.verify_receipt(Payment(id="p"), "tok", "has space")
+    assert (v.status, v.reason) == ("failed", "unsupported_product") and seen == {}
+

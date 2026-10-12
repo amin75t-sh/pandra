@@ -305,3 +305,27 @@ def test_a_plan_whose_store_sku_is_a_bamboo_sku_is_neither_listed_nor_sold(chann
         assert db.query(Payment).filter_by(plan_id="pro1").count() == 0
     finally:
         db.close()
+
+
+def test_a_paid_order_keeps_its_raw_audit_record_when_another_token_is_redeemed(store):
+    # Order B is paid by tok-2; the app then sends tok-1 (already credited to
+    # order A) against B. B is answered as credited, but its audit record stays.
+    auth = _auth()
+    a = _checkout(auth).json()["payment_id"]
+    store.paid("tok-1")
+    assert _verify("myket", a).status_code == 200
+    b = _checkout(auth).json()["payment_id"]
+    store.paid("tok-2")
+    assert _verify("myket", b, token="tok-2").status_code == 200
+    db = _Session()
+    try:
+        before = dict(db.get(Payment, b).raw)
+    finally:
+        db.close()
+    assert before and "already_credited_by" not in before
+    assert _verify("myket", b, token="tok-1").status_code == 200
+    db = _Session()
+    try:
+        assert db.get(Payment, b).raw == before
+    finally:
+        db.close()
