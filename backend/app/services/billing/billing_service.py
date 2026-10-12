@@ -107,7 +107,9 @@ class BillingService:
                 or not gateways.STORE_SKU_SHAPE.fullmatch(order)):
             raise gone
         payment = self.repo.payment_by_id(order)
-        if payment is None or payment.gateway != store or payment.status != "pending":
+        if payment is None or payment.gateway != store:
+            raise gone
+        if payment.status not in ("pending", "paid"):
             raise gone
         if payment.credit_pack_id:
             pack = self.repo.credit_pack_by_id(payment.credit_pack_id)
@@ -115,12 +117,16 @@ class BillingService:
             if not (gateways.is_bamboo_sku(sku)
                     and gateways.STORE_SKU_SHAPE.fullmatch(sku)):
                 raise gone
-            return sku, True
-        plan = self.repo.plan_by_id(payment.plan_id) if payment.plan_id else None
-        sku = (plan.gateway_skus or {}).get(store) if plan else None
-        if not gateways.is_store_plan_sku(store, sku):
-            raise gone
-        return sku, store == "myket"
+        else:
+            plan = self.repo.plan_by_id(payment.plan_id) if payment.plan_id else None
+            sku = (plan.gateway_skus or {}).get(store) if plan else None
+            if not gateways.is_store_plan_sku(store, sku):
+                raise gone
+        if payment.status == "paid":
+            # The verify response may have been lost after the commit: say so
+            # (to the holder of the order id) instead of "not found".
+            raise conflict("ORDER_ALREADY_PAID", "این خرید قبلاً ثبت شده است.")
+        return sku, bool(payment.credit_pack_id) or store == "myket"
 
     def _redirect_checkout(self, name: str, **fields) -> tuple[Payment, str]:
         """Open a pending Payment at a redirect gateway and hand back where to

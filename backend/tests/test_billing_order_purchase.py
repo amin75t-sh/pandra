@@ -143,13 +143,32 @@ def test_an_unknown_order_is_not_found():
     _assert_gone(_purchase("00000000-0000-4000-8000-000000000000", "myket"))
 
 
-def test_a_paid_order_is_not_found(store):
+def test_a_paid_order_is_conflict_so_a_lost_verify_response_is_recoverable(store):
     order = _order("myket", pack="b20")
     store.paid("tok-1")
     assert client.post("/api/app/billing/myket/verify", json={
         "order": order, "product_id": "bamboo20", "purchase_token": "tok-1",
         "payload": order, "package_name": "ir.pandra.bot"}).status_code == 200
-    _assert_gone(_purchase(order, "myket"))
+    res = _purchase(order, "myket")
+    assert res.status_code == 409, res.text
+    assert res.json()["error"]["code"] == "ORDER_ALREADY_PAID"
+    assert res.json()["error"]["message"] == "این خرید قبلاً ثبت شده است."
+    # another store still learns nothing about it
+    _assert_gone(_purchase(order, "bazaar"))
+
+
+def test_responses_are_never_cached(store):
+    order = _order("myket", pack="b20")
+    ok = _purchase(order, "myket")
+    gone = _purchase("00000000-0000-4000-8000-000000000000", "myket")
+    store.paid("tok-1")
+    client.post("/api/app/billing/myket/verify", json={
+        "order": order, "product_id": "bamboo20", "purchase_token": "tok-1",
+        "payload": order, "package_name": "ir.pandra.bot"})
+    paid = _purchase(order, "myket")
+    assert (ok.status_code, gone.status_code, paid.status_code) == (200, 404, 409)
+    for res in (ok, gone, paid):
+        assert res.headers["cache-control"] == "no-store"
 
 
 def test_a_pack_whose_sku_was_removed_after_checkout_is_not_found():
