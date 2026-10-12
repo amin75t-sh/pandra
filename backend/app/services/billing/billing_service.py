@@ -102,7 +102,9 @@ class BillingService:
         """(sku, consumable) of a pending store order, or one uniform 404 —
         whichever check fails, the answer does not say which."""
         gone = not_found("ORDER_NOT_FOUND", "این سفارش پیدا نشد.")
-        if store not in gateways.STORE_GATEWAYS:
+        if (store not in gateways.STORE_GATEWAYS
+                or not isinstance(order, str)
+                or not gateways.STORE_SKU_SHAPE.fullmatch(order)):
             raise gone
         payment = self.repo.payment_by_id(order)
         if payment is None or payment.gateway != store or payment.status != "pending":
@@ -110,7 +112,8 @@ class BillingService:
         if payment.credit_pack_id:
             pack = self.repo.credit_pack_by_id(payment.credit_pack_id)
             sku = (pack.gateway_skus or {}).get(store) if pack else None
-            if not gateways.is_bamboo_sku(sku):
+            if not (gateways.is_bamboo_sku(sku)
+                    and gateways.STORE_SKU_SHAPE.fullmatch(sku)):
                 raise gone
             return sku, True
         plan = self.repo.plan_by_id(payment.plan_id) if payment.plan_id else None
@@ -247,8 +250,9 @@ class BillingService:
         if verdict.status == "pending":
             # The store could not answer. The learner may well have paid, so
             # nothing is written off: the row stays pending, and the app's next
-            # attempt asks again.
-            payment.raw = verdict.raw
+            # attempt asks again. A paid order's `raw` is its audit record.
+            if payment.status == "pending":
+                payment.raw = verdict.raw
             self.db.commit()
             raise APIError(503, "PURCHASE_VERIFICATION_UNAVAILABLE",
                            "تأیید خرید موقتاً امکان‌پذیر نیست. لطفاً بعداً دوباره تلاش کنید.")

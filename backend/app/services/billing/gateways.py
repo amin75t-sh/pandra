@@ -275,7 +275,8 @@ _INAPP_KIND = "androidpublisher#inappPurchase"
 
 # A bamboo pack's store product, e.g. Bazaar's `bamboo20`, `bamboo100` and
 # `bamboo300` (ids fixed in the store console). Packs are consumable one-off
-# products, so they can never collide with the subscription SKUs above, and
+# products, so they can never collide with a plan SKU (`is_store_plan_sku` refuses this
+# prefix), and
 # the prefix is the whole rule for telling one from the other — the Android
 # app holds the same rule in StoreCatalog.isConsumable.
 BAMBOO_SKU_PREFIX = "bamboo"

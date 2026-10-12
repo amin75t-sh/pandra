@@ -221,3 +221,44 @@ def test_trial_subscription_on_a_plan_is_neither_listed_nor_sold(channel):
     res = client.post("/api/app/billing/checkout",
                       json={"plan_id": "trial", "channel": channel}, headers=auth)
     assert res.status_code == 400
+
+
+# -- review fixes ------------------------------------------------------------
+
+def _body(res):
+    return res.json()
+
+
+def test_every_refusal_is_the_identical_404_body(store):
+    refusals = []
+    refusals.append(_purchase("00000000-0000-4000-8000-000000000000", "myket"))
+    refusals.append(_purchase(_order("myket", pack="b20"), "bazaar"))
+    refusals.append(_purchase(_order("myket", pack="b20"), "nope"))
+    # failed order
+    failed = _order("myket", pack="b20")
+    db = _Session()
+    db.get(Payment, failed).status = "failed"
+    db.commit()
+    db.close()
+    refusals.append(_purchase(failed, "myket"))
+    # redirect-gateway payment queried as a store
+    web = _order("web", plan="pro1")
+    refusals.append(_purchase(web, "myket"))
+    # malformed order ids
+    for bad in ("a b", "x" * 129, "%00", "a%00b", "bad%20id"):
+        refusals.append(client.get(f"/api/app/billing/orders/{bad}/purchase",
+                                   params={"store": "myket"}))
+    for res in refusals:
+        assert res.status_code == 404, res.text
+        assert _body(res) == _body(refusals[0])
+    assert _body(refusals[0])["error"]["code"] == "ORDER_NOT_FOUND"
+
+
+@pytest.mark.parametrize("sku", ["1month", "bamboo 20", "bamboo20\n", "bamboo" + "0" * 123])
+def test_a_pack_sku_changed_to_something_unusable_is_not_found(sku):
+    order = _order("myket", pack="b20")
+    db = _Session()
+    db.get(CreditPack, "b20").gateway_skus = {"myket": sku}
+    db.commit()
+    db.close()
+    _assert_gone(_purchase(order, "myket"))

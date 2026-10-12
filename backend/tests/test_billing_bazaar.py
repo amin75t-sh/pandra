@@ -585,3 +585,15 @@ def test_adapter_refuses_a_malformed_product_without_calling_bazaar():
     v = gw.verify_receipt(Payment(id="p"), "tok", "has space")
     assert (v.status, v.reason) == ("failed", "unsupported_product") and seen == {}
 
+
+
+def test_a_paid_order_keeps_its_raw_when_the_store_is_unreachable_on_a_repeat(store):
+    order = _checkout(_auth())
+    store.active("tok-1")
+    assert _verify(order).status_code == 200
+    paid_raw = dict(_payment(order).raw)
+    store.verdicts["tok-1"] = Verdict(status="pending", raw={"error": "URLError"},
+                                      reason="unreachable")
+    res = _verify(order)
+    assert res.status_code == 503
+    assert _payment(order).status == "paid" and _payment(order).raw == paid_raw

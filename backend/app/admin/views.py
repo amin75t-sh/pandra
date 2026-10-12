@@ -445,20 +445,20 @@ class PlanView(BaseView):
         return {}
 
     async def validate(self, request: Request, data: dict) -> None:
-        sku_errors = self.sku_errors(data.get("gateway_skus"))
-        if sku_errors:
-            raise FormValidationError(sku_errors)
+        errors = self.sku_errors(data.get("gateway_skus"))
         raw = data.get("limits")
         if isinstance(raw, str):
             import json
             try:
                 raw = json.loads(raw or "{}")
-            except ValueError as exc:
-                raise FormValidationError({"limits": "سقف‌ها JSON معتبر نیست."}) from exc
+            except ValueError:
+                raw, errors["limits"] = {}, "سقف‌ها JSON معتبر نیست."
         try:
             self.validate_limits(raw or {})
         except ValueError as exc:
-            raise FormValidationError({"limits": str(exc)}) from exc
+            errors["limits"] = str(exc)
+        if errors:
+            raise FormValidationError(errors)
         # A learner with no subscription reads the live `is_free` row directly
         # (there is no snapshot to fall back to), so archiving it would lock
         # every free user out of the app with no way to undo it by re-editing.
@@ -589,9 +589,9 @@ class CreditPackView(BaseView):
 
     A store SKU must be a bamboo SKU (`gateways.is_bamboo_sku`: the prefix
     `bamboo` and at least one character after it, e.g. Bazaar's `bamboo20`):
-    the store gateways accept a fixed set of subscription products plus that
-    prefix, so a pack named like a subscription (or Bazaar's
-    `trial_subscription`) cannot slip through.
+    plan SKUs are any identifier outside that prefix (`is_store_plan_sku`), so
+    a pack named like a plan (or Bazaar's `trial_subscription`) cannot slip
+    through.
     """
     fields = ["id", "key", "title_fa", "credits", "price_rials", "gateway_skus",
               "is_archived", "sort_order", "created_at", "updated_at"]
