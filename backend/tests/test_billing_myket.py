@@ -266,3 +266,15 @@ def test_the_myket_adapter_accepts_a_bamboo_product():
     assert seen["url"].endswith("/purchases/products/bamboo20/verify")
     assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo_50").status == "paid"
     assert gw.verify_receipt(Payment(id="p"), "tok", "bamboo").reason == "unsupported_product"
+
+
+def test_adapter_accepts_a_new_plan_sku_and_refuses_a_malformed_one():
+    gateway, seen = _gateway(200, {"purchaseState": 0})
+    assert gateway.verify_receipt(Payment(id="p"), "tok", "6month").status == "paid"
+    assert seen["url"].endswith("/purchases/products/6month/verify")
+    gateway, seen = _gateway(200, {"purchaseState": 0})
+    v = gateway.verify_receipt(Payment(id="p"), "tok", "trial_subscription")
+    assert (v.status, v.reason) == ("failed", "unsupported_product") and seen == {}
+    gateway, seen = _gateway(200, {"purchaseState": 0})
+    v = gateway.verify_receipt(Payment(id="p"), "tok", "has space")
+    assert (v.status, v.reason) == ("failed", "unsupported_product") and seen == {}

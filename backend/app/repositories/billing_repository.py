@@ -191,6 +191,9 @@ class BillingRepository:
                                   Payment.gateway_ref == ref)
             .with_for_update()).scalar_one_or_none()
 
+    def payment_by_id(self, payment_id: str) -> Optional[Payment]:
+        return self.db.get(Payment, payment_id)
+
     def payment_by_id_for_update(self, payment_id: str) -> Optional[Payment]:
         """A store purchase is found by the order id the app carries, not by a
         gateway ref: the ref only exists once the store has confirmed it.

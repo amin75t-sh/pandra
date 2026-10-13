@@ -79,3 +79,10 @@ class MyketVerifyRequest(BazaarVerifyRequest):
 
 class MyketVerifyResponse(BazaarVerifyResponse):
     """A consumable has no store-owned end date; the plan duration applies."""
+
+
+class OrderPurchaseResponse(BaseModel):
+    """What an order buys at a store: the product the app should launch and
+    whether it consumes it afterwards (bamboo packs and Myket plans)."""
+    sku: str
+    consumable: bool

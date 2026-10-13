@@ -98,6 +98,36 @@ class BillingService:
             # Both snapshotted: what this order costs and what it delivers.
             amount_rials=pack.price_rials, credits=pack.credits)
 
+    def order_purchase(self, order: str, store: str) -> tuple[str, bool]:
+        """(sku, consumable) of a pending store order, or one uniform 404 —
+        whichever check fails, the answer does not say which."""
+        gone = not_found("ORDER_NOT_FOUND", "این سفارش پیدا نشد.")
+        if (store not in gateways.STORE_GATEWAYS
+                or not isinstance(order, str)
+                or not gateways.STORE_SKU_SHAPE.fullmatch(order)):
+            raise gone
+        payment = self.repo.payment_by_id(order)
+        if payment is None or payment.gateway != store:
+            raise gone
+        if payment.status not in ("pending", "paid"):
+            raise gone
+        if payment.credit_pack_id:
+            pack = self.repo.credit_pack_by_id(payment.credit_pack_id)
+            sku = (pack.gateway_skus or {}).get(store) if pack else None
+            if not (gateways.is_bamboo_sku(sku)
+                    and gateways.STORE_SKU_SHAPE.fullmatch(sku)):
+                raise gone
+        else:
+            plan = self.repo.plan_by_id(payment.plan_id) if payment.plan_id else None
+            sku = (plan.gateway_skus or {}).get(store) if plan else None
+            if not gateways.is_store_plan_sku(store, sku):
+                raise gone
+        if payment.status == "paid":
+            # The verify response may have been lost after the commit: say so
+            # (to the holder of the order id) instead of "not found".
+            raise conflict("ORDER_ALREADY_PAID", "این خرید قبلاً ثبت شده است.")
+        return sku, bool(payment.credit_pack_id) or store == "myket"
+
     def _redirect_checkout(self, name: str, **fields) -> tuple[Payment, str]:
         """Open a pending Payment at a redirect gateway and hand back where to
         send the learner. Shared by plan and bamboo checkouts; `fields` is
@@ -226,8 +256,9 @@ class BillingService:
         if verdict.status == "pending":
             # The store could not answer. The learner may well have paid, so
             # nothing is written off: the row stays pending, and the app's next
-            # attempt asks again.
-            payment.raw = verdict.raw
+            # attempt asks again. A paid order's `raw` is its audit record.
+            if payment.status == "pending":
+                payment.raw = verdict.raw
             self.db.commit()
             raise APIError(503, "PURCHASE_VERIFICATION_UNAVAILABLE",
                            "تأیید خرید موقتاً امکان‌پذیر نیست. لطفاً بعداً دوباره تلاش کنید.")
@@ -330,7 +361,9 @@ class BillingService:
                            "این اشتراک قبلاً برای حساب دیگری ثبت شده است.")
         if not payment.credit_pack_id:
             self._sync_store_subscription(credited, verdict.valid_until)
-        payment.raw = {"already_credited_by": credited.id}
+        if payment.status != "paid":
+            # A paid order's `raw` is its audit record: never overwritten.
+            payment.raw = {"already_credited_by": credited.id}
         self.db.commit()
         return credited
 

@@ -225,6 +225,9 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     # Android apps confirming store purchases: paying is not metered.
     ("POST", "/api/app/billing/bazaar/verify"),
     ("POST", "/api/app/billing/myket/verify"),
+    # What an order buys, for the Android app. No bearer, like the verify
+    # routes: the unguessable order id is the credential. Nothing is metered.
+    ("GET", "/api/app/billing/orders/{order}/purchase"),
 
     # -- push devices: plumbing, not a feature anyone pays for. `register` has
     # no session to meter against at all, and gating `claim` would mean a

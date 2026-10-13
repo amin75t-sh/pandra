@@ -488,3 +488,33 @@ def test_a_panel_grant_cannot_overdraw(panel):
     db = _TestSession()
     assert db.query(CreditLedgerEntry).count() == 0
     db.close()
+
+
+def test_a_plan_store_sku_must_be_a_valid_plan_sku_for_a_known_store():
+    from starlette_admin.exceptions import FormValidationError
+    view = _view_for(Plan)
+
+    def check(skus):
+        try:
+            asyncio.run(view.validate(_request(), {"limits": {}, "gateway_skus": skus}))
+        except FormValidationError as exc:
+            return exc.errors
+        return {}
+
+    assert check({"myket": "1month", "bazaar": "6month"}) == {}
+    assert check({}) == {} and check(None) == {} and check('{"myket": "1year"}') == {}
+    for sku in ("bamboo20", "trial_subscription", "", "has space", "x" * 129, 5, None):
+        assert "gateway_skus" in check({"bazaar": sku}), sku
+    assert "gateway_skus" in check({"googleplay": "1month"})
+    assert "gateway_skus" in check(["1month"])
+    assert "gateway_skus" in check("{not json")
+    assert re.search(r"[\u0600-\u06FF]", check({"myket": "bamboo20"})["gateway_skus"])
+
+
+def test_sku_and_limits_errors_are_reported_together():
+    from starlette_admin.exceptions import FormValidationError
+    view = _view_for(Plan)
+    with pytest.raises(FormValidationError) as exc:
+        asyncio.run(view.validate(_request(), {
+            "limits": {"nope.key": {"daily": 1}}, "gateway_skus": {"myket": "bamboo20"}}))
+    assert set(exc.value.errors) >= {"gateway_skus", "limits"}
