@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate, useParams } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
+import { BOTTOM_NAV_OFFSET } from '../../theme/layout'
 import { BackHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
 import { Chip } from '../../shared/components/Chip'
@@ -197,13 +198,28 @@ export function RoadmapDetailPage() {
         ))}
       </Box>
 
-      <Box className="ta-road-actions" sx={{ display: 'grid', gap: '10px', mt: '16px' }}>
+      {/* The next step stays one tap away however far down the list is
+          scrolled: a direct child of the page, it sticks just above the
+          bottom nav until its own place in the flow scrolls into view. */}
+      <Box
+        sx={{
+          position: 'sticky',
+          bottom: `calc(${BOTTOM_NAV_OFFSET} + 8px)`,
+          zIndex: 5,
+          pt: '12px',
+          mt: '4px',
+          background: `linear-gradient(to top, ${tokens.bg} 70%, transparent)`,
+        }}
+      >
         <PrimaryButton
           startIcon={<AppIcon name="focus" sx={{ '& svg': { width: 19, height: 19 } }} />}
           onClick={() => nextNode && openNode(nextNode.id)}
         >
           {nextLabel}
         </PrimaryButton>
+      </Box>
+
+      <Box className="ta-road-actions" sx={{ display: 'grid', gap: '10px', mt: '10px' }}>
         <SecondaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: 19, height: 19 } }} />} onClick={() => nav('/app/tutor')}>
           پرسش از پاندرابات
         </SecondaryButton>
