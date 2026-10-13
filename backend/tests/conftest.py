@@ -23,6 +23,8 @@ os.environ.setdefault("RAG_HTTP_MAX_ATTEMPTS", "1")
 # Tests that want a ranker set it themselves; everything else gets the
 # cross-encoder path, which every retrieval test already mocks.
 os.environ.setdefault("RAG_RERANKER", "cross")
+# Billing tests buy through the mock gateway, which is closed unless enabled.
+os.environ.setdefault("PAYMENT_MOCK_ENABLED", "true")
 
 import pytest
 

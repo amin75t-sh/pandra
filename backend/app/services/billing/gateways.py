@@ -586,4 +586,7 @@ def available_gateways(channel: str) -> list[str]:
         return ["bazaar"] if settings.BAZAAR_API_SECRET else []
     if channel == "myket":
         return ["myket"] if settings.MYKET_ACCESS_TOKEN else []
+    if settings.PAYMENT_GATEWAY == "mock" and not settings.PAYMENT_MOCK_ENABLED:
+        # A free "payment" on a public site is not a sale; stay closed.
+        return []
     return [settings.PAYMENT_GATEWAY]

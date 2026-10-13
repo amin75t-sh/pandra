@@ -182,6 +182,35 @@ def test_web_channel_offers_only_the_configured_redirect_gateway():
         settings.PAYMENT_GATEWAY = original
 
 
+def test_web_sales_are_closed_while_the_gateway_is_an_unenabled_mock(monkeypatch):
+    """The mock grants anything for free: on a real site, web sales close
+    instead of giving plans and bamboo away."""
+    monkeypatch.setattr(settings, "PAYMENT_GATEWAY", "mock")
+    monkeypatch.setattr(settings, "PAYMENT_MOCK_ENABLED", False)
+    assert gateways.available_gateways("web") == []
+    monkeypatch.setattr(settings, "PAYMENT_GATEWAY", "zarinpal")
+    assert gateways.available_gateways("web") == ["zarinpal"]
+
+
+def test_checkout_refuses_on_the_web_while_sales_are_closed(monkeypatch):
+    from backend.app.errors import APIError
+    from backend.app.services.billing.billing_service import BillingService
+    monkeypatch.setattr(settings, "PAYMENT_GATEWAY", "mock")
+    monkeypatch.setattr(settings, "PAYMENT_MOCK_ENABLED", False)
+
+    class _Plan:
+        id = "p1"; is_archived = False; is_free = False
+
+    class _Repo:
+        def plan_by_id(self, _id):
+            return _Plan()
+
+    svc = BillingService.__new__(BillingService)
+    svc.repo = _Repo()
+    with pytest.raises(APIError):
+        svc.checkout("u1", "p1", "web")
+
+
 def test_store_channels_never_offer_a_web_gateway():
     """Store policy forbids selling digital goods through another route, so this
     filter is a requirement rather than a nicety."""

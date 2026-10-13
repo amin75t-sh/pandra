@@ -139,7 +139,9 @@ export function Paywall({
       <Box sx={{ pt: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {!canPay ? (
           <Typography sx={{ color: tokens.warningText, fontSize: 12, textAlign: 'center' }}>
-            پرداخت از این نسخه در دسترس نیست.
+            {channel === 'web'
+              ? 'خرید از سایت به‌زودی فعال می‌شود. فعلاً از اپ پاندرابات در کافه‌بازار خرید کن.'
+              : 'پرداخت از این نسخه در دسترس نیست.'}
           </Typography>
         ) : purchase.pending && purchase.pending.itemId === (selectedPack?.id ?? selected?.id) ? (
           <>
