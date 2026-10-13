@@ -19,10 +19,13 @@ import type { FeatureState } from './billingApi.ts'
  * so it stays a literal here the same way `ApiError` codes do in `client.ts`. */
 export const TUTOR_MESSAGE_FEATURE_KEY = 'tutor.message'
 
-/** `12500000` -> `«۱۲٬۵۰۰٬۰۰۰ ریال»`. Grouped so a seven-digit Rial price is
- * actually readable. */
-export function formatRials(rials: number): string {
-  return `${toFa(rials.toLocaleString('en-US'))} ریال`
+/** Rials per toman. Prices travel in rials; people read and pay in toman. */
+const RIALS_PER_TOMAN = 10
+
+/** A rial amount shown in toman: `12500000` -> «۱,۲۵۰,۰۰۰ تومان». */
+export function formatToman(rials: number): string {
+  const toman = Math.round(rials / RIALS_PER_TOMAN)
+  return `${toFa(toman.toLocaleString('en-US'))} تومان`
 }
 
 /** A bamboo pack bought in the store app has landed: the balance grew past
@@ -93,7 +96,7 @@ export function featureUsageLine(
   const parts = [scopeLabel(feature.daily, 'امروز'), scopeLabel(feature.monthly, 'این ماه')].filter(
     (p): p is string => p !== null,
   )
-  return parts.length ? `${feature.label_fa}: ${parts.join(' · ')}` : feature.label_fa
+  return parts.length ? `${feature.label_fa}: ${parts.join('، ')}` : feature.label_fa
 }
 
 /** A subscription's `ends_at` -> a Persian calendar date, or `null` for a
@@ -251,12 +254,16 @@ export function planFeatureLines(
 /** Plans shorter than this are not restated as a monthly price. */
 const MONTH_DAYS = 30
 
-/** `3_000_000` for 90 days -> «ماهی ۱,۰۰۰,۰۰۰ ریال»; `null` for a plan of a
+/** A per-month figure is rounded to this many rials (100 toman), so a yearly
+ * plan reads «ماهی ۶۶,۶۰۰ تومان» rather than «۶۶,۵۷۵». */
+const MONTHLY_ROUNDING_RIALS = 1000
+
+/** `3_000_000` for 90 days -> «ماهی ۱۰۰,۰۰۰ تومان»; `null` for a plan of a
  * month or less, where the price already is the monthly price. */
 export function planMonthlyPriceLabel(plan: { price_rials: number; duration_days: number }): string | null {
   if (plan.duration_days <= MONTH_DAYS + 1) return null
-  const monthly = Math.round((plan.price_rials / plan.duration_days) * MONTH_DAYS)
-  return `ماهی ${formatRials(monthly)}`
+  const monthly = (plan.price_rials / plan.duration_days) * MONTH_DAYS
+  return `ماهی ${formatToman(Math.round(monthly / MONTHLY_ROUNDING_RIALS) * MONTHLY_ROUNDING_RIALS)}`
 }
 
 /** Below this a «صرفه‌جویی» badge is noise, not a reason to pick a plan. */

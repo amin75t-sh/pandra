@@ -276,7 +276,7 @@ export function TutorHistorySheet({
                     </Typography>
                   )}
                   <Typography sx={{ fontSize: 10.5, color: tokens.muted }}>
-                    {row.when}{row.count ? ` · ${toFa(row.count)} پیام` : ''}
+                    {row.when}{row.count ? `، ${toFa(row.count)} پیام` : ''}
                   </Typography>
                 </Box>
 

@@ -5,7 +5,7 @@
  * `scripts/api-mapping-check.mjs`) without a browser.
  */
 import { toFa } from '../../utils/faDigits.ts'
-import type { Roadmap as RoadmapCardData, RoadStep as RoadStepData } from '../types/roadmap'
+import type { Roadmap as RoadmapCardData, RoadStep as RoadStepData, StepState } from '../types/roadmap'
 import type { RoadmapListItem, RoadmapNode, Lesson } from './roadmapApi'
 
 export const LEVEL_LABEL: Record<string, string> = {
@@ -39,16 +39,30 @@ export function mapListItemToCard(item: RoadmapListItem): RoadmapCardData {
   return {
     id: item.roadmap_id,
     title: item.roadmap_title?.trim() || item.user_request,
-    source: parts.join(' · ') || 'نقشهٔ راه یادگیری',
+    source: parts.join('، ') || 'نقشهٔ راه یادگیری',
     progress: 0,
     state: 'active',
     fromChat: true,
   }
 }
 
+/** Index of the step to work on now: the first one not completed, or -1 when
+ * every step is done. */
+export function currentStepIndex(nodes: RoadmapNode[]): number {
+  return nodes.findIndex((n) => !n.completed)
+}
+
+/** The whole roadmap as a staircase: completed steps are done, the first
+ * unfinished one is active, and everything after it stays locked. */
+export function mapNodesToSteps(nodes: RoadmapNode[]): RoadStepData[] {
+  const current = currentStepIndex(nodes)
+  return nodes.map((node, i) =>
+    mapNodeToStep(node, node.completed ? 'done' : i === current ? 'active' : 'locked'))
+}
+
 /** A backend node -> a journey step. Pending (un-hydrated) nodes get a "tap to
  * open" hint as their meta; opening the step hydrates + generates the lesson. */
-export function mapNodeToStep(node: RoadmapNode, index: number): RoadStepData {
+export function mapNodeToStep(node: RoadmapNode, state: StepState): RoadStepData {
   const meta =
     node.description?.trim() ||
     node.learning_goal?.trim() ||
@@ -59,8 +73,7 @@ export function mapNodeToStep(node: RoadmapNode, index: number): RoadStepData {
     n: node.order,
     title: node.display_title?.trim() || node.header,
     meta,
-    state: 'active',
-    today: index === 0 || undefined,
+    state,
   }
 }
 
@@ -82,14 +95,13 @@ export const DIFFICULTY_LABEL: Record<'easy' | 'medium' | 'hard', string> = {
   hard: 'دشوار',
 }
 
-/** The node a student should open next: the first un-hydrated (pending) node,
- * else the first node. Null when the roadmap has no nodes. */
+/** The node a student should open next: the first step not completed yet.
+ * Null when the roadmap has no nodes or every step is done. */
 export function firstOpenNode(nodes: RoadmapNode[]): RoadmapNode | null {
-  if (nodes.length === 0) return null
-  return nodes.find((n) => n.detail_status !== 'ready') ?? nodes[0]
+  return nodes[currentStepIndex(nodes)] ?? null
 }
 
 /** Honest home progress line derived from real roadmap counts. */
 export function homeProgressSummary(count: number, steps: number): string {
-  return `${toFa(count)} نقشهٔ فعال · ${toFa(steps)} مرحله`
+  return `${toFa(count)} نقشهٔ فعال، ${toFa(steps)} مرحله`
 }

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-const APP_NAME = 'همدرس'
+const APP_NAME = 'پاندرابات'
 
 /**
  * Set the document title for the current screen.

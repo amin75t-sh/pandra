@@ -49,6 +49,20 @@ class ProgressRepository:
                 XpEvent.idempotency_key == idempotency_key)
         ).scalar_one_or_none()
 
+    def completed_node_ids(self, user_id: str, node_ids: List[str]) -> set:
+        """Which of these roadmap nodes the user has marked complete. Read off
+        the `lesson_completed` ledger rows, which are written even when the
+        daily XP cap leaves the award at zero."""
+        if not node_ids:
+            return set()
+        rows = self.db.execute(
+            select(XpEvent.source_entity_id).where(
+                XpEvent.user_id == user_id,
+                XpEvent.event_type == "lesson_completed",
+                XpEvent.source_entity_type == "roadmap_node",
+                XpEvent.source_entity_id.in_(node_ids))).scalars()
+        return set(rows)
+
     def add_event(self, event: XpEvent) -> XpEvent:
         self.db.add(event)
         self.db.flush()   # assign id

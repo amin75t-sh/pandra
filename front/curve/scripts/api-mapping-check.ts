@@ -11,6 +11,9 @@ import assert from 'node:assert/strict'
 import {
   mapListItemToCard,
   mapNodeToStep,
+  mapNodesToSteps,
+  currentStepIndex,
+  firstOpenNode,
   lessonGroundingNotice,
   roadmapRebuildAction,
   LEVEL_LABEL,
@@ -33,7 +36,7 @@ import {
 } from '../src/shared/api/adaptiveLearningMappers.ts'
 import { toHistoryRow, filterBySubject } from '../src/pages/Tutor/historyMappers.ts'
 import {
-  formatRials,
+  formatToman,
   planDurationLabel,
   featureUsageLine,
   planExpiryLabel,
@@ -72,7 +75,7 @@ check('maps a list item to the card shape', () => {
   })
   assert.equal(card.id, 'r1')
   assert.equal(card.title, 'استوکیومتری')
-  assert.equal(card.source, `شیمی ۳ · ${LEVEL_LABEL.beginner}`)
+  assert.equal(card.source, `شیمی ۳، ${LEVEL_LABEL.beginner}`)
   assert.equal(card.progress, 0)
   assert.equal(card.state, 'active')
   assert.equal(card.fromChat, true)
@@ -102,12 +105,12 @@ check('maps a ready node to a step with description meta', () => {
       estimated_difficulty: 'easy', content_types_to_retrieve: [], rag_task: null,
       completion_check: '', detail_status: 'ready',
     },
-    0,
+    'active',
   )
   assert.equal(step.n, 1)
   assert.equal(step.title, 'اسید چیست')
   assert.equal(step.meta, 'تعریف اسید')
-  assert.equal(step.today, true) // first step flagged
+  assert.equal(step.state, 'active')
 })
 
 check('pending node gets a "tap to open" hint', () => {
@@ -118,10 +121,24 @@ check('pending node gets a "tap to open" hint', () => {
       estimated_difficulty: 'medium', content_types_to_retrieve: [], rag_task: null,
       completion_check: '', detail_status: 'pending',
     },
-    1,
+    'locked',
   )
   assert.equal(step.meta, 'برای دیدن درس این مرحله، بازش کن')
-  assert.equal(step.today, undefined)
+})
+
+check('a roadmap is a staircase: done steps, one current step, the rest locked', () => {
+  const node = (id: string, completed: boolean) => ({
+    id, node_key: id, order: 1, header: id, description: '', learning_goal: '',
+    prerequisites: [], estimated_difficulty: 'easy' as const, content_types_to_retrieve: [],
+    rag_task: null, completion_check: '', detail_status: 'ready', completed,
+  })
+  const nodes = [node('a', true), node('b', false), node('c', false)]
+  assert.deepEqual(mapNodesToSteps(nodes).map((st) => st.state), ['done', 'active', 'locked'])
+  assert.equal(currentStepIndex(nodes), 1)
+  assert.equal(firstOpenNode(nodes)?.id, 'b')
+  const allDone = [node('a', true), node('b', true)]
+  assert.deepEqual(mapNodesToSteps(allDone).map((st) => st.state), ['done', 'done'])
+  assert.equal(firstOpenNode(allDone), null)
 })
 
 // ---- lesson grounding / backend state mapping -------------------------------
@@ -295,11 +312,11 @@ check('resolves a stage\'s cited chunks from the source pack', () => {
 })
 
 check('formats a source citation with book, chapter, and page range', () => {
-  assert.equal(sourceCitationLabel(sourcePack[0]), 'ریاضی ۳ · فصل ۴ · صفحهٔ ۶۵ تا ۷۰')
+  assert.equal(sourceCitationLabel(sourcePack[0]), 'ریاضی ۳، فصل ۴، صفحهٔ ۶۵ تا ۷۰')
 })
 
 check('formats a single-page citation without a range', () => {
-  assert.equal(sourceCitationLabel(sourcePack[1]), 'ریاضی ۳ · فصل ۴ · صفحهٔ ۷۱')
+  assert.equal(sourceCitationLabel(sourcePack[1]), 'ریاضی ۳، فصل ۴، صفحهٔ ۷۱')
 })
 
 check('maps stage kinds to Persian labels', () => {
@@ -406,8 +423,8 @@ check('subject filter passes everything through when no subject is chosen', () =
 })
 
 // ---- billing: GET /billing/plans -> plan card copy ---------------------------
-check('formats a Rial price with Persian digits and thousands separators', () => {
-  assert.equal(formatRials(12500000), '۱۲,۵۰۰,۰۰۰ ریال')
+check('shows a rial price in toman with Persian digits and thousands separators', () => {
+  assert.equal(formatToman(12500000), '۱,۲۵۰,۰۰۰ تومان')
 })
 
 check('formats a plan duration in days, empty for a non-purchasable 0-day plan', () => {
@@ -417,7 +434,7 @@ check('formats a plan duration in days, empty for a non-purchasable 0-day plan',
 
 // ---- billing: GET /billing/plans -> the paywall sheet -------------------------
 check('paywall features: only what the plan lists, unlimited vs capped kept apart, hit feature first', () => {
-  const labels = { 'tutor.message': 'گفتگو با همدرس', 'roadmap.generate': 'ساخت نقشهٔ راه', 'daily_challenge': 'چالش روزانه' }
+  const labels = { 'tutor.message': 'گفتگو با پاندرابات', 'roadmap.generate': 'ساخت نقشهٔ راه', 'daily_challenge': 'چالش روزانه' }
   const lines = planFeatureLines(
     { 'roadmap.generate': { daily: 3, monthly: 2000 }, 'tutor.message': { daily: null, monthly: null }, 'daily_challenge': {} },
     labels,
@@ -436,7 +453,9 @@ check('paywall features skip a key the backend sent no label for', () => {
 
 check('monthly price restates only plans longer than a month', () => {
   assert.equal(planMonthlyPriceLabel({ price_rials: 900000, duration_days: 30 }), null)
-  assert.equal(planMonthlyPriceLabel({ price_rials: 3000000, duration_days: 90 }), 'ماهی ۱,۰۰۰,۰۰۰ ریال')
+  assert.equal(planMonthlyPriceLabel({ price_rials: 3000000, duration_days: 90 }), 'ماهی ۱۰۰,۰۰۰ تومان')
+  // 8,100,000 rials a year is 66,575.3 toman a month: rounded to a clean figure
+  assert.equal(planMonthlyPriceLabel({ price_rials: 8100000, duration_days: 365 }), 'ماهی ۶۶,۶۰۰ تومان')
 })
 
 check('saving badge compares per-day price with the dearest plan of the same features', () => {
@@ -491,7 +510,7 @@ check('mock pay return URL encodes a ref that needs it', () => {
 })
 
 check('checkout amount formats the same way a plan price does', () => {
-  assert.equal(formatRials(590000), '۵۹۰,۰۰۰ ریال')
+  assert.equal(formatToman(590000), '۵۹,۰۰۰ تومان')
 })
 
 // ---- billing: GET /billing/callback/{gateway} -> CallbackPage's ?status= -----
@@ -564,19 +583,19 @@ check('upgrade sheet body: bamboo message only when bamboo is on sale, else the 
 // ---- billing: GET /billing/me -> profile row + upgrade sheet -----------------
 check('feature usage line: locked, unlimited, and metered never collapse into the same text', () => {
   assert.equal(
-    featureUsageLine({ locked: true, label_fa: 'گفتگو با همدرس' }),
-    'گفتگو با همدرس: در پلن شما نیست',
+    featureUsageLine({ locked: true, label_fa: 'گفتگو با پاندرابات' }),
+    'گفتگو با پاندرابات: در پلن شما نیست',
   )
   assert.equal(
-    featureUsageLine({ locked: false, label_fa: 'گفتگو با همدرس', daily: { limit: null, used: 4 } }),
-    'گفتگو با همدرس: امروز: نامحدود',
+    featureUsageLine({ locked: false, label_fa: 'گفتگو با پاندرابات', daily: { limit: null, used: 4 } }),
+    'گفتگو با پاندرابات: امروز: نامحدود',
   )
   assert.equal(
     featureUsageLine({
-      locked: false, label_fa: 'گفتگو با همدرس',
+      locked: false, label_fa: 'گفتگو با پاندرابات',
       daily: { limit: 10, used: 3 }, monthly: { limit: 150, used: 40 },
     }),
-    'گفتگو با همدرس: امروز ۳ از ۱۰ · این ماه ۴۰ از ۱۵۰',
+    'گفتگو با پاندرابات: امروز ۳ از ۱۰، این ماه ۴۰ از ۱۵۰',
   )
 })
 

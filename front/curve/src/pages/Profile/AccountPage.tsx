@@ -168,7 +168,7 @@ export function AccountPage() {
   }
 
   const name = user.display_name || 'کاربر پاندرابات'
-  const studyLine = [user.grade, user.field].filter(Boolean).join(' · ')
+  const studyLine = [user.grade, user.field].filter(Boolean).join('، ')
   const joined = joinedLabel(user.created_at)
 
   return (

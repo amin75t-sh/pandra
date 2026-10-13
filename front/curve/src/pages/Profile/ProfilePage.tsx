@@ -12,7 +12,6 @@ import { getProfile } from '../../shared/api/accountApi'
 import type { Achievement } from '../../shared/api/accountApi'
 import { toFa } from '../../utils/faDigits'
 import { avatarByIdOrDefault } from './personalizationCatalog'
-import profileCover from '../../assets/profile/profile-cover.webp'
 
 const LEVEL_SEGMENTS = 12
 const ACHIEVEMENT_PREVIEW_COUNT = 4
@@ -75,14 +74,14 @@ export function ProfilePage() {
 
   return (
     <Box className="ta-profile-page" sx={{ mx: `calc(-1 * ${APP_INLINE_GUTTER})`, mt: '-20px', pb: '24px' }}>
-      <Box sx={{ height: 100, overflow: 'hidden' }}>
-        <Box
-          component="img"
-          src={profileCover}
-          alt="کاور پروفایل با طرح بازی"
-          sx={{ width: '100%', height: '100%', display: 'block', objectFit: 'cover', objectPosition: 'center 46%' }}
-        />
-      </Box>
+      {/* Decorative brand band behind the avatar. */}
+      <Box
+        aria-hidden
+        sx={{
+          height: 100,
+          background: `linear-gradient(135deg, ${tokens.primary2}, ${tokens.teal})`,
+        }}
+      />
 
       <Box sx={{ px: APP_INLINE_GUTTER }}>
         <Box sx={{ position: 'relative', width: 80, height: 80, mx: 'auto', mt: '-41px' }}>

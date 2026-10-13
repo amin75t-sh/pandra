@@ -27,7 +27,7 @@ CREDIT_CHARGEABLE_KEYS = frozenset(FEATURE_KEYS - {DAILY_CHALLENGE})
 
 # Used in the 402 message and in the admin panel's column labels.
 FEATURE_LABELS_FA = {
-    TUTOR_MESSAGE: "گفتگو با همدرس",
+    TUTOR_MESSAGE: "گفتگو با پاندرابات",
     TUTOR_IMAGE_READ: "خواندن تصویر",
     ROADMAP_GENERATE: "ساخت نقشهٔ راه",
     ROADMAP_NODE: "درس و آزمون نقشهٔ راه",

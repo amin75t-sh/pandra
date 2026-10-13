@@ -21,6 +21,7 @@ from backend.app.errors import (APIError, not_found, llm_error, retriever_error,
                                  bad_request, rate_limited, unauthorized)
 from ai.rag.clients import RateLimitError
 from backend.app.repositories.roadmap_repository import RoadmapRepository
+from backend.app.repositories.progress_repository import ProgressRepository
 from backend.app.services.roadmap_planner_service import roadmap_planner_service
 from backend.app.services.roadmap_lesson_service import RoadmapLessonService
 from backend.app.services.quiz_service import RoadmapQuizService
@@ -46,7 +47,7 @@ _RATE_LIMIT_MSG = ("سرویس هوش مصنوعی موقتاً شلوغ است 
                    "دوباره تلاش کنید.")
 
 # ---- serializers ------------------------------------------------------------
-def _node_resp(node) -> RoadmapNodeResponse:
+def _node_resp(node, completed: bool = False) -> RoadmapNodeResponse:
     status = getattr(node, "detail_status", "ready") or "ready"
     # pending nodes have no rag_task yet (only a filters stub); expose None so
     # the response validates. Ready nodes expose the full rag_task.
@@ -66,7 +67,8 @@ def _node_resp(node) -> RoadmapNodeResponse:
         source_scope=getattr(node, "source_scope", None) or {},
         coverage_score=getattr(node, "coverage_score", 0.0) or 0.0,
         coverage_status=getattr(node, "coverage_status", None),
-        coverage_version=getattr(node, "coverage_version", 0) or 0)
+        coverage_version=getattr(node, "coverage_version", 0) or 0,
+        completed=completed)
 
 
 def _structure_node_resp(node) -> RoadmapStructureNodeOut:
@@ -116,7 +118,7 @@ def _structure_resp(rm, repo=None) -> RoadmapStructureResponse:
         nodes=[_structure_node_resp(n) for n in rm.nodes],
         **_replacement_fields(repo, rm))
 
-def _roadmap_resp(rm, repo=None) -> RoadmapResponse:
+def _roadmap_resp(rm, repo=None, completed_ids: frozenset = frozenset()) -> RoadmapResponse:
     return RoadmapResponse(
         roadmap_id=rm.id, user_request=rm.user_request,
         detected_subject=rm.detected_subject, detected_book=rm.detected_book,
@@ -125,7 +127,7 @@ def _roadmap_resp(rm, repo=None) -> RoadmapResponse:
                                      lesson=rm.detected_lesson, topic=rm.detected_topic),
         roadmap_title=rm.roadmap_title, roadmap_summary=rm.roadmap_summary,
         level=rm.level, next_action_label=rm.next_action_label,
-        nodes=[_node_resp(n) for n in rm.nodes],
+        nodes=[_node_resp(n, n.id in completed_ids) for n in rm.nodes],
         **_replacement_fields(repo, rm))
 
 
@@ -526,7 +528,9 @@ def get_roadmap(roadmap_id: str, db: Session = Depends(get_db),
     # with no owner (unauthenticated/legacy dev data) stay readable by anyone.
     if user is not None and rm.user_id and rm.user_id != user.id:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
-    return _roadmap_resp(rm, repo)
+    completed_ids = frozenset(ProgressRepository(db).completed_node_ids(
+        user.id, [n.id for n in rm.nodes])) if user is not None else frozenset()
+    return _roadmap_resp(rm, repo, completed_ids)
 
 # ---- 2b. delete roadmap -----------------------------------------------------
 @router.delete("/{roadmap_id}", status_code=204)

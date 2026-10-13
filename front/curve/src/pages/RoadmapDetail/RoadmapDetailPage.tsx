@@ -13,7 +13,8 @@ import { AppIcon } from '../../shared/icons/AppIcon'
 import { toFa } from '../../utils/faDigits'
 import { getRoadmap, rebuildRoadmap } from '../../shared/api/roadmapApi'
 import type { Roadmap } from '../../shared/api/roadmapApi'
-import { mapNodeToStep, roadmapRebuildAction, LEVEL_LABEL } from '../../shared/api/roadmapMappers'
+import { currentStepIndex, mapNodesToSteps, roadmapRebuildAction, LEVEL_LABEL } from '../../shared/api/roadmapMappers'
+import { useToast } from '../../shared/components/Toast'
 import { errorMessage } from '../../shared/api/client'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { subjectIcon } from '../../shared/subjectIcon'
@@ -23,6 +24,7 @@ import { MarkdownText } from '../../shared/components/MarkdownText'
 /** Roadmap detail — real backend roadmap: hero, AI insight, node timeline. */
 export function RoadmapDetailPage() {
   const nav = useNavigate()
+  const toast = useToast()
   const { id } = useParams()
   const [rm, setRm] = useState<Roadmap | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -85,8 +87,26 @@ export function RoadmapDetailPage() {
     )
   }
 
-  const subtitle = [rm.detected_book, rm.detected_grade].filter(Boolean).join(' · ')
-  const firstNodeId = rm.nodes[0]?.id
+  const subtitle = [rm.detected_book, rm.detected_grade].filter(Boolean).join('، ')
+  const steps = mapNodesToSteps(rm.nodes)
+  const current = currentStepIndex(rm.nodes)
+  // The main action follows the staircase: start, carry on, or (all done) review.
+  const nextNode = rm.nodes[current] ?? rm.nodes[0]
+  const nextLabel = current === 0
+    ? 'شروع مرحلهٔ اول'
+    : current > 0
+      ? `ادامه: مرحلهٔ ${toFa(current + 1)}`
+      : 'مرور از مرحلهٔ اول'
+  const doneCount = steps.filter((st) => st.state === 'done').length
+
+  // A locked step explains itself instead of opening.
+  const openStep = (index: number) => {
+    if (steps[index].state === 'locked') {
+      toast.show(`اول «مرحلهٔ ${toFa(current + 1)}» را کامل کن تا این مرحله باز شود.`)
+      return
+    }
+    openNode(rm.nodes[index].id)
+  }
 
   return (
     <Box className="ta-stagger">
@@ -127,16 +147,16 @@ export function RoadmapDetailPage() {
         <RobotAvatar size={46} radius={15} />
         <Box>
           <Typography component="h2" sx={{ m: 0, fontSize: 13 }}>
-            هر مرحله را که باز کنی، درسش از روی کتاب ساخته می‌شود
+            مرحله‌ها یکی‌یکی باز می‌شوند
           </Typography>
           <Typography sx={{ m: '2px 0 0', color: tokens.muted, fontSize: 11 }}>
-            روی هر مرحله بزن تا محتوای آموزشی آن گرفته شود.
+            درس هر مرحله را که کامل کنی، مرحلهٔ بعد باز می‌شود.
           </Typography>
         </Box>
       </Card>
 
       <Box className="ta-roadmap-title">
-        <SectionTitle title="مراحل" meta={`${toFa(rm.nodes.length)} مرحله`} />
+        <SectionTitle title="مراحل" meta={`${toFa(doneCount)} از ${toFa(rm.nodes.length)} مرحله`} />
       </Box>
 
       {/* Journey timeline — each step opens its lesson */}
@@ -162,16 +182,17 @@ export function RoadmapDetailPage() {
             key={node.id}
             role="button"
             tabIndex={0}
-            onClick={() => openNode(node.id)}
+            aria-disabled={steps[i].state === 'locked' || undefined}
+            onClick={() => openStep(i)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault()
-                openNode(node.id)
+                openStep(i)
               }
             }}
             sx={{ cursor: 'pointer', outline: 'none', '&:focus-visible': { borderRadius: '18px', boxShadow: `0 0 0 2px ${tokens.teal}` } }}
           >
-            <RoadStep step={mapNodeToStep(node, i)} index={i} />
+            <RoadStep step={steps[i]} index={i} />
           </Box>
         ))}
       </Box>
@@ -179,12 +200,12 @@ export function RoadmapDetailPage() {
       <Box className="ta-road-actions" sx={{ display: 'grid', gap: '10px', mt: '16px' }}>
         <PrimaryButton
           startIcon={<AppIcon name="focus" sx={{ '& svg': { width: 19, height: 19 } }} />}
-          onClick={() => firstNodeId && openNode(firstNodeId)}
+          onClick={() => nextNode && openNode(nextNode.id)}
         >
-          شروع مرحلهٔ اول
+          {nextLabel}
         </PrimaryButton>
         <SecondaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: 19, height: 19 } }} />} onClick={() => nav('/app/tutor')}>
-          پرسش از همدرس
+          پرسش از پاندرابات
         </SecondaryButton>
       </Box>
     </Box>

@@ -91,6 +91,19 @@ export function UpgradeSheet() {
     return () => window.removeEventListener(PAYMENT_REQUIRED_EVENT, onPaymentRequired)
   }, [])
 
+  // The sheet belongs to the screen that hit the wall: leaving it (Back, a
+  // tab, any navigation) closes the sheet. Keyed on `location.key` because
+  // the router also notifies on loading/idle changes within one location,
+  // and a 402 that lands just after a navigation must not close at once.
+  useEffect(() => {
+    let key = router.state.location.key
+    return router.subscribe((state) => {
+      if (state.location.key === key) return
+      key = state.location.key
+      setOpen(false)
+    })
+  }, [])
+
   const close = () => setOpen(false)
 
   // Narrow on `code` before trusting `resets_at` — it's only populated for

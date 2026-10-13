@@ -44,8 +44,6 @@ const DiagnosticPage = lazy(() => import('../pages/AdaptiveLearning/DiagnosticPa
 const RoadmapReviewPage = lazy(() => import('../pages/AdaptiveLearning/RoadmapReviewPage').then((m) => ({ default: m.RoadmapReviewPage })))
 const LearningSessionPage = lazy(() => import('../pages/AdaptiveLearning/LearningSessionPage').then((m) => ({ default: m.LearningSessionPage })))
 const AdaptationReviewPage = lazy(() => import('../pages/AdaptiveLearning/AdaptationReviewPage').then((m) => ({ default: m.AdaptationReviewPage })))
-// TEMP — visual QA only, remove before merging.
-const BubbleAlignPreview = lazy(() => import('../pages/Tutor/components/__BubbleAlignPreview').then((m) => ({ default: m.BubbleAlignPreview })))
 
 /** Centered spinner shown while a route's chunk is in flight. */
 function RouteFallback() {
@@ -170,6 +168,5 @@ export const router = createBrowserRouter([
       { path: '/notifications', element: suspended(<NotificationsPage />) },
     ],
   },
-  { path: '/__preview', element: suspended(<BubbleAlignPreview />) },
   { path: '*', element: <Navigate to="/app/home" replace /> },
 ])

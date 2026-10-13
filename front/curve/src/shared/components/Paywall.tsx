@@ -9,7 +9,7 @@ import type { BillingMe, CreditPack, Plan } from '../api/billingApi'
 import bambooIcon from '../../assets/bamboo.svg'
 import {
   formatBamboo,
-  formatRials,
+  formatToman,
   planDurationLabel,
   planFeatureLines,
   planMonthlyPriceLabel,
@@ -233,7 +233,7 @@ function PlanOption({
         )}
       </Box>
       <Box sx={{ textAlign: 'end', flexShrink: 0 }}>
-        <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{formatRials(plan.price_rials)}</Typography>
+        <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{formatToman(plan.price_rials)}</Typography>
         {monthly && <Typography sx={{ fontSize: 11, color: tokens.muted }}>{monthly}</Typography>}
       </Box>
     </Box>
@@ -268,7 +268,7 @@ function PackOption({
         <Typography sx={{ fontSize: 12, color: tokens.muted }}>{formatBamboo(pack.credits)}</Typography>
       </Box>
       <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg, flexShrink: 0 }}>
-        {formatRials(pack.price_rials)}
+        {formatToman(pack.price_rials)}
       </Typography>
     </Box>
   )

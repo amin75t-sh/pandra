@@ -9,7 +9,9 @@ import { MarkdownText } from '../../../shared/components/MarkdownText'
 import { toFa } from '../../../utils/faDigits'
 import pandaCoin from '../../../assets/panda-coin.png'
 
-interface PlanRow { nodeId: string; header: string }
+/** `locked` rows are later steps of the staircase: they open the roadmap,
+ * which explains the lock, rather than the lesson itself. */
+interface PlanRow { nodeId: string; header: string; locked?: boolean }
 
 /** Coins awarded per finished lesson node — flat reward, no per-node field from the API yet. */
 const LESSON_COIN_REWARD = 24
@@ -30,7 +32,8 @@ export function PlanList({
   meta: ReactNode
 }) {
   const nav = useNavigate()
-  const openNode = (nodeId: string) => nav(`/app/roadmap/${roadmapId}/lesson/${nodeId}`)
+  const openRow = (item: PlanRow) =>
+    nav(item.locked ? `/app/roadmap/${roadmapId}` : `/app/roadmap/${roadmapId}/lesson/${item.nodeId}`)
 
   return (
     <Card
@@ -61,8 +64,8 @@ export function PlanList({
           <Box
             role="button"
             tabIndex={0}
-            onClick={() => openNode(item.nodeId)}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNode(item.nodeId) } }}
+            onClick={() => openRow(item)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRow(item) } }}
             className="ta-plan-item"
             sx={{
               display: 'flex',

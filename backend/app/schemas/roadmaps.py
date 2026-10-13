@@ -165,6 +165,9 @@ class RoadmapNodeResponse(BaseModel):
     coverage_score: float = 0.0
     coverage_status: Optional[str] = None
     coverage_version: int = 0
+    # The requesting learner has finished this step's lesson. Always False for
+    # an anonymous read; the roadmap unlocks step by step from these.
+    completed: bool = False
 
 # Structure-phase node (Phase 3 two-phase planner): lean, detail_status=pending.
 # The detail fields (description/learning_goal/rag_task/completion_check) are

@@ -46,7 +46,7 @@ def build_admin(session_factory=None) -> Admin:
 
     admin = Admin(
         session_factory,
-        title="پنل مدیریت همدرس",
+        title="پنل مدیریت پاندرابات",
         base_url=settings.ADMIN_PANEL_BASE_URL,
         templates_dir=_TEMPLATES_DIR,
         theme=PersianTheme(),

@@ -14,10 +14,12 @@ export interface RoadStepProps {
   index: number
 }
 
-const STATE_LABEL: Record<RoadStepData['state'], string> = {
+/** Only the current and finished steps carry a badge; a locked step's
+ * padlock marker already says it. */
+const STATE_LABEL: Record<RoadStepData['state'], string | null> = {
   done: 'کامل شد',
-  active: 'در حال انجام',
-  locked: 'قفل',
+  active: 'مرحلهٔ فعلی',
+  locked: null,
 }
 
 /** A single roadmap journey step — marker, card, progress, chips. */
@@ -110,6 +112,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
               {step.meta}
             </MarkdownText>
           </Box>
+          {STATE_LABEL[step.state] && (
           <Box
             className={`ta-road-state ta-road-state--${step.state}`}
             sx={{
@@ -136,6 +139,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
           >
             {STATE_LABEL[step.state]}
           </Box>
+          )}
         </Box>
 
         {step.progress ? (

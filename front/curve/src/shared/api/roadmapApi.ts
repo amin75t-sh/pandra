@@ -74,6 +74,8 @@ export interface RoadmapNode {
   coverage_score?: number
   coverage_status?: string | null
   coverage_version?: number
+  /** The learner finished this step's lesson. Steps unlock one at a time. */
+  completed?: boolean
 }
 
 export interface Roadmap {

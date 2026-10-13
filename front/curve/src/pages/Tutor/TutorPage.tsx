@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { Box, Tooltip, Typography } from '@mui/material'
+import { Box, InputBase, Tooltip, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens, iconSize } from '../../theme/tokens'
 import {
@@ -76,6 +76,20 @@ const HEADER_TOOLTIP_SX = {
   py: '6px',
 }
 
+/** The composer row's height with a one-line message (matches the buttons). */
+const COMPOSER_ROW_HEIGHT = 42
+/** The message box grows up to this many lines, then scrolls inside. */
+const COMPOSER_MAX_ROWS = 5
+
+/** A touch-first device, whose on-screen Enter key should break the line. */
+function isTouchKeyboard(): boolean {
+  try {
+    return window.matchMedia('(pointer: coarse)').matches
+  } catch {
+    return false
+  }
+}
+
 /**
  * AI Teacher chat — subject-scoped. The student picks a subject (شیمی/فیزیک/
  * ریاضی/...) and each subject is its own conversation. The selected subject
@@ -110,12 +124,18 @@ export function TutorPage() {
   // bumped after each sent message so the sheet refetches in the new order
   const [historyKey, setHistoryKey] = useState(0)
   const areaRef = useRef<HTMLDivElement | null>(null)
+  // The message box grows with what's typed (up to COMPOSER_MAX_ROWS lines);
+  // whatever it adds over one line is added to the conversation's bottom
+  // clearance, so the newest message never hides behind a taller composer.
+  const composerFormRef = useRef<HTMLFormElement | null>(null)
+  const draftBoxRef = useRef<HTMLDivElement | null>(null)
+  const [composerExtra, setComposerExtra] = useState(0)
   const connection = useOnlineStatus()
   const offline = connection !== 'online'
   const profileRes = useAsync(getProfile)
   const composerAvatar = avatarByIdOrDefault(profileRes.data?.avatarId)
 
-  useDocumentTitle('همدرس')
+  useDocumentTitle('چت')
 
   // load subject list on mount
   useEffect(() => {
@@ -155,6 +175,22 @@ export function TutorPage() {
   useEffect(() => {
     areaRef.current?.scrollTo({ top: areaRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
+
+  useEffect(() => {
+    const box = draftBoxRef.current
+    if (!box || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      setComposerExtra(Math.max(0, box.offsetHeight - COMPOSER_ROW_HEIGHT))
+    })
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
+
+  // A taller composer keeps the thread pinned to its newest message.
+  useEffect(() => {
+    const area = areaRef.current
+    if (area) area.scrollTop = area.scrollHeight
+  }, [composerExtra])
 
   // poll for accepted suggestions until they resolve to created/failed
   useEffect(() => {
@@ -484,7 +520,7 @@ export function TutorPage() {
             />
             <Box>
               <Typography component="h1" sx={{ m: 0, fontSize: 16, fontWeight: 900 }}>
-                پاندرا بات
+                پاندرابات
               </Typography>
               <Box
                 component="span"
@@ -567,7 +603,7 @@ export function TutorPage() {
           // message list to hide behind it — the empty state has nothing to
           // scroll and shouldn't reserve that space, or the page grows
           // taller than the viewport and scrolls for no reason.
-          pb: sessionId ? `calc(164px + ${BOTTOM_SAFE_AREA})` : BOTTOM_SAFE_AREA,
+          pb: sessionId ? `calc(${164 + composerExtra}px + ${BOTTOM_SAFE_AREA})` : BOTTOM_SAFE_AREA,
           overflowY: 'auto',
         }}
       >
@@ -874,6 +910,7 @@ export function TutorPage() {
           conversation. */}
       <Box
         component="form"
+        ref={composerFormRef}
         className="ta-chat-composer"
         onSubmit={(e) => {
           e.preventDefault()
@@ -981,7 +1018,9 @@ export function TutorPage() {
           </Box>
         )}
 
-        <Box sx={{ display: 'grid', gridTemplateColumns: '40px 40px minmax(0, 1fr) 42px', gap: '8px', alignItems: 'center' }}>
+        {/* Bottom-aligned, so the avatar, camera and send button stay level
+            with the last line as the message box grows upward. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: '40px 40px minmax(0, 1fr) 42px', gap: '8px', alignItems: 'end' }}>
           <Box
             component="img"
             src={composerAvatar.image}
@@ -1029,9 +1068,11 @@ export function TutorPage() {
           >
             <AppIcon name="camera" sx={{ '& svg': { width: 19, height: 19 } }} />
           </Box>
-          <Box
-            component="input"
-            aria-label="پیام"
+          <InputBase
+            ref={draftBoxRef}
+            multiline
+            maxRows={COMPOSER_MAX_ROWS}
+            inputProps={{ 'aria-label': 'پیام', enterKeyHint: 'enter' }}
             placeholder={
               offline
                 ? 'اتصال قطع است — متن ذخیره می‌شود'
@@ -1046,19 +1087,31 @@ export function TutorPage() {
             // Typing stays enabled while offline: the draft is saved, so the
             // student can keep writing and send once the connection returns.
             disabled={!sessionId || sending}
-            onChange={(e) => updateDraft((e.target as HTMLInputElement).value)}
+            onChange={(e) => updateDraft(e.target.value)}
+            onKeyDown={(e) => {
+              // On a phone Enter is a new line and the send button sends; with
+              // a keyboard Enter sends and Shift+Enter breaks the line. Never
+              // mid-composition (an IME's Enter only confirms the word).
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || isTouchKeyboard()) return
+              e.preventDefault()
+              composerFormRef.current?.requestSubmit()
+            }}
             sx={{
               minWidth: 0,
-              height: 42,
+              minHeight: COMPOSER_ROW_HEIGHT,
+              boxSizing: 'border-box',
               border: `1px solid ${tokens.border}`,
               borderRadius: '10px',
               px: '17px',
+              py: '8px',
               color: tokens.fg,
               backgroundColor: tokens.surface,
-              boxShadow: 'none',
               fontFamily: 'inherit',
               fontSize: 14,
-              outline: 'none',
+              lineHeight: '24px',
+              '& textarea': { p: 0, lineHeight: '24px' },
+              // Past the last allowed row the box stops growing and scrolls.
+              '& textarea::-webkit-scrollbar': { width: 0 },
             }}
           />
           <Box

@@ -95,6 +95,7 @@ export function LessonPage() {
         const rm = await getRoadmap(id)
         setSubject(rm.detected_subject)
         const node = rm.nodes.find((n) => n.id === nodeId || n.node_key === nodeId)
+        setCompleted(Boolean(node?.completed))
         if (node && node.detail_status === 'pending') {
           await hydrateNodeDetail(id, node.id)
         }
@@ -357,7 +358,11 @@ export function LessonPage() {
         {nextNodeId && (
           <PrimaryButton
             startIcon={<AppIcon name="focus" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />}
-            onClick={() => nav(`/app/roadmap/${id}/lesson/${nextNodeId}`)}
+            // Moving on finishes this step, which is what unlocks the next one.
+            onClick={async () => {
+              if (!completed) await markComplete()
+              nav(`/app/roadmap/${id}/lesson/${nextNodeId}`)
+            }}
           >
             {lesson.next_action?.label
               ? <MarkdownText component="span" variant="inline" color="inherit" sx={{ fontSize: 'inherit', fontWeight: 'inherit' }}>{lesson.next_action.label}</MarkdownText>
@@ -378,7 +383,7 @@ export function LessonPage() {
           آزمون این مرحله
         </SecondaryButton>
         <SecondaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />} onClick={() => nav('/app/tutor')}>
-          پرسش از همدرس
+          پرسش از پاندرابات
         </SecondaryButton>
       </Box>
     </Box>
@@ -614,5 +619,5 @@ function sourceLabel(s: LessonSource): string {
   if (s.grade) parts.push(`پایه ${s.grade}`)
   if (s.section_title) parts.push(`«${s.section_title}»`)
   if (s.page_start) parts.push(`صفحهٔ ${toFa(s.page_start)}`)
-  return parts.join(' · ') || 'کتاب درسی'
+  return parts.join('، ') || 'کتاب درسی'
 }

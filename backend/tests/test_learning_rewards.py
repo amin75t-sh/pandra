@@ -164,6 +164,21 @@ def test_complete_lesson_awards_once():
     assert _progress_total(h) == 30
 
 
+def test_roadmap_reports_which_steps_the_learner_completed():
+    login = _login(); h = _auth(login)
+    _seed(login["user"]["id"])
+    # The seeded node has no rag_task; as a not-yet-detailed node it serialises.
+    db = _TestSession()
+    db.get(RoadmapNode, "nd1").detail_status = "pending"
+    db.commit(); db.close()
+    node = client.get("/api/roadmaps/rm1", headers=h).json()["nodes"][0]
+    assert node["completed"] is False
+
+    client.post("/api/roadmaps/rm1/items/nd1/complete", headers=h)
+    node = client.get("/api/roadmaps/rm1", headers=h).json()["nodes"][0]
+    assert node["completed"] is True
+
+
 def test_complete_requires_generated_lesson():
     login = _login(); h = _auth(login)
     _seed(login["user"]["id"], with_lesson=False)
