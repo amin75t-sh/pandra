@@ -18,7 +18,7 @@ from backend.app.services.learning_reward_service import LearningRewardService
 from backend.app.schemas.progress import (
     QuizAnswerRequest, QuizAnswerResponse, LessonCompleteResponse)
 from backend.app.errors import (APIError, not_found, llm_error, retriever_error,
-                                 bad_request, rate_limited, unauthorized)
+                                 bad_request, rate_limited, unauthorized, forbidden)
 from ai.rag.clients import RateLimitError
 from backend.app.repositories.roadmap_repository import RoadmapRepository
 from backend.app.repositories.progress_repository import ProgressRepository
@@ -117,6 +117,21 @@ def _structure_resp(rm, repo=None) -> RoadmapStructureResponse:
         level=rm.level, next_action_label=rm.next_action_label,
         nodes=[_structure_node_resp(n) for n in rm.nodes],
         **_replacement_fields(repo, rm))
+
+def _ensure_step_unlocked(db: Session, rm, node, user_id: str) -> None:
+    """A roadmap is walked step by step: building a step's lesson (or its
+    detail) needs every earlier step finished. A step that already has a
+    lesson stays open, so nothing a learner reached before is taken away."""
+    earlier = [n.id for n in rm.nodes if n.order < node.order]
+    if not earlier:
+        return
+    done = ProgressRepository(db).completed_node_ids(user_id, earlier)
+    if len(done) == len(earlier):
+        return
+    if RoadmapRepository(db).get_lesson(rm.id, node.id) is not None:
+        return
+    raise forbidden("STEP_LOCKED", "اول مرحله‌های قبلی را کامل کن تا این مرحله باز شود.")
+
 
 def _roadmap_resp(rm, repo=None, completed_ids: frozenset = frozenset(),
                   lesson_ids: frozenset = frozenset()) -> RoadmapResponse:
@@ -437,6 +452,7 @@ def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get
         # Idempotent cache hit: no LLM call, so no charge.
         log.info("node_detail_cache_hit roadmap=%s node=%s", roadmap_id, node_id)
         return _node_resp(node)
+    _ensure_step_unlocked(db, rm, node, user.id)
     try:
         detail = plan_node_detail(
             {"header": node.header,
@@ -599,6 +615,7 @@ def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonReque
             # Cache hit: no LLM call, so no charge.
             log.info("lesson_cache_hit roadmap=%s node=%s", roadmap_id, node.id)
             return _lesson_resp(existing)
+    _ensure_step_unlocked(db, rm, node, user.id)
 
     svc = RoadmapLessonService(repo)
     try:

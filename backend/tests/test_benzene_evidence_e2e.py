@@ -202,6 +202,12 @@ def test_benzene_structure_and_every_lesson_are_evidence_anchored():
         )
         assert lesson.status_code == 200, lesson.text
         lessons.append(lesson.json())
+        # Steps unlock one at a time: finish this one before the next.
+        done = client.post(
+            f"/api/roadmaps/{roadmap['roadmap_id']}/items/{node['id']}/complete",
+            headers=headers,
+        )
+        assert done.status_code == 200, done.text
 
     assert all(lesson["grounding_status"] == "fully_grounded" for lesson in lessons)
     assert all(lesson["lesson_steps"] for lesson in lessons)
