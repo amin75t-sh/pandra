@@ -302,9 +302,28 @@ class TutorRagService:
         `deltas` is a generator of answer text chunks. `history` is threaded
         into the streamed answer. Raises RateLimitError / URLError from the
         provider (during retrieval or streaming)."""
+        events = self.generate_reply_events(subject, text, role=role, history=history,
+                                            plan=plan, original_text=original_text,
+                                            grade=grade)
+        while True:
+            try:
+                next(events)
+            except StopIteration as done:
+                return done.value
+
+    def generate_reply_events(self, subject: str, text: str, role: str = "student",
+                              history: Optional[List[Dict]] = None,
+                              plan: Optional[Dict] = None,
+                              original_text: Optional[str] = None,
+                              grade: Optional[str] = None):
+        """`generate_reply_stream` as a generator: yields a `searching` status
+        event once the question is rewritten and the book search starts, then
+        returns (meta, deltas). Drive it with `yield from` to forward the status
+        to the learner."""
         nq = normalize_query(text, subject=subject)
         queries = (nq.get("retrieval_queries") or [text])[:5]
         rerank_q = nq.get("corrected_query") or text
+        yield {"event": "status", "phase": "searching"}
         hits = self._retrieve(subject, queries, rerank_q, plan, text, grade=grade)
         if not hits:
             meta = {"grounding_status": "insufficient", "sources": [],

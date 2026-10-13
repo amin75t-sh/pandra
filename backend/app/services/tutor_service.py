@@ -615,6 +615,7 @@ class TutorService:
                    "ai": ai_out.model_dump()}
             return
         history = self._history_for(session_id)
+        yield {"event": "status", "phase": "understanding"}
         decision = self._plan_turn(clean, history, s.subject)
         intent = decision["intent"]
         if intent == "off_subject":
@@ -642,11 +643,13 @@ class TutorService:
                 topic=self._latest_topic(session_id))
             deltas = iter([meta["text"]])
         else:
-            yield {"event": "status", "phase": "searching"}
+            # «understanding» stays up while the question is rewritten; the RAG
+            # service reports `searching` once the book search starts.
             query = decision.get("standalone_query") or clean
-            meta, deltas = self.rag.generate_reply_stream(
+            meta, deltas = yield from self.rag.generate_reply_events(
                 s.subject, query, history=history, plan=decision,
                 original_text=clean, grade=user.grade)
+            yield {"event": "status", "phase": "writing"}
         acc = []
         for d in deltas:                 # may raise RateLimitError / URLError -> route maps
             acc.append(d)

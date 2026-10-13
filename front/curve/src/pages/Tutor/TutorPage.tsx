@@ -13,7 +13,8 @@ import { MarkdownText } from '../../shared/components/MarkdownText'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
 import { TutorHistorySheet } from './components/TutorHistorySheet'
-import { TypingDots } from './components/TypingDots'
+import { StreamStatus } from './components/StreamStatus'
+import { createTypewriter } from './typewriter'
 import { RoadmapSuggestionCard } from './components/RoadmapSuggestionCard'
 import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
@@ -52,9 +53,10 @@ import chatEmptyIcon from '../../assets/img/Timer/chat.webp'
  * wall-clock moment this message was created *in this session* (set at send
  * time / stream completion). Messages loaded from history have no `sentAt`
  * since the backend doesn't return per-message timestamps — we don't fabricate
- * a time for those, so only live-session messages show a clock.
+ * a time for those, so only live-session messages show a clock. `phase` is
+ * the stream's latest `status` (e.g. `searching`), shown until the first token.
  */
-type UiMsg = ChatMessage & { streaming?: boolean; sentAt?: string }
+type UiMsg = ChatMessage & { streaming?: boolean; sentAt?: string; phase?: string }
 
 /** How the connection badge reads for each real connection state. */
 const STATUS_META = {
@@ -291,32 +293,46 @@ export function TutorPage() {
     setSending(true)
     const patch = (fn: (m: UiMsg) => UiMsg) =>
       setMessages((prev) => prev.map((m) => (m.session_id === streamId ? fn(m) : m)))
+    const typer = createTypewriter((chunk) => patch((m) => ({ ...m, text: m.text + chunk })))
+    // Set on `done`: resolves once the typewriter caught up and the saved
+    // message replaced the bubble. `sending` stays on until then.
+    let finalized: Promise<void> | null = null
+    let settled = false
     try {
       await streamSessionMessage(sessionId, clean, {
-        onToken: (delta) => patch((m) => ({ ...m, text: m.text + delta })),
+        onStatus: (phase) => patch((m) => ({ ...m, phase })),
+        onToken: (delta) => typer.push(delta),
         onDone: ({ ai }) => {
-          patch((m) => ({
-            ...ai,
-            session_id: ai.session_id ?? m.session_id,
-            streaming: false,
-            sentAt: new Date().toISOString(),
-            suggested_roadmap: ai.suggested_roadmap
-              ? {
-                  ...ai.suggested_roadmap,
-                  status: ai.suggested_roadmap.status ?? 'pending',
-                }
-              : null,
-          }))
-          // Message persisted — the history sheet's ordering/title/preview
-          // are now stale; bump so it refetches next time it opens.
-          setHistoryKey((k) => k + 1)
-          // This text resolved a pending reading card server-side (it was a
-          // correction) — the card's own status changed beyond what the
-          // streamed `ai` message carries, so refetch the whole transcript
-          // rather than leaving the old card's confirm/skip buttons live.
-          if (hadPendingReading) void reloadMessages()
+          settled = true
+          // `done` lands right behind the last token: let the typewriter finish
+          // that text first, then swap in the saved message (which may differ —
+          // a withheld answer is replaced wholesale).
+          finalized = typer.finish().then(() => {
+            patch((m) => ({
+              ...ai,
+              session_id: ai.session_id ?? m.session_id,
+              streaming: false,
+              sentAt: new Date().toISOString(),
+              suggested_roadmap: ai.suggested_roadmap
+                ? {
+                    ...ai.suggested_roadmap,
+                    status: ai.suggested_roadmap.status ?? 'pending',
+                  }
+                : null,
+            }))
+            // Message persisted — the history sheet's ordering/title/preview
+            // are now stale; bump so it refetches next time it opens.
+            setHistoryKey((k) => k + 1)
+            // This text resolved a pending reading card server-side (it was a
+            // correction) — the card's own status changed beyond what the
+            // streamed `ai` message carries, so refetch the whole transcript
+            // rather than leaving the old card's confirm/skip buttons live.
+            if (hadPendingReading) void reloadMessages()
+          })
         },
         onError: (msg, code) => {
+          settled = true
+          typer.stop()
           setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
           // Give the text back rather than losing it.
           updateDraft(clean)
@@ -330,7 +346,10 @@ export function TutorPage() {
           }
         },
       })
+      await finalized
     } finally {
+      // A stream that closed without `done`/`error` keeps every word it sent.
+      if (!settled) typer.flush()
       setSending(false)
     }
   }
@@ -618,7 +637,7 @@ export function TutorPage() {
                     </Box>
                   )}
                   {m.author === 'ai' && m.streaming && !m.text ? (
-                    <TypingDots />
+                    <StreamStatus phase={m.phase} />
                   ) : m.author === 'ai' && m.image_reading ? (
                     // m.text is a plain-text fallback of this same card, kept
                     // for clients that don't render image_reading — shown here

@@ -103,12 +103,15 @@ def _auth(token):
 def _send_worthy(client, token, session_id):
     """Send a chat message whose (mocked) reply is roadmap-worthy."""
     from backend.app.services import tutor_rag_service as trs
-    trs.TutorRagService.generate_reply_stream = lambda self, subject, text, role="student", history=None: (
-        {"grounding_status": "grounded", "sources": [],
-         "roadmap_worthy": True, "roadmap_title": "موازنهٔ معادله‌ها",
-         "roadmap_closing_line": "می‌خوای نقشه راه بسازم؟"},
-        iter(["جواب نمونه"]),
-    )
+    def _events(self, subject, text, **_kw):
+        return (
+            {"grounding_status": "grounded", "sources": [],
+             "roadmap_worthy": True, "roadmap_title": "موازنهٔ معادله‌ها",
+             "roadmap_closing_line": "می‌خوای نقشه راه بسازم؟"},
+            iter(["جواب نمونه"]),
+        )
+        yield  # pragma: no cover - makes this a generator function
+    trs.TutorRagService.generate_reply_events = _events
     with client.stream("POST", f"/api/app/tutor/sessions/{session_id}/messages/stream",
                        json={"text": "موازنه را کامل درس بده"},
                        headers=_auth(token)) as r:
