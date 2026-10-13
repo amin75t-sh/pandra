@@ -487,6 +487,15 @@ def _fake_stream(self, subject, text, role="student", history=None,
     return meta, iter(["سلام ", "دنیا"])
 
 
+def _as_events(fake):
+    """Adapt a (meta, deltas) fake to `generate_reply_events`, the generator the
+    stream route drives: no status of its own, the pair as its return value."""
+    def _events(self, *a, **k):
+        return fake(self, *a, **k)
+        yield  # pragma: no cover - makes this a generator function
+    return _events
+
+
 def _parse_sse(body: str):
     events = []
     for block in body.strip().split("\n\n"):
@@ -503,7 +512,7 @@ def _parse_sse(body: str):
 
 
 def test_message_stream_emits_tokens_and_done(monkeypatch):
-    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _fake_stream)
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_fake_stream))
     h = _auth(_login())
     sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
     with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
@@ -523,6 +532,25 @@ def test_message_stream_emits_tokens_and_done(monkeypatch):
     assert any(m["text"] == "سلام دنیا" for m in msgs)
 
 
+def test_message_stream_reports_each_phase_before_the_answer(monkeypatch):
+    """«Understanding» covers the turn planner, «searching» the book search (the
+    RAG service reports it), «writing» the wait for the first token."""
+    def _events(self, *a, **k):
+        yield {"event": "status", "phase": "searching"}
+        return _fake_stream(self, *a, **k)
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _events)
+    monkeypatch.setattr(tutor_service_mod, "classify_intent",
+                        lambda *a, **k: {"intent": "rag_question"})
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
+                       json={"text": "موازنه رو درس بده"}, headers=h) as r:
+        evs = _parse_sse("".join(r.iter_text()))
+    first_token = next(i for i, e in enumerate(evs) if e["event"] == "token")
+    phases = [e["data"]["phase"] for e in evs[:first_token] if e["event"] == "status"]
+    assert phases == ["understanding", "searching", "writing"]
+
+
 def test_message_stream_provider_error_persists_nothing(monkeypatch):
     def _boom(self, subject, text, role="student", history=None,
               plan=None, original_text=None, **_kw):
@@ -531,7 +559,7 @@ def test_message_stream_provider_error_persists_nothing(monkeypatch):
             yield  # pragma: no cover
         return ({"grounding_status": "grounded", "sources": [],
                  "roadmap_worthy": False, "roadmap_title": ""}, _g())
-    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _boom)
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_boom))
     h = _auth(_login())
     sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
     with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
@@ -555,7 +583,7 @@ def test_message_stream_cut_midway_is_an_error_and_persists_nothing(monkeypatch)
         return ({"grounding_status": "grounded", "sources": [],
                  "evidence": {"sources": [{"content": "x"}]},
                  "roadmap_worthy": False, "roadmap_title": ""}, _g())
-    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _half)
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_half))
     h = _auth(_login())
     sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
     with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
@@ -582,7 +610,7 @@ def _planner_down(monkeypatch):
 
 def test_planner_outage_streams_a_busy_error_and_persists_nothing(monkeypatch):
     """RAG-006: a technical failure is reported as one, never answered as a search."""
-    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _fake_stream)
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_fake_stream))
     _planner_down(monkeypatch)
     h = _auth(_login())
     sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
@@ -617,7 +645,7 @@ def test_an_uncited_streamed_answer_is_replaced_in_the_done_event(monkeypatch):
                  "evidence": {"sources": [{"content": "x"}]},
                  "answer_meta": {"grounding_status": "grounded"}},
                 iter(["پاسخی بی‌ارجاع ", "که از خودش ساخته."]))
-    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _uncited)
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_uncited))
     h = _auth(_login())
     sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
     with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
@@ -664,7 +692,7 @@ def test_a_failed_stream_gives_the_message_credit_back(monkeypatch):
             raise StreamIncomplete("length")
         return ({"grounding_status": "grounded", "sources": [],
                  "evidence": {"sources": [{"content": "x"}]}}, _g())
-    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _half)
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_half))
     h = _auth(_login())
     sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
     assert "INCOMPLETE_ANSWER" in _stream(h, sid)
@@ -685,7 +713,7 @@ def test_a_failed_stream_paid_with_bamboo_gives_the_bamboo_back(monkeypatch):
             raise StreamIncomplete("length")
         return ({"grounding_status": "grounded", "sources": [],
                  "evidence": {"sources": [{"content": "x"}]}}, _g())
-    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _half)
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_half))
     h = _auth(_login())
     uid = client.get("/api/auth/me", headers=h).json()["id"]
     db = _TestSession()
@@ -715,7 +743,7 @@ def test_a_busy_planner_gives_the_message_credit_back(monkeypatch):
 
 
 def test_a_delivered_stream_is_still_charged(monkeypatch):
-    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _fake_stream)
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_fake_stream))
     h = _auth(_login())
     sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
     assert "event: done" in _stream(h, sid)
@@ -741,7 +769,7 @@ def _raising_stream(exc):
 ])
 def test_stream_error_frames_never_carry_the_exception_text(monkeypatch, exc, code):
     """PRD I-06: the raw provider/exception text is logged, never shown."""
-    monkeypatch.setattr(TutorRagService, "generate_reply_stream", _raising_stream(exc))
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_raising_stream(exc)))
     h = _auth(_login())
     sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
     err = [e for e in _parse_sse(_stream(h, sid)) if e["event"] == "error"][0]["data"]
