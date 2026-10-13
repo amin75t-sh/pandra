@@ -15,10 +15,20 @@ import { sessionsToLibraryCards } from '../../shared/api/adaptiveLearningMappers
 import type { SessionCardData } from '../../shared/api/adaptiveLearningMappers'
 import { errorMessage } from '../../shared/api/client'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+import { openPlanRequired, useFeatureLocked } from '../../shared/hooks/useFeatureLock'
 import { FilterTabs } from './components/FilterTabs'
 import type { FilterValue } from './components/FilterTabs'
 import { RoadmapCard } from './components/RoadmapCard'
 import { AdaptiveSessionCard } from './components/AdaptiveSessionCard'
+
+/** The feature behind "نقشهٔ راه جدید بساز" (backend features.ADAPTIVE_GENERATE). */
+const ADAPTIVE_FEATURE = 'adaptive.generate'
+const ADAPTIVE_LOCKED_MESSAGE =
+  'ساخت نقشهٔ راه شخصی ویژهٔ اشتراک است: پاندرابات از روی کتابت یک مسیر قدم‌به‌قدم برایت می‌سازد.'
+
+/** A session a learner without the feature can never move forward: still
+ * generating, waiting to start, or failed. Hidden rather than left spinning. */
+const STALLED_CARD_STATUSES = new Set(['generating', 'ready_to_start', 'failed'])
 
 /** Roadmap library — the current user's AI-generated roadmaps from the backend. */
 export function RoadmapPage() {
@@ -27,6 +37,16 @@ export function RoadmapPage() {
   const [items, setItems] = useState<RoadmapListItem[] | null>(null)
   const [sessions, setSessions] = useState<SessionCardData[]>([])
   const [error, setError] = useState<string | null>(null)
+  const adaptiveLocked = useFeatureLocked(ADAPTIVE_FEATURE)
+  // Free learners meet the plan wall before writing a topic, not after.
+  const startNew = useCallback(() => {
+    if (adaptiveLocked) openPlanRequired(ADAPTIVE_FEATURE, ADAPTIVE_LOCKED_MESSAGE)
+    else nav('/app/learn/new')
+  }, [adaptiveLocked, nav])
+  const shownSessions = useMemo(
+    () => (adaptiveLocked ? sessions.filter((s) => !STALLED_CARD_STATUSES.has(s.cardStatus)) : sessions),
+    [adaptiveLocked, sessions],
+  )
 
   useDocumentTitle('نقشه‌های راه')
 
@@ -62,10 +82,10 @@ export function RoadmapPage() {
   // the user reloads — poll while at least one session is still generating,
   // so "در حال ساخته شدن…" turns into "آماده است" (or a failure) on its own.
   useEffect(() => {
-    if (!sessions.some((s) => s.cardStatus === 'generating')) return
+    if (!shownSessions.some((s) => s.cardStatus === 'generating')) return
     const id = setInterval(() => void loadSessions(), 5000)
     return () => clearInterval(id)
-  }, [sessions, loadSessions])
+  }, [shownSessions, loadSessions])
 
   // Drop the row locally instead of refetching: the delete already succeeded,
   // and a reload would blank the whole list behind a spinner.
@@ -83,17 +103,17 @@ export function RoadmapPage() {
     <Box className="ta-stagger">
       <AppHeader
         title="نقشه‌های راه"
-        subtitle={items ? `${toFa(items.length + sessions.length)} نقشه` : 'کتابخانهٔ مسیرهای یادگیری'}
+        subtitle={items ? `${toFa(items.length + shownSessions.length)} نقشه` : 'کتابخانهٔ مسیرهای یادگیری'}
         actionIcon="plus"
         actionLabel="ساخت نقشهٔ جدید"
-        onAction={() => nav('/app/learn/new')}
+        onAction={startNew}
       />
 
       {/* Generate-new CTA */}
       <Box
         component="button"
         type="button"
-        onClick={() => nav('/app/learn/new')}
+        onClick={startNew}
         className="ta-lib-generate"
         sx={{
           width: '100%',
@@ -118,23 +138,25 @@ export function RoadmapPage() {
             نقشهٔ راه جدید بساز
           </Typography>
           <Typography component="small" sx={{ color: tokens.muted, fontSize: 11 }}>
-            اسم درس یا فصل کتاب را بنویس تا مسیرش را بسازم
+            {adaptiveLocked
+              ? 'ویژهٔ اشتراک — یک درس یا فصل بده، مسیرش را قدم‌به‌قدم می‌سازم'
+              : 'اسم درس یا فصل کتاب را بنویس تا مسیرش را بسازم'}
           </Typography>
         </Box>
         <Box
           aria-hidden="true"
           sx={{ width: 26, height: 26, display: 'grid', placeItems: 'center', borderRadius: '50%', backgroundColor: tokens.tealDark, color: tokens.surface }}
         >
-          <AppIcon name="plus" sx={{ '& svg': { width: 14, height: 14 } }} />
+          <AppIcon name={adaptiveLocked ? 'lock' : 'plus'} sx={{ '& svg': { width: 14, height: 14 } }} />
         </Box>
       </Box>
 
       {/* Sessions still being built or waiting to start — a separate module
           from the roadmaps below (see sessionsToLibraryCards), always shown
           regardless of the filter so a just-created one is never invisible. */}
-      {sessions.length > 0 && (
+      {shownSessions.length > 0 && (
         <Box className="ta-lib-list" sx={{ display: 'grid', gap: '10px', mb: '16px' }}>
-          {sessions.map((s) => (
+          {shownSessions.map((s) => (
             <AdaptiveSessionCard key={s.id} session={s} />
           ))}
         </Box>

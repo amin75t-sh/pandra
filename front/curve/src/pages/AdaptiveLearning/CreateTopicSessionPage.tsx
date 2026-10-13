@@ -12,6 +12,7 @@ import { getCatalog, createSession, skipDiagnostic } from '../../shared/api/adap
 import { mapCatalogToBookOptions, chaptersForBook } from '../../shared/api/adaptiveLearningMappers'
 import { toFa } from '../../utils/faDigits'
 import { ScopeSelector } from './components/ScopeSelector'
+import { openPlanRequired, useFeatureLocked } from '../../shared/hooks/useFeatureLock'
 import type {
   DeclaredLevel,
   LearningScope,
@@ -39,6 +40,8 @@ const LEVEL_OPTIONS: { value: DeclaredLevel; label: string }[] = [
 export function CreateTopicSessionPage() {
   const nav = useNavigate()
   useDocumentTitle('نقشهٔ راه جدید')
+  // Reached by URL while outside the plan: say so up front, before the form.
+  const locked = useFeatureLocked('adaptive.generate')
 
   const catalog = useAsync(getCatalog, { fallbackMessage: 'بارگذاری فهرست کتاب‌ها ناموفق بود.' })
   const bookOptions = useMemo(() => (catalog.data ? mapCatalogToBookOptions(catalog.data) : []), [catalog.data])
@@ -102,6 +105,26 @@ export function CreateTopicSessionPage() {
       }),
     [createAndGo, nav],
   )
+
+  if (locked) {
+    return (
+      <Box className="ta-stagger">
+        <BackHeader title="نقشهٔ راه جدید" onBack={() => nav('/app/roadmap')} />
+        <Box sx={{ textAlign: 'center', mt: '40px', px: 2 }}>
+          <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>ساخت نقشهٔ راه شخصی ویژهٔ اشتراک است</Typography>
+          <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px', lineHeight: 1.9 }}>
+            با اشتراک، پاندرابات از روی کتابت یک مسیر قدم‌به‌قدم برایت می‌سازد.
+          </Typography>
+          <PrimaryButton
+            onClick={() => openPlanRequired('adaptive.generate',
+              'ساخت نقشهٔ راه شخصی ویژهٔ اشتراک است: پاندرابات از روی کتابت یک مسیر قدم‌به‌قدم برایت می‌سازد.')}
+          >
+            دیدن پلن‌ها
+          </PrimaryButton>
+        </Box>
+      </Box>
+    )
+  }
 
   return (
     <Box className="ta-stagger">
