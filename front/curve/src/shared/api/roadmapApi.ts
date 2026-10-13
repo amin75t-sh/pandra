@@ -76,6 +76,9 @@ export interface RoadmapNode {
   coverage_version?: number
   /** The learner finished this step's lesson. Steps unlock one at a time. */
   completed?: boolean
+  /** A lesson was already generated for it: it stays open even ahead of the
+   * current step, so nothing a learner already reached gets locked. */
+  has_lesson?: boolean
 }
 
 export interface Roadmap {

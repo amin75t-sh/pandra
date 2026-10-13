@@ -136,6 +136,9 @@ check('a roadmap is a staircase: done steps, one current step, the rest locked',
   assert.deepEqual(mapNodesToSteps(nodes).map((st) => st.state), ['done', 'active', 'locked'])
   assert.equal(currentStepIndex(nodes), 1)
   assert.equal(firstOpenNode(nodes)?.id, 'b')
+  // A later step that was already opened stays open rather than locking.
+  const opened = [node('a', false), { ...node('b', false), has_lesson: true }, node('c', false)]
+  assert.deepEqual(mapNodesToSteps(opened).map((st) => st.state), ['active', 'open', 'locked'])
   const allDone = [node('a', true), node('b', true)]
   assert.deepEqual(mapNodesToSteps(allDone).map((st) => st.state), ['done', 'done'])
   assert.equal(firstOpenNode(allDone), null)

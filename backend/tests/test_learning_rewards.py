@@ -173,6 +173,7 @@ def test_roadmap_reports_which_steps_the_learner_completed():
     db.commit(); db.close()
     node = client.get("/api/roadmaps/rm1", headers=h).json()["nodes"][0]
     assert node["completed"] is False
+    assert node["has_lesson"] is True   # seeded with a generated lesson
 
     client.post("/api/roadmaps/rm1/items/nd1/complete", headers=h)
     node = client.get("/api/roadmaps/rm1", headers=h).json()["nodes"][0]

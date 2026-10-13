@@ -45,7 +45,7 @@ export function useHomeData(): HomeData {
         // Only the first of them is open; the rest unlock one by one.
         plan: rm.nodes.filter((n) => !n.completed).slice(0, 3).map((n, i) => ({
           nodeId: n.id, header: n.display_title?.trim() || n.header,
-          difficulty: n.estimated_difficulty, locked: i > 0 })),
+          difficulty: n.estimated_difficulty, locked: i > 0 && !n.has_lesson })),
         teaser: items.slice(0, 3).map(mapListItemToCard),
       })
     } catch (e) {

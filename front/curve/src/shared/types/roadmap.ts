@@ -22,8 +22,9 @@ export interface Roadmap {
 
 // ── Roadmap detail ──────────────────────────────────────────────────────────
 /** A roadmap is a staircase: `done` steps, then the one `active` step (the
- * first unfinished one), then `locked` steps until the one before is done. */
-export type StepState = 'done' | 'active' | 'locked'
+ * first unfinished one), then `locked` steps until the one before is done.
+ * A later step that already has a lesson is `open`: reachable, not current. */
+export type StepState = 'done' | 'active' | 'open' | 'locked'
 
 export interface RoadStep {
   n: number

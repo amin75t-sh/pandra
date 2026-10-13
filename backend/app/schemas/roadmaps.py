@@ -168,6 +168,10 @@ class RoadmapNodeResponse(BaseModel):
     # The requesting learner has finished this step's lesson. Always False for
     # an anonymous read; the roadmap unlocks step by step from these.
     completed: bool = False
+    # A lesson has already been generated for this step (it was opened). Such
+    # a step stays open even ahead of the current one, so nothing a learner
+    # has already reached gets locked away.
+    has_lesson: bool = False
 
 # Structure-phase node (Phase 3 two-phase planner): lean, detail_status=pending.
 # The detail fields (description/learning_goal/rag_task/completion_check) are

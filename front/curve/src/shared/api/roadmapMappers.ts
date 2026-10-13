@@ -53,11 +53,14 @@ export function currentStepIndex(nodes: RoadmapNode[]): number {
 }
 
 /** The whole roadmap as a staircase: completed steps are done, the first
- * unfinished one is active, and everything after it stays locked. */
+ * unfinished one is active, and everything after it stays locked — except a
+ * step whose lesson was already opened, which stays open. */
 export function mapNodesToSteps(nodes: RoadmapNode[]): RoadStepData[] {
   const current = currentStepIndex(nodes)
   return nodes.map((node, i) =>
-    mapNodeToStep(node, node.completed ? 'done' : i === current ? 'active' : 'locked'))
+    mapNodeToStep(node, node.completed ? 'done'
+      : i === current ? 'active'
+      : node.has_lesson ? 'open' : 'locked'))
 }
 
 /** A backend node -> a journey step. Pending (un-hydrated) nodes get a "tap to

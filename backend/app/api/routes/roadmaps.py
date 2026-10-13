@@ -47,7 +47,7 @@ _RATE_LIMIT_MSG = ("سرویس هوش مصنوعی موقتاً شلوغ است 
                    "دوباره تلاش کنید.")
 
 # ---- serializers ------------------------------------------------------------
-def _node_resp(node, completed: bool = False) -> RoadmapNodeResponse:
+def _node_resp(node, completed: bool = False, has_lesson: bool = False) -> RoadmapNodeResponse:
     status = getattr(node, "detail_status", "ready") or "ready"
     # pending nodes have no rag_task yet (only a filters stub); expose None so
     # the response validates. Ready nodes expose the full rag_task.
@@ -68,7 +68,7 @@ def _node_resp(node, completed: bool = False) -> RoadmapNodeResponse:
         coverage_score=getattr(node, "coverage_score", 0.0) or 0.0,
         coverage_status=getattr(node, "coverage_status", None),
         coverage_version=getattr(node, "coverage_version", 0) or 0,
-        completed=completed)
+        completed=completed, has_lesson=has_lesson)
 
 
 def _structure_node_resp(node) -> RoadmapStructureNodeOut:
@@ -118,7 +118,8 @@ def _structure_resp(rm, repo=None) -> RoadmapStructureResponse:
         nodes=[_structure_node_resp(n) for n in rm.nodes],
         **_replacement_fields(repo, rm))
 
-def _roadmap_resp(rm, repo=None, completed_ids: frozenset = frozenset()) -> RoadmapResponse:
+def _roadmap_resp(rm, repo=None, completed_ids: frozenset = frozenset(),
+                  lesson_ids: frozenset = frozenset()) -> RoadmapResponse:
     return RoadmapResponse(
         roadmap_id=rm.id, user_request=rm.user_request,
         detected_subject=rm.detected_subject, detected_book=rm.detected_book,
@@ -127,7 +128,7 @@ def _roadmap_resp(rm, repo=None, completed_ids: frozenset = frozenset()) -> Road
                                      lesson=rm.detected_lesson, topic=rm.detected_topic),
         roadmap_title=rm.roadmap_title, roadmap_summary=rm.roadmap_summary,
         level=rm.level, next_action_label=rm.next_action_label,
-        nodes=[_node_resp(n, n.id in completed_ids) for n in rm.nodes],
+        nodes=[_node_resp(n, n.id in completed_ids, n.id in lesson_ids) for n in rm.nodes],
         **_replacement_fields(repo, rm))
 
 
@@ -530,7 +531,8 @@ def get_roadmap(roadmap_id: str, db: Session = Depends(get_db),
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
     completed_ids = frozenset(ProgressRepository(db).completed_node_ids(
         user.id, [n.id for n in rm.nodes])) if user is not None else frozenset()
-    return _roadmap_resp(rm, repo, completed_ids)
+    return _roadmap_resp(rm, repo, completed_ids,
+                         frozenset(repo.node_ids_with_lessons(rm.id)))
 
 # ---- 2b. delete roadmap -----------------------------------------------------
 @router.delete("/{roadmap_id}", status_code=204)

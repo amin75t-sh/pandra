@@ -19,6 +19,7 @@ export interface RoadStepProps {
 const STATE_LABEL: Record<RoadStepData['state'], string | null> = {
   done: 'کامل شد',
   active: 'مرحلهٔ فعلی',
+  open: null,
   locked: null,
 }
 

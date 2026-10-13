@@ -348,6 +348,13 @@ class RoadmapRepository:
         return list(self.db.scalars(stmt).all())
 
     # ---- lessons ------------------------------------------------------------
+    def node_ids_with_lessons(self, roadmap_id: str) -> set:
+        """Nodes of this roadmap whose lesson has been generated (opened)."""
+        rows = self.db.execute(
+            select(RoadmapItemLesson.roadmap_node_id)
+            .where(RoadmapItemLesson.roadmap_id == roadmap_id)).scalars()
+        return set(rows)
+
     def get_lesson(self, roadmap_id: str, node_id: str) -> Optional[RoadmapItemLesson]:
         stmt = (select(RoadmapItemLesson)
                 .where(RoadmapItemLesson.roadmap_id == roadmap_id,
