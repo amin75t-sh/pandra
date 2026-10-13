@@ -38,6 +38,7 @@ import sys
 from typing import List, Optional, Dict
 
 from ai.rag.clients import chat
+from ai.rag.conversation_notes import format_notes
 from ai.common.logging import get_logger, step
 from ai.config import get_prompt
 
@@ -210,9 +211,15 @@ def _payload(message, history, subject):
     }
 
 
-def _classify_llm(message, history, subject):
-    """One classification attempt via the chat LLM. Raises on any failure."""
-    user = SCHEMA_HINT + "\n\nورودی:\n" + json.dumps(
+def _classify_llm(message, history, subject, notes=None):
+    """One classification attempt via the chat LLM. Raises on any failure.
+    `notes` (facts from earlier in the chat than `history` reaches) go before
+    the input, so a «همون مسئله» long after the problem was stated resolves."""
+    user = SCHEMA_HINT
+    notes_block = format_notes(notes)
+    if notes_block:
+        user += "\n\n" + notes_block
+    user += "\n\nورودی:\n" + json.dumps(
         _payload(message, history, subject), ensure_ascii=False)
     return _extract_json(chat(
         [{"role": "system", "content": SYS}, {"role": "user", "content": user}],
@@ -370,7 +377,8 @@ def _ground(data, message):
 
 # ---------- public API ------------------------------------------------------
 def classify(message: str, history: Optional[List[Dict]] = None,
-             subject: Optional[str] = None) -> Dict:
+             subject: Optional[str] = None,
+             notes: Optional[List[str]] = None) -> Dict:
     """Classify the intent of `message` given `history`.
 
     Returns ``{"intent": "rag_question"|"followup",
@@ -430,7 +438,7 @@ def classify(message: str, history: Optional[List[Dict]] = None,
               history=len(history)):
         for attempt in range(2):
             try:
-                data = _classify_llm(message, history, subject)
+                data = _classify_llm(message, history, subject, notes)
                 break
             except Exception as e:  # noqa: BLE001 -- intentional broad fallback
                 log.warning("intent_router attempt %d failed: %s: %s",

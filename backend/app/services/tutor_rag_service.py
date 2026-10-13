@@ -250,7 +250,8 @@ class TutorRagService:
                        history: Optional[List[Dict]] = None,
                        plan: Optional[Dict] = None,
                        original_text: Optional[str] = None,
-                       grade: Optional[str] = None) -> Dict[str, Any]:
+                       grade: Optional[str] = None,
+                       notes: Optional[List[str]] = None) -> Dict[str, Any]:
         """Return {text, grounding_status, sources}. Grounded in `subject`'s
         corpus only. `history` (prior turns as OpenAI-shaped dicts) is threaded
         into the final answer so the model can resolve follow-ups. Raises
@@ -273,7 +274,8 @@ class TutorRagService:
 
         # 4) grounded answer (chat model, restricted to the retrieved chunks)
         reply = answer(rerank_q, hits, role=role, subject=subject,
-                       history=history, plan=plan, original_query=original_text)
+                       history=history, plan=plan, original_query=original_text,
+                       notes=notes)
         prefix = nq.get("answer_prefix") or ""
         if prefix:
             reply = f"{prefix}\n\n{reply}"
@@ -297,14 +299,15 @@ class TutorRagService:
                               history: Optional[List[Dict]] = None,
                               plan: Optional[Dict] = None,
                               original_text: Optional[str] = None,
-                              grade: Optional[str] = None):
+                              grade: Optional[str] = None,
+                              notes: Optional[List[str]] = None):
         """Return (meta, deltas). `meta` is known after normalize+retrieve;
         `deltas` is a generator of answer text chunks. `history` is threaded
         into the streamed answer. Raises RateLimitError / URLError from the
         provider (during retrieval or streaming)."""
         events = self.generate_reply_events(subject, text, role=role, history=history,
                                             plan=plan, original_text=original_text,
-                                            grade=grade)
+                                            grade=grade, notes=notes)
         while True:
             try:
                 next(events)
@@ -315,7 +318,8 @@ class TutorRagService:
                               history: Optional[List[Dict]] = None,
                               plan: Optional[Dict] = None,
                               original_text: Optional[str] = None,
-                              grade: Optional[str] = None):
+                              grade: Optional[str] = None,
+                              notes: Optional[List[str]] = None):
         """`generate_reply_stream` as a generator: yields a `searching` status
         event once the question is rewritten and the book search starts, then
         returns (meta, deltas). Drive it with `yield from` to forward the status
@@ -342,7 +346,7 @@ class TutorRagService:
                 yield prefix + "\n\n"
             yield from answer_stream(rerank_q, hits, role=role, subject=subject,
                                      history=history, plan=plan,
-                                     original_query=original_text)
+                                     original_query=original_text, notes=notes)
             figures = _figure_markdown(hits)
             if figures:
                 yield f"\n\n{figures}"
@@ -352,19 +356,22 @@ class TutorRagService:
     # ---- direct (non-grounded) reply for follow-ups / chitchat ----------------
     def direct_reply(self, subject: str, text: str,
                      history: Optional[List[Dict]] = None,
-                     plan: Optional[Dict] = None) -> Dict[str, Any]:
+                     plan: Optional[Dict] = None,
+                     notes: Optional[List[str]] = None) -> Dict[str, Any]:
         """Answer a follow-up / chitchat message directly from history, skipping
         retrieval entirely (no «not found in books» fallback). Same return shape
         as generate_reply so the caller treats both uniformly. Raises
         RateLimitError / URLError on provider failure."""
-        reply = answer_direct(text, subject=subject, history=history, plan=plan)
+        reply = answer_direct(text, subject=subject, history=history, plan=plan,
+                              notes=notes)
         return {"text": reply, "grounding_status": "direct", "sources": [],
                 "evidence": {"sources": []},
                 "answer_meta": self._answer_meta(plan, "direct")}
 
     def direct_reply_stream(self, subject: str, text: str,
                             history: Optional[List[Dict]] = None,
-                            plan: Optional[Dict] = None):
+                            plan: Optional[Dict] = None,
+                            notes: Optional[List[str]] = None):
         """Stream a direct (non-grounded) reply. Returns (meta, deltas)."""
         meta = {"grounding_status": "direct", "sources": [],
                 "evidence": {"sources": []},
@@ -372,7 +379,7 @@ class TutorRagService:
 
         def _gen():
             yield from answer_direct_stream(text, subject=subject, history=history,
-                                            plan=plan)
+                                            plan=plan, notes=notes)
 
         return meta, _gen()
 

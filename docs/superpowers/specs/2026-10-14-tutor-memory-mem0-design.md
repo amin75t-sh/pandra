@@ -45,7 +45,7 @@ ai/rag/mem0_adapters.py   LLM و embedder سفارشی mem0 روی ai/rag/client
 | متد | قرارداد |
 |---|---|
 | `recent(session_id, n) -> list[dict]` | n پیام آخر، قدیمی به جدید، به شکل `{"role": "user"\|"assistant", "content": str}` |
-| `recall(session_id, query) -> list[str]` | واقعیت‌های مرتبط از بخش‌های قدیمی‌تر همین گفتگو؛ ممکن است خالی باشد |
+| `recall(session_id, query, window) -> list[str]` | واقعیت‌های مرتبط از بخش‌های قدیمی‌تر از `window` پیام آخر همین گفتگو؛ ممکن است خالی باشد |
 | `remember(session_id, role, text)` | یک پیام را ثبت می‌کند. **همزمان** — پیش از برگشتن جواب |
 | `extract(session_id, user_text, ai_text)` | استخراج واقعیت از یک رفت‌وبرگشت، **در پس‌زمینه** |
 | `forget_session(session_id)` | پاک کردن کل حافظهٔ گفتگو |
@@ -73,6 +73,9 @@ ai/rag/mem0_adapters.py   LLM و embedder سفارشی mem0 روی ai/rag/client
 - **انتقال گفتگوی قدیمی**: اگر mem0 برای این session هیچ پیامی ندارد ولی
   `tutor_messages` دارد، n پیام آخر دیتابیس یک‌بار با `seq` برابر `created_at`
   به mem0 منتقل می‌شود.
+- **عقب‌ماندن mem0**: اگر آخرین پیام mem0 با آخرین ردیف دیتابیس یکی نیست (یک
+  `remember` شکست خورده)، همان نوبت از دیتابیس خوانده می‌شود — دکمهٔ پیگیری هرگز
+  جواب کهنه نمی‌بیند. گفتگوی بدون ردیف در دیتابیس (حذف‌شده) همیشه خالی است.
 - **`recall`**: فقط وقتی تعداد پیام‌های گفتگو بیشتر از n است (در چت کوتاه همه‌چیز
   در `recent` هست). `facts.search(query, filters={"run_id": sid}, top_k=5)`.
 - **`extract`**: `facts.add([user, assistant], run_id=sid, infer=True)` در یک
@@ -114,8 +117,10 @@ ai/rag/mem0_adapters.py   LLM و embedder سفارشی mem0 روی ai/rag/client
    (فیلد `earlier_notes` در payload)، `_answer_msgs`، `_direct_msgs` — با پارامتر
    اختیاری `notes`. وقتی خالی است هیچ kwarg اضافه‌ای پاس نمی‌شود.
 4. بعد از ذخیرهٔ ردیف‌ها در دیتابیس، helper واحد `_remember_pair(sid, user_text,
-   ai_text)`: دو `remember` همزمان + یک `extract` در پس‌زمینه. هر شش مسیر ذخیره
-   (متن، stream، عکس، اصلاح خوانش، جواب خوانش، جواب کوییز) از همین helper.
+   ai_text)`: دو `remember` همزمان + یک `extract` در پس‌زمینه — در متن، stream
+   (پیش از رویداد `done`)، عکس و جواب کوییز. در مسیر خوانش عکس، پیام دانش‌آموز
+   (کپشن یا اصلاحیه) همان لحظهٔ ذخیره `remember` می‌شود و `_answer_from_reading`
+   فقط جواب را اضافه می‌کند، تا هیچ پیامی دو بار ثبت نشود.
 5. `delete_session` → `memory.forget_session`.
 
 کوییز (`_pending_quiz`) و خوانش عکس (`_pending_reading`) و `_latest_evidence` /

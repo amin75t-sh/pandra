@@ -14,6 +14,7 @@ Usage:
 import os, sys, re, json
 from collections import Counter
 from ai.rag.clients import embed_texts, rerank, chat, chat_stream, decide
+from ai.rag.conversation_notes import format_notes
 from ai.rag.lexical import get_index as get_bm25_index
 from ai.index.vector_store import get_store
 from ai.rag.query_normalizer import normalize_query
@@ -625,7 +626,7 @@ def _claim_line(false_claim):
 
 
 def _answer_msgs(query, hits, role, subject, history=None, plan=None,
-                 original_query=None):
+                 original_query=None, notes=None):
     """Build the grounded system+user messages shared by answer() and answer_stream().
 
     `history`, when given, is a list of prior turns as OpenAI-shaped dicts
@@ -633,7 +634,9 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
     spliced between the system persona and the final ``منابع:.../پرسش`` user
     message so the grounded answer can resolve follow-ups ("توضیح ساده‌تر بده")
     without the student having to restate the topic. ``history=None`` keeps the
-    original two-message behaviour (used by the CLI and legacy callers)."""
+    original two-message behaviour (used by the CLI and legacy callers).
+    `notes` are facts recalled from earlier in the chat than `history` reaches;
+    they are appended to the system message."""
     ctx = "\n\n".join(
         f"[منبع {i+1} | کتاب {h['payload'].get('book')} (پایه {h['payload'].get('grade')}) "
         f"| فصل {h['payload'].get('chapter')} | صفحه {h['payload']['page_start']}]\n"
@@ -670,6 +673,9 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
                             question_type=question_type, depth=depth,
                             depth_rule=depth_rule, claim_line=_claim_line(false_claim),
                             format_rule=format_rule, role_style=role_style)
+    notes_block = format_notes(notes)
+    if notes_block:
+        sys_msg = f"{sys_msg}\n\n{notes_block}"
     msgs = [{"role": "system", "content": sys_msg}]
     if history:
         msgs.extend({"role": m["role"], "content": m["content"]} for m in history)
@@ -695,24 +701,26 @@ def _answer_max_tokens():
 
 
 def answer(query, hits, role="student", subject=None, history=None, plan=None,
-           original_query=None):
+           original_query=None, notes=None):
     log.info("answer: role=%s subject=%s grounded on %d hits history=%d",
              role, subject, len(hits), len(history) if history else 0)
     with step("answer.llm", log, role=role, hits=len(hits)):
         return chat(_answer_msgs(query, hits, role, subject, history, plan,
-                                 original_query), max_tokens=_answer_max_tokens(),
-                 strict=True)
+                                 original_query, notes=notes),
+                    max_tokens=_answer_max_tokens(), strict=True)
 
 
 def answer_stream(query, hits, role="student", subject=None, history=None, plan=None,
-                  original_query=None):
+                  original_query=None, notes=None):
     """Yield answer text deltas (streamed), grounded in `hits`."""
     log.info("answer_stream: role=%s subject=%s hits=%d history=%d",
              role, subject, len(hits), len(history) if history else 0)
-    yield from chat_stream(_answer_msgs(query, hits, role, subject, history, plan), max_tokens=_answer_max_tokens())
+    yield from chat_stream(_answer_msgs(query, hits, role, subject, history, plan,
+                                        notes=notes),
+                           max_tokens=_answer_max_tokens())
 
 
-def _direct_msgs(text, subject, history, plan=None):
+def _direct_msgs(text, subject, history, plan=None, notes=None):
     """Build the conversational messages for a direct (non-grounded) reply.
 
     Used for follow-ups and chitchat the intent router decided NOT to send
@@ -723,6 +731,9 @@ def _direct_msgs(text, subject, history, plan=None):
     plan = plan or {}
     sys_msg = render_prompt("retrieve.direct_system", domain=domain,
                             answer_depth=plan.get("answer_depth", "standard"))
+    notes_block = format_notes(notes)
+    if notes_block:
+        sys_msg = f"{sys_msg}\n\n{notes_block}"
     msgs = [{"role": "system", "content": sys_msg}]
     if history:
         msgs.extend({"role": m["role"], "content": m["content"]} for m in history)
@@ -730,20 +741,21 @@ def _direct_msgs(text, subject, history, plan=None):
     return msgs
 
 
-def answer_direct(text, subject=None, history=None, plan=None):
+def answer_direct(text, subject=None, history=None, plan=None, notes=None):
     """Direct (non-grounded) conversational reply. Skips retrieval entirely —
     used for follow-ups/chitchat where the router decided RAG is not needed."""
     log.info("answer_direct: subject=%s history=%d", subject, len(history) if history else 0)
     with step("answer_direct.llm", log, subject=subject,
               history=len(history) if history else 0):
-        return chat(_direct_msgs(text, subject, history, plan), max_tokens=_answer_max_tokens(),
-                    strict=True)
+        return chat(_direct_msgs(text, subject, history, plan, notes=notes),
+                    max_tokens=_answer_max_tokens(), strict=True)
 
 
-def answer_direct_stream(text, subject=None, history=None, plan=None):
+def answer_direct_stream(text, subject=None, history=None, plan=None, notes=None):
     """Yield direct (non-grounded) reply deltas, streamed."""
     log.info("answer_direct_stream: subject=%s history=%d", subject, len(history) if history else 0)
-    yield from chat_stream(_direct_msgs(text, subject, history, plan), max_tokens=_answer_max_tokens())
+    yield from chat_stream(_direct_msgs(text, subject, history, plan, notes=notes),
+                           max_tokens=_answer_max_tokens())
 
 # ---- guard replies (the tutor cannot answer from the books) -----------------
 # These three cases used to return fixed strings, which is what made the tutor

@@ -45,6 +45,13 @@ services:
       # gateway moves to a real host).
       CHAT_URL: ${CHAT_URL:-http://host.docker.internal:20128/v1/chat/completions}
       REDIS_URL: redis://redis:6379/0
+      # Tutor conversation memory (docs/superpowers/specs/2026-10-14-tutor-memory-mem0-design.md).
+      # legacy = last messages from the DB; mem0 = mem0 under the ./ai/output bind
+      # mount. Roll back by exporting TUTOR_MEMORY=legacy and restarting.
+      TUTOR_MEMORY: ${TUTOR_MEMORY:-legacy}
+      MEM0_DIR: /app/ai/output/mem0
+      # mem0 phones home to PostHog by default; never with learner text.
+      MEM0_TELEMETRY: "False"
       # Daily Challenge (docs/superpowers/specs/2026-09-17-daily-challenge-design.md).
       # Feature is on; the internal generate endpoint stays fail-closed (always
       # 403) until a real secret is exported — that's by design, so an empty

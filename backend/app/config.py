@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     TUTOR_RAG_N_DENSE: int = 20
     TUTOR_RAG_TOPIC_TOP_K: int = 12       # ~12 chunks ≈ what the answer budget fits
     TUTOR_RAG_TOPIC_N_DENSE: int = 40
+    # the tutor's conversation memory: "legacy" (last messages from the DB) or
+    # "mem0" (backend/app/services/tutor_memory). Flip back to roll back.
+    TUTOR_MEMORY: str = "legacy"
 
     # retrieval
     ROADMAP_RAG_TOP_K: int = 8            # default cap when caller doesn't specify

@@ -33,8 +33,13 @@ babel==2.17.0                   # Persian catalog + locale-aware date rendering
 google-auth==2.40.3
 
 # --- tests ---
-httpx==0.27.2                   # required by fastapi TestClient
+httpx==0.28.1                   # required by fastapi TestClient; >=0.28 for mem0ai
 pytest==9.1.1
+
+# --- tutor conversation memory (TUTOR_MEMORY=mem0) ---
+# 2.0.5 is the newest mem0ai that installs next to chromadb 1.4.1: 2.1+ needs
+# posthog>=7.14, chromadb 1.4.1 needs posthog<6. Imported only when TUTOR_MEMORY=mem0.
+mem0ai==2.0.5
 
 # --- tutor image attachments ---
 Pillow==12.3.0                  # decode/re-encode/sanitize uploaded images

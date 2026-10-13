@@ -19,6 +19,7 @@ from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.schemas.tutor import SubjectInfo, ChatSession, ChatMessage
 from backend.app.services.image_reading_service import (
     ImageReadingService, ImageUnreadable)
+from backend.app.services.tutor_memory import TutorMemory, get_tutor_memory
 from backend.app.services.tutor_rag_service import TutorRagService
 from backend.app.services.tutor_title_service import fallback_title, generate_title
 
@@ -50,9 +51,11 @@ def _opener(subject: str) -> str:
 
 
 class TutorService:
-    def __init__(self, repo: TutorRepository, rag: Optional[TutorRagService] = None):
+    def __init__(self, repo: TutorRepository, rag: Optional[TutorRagService] = None,
+                 memory: Optional[TutorMemory] = None):
         self.repo = repo
         self.rag = rag or TutorRagService()
+        self.memory = memory or get_tutor_memory(repo)
 
     # ---- subjects -----------------------------------------------------------
     def subjects(self) -> List[SubjectInfo]:
@@ -110,6 +113,7 @@ class TutorService:
         `linked_roadmap_id` is a plain string, not a foreign key, and the
         student's roadmap shouldn't vanish because they tidied their chats."""
         self.repo.delete_session(self._owned_session(user, session_id))
+        self.memory.forget_session(session_id)
 
     def _owned_session(self, user: User, session_id: str) -> TutorSession:
         s = self.repo.get_session(session_id)
@@ -141,7 +145,7 @@ class TutorService:
         return self.repo.to_chat_messages(rows)
 
     @staticmethod
-    def _plan_turn(clean: str, history, subject: str) -> dict:
+    def _plan_turn(clean: str, history, subject: str, notes=None) -> dict:
         """Classify the turn; a planner outage becomes a 503 SERVICE_BUSY.
 
         Raised before anything is persisted, so the learner's message is not
@@ -151,19 +155,36 @@ class TutorService:
         silently turned into a textbook search (RAG-006).
         """
         try:
-            return classify_intent(clean, history=history, subject=subject)
+            return classify_intent(clean, history=history, subject=subject,
+                                   **TutorService._notes_kw(notes))
         except PlannerUnavailable as e:
             log.warning("turn planner unavailable, reporting busy: %s", e)
             raise service_busy(e.user_message) from e
 
-    def _history_for(self, session_id: str) -> List[dict]:
-        """Recent prior turns as OpenAI-shaped chat messages (oldest first),
-        capped to MAX_HISTORY_TURNS. The DB stores ``author`` as "user"|"ai";
-        the chat API expects "user"|"assistant", so we remap. Used to give the
-        model enough context to resolve follow-ups like «توضیح ساده‌تر بده»."""
-        rows = (self.repo.list_messages(session_id) or [])[-MAX_HISTORY_TURNS:]
-        return [{"role": ("assistant" if m.author == "ai" else "user"),
-                 "content": m.text} for m in rows]
+    def _context_for(self, session_id: str, text: str):
+        """(history, notes) for a turn, both from the conversation memory.
+
+        `history` is the last MAX_HISTORY_TURNS messages, oldest first, so
+        follow-ups like «توضیح ساده‌تر بده» see the answer they refer to.
+        `notes` are facts from earlier in the chat than that window reaches."""
+        history = self.memory.recent(session_id, MAX_HISTORY_TURNS)
+        notes = self.memory.recall(session_id, text, MAX_HISTORY_TURNS) if text else []
+        return history, notes
+
+    @staticmethod
+    def _notes_kw(notes) -> dict:
+        """`notes=` only when there are some, so callers that predate it keep
+        working unchanged."""
+        return {"notes": notes} if notes else {}
+
+    def _remember_pair(self, session_id: str, user_text: Optional[str],
+                       ai_text: str) -> None:
+        """Every persisted exchange goes to the memory: both messages now (the
+        next turn's `recent` must see them), fact extraction in the background."""
+        if user_text:
+            self.memory.remember(session_id, "user", user_text)
+        self.memory.remember(session_id, "assistant", ai_text)
+        self.memory.extract(session_id, user_text or "", ai_text)
 
     # ---- quick_check ---------------------------------------------------------
     _PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
@@ -292,6 +313,7 @@ class TutorService:
                  "prompt": "یک سؤال کمی سخت‌تر از همین موضوع مطرح کن"},
             ],
             quiz=quiz, quiz_status="answered")
+        self._remember_pair(session_id, text, ai_row.text)
         return self._msg_out(user_row), self._msg_out(ai_row)
 
     def post_message(self, user: User, session_id: str, text: str,
@@ -328,8 +350,8 @@ class TutorService:
         if pending_reading is not None:
             return self._apply_reading_correction(user, s, pending_reading, clean,
                                                   background_tasks)
-        history = self._history_for(session_id)
-        decision = self._plan_turn(clean, history, s.subject)
+        history, notes = self._context_for(session_id, clean)
+        decision = self._plan_turn(clean, history, s.subject, notes)
         intent = decision["intent"]
         if intent == "off_subject":
             # right kind of question, wrong subject -> redirect, no retrieval.
@@ -341,7 +363,7 @@ class TutorService:
             # follow-up / chitchat -> answer directly from history, no retrieval
             # (so bare «خیلی ساده توضیح بده» never hits the «not found» fallback).
             result = self.rag.direct_reply(s.subject, clean, history=history,
-                                           plan=decision)
+                                           plan=decision, **self._notes_kw(notes))
         elif intent == "roadmap_request":
             # explicit roadmap request -> acknowledge + schedule background build.
             # Never sent to the vector store (would find nothing -> «not found»).
@@ -365,7 +387,7 @@ class TutorService:
             # react to a false claim the rewrite stripped out.
             result = self.rag.generate_reply(s.subject, query, history=history,
                                              plan=decision, original_text=clean,
-                                             grade=user.grade)
+                                             grade=user.grade, **self._notes_kw(notes))
         result = self._decorate_result(result, decision)
         if intent == "followup" and not result.get("evidence", {}).get("sources"):
             result["evidence"] = self._latest_evidence(session_id)
@@ -391,6 +413,7 @@ class TutorService:
             roadmap_suggestion=suggestion,
             roadmap_suggestion_status=suggestion_status,
             quiz=quiz, quiz_status="asked" if quiz else None)
+        self._remember_pair(session_id, clean, ai_row.text)
         # schedule the background build only for an explicit roadmap request
         if intent == "roadmap_request" and suggestion and background_tasks is not None:
             self._schedule_roadmap_build(background_tasks, ai_row.id, user.id,
@@ -434,6 +457,8 @@ class TutorService:
             session_id=s.id, author="ai",
             text=self._reading_card_text(reading),
             image_reading=reading, image_reading_status="pending")
+        # the card's text carries what the image says — often the whole problem
+        self._remember_pair(s.id, clean, ai_row.text)
         return self._msg_out(user_row), self._msg_out(ai_row)
 
     @staticmethod
@@ -460,6 +485,8 @@ class TutorService:
             pending.image_reading, clean, subject=s.subject)
         self.repo.set_image_reading(pending.id, revised, "corrected")
         user_row = self.repo.add_message(session_id=s.id, author="user", text=clean)
+        # remembered now: the answer below reads `recent`, which must include it
+        self.memory.remember(s.id, "user", clean)
         return self._answer_from_reading(user, s, revised, user_row,
                                          background_tasks)
 
@@ -506,12 +533,12 @@ class TutorService:
         the existing «not found in the books» reply stands — an image is never a
         licence to answer ungrounded.
         """
-        history = self._history_for(s.id)
         question = self._effective_question(reading, user_row.text if user_row else "")
+        history, notes = self._context_for(s.id, question)
         query = self._retrieval_query(reading) or question
         result = self.rag.generate_reply(s.subject, query, history=history,
                                          plan=None, original_text=question,
-                                         grade=user.grade)
+                                         grade=user.grade, **self._notes_kw(notes))
         result = self._decorate_result(result, {})
         ai_row = self.repo.add_message(
             session_id=s.id, author="ai", text=result["text"],
@@ -519,6 +546,9 @@ class TutorService:
             answer_meta=result.get("answer_meta"),
             evidence=result.get("evidence"),
             next_actions=result.get("next_actions"))
+        # the student's side (caption or correction) is already remembered
+        self.memory.remember(s.id, "assistant", ai_row.text)
+        self.memory.extract(s.id, question, ai_row.text)
         return self._msg_out(user_row), self._msg_out(ai_row)
 
     def _caption_for(self, session_id: str, card: TutorMessage):
@@ -614,9 +644,11 @@ class TutorService:
             yield {"event": "done", "user": user_out.model_dump(),
                    "ai": ai_out.model_dump()}
             return
-        history = self._history_for(session_id)
         yield {"event": "status", "phase": "understanding"}
-        decision = self._plan_turn(clean, history, s.subject)
+        # after the status, so a long chat's recall (one embedding) is not a
+        # silent pause before the learner sees anything happen
+        history, notes = self._context_for(session_id, clean)
+        decision = self._plan_turn(clean, history, s.subject, notes)
         intent = decision["intent"]
         if intent == "off_subject":
             yield {"event": "status", "phase": "checking"}
@@ -628,7 +660,8 @@ class TutorService:
         elif intent == "followup":
             yield {"event": "status", "phase": "thinking"}
             meta, deltas = self.rag.direct_reply_stream(
-                s.subject, clean, history=history, plan=decision)
+                s.subject, clean, history=history, plan=decision,
+                **self._notes_kw(notes))
         elif intent == "roadmap_request":
             yield {"event": "status", "phase": "planning"}
             topic = decision.get("topic") or clean
@@ -648,7 +681,7 @@ class TutorService:
             query = decision.get("standalone_query") or clean
             meta, deltas = yield from self.rag.generate_reply_events(
                 s.subject, query, history=history, plan=decision,
-                original_text=clean, grade=user.grade)
+                original_text=clean, grade=user.grade, **self._notes_kw(notes))
             yield {"event": "status", "phase": "writing"}
         acc = []
         for d in deltas:                 # may raise RateLimitError / URLError -> route maps
@@ -686,6 +719,8 @@ class TutorService:
             roadmap_suggestion=suggestion,
             roadmap_suggestion_status=suggestion_status,
             quiz=quiz, quiz_status="asked" if quiz else None)
+        # before `done`: a follow-up chip tapped the moment it renders must see this
+        self._remember_pair(session_id, clean, ai_row.text)
         if intent == "roadmap_request" and suggestion and background_tasks is not None:
             self._schedule_roadmap_build(background_tasks, ai_row.id, user.id,
                                          suggestion["title"], s.subject)
