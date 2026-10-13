@@ -568,10 +568,15 @@ def list_roadmaps(session_id: str | None = None, user_id: str | None = None,
     rows = repo.list_roadmaps(
         session_id=session_id, user_id=user_id, selected_book=selected_book,
         selected_grade=selected_grade, limit=limit, offset=offset)
+    # One ledger read for every listed step, so each card can show real progress.
+    completed = (ProgressRepository(db).completed_node_ids(
+        user.id, [n.id for r in rows for n in r.nodes]) if user is not None else set())
     return [RoadmapListItem(roadmap_id=r.id, roadmap_title=r.roadmap_title, level=r.level,
                             user_request=r.user_request, selected_book=r.selected_book,
                             selected_grade=r.selected_grade,
                             created_at=r.created_at.isoformat(),
+                            node_count=len(r.nodes),
+                            completed_count=sum(1 for n in r.nodes if n.id in completed),
                             **_replacement_fields(repo, r)) for r in rows]
 
 # ---- 4. generate lesson for clicked item -----------------------------------

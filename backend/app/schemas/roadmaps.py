@@ -237,6 +237,9 @@ class RoadmapListItem(BaseModel):
     selected_book: Optional[str] = None
     selected_grade: Optional[str] = None
     created_at: str
+    # Steps in the roadmap and how many the requesting learner has finished.
+    node_count: int = 0
+    completed_count: int = 0
     needs_rebuild: bool = False
     replacement_roadmap_id: Optional[str] = None
 

@@ -81,6 +81,19 @@ check('maps a list item to the card shape', () => {
   assert.equal(card.fromChat, true)
 })
 
+check('a card shows the share of finished steps and is done when all are', () => {
+  const item = {
+    roadmap_id: 'r3', roadmap_title: 'x', level: 'beginner', user_request: 'x',
+    selected_book: null, selected_grade: null, created_at: '2026-01-01T00:00:00',
+  }
+  const half = mapListItemToCard({ ...item, node_count: 6, completed_count: 2 })
+  assert.equal(half.progress, 33)
+  assert.equal(half.state, 'active')
+  const all = mapListItemToCard({ ...item, node_count: 6, completed_count: 6 })
+  assert.equal(all.progress, 100)
+  assert.equal(all.state, 'done')
+})
+
 check('falls back to user_request + generic source when fields are empty', () => {
   const card = mapListItemToCard({
     roadmap_id: 'r2',

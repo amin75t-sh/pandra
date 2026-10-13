@@ -178,6 +178,8 @@ def test_roadmap_reports_which_steps_the_learner_completed():
     client.post("/api/roadmaps/rm1/items/nd1/complete", headers=h)
     node = client.get("/api/roadmaps/rm1", headers=h).json()["nodes"][0]
     assert node["completed"] is True
+    card = client.get("/api/roadmaps", headers=h).json()[0]
+    assert (card["node_count"], card["completed_count"]) == (1, 1)
 
 
 def test_complete_requires_generated_lesson():

@@ -29,10 +29,12 @@ export function roadmapRebuildAction(
   return { kind: 'none' }
 }
 
-/** A backend list item -> the library card shape. The backend has no progress
- * model yet, so progress is 0 and the state is always 'active' (all roadmaps are
+/** A backend list item -> the library card shape. Progress is the share of
+ * finished steps; a roadmap is done once every step is (all roadmaps are
  * AI-generated from a request, hence `fromChat`). */
 export function mapListItemToCard(item: RoadmapListItem): RoadmapCardData {
+  const total = item.node_count ?? 0
+  const done = item.completed_count ?? 0
   const parts = [item.selected_book, LEVEL_LABEL[item.level] ?? item.level].filter(
     (p): p is string => Boolean(p),
   )
@@ -40,8 +42,8 @@ export function mapListItemToCard(item: RoadmapListItem): RoadmapCardData {
     id: item.roadmap_id,
     title: item.roadmap_title?.trim() || item.user_request,
     source: parts.join('، ') || 'نقشهٔ راه یادگیری',
-    progress: 0,
-    state: 'active',
+    progress: total > 0 ? Math.round((done / total) * 100) : 0,
+    state: total > 0 && done >= total ? 'done' : 'active',
     fromChat: true,
   }
 }

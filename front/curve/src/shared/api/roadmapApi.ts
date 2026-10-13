@@ -46,6 +46,9 @@ export interface RoadmapListItem {
   selected_book: string | null
   selected_grade: string | null
   created_at: string
+  /** Steps in the roadmap and how many the learner has finished. */
+  node_count?: number
+  completed_count?: number
   needs_rebuild?: boolean
   replacement_roadmap_id?: string | null
 }
