@@ -1,5 +1,5 @@
 import { Box, Typography } from '@mui/material'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { tokens, iconSize } from '../../theme/tokens'
 import { PrimaryButton } from '../../shared/components/Buttons'
 import { AppIcon } from '../../shared/icons/AppIcon'
@@ -10,6 +10,7 @@ import { DailyChallengeCard } from './components/DailyChallengeCard'
 import { PlanList } from './components/PlanList'
 import { RoadmapTeaser } from './components/RoadmapTeaser'
 import { useHomeData } from './useHomeData'
+import { HomeSkeleton } from '../../shared/components/Skeletons'
 import { toFa } from '../../utils/faDigits'
 import { homeProgressSummary } from '../../shared/api/roadmapMappers'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
@@ -30,9 +31,9 @@ export function HomePage() {
   return (
     <Box className="ta-stagger">
       <HomeHeader />
-      <Link to={"#"}><HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} /></Link>
+      <HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} />
       {home.status === 'loading' && (
-        <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '40px' }}>در حال بارگذاری…</Typography>
+        <Box aria-busy="true"><HomeSkeleton /></Box>
       )}
 
       {home.status === 'error' && (
@@ -46,7 +47,7 @@ export function HomePage() {
         <Box className="ta-home-empty" sx={{ textAlign: 'center', mt: '32px', px: 2 }}>
           <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>هنوز نقشهٔ راهی نساخته‌ای</Typography>
           <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px' }}>
-            با همدرس صحبت کن تا اولین نقشهٔ راه یادگیری‌ات را از روی کتاب بسازد.
+            با پاندرابات صحبت کن تا اولین نقشهٔ راه یادگیری‌ات را از روی کتاب بسازد.
           </Typography>
           <PrimaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />} onClick={() => nav('/app/tutor')}>
             ساخت اولین نقشه

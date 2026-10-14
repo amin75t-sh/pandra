@@ -159,7 +159,7 @@ export function AdaptationReviewPage() {
                   />
                   <Box>
                     <Box sx={{ fontSize: 12, fontWeight: 800 }}>
-                      {row.typeLabel} · <MarkdownText component="span" variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{row.title}</MarkdownText>
+                      {row.typeLabel}، <MarkdownText component="span" variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{row.title}</MarkdownText>
                     </Box>
                     <MarkdownText variant="compact" color={tokens.muted} sx={{ fontSize: 11, mt: '2px' }}>{row.reason}</MarkdownText>
                   </Box>

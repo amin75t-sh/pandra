@@ -139,7 +139,7 @@ def test_login_accepts_an_admin_and_opens_the_panel(panel):
     assert _login(panel).status_code in (302, 303)
     r = panel.get("/admin/")
     assert r.status_code == 200
-    assert "پنل مدیریت همدرس" in r.text
+    assert "پنل مدیریت پاندرابات" in r.text
 
 
 def test_login_accepts_a_locally_formatted_phone_number(panel):

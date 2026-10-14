@@ -19,10 +19,13 @@ import type { FeatureState } from './billingApi.ts'
  * so it stays a literal here the same way `ApiError` codes do in `client.ts`. */
 export const TUTOR_MESSAGE_FEATURE_KEY = 'tutor.message'
 
-/** `12500000` -> `«۱۲٬۵۰۰٬۰۰۰ ریال»`. Grouped so a seven-digit Rial price is
- * actually readable. */
-export function formatRials(rials: number): string {
-  return `${toFa(rials.toLocaleString('en-US'))} ریال`
+/** Rials per toman. Prices travel in rials; people read and pay in toman. */
+const RIALS_PER_TOMAN = 10
+
+/** A rial amount shown in toman: `12500000` -> «۱,۲۵۰,۰۰۰ تومان». */
+export function formatToman(rials: number): string {
+  const toman = Math.round(rials / RIALS_PER_TOMAN)
+  return `${toFa(toman.toLocaleString('en-US'))} تومان`
 }
 
 /** A bamboo pack bought in the store app has landed: the balance grew past
@@ -93,7 +96,26 @@ export function featureUsageLine(
   const parts = [scopeLabel(feature.daily, 'امروز'), scopeLabel(feature.monthly, 'این ماه')].filter(
     (p): p is string => p !== null,
   )
-  return parts.length ? `${feature.label_fa}: ${parts.join(' · ')}` : feature.label_fa
+  return parts.length ? `${feature.label_fa}: ${parts.join('، ')}` : feature.label_fa
+}
+
+/** The tutor allowance as a sentence about what is *left*, not a used/limit
+ * pair: «امروز ۷ سؤال دیگر می‌توانی بپرسی». `null` when unknown. */
+export function tutorAllowanceLine(feature: FeatureState | undefined): string | null {
+  if (!feature || feature.locked) return null
+  const left = (s?: { limit: number | null; used: number }) =>
+    s && s.limit != null ? Math.max(0, s.limit - s.used) : null
+  const today = left(feature.daily)
+  const month = left(feature.monthly)
+  if (today == null && month == null) return 'سؤال از پاندرابات: نامحدود'
+  const nowLeft = Math.min(today ?? Infinity, month ?? Infinity)
+  if (nowLeft <= 0) {
+    const bamboo = typeof feature.credit_price === 'number' ? '، یا با بامبو ادامه بده' : ''
+    return month === 0
+      ? `سؤال‌های این ماهت تمام شد${bamboo}.`
+      : `سؤال‌های امروزت تمام شد؛ فردا دوباره می‌توانی بپرسی${bamboo}.`
+  }
+  return `امروز ${toFa(nowLeft)} سؤال دیگر از پاندرابات می‌توانی بپرسی.`
 }
 
 /** A subscription's `ends_at` -> a Persian calendar date, or `null` for a
@@ -248,15 +270,51 @@ export function planFeatureLines(
   return lines.sort((a, b) => Number(b.key === first) - Number(a.key === first))
 }
 
+/** What the learner has *now* for a feature, to set against a plan's row:
+ * «الان: روزانه ۱۰», «الان: ندارد»; `null` when it is already unlimited. */
+export function currentCapLabel(feature: FeatureState | undefined): string | null {
+  if (!feature) return null
+  if (feature.locked) return 'الان: ندارد'
+  if (feature.daily?.limit != null) return `الان: روزانه ${toFa(feature.daily.limit)}`
+  if (feature.monthly?.limit != null) return `الان: ماهانه ${toFa(feature.monthly.limit)}`
+  return null
+}
+
+/** What one bamboo buys, from the learner's own prices: «سؤال از پاندرابات:
+ * ۱ بامبو». Only features sold for bamboo (a subscriber gets none). */
+export function bambooUseLines(features: Record<string, FeatureState>): { key: string; text: string }[] {
+  return Object.entries(features)
+    .filter(([, f]) => typeof f.credit_price === 'number')
+    .sort(([, a], [, b]) => (a.credit_price ?? 0) - (b.credit_price ?? 0))
+    .map(([key, f]) => ({ key, text: `${f.label_fa}: ${formatBamboo(f.credit_price ?? 0)}` }))
+}
+
+/** A pack's price per bamboo, rounded to a whole toman: «هر بامبو ۹,۰۰۰ تومان». */
+export function packUnitPriceLabel(pack: { price_rials: number; credits: number }): string | null {
+  if (pack.credits <= 0) return null
+  return `هر بامبو ${formatToman(Math.round(pack.price_rials / pack.credits / 10) * 10)}`
+}
+
+/** The pack with the lowest price per bamboo, when there is a real choice. */
+export function bestValuePackId(packs: { id: string; price_rials: number; credits: number }[]): string | null {
+  const priced = packs.filter((p) => p.credits > 0)
+  if (priced.length < 2) return null
+  return priced.reduce((best, p) => (p.price_rials / p.credits < best.price_rials / best.credits ? p : best)).id
+}
+
 /** Plans shorter than this are not restated as a monthly price. */
 const MONTH_DAYS = 30
 
-/** `3_000_000` for 90 days -> «ماهی ۱,۰۰۰,۰۰۰ ریال»; `null` for a plan of a
+/** A per-month figure is rounded to this many rials (100 toman), so a yearly
+ * plan reads «ماهی ۶۶,۶۰۰ تومان» rather than «۶۶,۵۷۵». */
+const MONTHLY_ROUNDING_RIALS = 1000
+
+/** `3_000_000` for 90 days -> «ماهی ۱۰۰,۰۰۰ تومان»; `null` for a plan of a
  * month or less, where the price already is the monthly price. */
 export function planMonthlyPriceLabel(plan: { price_rials: number; duration_days: number }): string | null {
   if (plan.duration_days <= MONTH_DAYS + 1) return null
-  const monthly = Math.round((plan.price_rials / plan.duration_days) * MONTH_DAYS)
-  return `ماهی ${formatRials(monthly)}`
+  const monthly = (plan.price_rials / plan.duration_days) * MONTH_DAYS
+  return `ماهی ${formatToman(Math.round(monthly / MONTHLY_ROUNDING_RIALS) * MONTHLY_ROUNDING_RIALS)}`
 }
 
 /** Below this a «صرفه‌جویی» badge is noise, not a reason to pick a plan. */

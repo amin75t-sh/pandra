@@ -1,4 +1,5 @@
-import { Box, CircularProgress } from '@mui/material'
+import { Box } from '@mui/material'
+import { PageSkeleton } from './Skeletons'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 
@@ -16,8 +17,8 @@ export function AuthGuard() {
 
   if (hydrating) {
     return (
-      <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center' }}>
-        <CircularProgress size={28} />
+      <Box aria-busy="true" sx={{ minHeight: '100dvh', p: '20px 16px' }}>
+        <PageSkeleton />
       </Box>
     )
   }

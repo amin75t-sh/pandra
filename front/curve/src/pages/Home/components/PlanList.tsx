@@ -7,9 +7,10 @@ import { Card } from '../../../shared/components/Card'
 import { AppIcon } from '../../../shared/icons/AppIcon'
 import { MarkdownText } from '../../../shared/components/MarkdownText'
 import { toFa } from '../../../utils/faDigits'
-import pandaCoin from '../../../assets/panda-coin.png'
 
-interface PlanRow { nodeId: string; header: string }
+/** `locked` rows are later steps of the staircase: they open the roadmap,
+ * which explains the lock, rather than the lesson itself. */
+interface PlanRow { nodeId: string; header: string; locked?: boolean }
 
 /** Coins awarded per finished lesson node — flat reward, no per-node field from the API yet. */
 const LESSON_COIN_REWARD = 24
@@ -30,7 +31,8 @@ export function PlanList({
   meta: ReactNode
 }) {
   const nav = useNavigate()
-  const openNode = (nodeId: string) => nav(`/app/roadmap/${roadmapId}/lesson/${nodeId}`)
+  const openRow = (item: PlanRow) =>
+    nav(item.locked ? `/app/roadmap/${roadmapId}` : `/app/roadmap/${roadmapId}/lesson/${item.nodeId}`)
 
   return (
     <Card
@@ -61,8 +63,8 @@ export function PlanList({
           <Box
             role="button"
             tabIndex={0}
-            onClick={() => openNode(item.nodeId)}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNode(item.nodeId) } }}
+            onClick={() => openRow(item)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRow(item) } }}
             className="ta-plan-item"
             sx={{
               display: 'flex',
@@ -110,10 +112,10 @@ export function PlanList({
                   backgroundColor: tokens.primary3,
                 }}
               >
+                <AppIcon name="bolt" sx={{ color: tokens.accentOn, '& svg': { width: 14, height: 14 } }} />
                 <Typography component="span" sx={{ color: tokens.accentOn, fontSize: 11, lineHeight: '20px' }}>
-                  {toFa(LESSON_COIN_REWARD)}
+                  {toFa(LESSON_COIN_REWARD)} امتیاز
                 </Typography>
-                <Box component="img" src={pandaCoin} alt="" sx={{ width: 24, height: 24, borderRadius: '50%', objectFit: 'cover', flex: 'none' }} />
               </Box>
               <Box sx={{ width: 20, height: 20, display: 'grid', placeItems: 'center', color: tokens.accent, flex: 'none' }}>
                 <AppIcon name="chevron" sx={{ '& svg': { width: 14, height: 14 } }} />

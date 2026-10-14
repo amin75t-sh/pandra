@@ -10,7 +10,6 @@ import { useUserProgress } from '../../shared/context/ProgressProvider'
 import { errorMessage } from '../../shared/api/client'
 import { getSettings, updateSettings } from '../../shared/api/accountApi'
 import { toFa } from '../../utils/faDigits'
-import pandaCoin from '../../assets/panda-coin.png'
 import { AVATAR_OPTIONS, DEFAULT_AVATAR_ID } from './personalizationCatalog'
 import type { AvatarOption } from './personalizationCatalog'
 
@@ -23,7 +22,7 @@ function PriceGlyph({ avatar }: { avatar: AvatarOption }) {
     return <AppIcon name="flame" sx={{ color: tokens.errorLight, '& svg': { width: 16, height: 16 } }} />
   }
 
-  return <Box component="img" src={pandaCoin} alt="" sx={{ width: 16, height: 16 }} />
+  return <AppIcon name="bolt" sx={{ color: tokens.accent, '& svg': { width: 16, height: 16 } }} />
 }
 
 export function PersonalizationPage() {
@@ -119,7 +118,7 @@ export function PersonalizationPage() {
         >
           {loading ? <CircularProgress size={14} color="inherit" /> : (
             <>
-              <Box component="img" src={pandaCoin} alt="" sx={{ width: 18, height: 18 }} />
+              <AppIcon name="bolt" sx={{ '& svg': { width: 16, height: 16 } }} />
               <span>{toFa(totalXp)}</span>
             </>
           )}
@@ -158,7 +157,7 @@ export function PersonalizationPage() {
         </Box>
       </Box>
 
-      <Box sx={{ display: 'grid', direction: 'ltr', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
         {DISPLAY_AVATARS.map((avatar) => {
           const selected = selectedId === avatar.id
           const available = avatar.price === 0 || totalXp >= avatar.price || selected
@@ -186,7 +185,6 @@ export function PersonalizationPage() {
                 bgcolor: tokens.surface,
                 color: tokens.fg,
                 fontFamily: 'inherit',
-                direction: 'rtl',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',

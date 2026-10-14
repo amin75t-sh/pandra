@@ -8,9 +8,10 @@ import { AppIcon } from '../../shared/icons/AppIcon'
 import { PAYMENT_REQUIRED_EVENT } from '../../shared/api/client'
 import type { PaymentRequiredDetail } from '../../shared/api/client'
 import { billingApi, billingChannel } from '../../shared/api/billingApi'
-import type { CreditPack, Plan } from '../../shared/api/billingApi'
+import type { CreditPack, FeatureState, Plan } from '../../shared/api/billingApi'
 import { bambooOfferLine, formatBamboo, packsThatHelp, plansThatHelp, upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
 import { router } from '../router'
+import { invalidateBambooBalance } from '../../shared/hooks/useBambooBalance'
 
 /** What the paywall needs, fetched each time the sheet opens. */
 interface Offer {
@@ -20,6 +21,7 @@ interface Offer {
   balance: number
   canPay: boolean
   labels: Record<string, string>
+  features: Record<string, FeatureState>
 }
 
 /**
@@ -78,7 +80,7 @@ export function UpgradeSheet() {
           // the price only to a learner without a subscription).
           const packs = packsThatHelp(res.credit_packs ?? [], wall ?? {})
           setOffer({ channel, plans, packs, balance: me.credits?.balance ?? 0,
-                     canPay: res.gateways.length > 0, labels })
+                     canPay: res.gateways.length > 0, labels, features: me.features })
         })
         .catch(() => {
           // The message-only fallback below is the whole answer here.
@@ -89,6 +91,19 @@ export function UpgradeSheet() {
     }
     window.addEventListener(PAYMENT_REQUIRED_EVENT, onPaymentRequired)
     return () => window.removeEventListener(PAYMENT_REQUIRED_EVENT, onPaymentRequired)
+  }, [])
+
+  // The sheet belongs to the screen that hit the wall: leaving it (Back, a
+  // tab, any navigation) closes the sheet. Keyed on `location.key` because
+  // the router also notifies on loading/idle changes within one location,
+  // and a 402 that lands just after a navigation must not close at once.
+  useEffect(() => {
+    let key = router.state.location.key
+    return router.subscribe((state) => {
+      if (state.location.key === key) return
+      key = state.location.key
+      setOpen(false)
+    })
   }, [])
 
   const close = () => setOpen(false)
@@ -182,6 +197,7 @@ export function UpgradeSheet() {
           packs={sellable.packs}
           balance={sellable.balance}
           labels={sellable.labels}
+          current={sellable.features}
           channel={sellable.channel}
           canPay
           highlight={detail?.feature}
@@ -191,6 +207,7 @@ export function UpgradeSheet() {
             close()
           }}
           onBambooCredited={(balance) => {
+            invalidateBambooBalance()
             toast.show(`موجودی بامبوی شما ${formatBamboo(balance)} شد.`)
             close()
           }}

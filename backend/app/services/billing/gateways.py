@@ -186,7 +186,7 @@ class ZarinpalGateway:
         # See the UNVERIFIED UNIT note in the class docstring: `amount` below
         # is payment.amount_rials, unconverted.
         body = {"merchant_id": self.merchant_id, "amount": payment.amount_rials,
-                "callback_url": callback_url, "description": "اشتراک همدرس"}
+                "callback_url": callback_url, "description": "اشتراک پاندرابات"}
         data = self._post("request.json", body).get("data") or {}
         authority = data.get("authority")
         if not authority:
@@ -586,4 +586,7 @@ def available_gateways(channel: str) -> list[str]:
         return ["bazaar"] if settings.BAZAAR_API_SECRET else []
     if channel == "myket":
         return ["myket"] if settings.MYKET_ACCESS_TOKEN else []
+    if settings.PAYMENT_GATEWAY == "mock" and not settings.PAYMENT_MOCK_ENABLED:
+        # A free "payment" on a public site is not a sale; stay closed.
+        return []
     return [settings.PAYMENT_GATEWAY]

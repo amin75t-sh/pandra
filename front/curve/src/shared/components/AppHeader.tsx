@@ -6,7 +6,7 @@ import { APP_INLINE_GUTTER } from '../../theme/layout'
 import type { IconName } from '../icons/AppIcon'
 import { AppIcon } from '../icons/AppIcon'
 import pandaAvatar from '../../assets/mascot/panda-avatar.webp'
-import pandaCoin from '../../assets/panda-coin.png'
+import { BambooChip } from './BambooChip'
 
 export interface AppHeaderProps {
   title: ReactNode
@@ -131,7 +131,7 @@ export function AppHeader({
         {actionIcon ? (
           <HeaderIconButton icon={actionIcon} label={actionLabel ?? ''} onClick={onAction} />
         ) : (
-          <Box component="img" src={pandaCoin} alt="سکه‌های پاندرابات" sx={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover', flex: 'none' }} />
+          <BambooChip />
         )}
       </Box>
     </Box>

@@ -93,7 +93,7 @@ export function PhoneField({
 
           '& .MuiOutlinedInput-input': {
             px: 2,
-            textAlign: 'left',
+            textAlign: 'start',
             fontSize: 15,
           },
 

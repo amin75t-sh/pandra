@@ -105,7 +105,7 @@ export function OtpPage() {
         </PrimaryButton>
       }
     >
-      <Typography variant="h1" sx={{ fontSize: 16, textAlign: 'left', fontWeight: 400, color: tokens.accentStrong, mb: 2.5 ,mt:1 }}>
+      <Typography variant="h1" sx={{ fontSize: 16, textAlign: 'start', fontWeight: 400, color: tokens.accentStrong, mb: 2.5 ,mt:1 }}>
         کد ارسال شده به شماره{' '}
         <Box component="span" dir="ltr" sx={{ display: 'inline-block' }}>
           {toFa(phone.replace('+98', '0'))}
@@ -119,7 +119,7 @@ export function OtpPage() {
         <Alert
           severity="info"
           icon={false}
-          sx={{ mt: 1, px: 0, fontSize: 13, textAlign: 'right' }}
+          sx={{ mt: 1, px: 0, fontSize: 13, textAlign: 'start' }}
         >
           کد آزمایشی (حالت توسعه): <b>{toFa(devCode)}</b>
         </Alert>

@@ -29,6 +29,8 @@ os.environ.setdefault("RAG_RERANKER", "cross")
 # and no writes to ~/.mem0.
 os.environ.setdefault("MEM0_TELEMETRY", "False")
 os.environ.setdefault("MEM0_DIR", tempfile.mkdtemp(prefix="mem0_tests_"))
+# Billing tests buy through the mock gateway, which is closed unless enabled.
+os.environ.setdefault("PAYMENT_MOCK_ENABLED", "true")
 
 import pytest
 

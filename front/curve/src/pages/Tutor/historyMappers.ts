@@ -15,8 +15,21 @@ const PREVIEW_CHARS = 60
 /** A chat with no user message yet has no title of its own. */
 const UNTITLED = 'گفتگوی جدید'
 
+/** The answer as plain words for a one-line preview: no markdown markers
+ * (**, ###, lists, links), no inline citations («[منبع 2]»), and LaTeX shown
+ * as its source text without `$` delimiters or backslashes. */
+export function plainPreview(text: string): string {
+  return text
+    .replace(/\[\s*منبع[^\]]*\]/g, '')            // [منبع 1] / [منبع ۲، ۳]
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')      // [text](url) -> text
+    .replace(/\$\$?|\\[()[\]]/g, '')              // $, $$, \( \) \[ \]
+    .replace(/\\([a-zA-Z]+)/g, '$1')               // \cos -> cos
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '') // headings, quotes, lists
+    .replace(/(\*\*|__|\*|_|`)/g, '')               // emphasis and code marks
+}
+
 function oneLine(text: string): string {
-  const clean = text.replace(/\s+/g, ' ').trim()
+  const clean = plainPreview(text).replace(/\s+/g, ' ').trim()
   return clean.length > PREVIEW_CHARS ? `${clean.slice(0, PREVIEW_CHARS)}…` : clean
 }
 
@@ -28,7 +41,7 @@ export function toHistoryRow(s: ChatSession, now: Date = new Date()): HistoryRow
   return {
     id: s.id,
     subject: s.subject,
-    title: s.title?.trim() || UNTITLED,
+    title: plainPreview(s.title ?? '').trim() || UNTITLED,
     preview: oneLine(s.last_message_preview ?? ''),
     when: stamp ? relativeFa(stamp, now) : '',
     count: s.message_count ?? 0,

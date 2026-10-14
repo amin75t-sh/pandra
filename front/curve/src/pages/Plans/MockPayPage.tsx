@@ -4,7 +4,7 @@ import { BackHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
 import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
-import { formatRials, mockPayReturnUrl } from '../../shared/api/billingMappers'
+import { formatToman, mockPayReturnUrl } from '../../shared/api/billingMappers'
 import { tokens } from '../../theme/tokens'
 
 /**
@@ -39,7 +39,7 @@ export function MockPayPage() {
         </Typography>
         {amount !== null && !Number.isNaN(amount) && (
           <Typography sx={{ fontSize: 18, fontWeight: 800, color: tokens.fg }}>
-            {formatRials(amount)}
+            {formatToman(amount)}
           </Typography>
         )}
         <PrimaryButton onClick={() => finish('ok')}>پرداخت موفق</PrimaryButton>

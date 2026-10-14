@@ -5,6 +5,7 @@ import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
+import { remarkCitations } from '../markdown/remarkCitations'
 // The stylesheet must come from the same KaTeX that rehype-katex renders with
 // (it depends on katex ^0.16). 0.18 renamed `.sizing` to `.katex-sizing`, so a
 // mismatched pair drops every sub/superscript and fraction size and the parts
@@ -21,6 +22,8 @@ export interface MarkdownTextProps {
   color?: string
   component?: ElementType
   sx?: SxProps<Theme>
+  /** Render the tutor's «[منبع N]» markers as small superscript numbers. */
+  citations?: boolean
 }
 
 // Block structure an `inline` render flattens away. A denylist rather than an
@@ -85,6 +88,7 @@ export function MarkdownText({
   color = tokens.fg,
   component,
   sx,
+  citations = false,
 }: MarkdownTextProps) {
   const inline = variant === 'inline'
   const compact = variant === 'compact'
@@ -223,6 +227,16 @@ export function MarkdownText({
           // KaTeX_Main/Times stack, not the bubble's Vazirmatn.
           '& .katex .mord.text, & .katex .text': { fontFamily: FONT_STACK },
           '& a': { color: tokens.accent, textDecorationThickness: '1px' },
+          // A source marker: a small raised number, tappable where the page
+          // wires it (the tutor opens that answer's sources).
+          '& sup.ta-cite': {
+            fontSize: '0.68em',
+            fontWeight: 700,
+            color: tokens.accent,
+            px: '2px',
+            cursor: 'pointer',
+            lineHeight: 0,
+          },
           '& table': {
             width: '100%',
             my: inline ? 0 : '0.7em',
@@ -236,7 +250,7 @@ export function MarkdownText({
       ]}
     >
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
+        remarkPlugins={citations ? [remarkGfm, remarkMath, remarkCitations] : [remarkGfm, remarkMath]}
         rehypePlugins={[[rehypeKatex, KATEX_OPTIONS]]}
         disallowedElements={inline ? BLOCK_ELEMENTS : undefined}
         unwrapDisallowed={inline}

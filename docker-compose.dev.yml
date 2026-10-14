@@ -17,6 +17,11 @@ services:
       - --port
       - "8000"
       - --reload
+    # Local checkout goes through the free mock gateway, which web sales only
+    # offer when explicitly enabled (closed by default so prod never sells
+    # for free).
+    environment:
+      PAYMENT_MOCK_ENABLED: "true"
     # !override REPLACES the base service's volume list instead of merging into
     # it. Without this, base's `./ai/output:/app/ai/output` survives the merge and
     # sits *nested* inside `./ai:/app/ai` below — a bind mount inside a bind mount,

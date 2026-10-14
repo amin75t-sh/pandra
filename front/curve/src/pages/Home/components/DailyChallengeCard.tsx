@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom'
 import { tokens, radii } from '../../../theme/tokens'
 import { AppIcon } from '../../../shared/icons/AppIcon'
 import { toFa } from '../../../utils/faDigits'
-import pandaCoin from '../../../assets/panda-coin.png'
 
 /** Flat reward for finishing the daily challenge (xp_config.XP_VALUES["daily_challenge_completed"]). */
 const DAILY_CHALLENGE_REWARD = 40
@@ -55,10 +54,10 @@ export function DailyChallengeCard() {
       </Box>
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px', flex: 'none' }}>
+        <AppIcon name="bolt" sx={{ color: tokens.accent, '& svg': { width: 14, height: 14 } }} />
         <Typography component="span" sx={{ color: tokens.accent, fontSize: 12, fontWeight: 700 }}>
-          {toFa(DAILY_CHALLENGE_REWARD)}
+          {toFa(DAILY_CHALLENGE_REWARD)} امتیاز
         </Typography>
-        <Box component="img" src={pandaCoin} alt="" sx={{ width: 20, height: 20, borderRadius: '50%', objectFit: 'cover' }} />
       </Box>
 
       <Box sx={{ width: 20, height: 20, display: 'grid', placeItems: 'center', color: tokens.accent, flex: 'none' }}>

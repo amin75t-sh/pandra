@@ -137,6 +137,11 @@ class Settings(BaseSettings):
 
     # --- paywall / payments ---
     PAYMENT_GATEWAY: str = "mock"           # mock | zarinpal
+    # The mock gateway grants whatever is "bought" for free, so the web
+    # channel only offers it when this is explicitly on (dev and tests). With
+    # PAYMENT_GATEWAY=mock and this off, web sales are closed: /plans lists no
+    # web gateway and checkout refuses, while store channels are unaffected.
+    PAYMENT_MOCK_ENABLED: bool = False
     PAYMENT_CALLBACK_BASE_URL: str = ""     # empty => PUBLIC_BASE_URL
     # Before setting this to a real id: services/billing/gateways.py
     # (ZarinpalGateway) has UNVERIFIED UNIT / UNVERIFIED RESPONSE FIELD notes

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
-import { Box, CircularProgress } from '@mui/material'
+import { Box } from '@mui/material'
+import { PageSkeleton } from '../../shared/components/Skeletons'
 import { useNavigate } from 'react-router-dom'
 import { BackHeader } from '../../shared/components/AppHeader'
 import { ErrorState, EmptyState } from '../../shared/components/ErrorState'
@@ -9,6 +10,7 @@ import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { useToast } from '../../shared/components/Toast'
 import { billingApi, billingChannel } from '../../shared/api/billingApi'
 import { formatBamboo } from '../../shared/api/billingMappers'
+import { invalidateBambooBalance } from '../../shared/hooks/useBambooBalance'
 
 /**
  * The plans screen — entirely backend-driven. `billingApi.getPlans()` is the
@@ -29,14 +31,14 @@ export function PlansPage() {
     useCallback(async () => {
       const [plans, me] = await Promise.all([billingApi.getPlans(channel), billingApi.getMe()])
       const labels = Object.fromEntries(Object.entries(me.features).map(([key, f]) => [key, f.label_fa]))
-      return { ...plans, labels, balance: me.credits?.balance ?? 0 }
+      return { ...plans, labels, features: me.features, balance: me.credits?.balance ?? 0 }
     }, [channel]),
     { fallbackMessage: 'دریافت پلن‌ها ناموفق بود.' },
   )
 
   return (
     <Box className="ta-plans-page">
-      <BackHeader title="پلن‌ها" onBack={() => nav('/app/profile/settings')} />
+      <BackHeader title="پلن‌ها" onBack={() => nav(-1)} />
 
       {res.error ? (
         <ErrorState message={res.error} onRetry={() => void res.reload()} />
@@ -49,13 +51,16 @@ export function PlansPage() {
             packs={res.data.credit_packs ?? []}
             balance={res.data.balance}
             labels={res.data.labels}
+            current={res.data.features}
             channel={channel}
             canPay={res.data.gateways.length > 0}
             onCredited={(plan) => {
               toast.show(`اشتراک «${plan.title_fa}» فعال شد.`)
-              nav('/app/profile/settings', { replace: true })
+              // The «پلن من» card on the profile shows the new plan.
+              nav('/app/profile', { replace: true })
             }}
             onBambooCredited={(balance) => {
+              invalidateBambooBalance()
               toast.show(`موجودی بامبوی شما ${formatBamboo(balance)} شد.`)
               void res.reload()
             }}
@@ -63,7 +68,7 @@ export function PlansPage() {
           />
         )
       ) : (
-        <Box sx={{ display: 'grid', placeItems: 'center', p: 4 }}><CircularProgress size={24} /></Box>
+        <Box aria-busy="true"><PageSkeleton cards={5} /></Box>
       )}
     </Box>
   )

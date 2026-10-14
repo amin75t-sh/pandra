@@ -80,7 +80,7 @@ export function ResultPage() {
       <Card p="14px" sx={{ mb: weaknesses.length || strengths.length ? '12px' : 0, display: 'grid', gridTemplateColumns: '46px 1fr', gap: '10px', alignItems: 'center' }}>
         <RobotAvatar size={46} radius={15} />
         <Box>
-          <Typography component="h2" sx={{ m: 0, color: tokens.accent, fontSize: 12 }}>همدرس</Typography>
+          <Typography component="h2" sx={{ m: 0, color: tokens.accent, fontSize: 12 }}>پاندرابات</Typography>
           <Typography sx={{ m: '2px 0 0', fontSize: 12, lineHeight: 1.8 }}>{message}</Typography>
         </Box>
       </Card>
