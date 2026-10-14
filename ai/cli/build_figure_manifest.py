@@ -62,7 +62,9 @@ def build_for_book(book_id):
             if not line:
                 continue
             c = json.loads(line)
-            if not _FIGREF_RE.search(c.get("text", "")):
+            # OCR'd chunks (the hard pages, where most figures are) carry only
+            # normalized_text; reading `text` alone skipped every one of them.
+            if not _FIGREF_RE.search(c.get("text") or c.get("normalized_text") or ""):
                 continue
             p0, p1 = c.get("page_start"), c.get("page_end") or c.get("page_start")
             hit_page = None
