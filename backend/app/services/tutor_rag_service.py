@@ -203,16 +203,19 @@ class TutorRagService:
 
     def _retrieve(self, subject: str, queries: List[str], rerank_q: str,
                   plan: Optional[Dict], text: str = "",
-                  grade: Optional[str] = None) -> List[Dict]:
+                  grade: Optional[str] = None,
+                  field: Optional[str] = None) -> List[Dict]:
         """Retrieve within THIS subject's collection (never cross-subject), with
         the budget and strategy the router's plan calls for.
 
         `grade` is the learner's profile grade («دهم», "11", ...). It narrows the
         scope to that grade and below and ranks that grade first (RAG-003, see
-        `ai.config.grades.grade_scope`); None keeps the subject-only scope."""
+        `ai.config.grades.grade_scope`); None keeps the subject-only scope.
+        `field` is their رشته («علوم تجربی», ...): it narrows to the editions
+        that رشته studies (فیزیک of تجربی, not of ریاضی)."""
         store = self._store_for(subject)
         where = {"subject": subject}
-        grade_clause, prefer_grade = grade_scope(subject, grade)
+        grade_clause, prefer_grade = grade_scope(subject, grade, field)
         if grade_clause:
             where = {"$and": [where, grade_clause]}
         if grade is not None and prefer_grade is None:
@@ -251,6 +254,7 @@ class TutorRagService:
                        plan: Optional[Dict] = None,
                        original_text: Optional[str] = None,
                        grade: Optional[str] = None,
+                       field: Optional[str] = None,
                        notes: Optional[List[str]] = None) -> Dict[str, Any]:
         """Return {text, grounding_status, sources}. Grounded in `subject`'s
         corpus only. `history` (prior turns as OpenAI-shaped dicts) is threaded
@@ -262,7 +266,8 @@ class TutorRagService:
         rerank_q = nq.get("corrected_query") or text
 
         # 2) retrieve within THIS subject's collection (never cross-subject)
-        hits = self._retrieve(subject, queries, rerank_q, plan, text, grade=grade)
+        hits = self._retrieve(subject, queries, rerank_q, plan, text, grade=grade,
+                             field=field)
 
         # 3) no usable context -> say so in the model's own words, never fabricate
         if not hits:
@@ -300,6 +305,7 @@ class TutorRagService:
                               plan: Optional[Dict] = None,
                               original_text: Optional[str] = None,
                               grade: Optional[str] = None,
+                              field: Optional[str] = None,
                               notes: Optional[List[str]] = None):
         """Return (meta, deltas). `meta` is known after normalize+retrieve;
         `deltas` is a generator of answer text chunks. `history` is threaded
@@ -307,7 +313,7 @@ class TutorRagService:
         provider (during retrieval or streaming)."""
         events = self.generate_reply_events(subject, text, role=role, history=history,
                                             plan=plan, original_text=original_text,
-                                            grade=grade, notes=notes)
+                                            grade=grade, field=field, notes=notes)
         while True:
             try:
                 next(events)
@@ -319,6 +325,7 @@ class TutorRagService:
                               plan: Optional[Dict] = None,
                               original_text: Optional[str] = None,
                               grade: Optional[str] = None,
+                              field: Optional[str] = None,
                               notes: Optional[List[str]] = None):
         """`generate_reply_stream` as a generator: yields a `searching` status
         event once the question is rewritten and the book search starts, then
@@ -328,7 +335,8 @@ class TutorRagService:
         queries = (nq.get("retrieval_queries") or [text])[:5]
         rerank_q = nq.get("corrected_query") or text
         yield {"event": "status", "phase": "searching"}
-        hits = self._retrieve(subject, queries, rerank_q, plan, text, grade=grade)
+        hits = self._retrieve(subject, queries, rerank_q, plan, text, grade=grade,
+                             field=field)
         if not hits:
             meta = {"grounding_status": "insufficient", "sources": [],
                     "evidence": {"sources": []},

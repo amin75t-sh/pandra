@@ -3,14 +3,19 @@
  * subject's English id from `GET /tutor/subjects`. Used only to put a
  * learner's own subjects first; every subject stays pickable.
  *
- * The lists hold the corpus subjects a learner of that field actually studies,
+ * The lists hold the corpus subjects a learner of that field actually studies
+ * (official 1405-1406 catalogue, mirrored by BOOK_MAJORS in ai/config/books.py),
  * core subjects first. General subjects every field shares (دفاعی، هنر، …)
  * are not listed: they fall into «درس‌های دیگر».
  */
 const FIELD_SUBJECTS: Record<string, readonly string[]> = {
-  'ریاضی و فیزیک': ['math', 'physics', 'chemistry', 'farsi', 'arabic', 'religion', 'english', 'writing', 'geology'],
-  'علوم تجربی': ['biology', 'chemistry', 'physics', 'math', 'geology', 'lab', 'farsi', 'arabic', 'religion', 'english', 'writing'],
-  'علوم انسانی': ['farsi', 'arabic', 'religion', 'english', 'writing', 'history', 'geography', 'math', 'social_identity'],
+  'ریاضی و فیزیک': ['calculus', 'geometry', 'discrete_math', 'statistics_probability', 'math', 'physics', 'chemistry',
+    'farsi', 'arabic', 'religion', 'english', 'writing', 'geology', 'lab', 'history', 'social_identity'],
+  'علوم تجربی': ['biology', 'chemistry', 'physics', 'math', 'geology', 'lab', 'farsi', 'arabic', 'religion', 'english',
+    'writing', 'history', 'social_identity'],
+  'علوم انسانی': ['math_statistics', 'literary_sciences', 'farsi', 'arabic', 'religion', 'english', 'writing',
+    'humanities_history', 'geography', 'sociology', 'economics', 'logic', 'philosophy', 'psychology',
+    'cultural_analysis'],
 }
 
 /** Split subjects into the learner's field (in study order) and the rest

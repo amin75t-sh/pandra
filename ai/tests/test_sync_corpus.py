@@ -23,3 +23,18 @@ def test_rows_whose_id_left_the_combined_file_are_pruned():
 def test_blank_lines_are_not_treated_as_rows():
     kept, dropped = prune_jsonl_lines([_line("x"), "\n"], keep_ids={"x"})
     assert len(kept) == 1 and dropped == []
+
+
+def _row(cid, text):
+    return json.dumps({"id": cid, "payload": {"normalized_text": text}}) + "\n"
+
+
+def test_a_row_whose_text_changed_under_the_same_id_is_pruned():
+    """A re-OCR keeps the id (same page, same seq) but replaces the text; the
+    embedding must be redone, and prepare_embeddings only embeds missing ids."""
+    lines = [_row("phy12-hp-p30-0", "x_2 = 4 m"), _row("phy12-a", "same")]
+    kept, dropped = prune_jsonl_lines(
+        lines, keep_ids={"phy12-hp-p30-0", "phy12-a"},
+        texts={"phy12-hp-p30-0": "x_2 = 0", "phy12-a": "same"})
+    assert dropped == ["phy12-hp-p30-0"]
+    assert [json.loads(l)["id"] for l in kept] == ["phy12-a"]

@@ -387,7 +387,8 @@ class TutorService:
             # react to a false claim the rewrite stripped out.
             result = self.rag.generate_reply(s.subject, query, history=history,
                                              plan=decision, original_text=clean,
-                                             grade=user.grade, **self._notes_kw(notes))
+                                             grade=user.grade, field=user.field,
+                                             **self._notes_kw(notes))
         result = self._decorate_result(result, decision)
         if intent == "followup" and not result.get("evidence", {}).get("sources"):
             result["evidence"] = self._latest_evidence(session_id)
@@ -538,7 +539,8 @@ class TutorService:
         query = self._retrieval_query(reading) or question
         result = self.rag.generate_reply(s.subject, query, history=history,
                                          plan=None, original_text=question,
-                                         grade=user.grade, **self._notes_kw(notes))
+                                         grade=user.grade, field=user.field,
+                                         **self._notes_kw(notes))
         result = self._decorate_result(result, {})
         ai_row = self.repo.add_message(
             session_id=s.id, author="ai", text=result["text"],
@@ -681,7 +683,8 @@ class TutorService:
             query = decision.get("standalone_query") or clean
             meta, deltas = yield from self.rag.generate_reply_events(
                 s.subject, query, history=history, plan=decision,
-                original_text=clean, grade=user.grade, **self._notes_kw(notes))
+                original_text=clean, grade=user.grade, field=user.field,
+                **self._notes_kw(notes))
             yield {"event": "status", "phase": "writing"}
         acc = []
         for d in deltas:                 # may raise RateLimitError / URLError -> route maps

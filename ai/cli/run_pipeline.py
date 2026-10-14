@@ -20,6 +20,7 @@ import sys, json, os
 import pdfplumber
 import ai.ingest.pipeline as TB
 from ai.config import OUTPUT_DIR
+from ai.config.subjects import MATH_SUBJECTS
 
 # block types on which geometry-based formula reconstruction is worthwhile (blocks
 # that actually carry formulas; prose/tables only yield noise)
@@ -41,7 +42,7 @@ def process_page(page, page1, book_meta, chapters, printed_offset):
     rendered = [TB.render_block(b) for b in blocks]
     needs_vision, reasons, page_conf = TB.detect_hard_pages(page, blocks, rendered)
 
-    is_math = book_meta.get("subject") == "ریاضی"
+    is_math = book_meta.get("subject") in MATH_SUBJECTS
     block_units = []
     for b, (text, meta, conf) in zip(blocks, rendered):
         if not text.strip():

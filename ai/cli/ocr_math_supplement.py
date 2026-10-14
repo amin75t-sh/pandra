@@ -33,8 +33,10 @@ import pypdfium2 as pdfium
 
 from ai.config import OUTPUT_DIR, get_book_meta, book_pdf_path
 from ai.rag.clients import ocr_image
+from ai.cli.ocr_stem_hardpages import DIGIT_RULE, ocr_with_fallback
 
-OCR_MODEL = os.environ.get("OCR_MODEL", "ag/gemini-3-flash")
+# 3.8-flash + DIGIT_RULE: see ai/cli/ocr_stem_hardpages.py
+OCR_MODEL = os.environ.get("OCR_MODEL", "ag/gemini-3.8-flash")
 BOOKS_OUT = os.path.join(OUTPUT_DIR, "books")
 TARGET_MIN, TARGET_MAX = 400, 1100          # chars per packed prose chunk
 RECORD_TYPE = "math_supplement"
@@ -48,6 +50,7 @@ OCR_PROMPT = (
     "ساختار: عنوان فصل/درس، جعبه‌های «تعریف»، «قضیه»، «نکته»، «یادآوری»، «مثال» با «حل»‌اش، "
     "و «سؤال» با «پاسخ»‌اش را جدا نگه دار؛ هر جعبه (یک تعریف، یک قضیه، یک مثالِ کامل با حل، "
     "یا یک سؤالِ کامل با پاسخ) را با «***» از جعبهٔ بعدی جدا کن.\n"
+    + DIGIT_RULE +
     "نادیده بگیر: لوگو ناشر، واترمارک، شمارهٔ صفحه، تبلیغ.\n"
     "بسیار مهم: هیچ توضیح، یادداشت، تحلیلِ فرایند، یا واژهٔ انگلیسی (جز خودِ LaTeX) ننویس؛ "
     "فقط متنِ نهاییِ فارسیِ صفحه. اگر صفحه تقریباً خالی یا فقط تصویر/نمودار بدون متن قابل "
@@ -58,8 +61,8 @@ OCR_PROMPT = (
 # ---- vision OCR (clients.ocr_image: streamed, completion-checked, retried) --
 def _ocr_image_png(b64: str, max_tokens=3500, timeout=180, attempts=4) -> str:
     # OCR_MODEL is read per call: reocr_truncated.py repoints it at runtime.
-    return ocr_image(b64, OCR_PROMPT, model=OCR_MODEL, max_tokens=max_tokens,
-                     timeout=timeout, attempts=attempts)
+    return ocr_with_fallback(b64, OCR_PROMPT, OCR_MODEL, max_tokens=max_tokens,
+                             timeout=timeout, attempts=attempts)
 
 
 def _render_jpeg_b64(page, scale=2.0, quality=80) -> str:

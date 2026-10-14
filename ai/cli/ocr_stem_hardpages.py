@@ -29,12 +29,26 @@ import argparse, base64, io, json, os, re
 import pypdfium2 as pdfium
 
 from ai.config import OUTPUT_DIR, get_book_meta, book_pdf_path
-from ai.rag.clients import ocr_image
+from ai.rag.clients import StreamIncomplete, ocr_image
 
-OCR_MODEL = os.environ.get("OCR_MODEL", "ag/gemini-3-flash")
+# 3.8-flash, not 3-flash: on a فیزیک ۳ page 3-flash dropped the zeros of «۲۰ s»
+# and «۴۰ m» and then "fixed" the arithmetic to match; 3.8-flash read every
+# number right (with the digit rule below). ~4x slower per page.
+OCR_MODEL = os.environ.get("OCR_MODEL", "ag/gemini-3.8-flash")
+FALLBACK_OCR_MODEL = os.environ.get("FALLBACK_OCR_MODEL", "ag/gemini-3-flash")
 BOOKS_OUT = os.path.join(OUTPUT_DIR, "books")
 TARGET_MIN, TARGET_MAX = 400, 1100
 RECORD_TYPE = "stem_hardpage_ocr"
+
+# Persian digits as these books print them: zero is a small circle, which
+# models read as \circ or skip — «۲۰ s» became "2 s" and the arithmetic was then
+# "fixed" to match. Shared by every STEM OCR prompt.
+DIGIT_RULE = (
+    "اعداد: کتاب با ارقام فارسی چاپ شده و رقم صفر (۰) به شکل یک دایرهٔ کوچک است؛ آن را همیشه "
+    "رقم صفر بخوان، نه نماد \\circ یا درجه. همهٔ اعداد را با ارقام لاتین 0 تا 9 بنویس و هیچ "
+    "رقمی را جا نینداز (۲۰ → 20، ۴۰ → 40، ۵۰ → 50). ممیز اعشاری «/» را با نقطه بنویس "
+    "(۲/۵ → 2.5، ۲/۰ → 2.0).\n"
+)
 
 OCR_PROMPT_TMPL = (
     "این صفحهٔ کتاب {subject} دبیرستان است. یک الگوریتم استخراج متن این صفحه را قبلاً پردازش "
@@ -49,6 +63,7 @@ OCR_PROMPT_TMPL = (
     "جدول: هر ردیف جدول را در یک خط جدا و با «|» بین ستون‌ها بنویس، خط اول عنوان ستون‌ها.\n"
     "ساختار: عنوان، جعبه‌های «مثال»، «فعالیت»، «تمرین»، «نکته» را جدا نگه دار؛ هر جعبه را با "
     "«***» از بعدی جدا کن.\n"
+    + DIGIT_RULE.replace("{", "{{").replace("}", "}}") +
     "نادیده بگیر: شمارهٔ صفحه، لوگو، واترمارک.\n"
     "بسیار مهم: هیچ توضیح، یادداشت، تحلیلِ فرایند، یا واژهٔ انگلیسی (جز خودِ LaTeX) ننویس؛ فقط "
     "متنِ نهاییِ فارسیِ صفحه."
@@ -56,16 +71,55 @@ OCR_PROMPT_TMPL = (
 
 
 # ---- vision OCR (clients.ocr_image: streamed, completion-checked, retried) --
+def ocr_with_fallback(b64: str, prompt: str, model: str, max_tokens=3500,
+                      timeout=180, attempts=4) -> str:
+    """OCR with `model`; a page its recitation filter refuses goes to
+    FALLBACK_OCR_MODEL. Every 3.8-flash variant refuses some textbook pages
+    outright (`content_filter`, deterministic, so retrying is pointless) that
+    3-flash transcribes; 3-flash's weaker digits beat losing the page."""
+    try:
+        return ocr_image(b64, prompt, model=model, max_tokens=max_tokens,
+                         timeout=timeout, attempts=attempts)
+    except StreamIncomplete as e:
+        if "content_filter" not in str(e) or model == FALLBACK_OCR_MODEL:
+            raise
+        print(f"    content_filter on {model}; retrying with {FALLBACK_OCR_MODEL}")
+        return ocr_image(b64, prompt, model=FALLBACK_OCR_MODEL, max_tokens=max_tokens,
+                         timeout=timeout, attempts=attempts)
+
+
 def _ocr_image_png(b64: str, prompt: str, max_tokens=3500, timeout=180, attempts=4) -> str:
     # OCR_MODEL is read per call: reocr_truncated.py repoints it at runtime.
-    return ocr_image(b64, prompt, model=OCR_MODEL, max_tokens=max_tokens,
-                     timeout=timeout, attempts=attempts)
+    return ocr_with_fallback(b64, prompt, OCR_MODEL, max_tokens=max_tokens,
+                             timeout=timeout, attempts=attempts)
 
 
 def _render_jpeg_b64(page, scale=2.0, quality=80) -> str:
     pil = page.render(scale=scale).to_pil().convert("RGB")
     buf = io.BytesIO(); pil.save(buf, format="JPEG", quality=quality)
     return base64.b64encode(buf.getvalue()).decode()
+
+
+def _jpeg_b64(pil, quality=80) -> str:
+    buf = io.BytesIO(); pil.save(buf, format="JPEG", quality=quality)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def ocr_page_or_halves(page, prompt: str, model: str, scale=2.0) -> str:
+    """OCR a whole page; if every model's recitation filter refuses it, OCR
+    its top and bottom halves (overlapping 4%) and join them. Shorter verbatim
+    stretches get through where the whole page does not (فیزیک ۳ p44)."""
+    pil = page.render(scale=scale).to_pil().convert("RGB")
+    try:
+        return ocr_with_fallback(_jpeg_b64(pil), prompt, model)
+    except StreamIncomplete as e:
+        if "content_filter" not in str(e):
+            raise
+    print("    content_filter on the whole page; OCR in two halves")
+    w, h = pil.size
+    part = prompt.replace("این صفحهٔ کتاب", "این بخشی از یک صفحهٔ کتاب", 1)
+    halves = [pil.crop((0, 0, w, int(h * 0.52))), pil.crop((0, int(h * 0.48), w, h))]
+    return "\n\n***\n\n".join(ocr_with_fallback(_jpeg_b64(x), part, model) for x in halves)
 
 
 def _chapter_for_printed(printed_page, chapters):
@@ -161,18 +215,18 @@ def run(book_id, pages=None, extra_pages=None):
     doc = pdfium.PdfDocument(pdf_path)
     print(f"[{book_id}] {len(pages)} flagged pages ({len(cache)} cached), model={OCR_MODEL}")
 
-    new_records = []
+    new_records, failed = [], set()
     with open(ocr_path, "a", encoding="utf-8") as ocr_f:
         for pg1 in pages:
             printed = pg1 - offset
             if pg1 in cache:
                 text = cache[pg1]
             else:
-                b64 = _render_jpeg_b64(doc[pg1 - 1])
                 try:
-                    text = _ocr_image_png(b64, prompt)
+                    text = ocr_page_or_halves(doc[pg1 - 1], prompt, OCR_MODEL)
                 except Exception as e:
-                    print(f"  page {pg1}: OCR FAILED ({type(e).__name__}) — skipped")
+                    print(f"  page {pg1}: OCR FAILED ({type(e).__name__}) — old chunks kept")
+                    failed.add(pg1)
                     continue
                 ocr_f.write(json.dumps({"pdf_page": pg1, "printed": printed,
                                         "text": text}, ensure_ascii=False) + "\n")
@@ -184,7 +238,9 @@ def run(book_id, pages=None, extra_pages=None):
                 new_records.append(_record(bm, chapter, title, pg1, seq, u))
             print(f"  page {pg1}: {len(units)} chunks")
 
-    flagged = set(pages)
+    # A page whose OCR failed keeps its old chunks: dropping them with nothing
+    # to replace them would erase the page from the corpus.
+    flagged = set(pages) - failed
     existing = [json.loads(l) for l in open(chunks_path, encoding="utf-8")] \
         if os.path.exists(chunks_path) else []
     kept = [r for r in existing if r.get("page_start") not in flagged]

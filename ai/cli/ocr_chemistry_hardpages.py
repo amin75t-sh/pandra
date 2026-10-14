@@ -38,8 +38,10 @@ import pypdfium2 as pdfium
 
 from ai.config import OUTPUT_DIR, get_book_meta, book_pdf_path
 from ai.rag.clients import ocr_image
+from ai.cli.ocr_stem_hardpages import DIGIT_RULE, ocr_page_or_halves, ocr_with_fallback
 
-OCR_MODEL = os.environ.get("OCR_MODEL", "ag/gemini-3-flash")
+# 3.8-flash + DIGIT_RULE: see ai/cli/ocr_stem_hardpages.py
+OCR_MODEL = os.environ.get("OCR_MODEL", "ag/gemini-3.8-flash")
 BOOKS_OUT = os.path.join(OUTPUT_DIR, "books")
 TARGET_MIN, TARGET_MAX = 400, 1100
 RECORD_TYPE = "chemistry_hardpage_ocr"
@@ -58,6 +60,7 @@ OCR_PROMPT = (
     "جدول: هر ردیف جدول را در یک خط جدا و با «|» بین ستون‌ها بنویس، خط اول عنوان ستون‌ها.\n"
     "ساختار: عنوان، جعبه‌های «مثال»، «فعالیت»، «آزمایش کنید»، «نکته» را جدا نگه دار؛ هر جعبه "
     "را با «***» از بعدی جدا کن.\n"
+    + DIGIT_RULE +
     "نادیده بگیر: شمارهٔ صفحه، لوگو، واترمارک.\n"
     "بسیار مهم: هیچ توضیح، یادداشت، تحلیلِ فرایند، یا واژهٔ انگلیسی (جز خودِ LaTeX) ننویس؛ فقط "
     "متنِ نهاییِ فارسیِ صفحه."
@@ -67,8 +70,8 @@ OCR_PROMPT = (
 # ---- vision OCR (clients.ocr_image: streamed, completion-checked, retried) --
 def _ocr_image_png(b64: str, max_tokens=3500, timeout=180, attempts=4) -> str:
     # OCR_MODEL is read per call: reocr_truncated.py repoints it at runtime.
-    return ocr_image(b64, OCR_PROMPT, model=OCR_MODEL, max_tokens=max_tokens,
-                     timeout=timeout, attempts=attempts)
+    return ocr_with_fallback(b64, OCR_PROMPT, OCR_MODEL, max_tokens=max_tokens,
+                             timeout=timeout, attempts=attempts)
 
 
 def _render_jpeg_b64(page, scale=2.0, quality=80) -> str:
@@ -169,18 +172,18 @@ def run(book_id, pages=None):
     doc = pdfium.PdfDocument(pdf_path)
     print(f"[{book_id}] {len(pages)} flagged pages ({len(cache)} cached), model={OCR_MODEL}")
 
-    new_records = []
+    new_records, failed = [], set()
     with open(ocr_path, "a", encoding="utf-8") as ocr_f:
         for pg1 in pages:
             printed = pg1 - offset
             if pg1 in cache:
                 text = cache[pg1]
             else:
-                b64 = _render_jpeg_b64(doc[pg1 - 1])
                 try:
-                    text = _ocr_image_png(b64)
+                    text = ocr_page_or_halves(doc[pg1 - 1], OCR_PROMPT, OCR_MODEL)
                 except Exception as e:
-                    print(f"  page {pg1}: OCR FAILED ({type(e).__name__}) — skipped")
+                    print(f"  page {pg1}: OCR FAILED ({type(e).__name__}) — old chunks kept")
+                    failed.add(pg1)
                     continue
                 ocr_f.write(json.dumps({"pdf_page": pg1, "printed": printed,
                                         "text": text}, ensure_ascii=False) + "\n")
@@ -193,7 +196,9 @@ def run(book_id, pages=None):
             print(f"  page {pg1}: {len(units)} chunks")
 
     # splice: drop every existing chunk on a flagged page, then append the new ones
-    flagged = set(pages)
+    # A page whose OCR failed keeps its old chunks: dropping them with nothing
+    # to replace them would erase the page from the corpus.
+    flagged = set(pages) - failed
     existing = [json.loads(l) for l in open(chunks_path, encoding="utf-8")] \
         if os.path.exists(chunks_path) else []
     kept = [r for r in existing if r.get("page_start") not in flagged]

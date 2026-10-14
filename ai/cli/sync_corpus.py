@@ -11,9 +11,15 @@ without this step the replaced chunks live on: their rows stay in
 serving the old (damaged) text -- and a later non-force load re-inserts anything
 pruned by hand.
 
+A re-OCR that keeps a chunk's id but changes its text (same page, same seq)
+is just as stale: prepare_embeddings skips an id it has already embedded, so
+the old vector would keep serving the old text. Rows whose stored text no
+longer matches the per-book file are dropped too.
+
 Steps (dry run unless --write):
   1. rebuild output/chunks_clean.jsonl from the per-book files
-  2. drop embeddings_ready.jsonl rows whose id is no longer in it
+  2. drop embeddings_ready.jsonl rows whose id is no longer in it, or whose
+     text differs from it
   3. delete those ids from their Chroma collections
 Then embed + load the new ids:
   python3 -m ai.cli.prepare_embeddings && python3 -m ai.cli.load_vectordb
@@ -36,14 +42,21 @@ COMBINED = os.path.join(OUTPUT_DIR, "chunks_clean.jsonl")
 EMBEDDINGS = os.path.join(OUTPUT_DIR, "embeddings_ready.jsonl")
 
 
-def prune_jsonl_lines(lines, keep_ids):
-    """Split jsonl lines into (kept lines, dropped ids)."""
+def prune_jsonl_lines(lines, keep_ids, texts=None):
+    """Split jsonl lines into (kept lines, dropped ids).
+
+    A row is dropped when its id left `keep_ids`, or -- given `texts`
+    ({id: normalized_text} of the current chunks) -- when its payload text
+    is no longer that chunk's text."""
     kept, dropped = [], []
     for line in lines:
         if not line.strip():
             continue
-        cid = json.loads(line)["id"]
-        if cid in keep_ids:
+        row = json.loads(line)
+        cid = row["id"]
+        changed = (texts is not None and cid in texts and
+                   (row.get("payload") or {}).get("normalized_text") != texts[cid])
+        if cid in keep_ids and not changed:
             kept.append(line if line.endswith("\n") else line + "\n")
         else:
             dropped.append(cid)
@@ -72,11 +85,15 @@ def main() -> int:
     args = ap.parse_args()
 
     combined = list(_per_book_lines())
-    keep = {json.loads(l)["id"] for l in combined}
+    texts = {}
+    for l in combined:
+        r = json.loads(l)
+        texts[r["id"]] = r.get("normalized_text")
+    keep = set(texts)
     old_combined = {json.loads(l)["id"] for l in open(COMBINED, encoding="utf-8") if l.strip()} \
         if os.path.exists(COMBINED) else set()
     emb_lines = open(EMBEDDINGS, encoding="utf-8").readlines() if os.path.exists(EMBEDDINGS) else []
-    emb_kept, stale = prune_jsonl_lines(emb_lines, keep)
+    emb_kept, stale = prune_jsonl_lines(emb_lines, keep, texts)
     embedded = {json.loads(l)["id"] for l in emb_kept}
 
     stale_set = set(stale)
@@ -93,7 +110,9 @@ def main() -> int:
     print(f"per-book chunks        : {len(combined)}")
     print(f"combined file          : {len(old_combined)} ids "
           f"(+{len(keep - old_combined)} new, -{len(old_combined - keep)} removed)")
-    print(f"embeddings_ready stale : {len(stale)}   still to embed afterwards: {len(keep - embedded)}")
+    changed = sum(1 for cid in stale if cid in keep)
+    print(f"embeddings_ready stale : {len(stale)} ({changed} with changed text)   "
+          f"still to embed afterwards: {len(keep - embedded)}")
     for coll, ids in sorted(by_coll.items()):
         print(f"  chroma {coll}: delete {len(ids)}")
 

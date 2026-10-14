@@ -83,3 +83,68 @@ def test_tutor_retrieval_without_a_grade_is_unchanged(monkeypatch):
                                               text="مول چیه")
     assert seen["where"] == {"subject": "شیمی"}
     assert seen.get("prefer_grade") is None
+
+
+# ---- the learner's رشته -----------------------------------------------------
+from ai.config.grades import normalize_major
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("ریاضی و فیزیک", "riazi"), ("علوم تجربی", "tajrobi"), ("علوم انسانی", "ensani"),
+    ("رشته علوم تجربی", "tajrobi"), ("  علوم  انسانی ", "ensani"), ("ensani", "ensani"),
+    (None, None), ("", None), ("هنر", None),
+])
+def test_normalize_major(raw, expected):
+    assert normalize_major(raw) == expected
+
+
+def test_a_tajrobi_learner_gets_the_tajrobi_physics_only():
+    clause, prefer = grade_scope("فیزیک", "دوازدهم", "علوم تجربی")
+    assert clause == {"book_id": {"$in": ["physics_10", "physics_11", "physics_12"]}}
+    assert prefer == "12"
+
+
+def test_a_riazi_learner_gets_the_riazi_physics_up_to_their_grade():
+    clause, _ = grade_scope("فیزیک", "یازدهم", "ریاضی و فیزیک")
+    assert clause == {"book_id": {"$in": ["physics_riazi_10", "physics_riazi_11"]}}
+
+
+def test_an_ensani_learner_gets_their_own_arabic_edition():
+    clause, _ = grade_scope("عربی", "دهم", "علوم انسانی")
+    assert clause == {"book_id": "arabic_ensani_10"}
+
+
+def test_a_subject_outside_the_learners_major_is_not_emptied():
+    """An انسانی learner who opens فیزیک chose it; only the grade narrows."""
+    clause, prefer = grade_scope("فیزیک", "دهم", "علوم انسانی")
+    assert clause == {"grade": "10"}
+    assert prefer == "10"
+
+
+def test_a_subject_every_major_shares_keeps_the_grade_clause():
+    assert grade_scope("فارسی", "دهم", "علوم تجربی") == grade_scope("فارسی", "دهم")
+
+
+def test_an_unknown_major_narrows_nothing():
+    assert grade_scope("فیزیک", "دوازدهم", None) == (None, "12")
+    assert grade_scope("فیزیک", "دوازدهم", "هنر") == (None, "12")
+
+
+def test_a_major_alone_narrows_without_a_grade():
+    clause, prefer = grade_scope("فیزیک", None, "ریاضی و فیزیک")
+    assert clause == {"book_id": {"$in": ["physics_riazi_10", "physics_riazi_11",
+                                          "physics_riazi_12"]}}
+    assert prefer is None
+
+
+def test_tutor_retrieval_carries_the_major_scope(monkeypatch):
+    import backend.app.services.tutor_rag_service as svc_mod
+    from backend.app.services.tutor_rag_service import TutorRagService
+
+    seen = {}
+    monkeypatch.setattr(svc_mod, "retrieve_multi",
+                        lambda q, s, rerank_query=None, **kw: seen.update(kw) or [])
+    TutorRagService(store=object())._retrieve("فیزیک", ["تکانه"], "تکانه", plan=None,
+                                              text="تکانه چیه", grade="دهم",
+                                              field="علوم تجربی")
+    assert seen["where"] == {"$and": [{"subject": "فیزیک"}, {"book_id": "physics_10"}]}
