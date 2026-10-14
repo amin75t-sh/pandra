@@ -12,6 +12,7 @@ import { getProfile } from '../../shared/api/accountApi'
 import type { Achievement } from '../../shared/api/accountApi'
 import { toFa } from '../../utils/faDigits'
 import { avatarByIdOrDefault } from './personalizationCatalog'
+import { PlanCard } from './components/PlanCard'
 
 const LEVEL_SEGMENTS = 12
 const ACHIEVEMENT_PREVIEW_COUNT = 4
@@ -158,6 +159,8 @@ export function ProfilePage() {
             </Box>
           ))}
         </Box>
+
+        <PlanCard />
 
         <Box
           component="button"

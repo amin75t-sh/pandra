@@ -38,6 +38,7 @@ import { toHistoryRow, filterBySubject, plainPreview } from '../src/pages/Tutor/
 import { splitSubjectsByField } from '../src/shared/subjectFields.ts'
 import {
   formatToman,
+  tutorAllowanceLine,
   planDurationLabel,
   featureUsageLine,
   planExpiryLabel,
@@ -671,6 +672,16 @@ check('a store pack counts as credited only once the balance grew', () => {
   assert.equal(bambooArrived(10, { credits: { balance: 60 } }), true)
   assert.equal(bambooArrived(10, { credits: { balance: 10 } }), false)
   assert.equal(bambooArrived(0, {}), false)
+})
+
+check('the plan card says how many questions are left, not used/limit', () => {
+  const f = (daily: { limit: number | null; used: number }, extra = {}) =>
+    tutorAllowanceLine({ locked: false, label_fa: 'x', daily, ...extra })
+  assert.equal(f({ limit: 10, used: 3 }), 'امروز ۷ سؤال دیگر از پاندرابات می‌توانی بپرسی.')
+  assert.equal(f({ limit: null, used: 3 }), 'سؤال از پاندرابات: نامحدود')
+  assert.equal(f({ limit: 10, used: 10 }, { credit_price: 1 }),
+    'سؤال‌های امروزت تمام شد؛ فردا دوباره می‌توانی بپرسی، یا با بامبو ادامه بده.')
+  assert.equal(f({ limit: 10, used: 2 }, { monthly: { limit: 150, used: 150 } }), 'سؤال‌های این ماهت تمام شد.')
 })
 
 check("the new-chat picker puts the learner's field first, in study order", () => {

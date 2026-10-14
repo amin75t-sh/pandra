@@ -1,6 +1,5 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { Box, Switch, Typography } from '@mui/material'
-import { useNavigate } from 'react-router-dom'
 import { tokens, iconSize } from '../../../theme/tokens'
 import { Card } from '../../../shared/components/Card'
 import { AppIcon } from '../../../shared/icons/AppIcon'
@@ -9,73 +8,9 @@ import { useToast } from '../../../shared/components/Toast'
 import { errorMessage } from '../../../shared/api/client'
 import { updateSettings } from '../../../shared/api/accountApi'
 import type { AppSettings } from '../../../shared/api/accountApi'
-import { billingApi } from '../../../shared/api/billingApi'
-import { useAsync } from '../../../shared/hooks/useAsync'
-import { featureUsageLine, planExpiryLabel, TUTOR_MESSAGE_FEATURE_KEY } from '../../../shared/api/billingMappers'
 import { toFa } from '../../../utils/faDigits'
 
 const GOAL_STEPS = [30, 45, 60, 90, 120]
-
-/**
- * Plan row — the one place in Profile that reads `GET /billing/me`, so a
- * learner sees their plan name, expiry and today's `tutor.message` standing
- * before ever walking into a 402. Fails quiet (renders nothing) on error or
- * while loading, since this is a secondary line, not the settings the rest
- * of the card exists for.
- */
-function PlanRow() {
-  const nav = useNavigate()
-  const res = useAsync(useCallback(() => billingApi.getMe(), []), {
-    fallbackMessage: 'دریافت وضعیت پلن ناموفق بود.',
-  })
-  if (!res.data) return null
-
-  const { plan, features } = res.data
-  const expiry = planExpiryLabel(plan.ends_at)
-  const usage = featureUsageLine(features[TUTOR_MESSAGE_FEATURE_KEY])
-
-  return (
-    <Box
-      component="button"
-      type="button"
-      onClick={() => nav('/app/plans')}
-      sx={{
-        display: 'grid',
-        gridTemplateColumns: '18px 1fr',
-        gap: '10px',
-        alignItems: 'center',
-        width: '100%',
-        p: '13px 14px',
-        border: 0,
-        borderBottom: `1px solid ${tokens.border}`,
-        backgroundColor: 'transparent',
-        cursor: 'pointer',
-        textAlign: 'start',
-        color: 'inherit',
-        fontFamily: 'inherit',
-        '&:active': { backgroundColor: tokens.aquaPale },
-        '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: -2 },
-      }}
-    >
-      <AppIcon name="medal" sx={{ color: tokens.accent, '& svg': { width: iconSize.sm, height: iconSize.sm } }} />
-      <Box sx={{ minWidth: 0 }}>
-        <Typography component="span" sx={{ display: 'block', fontSize: 13, fontWeight: 700, color: tokens.fg }}>
-          {plan.title_fa}
-        </Typography>
-        {expiry && (
-          <Typography component="span" sx={{ display: 'block', fontSize: 10.5, color: tokens.faint, mt: '2px' }}>
-            تا {expiry}
-          </Typography>
-        )}
-        {usage && (
-          <Typography component="span" sx={{ display: 'block', fontSize: 10.5, color: tokens.muted, mt: '2px' }}>
-            {usage}
-          </Typography>
-        )}
-      </Box>
-    </Box>
-  )
-}
 
 interface Props {
   settings: AppSettings
@@ -148,8 +83,6 @@ export function SettingsList({ settings, onChange }: Props) {
 
   return (
     <Card className="ta-settings-list" p={0} surface={tokens.surface} sx={{ overflow: 'hidden', borderRadius: '18px' }}>
-      <PlanRow />
-
       {/* Daily goal — cycles through the preset steps */}
       <Box component="button" type="button" onClick={cycleGoal} disabled={saving} sx={buttonRowSx}>
         {icon('target')}

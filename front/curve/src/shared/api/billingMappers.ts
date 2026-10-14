@@ -99,6 +99,25 @@ export function featureUsageLine(
   return parts.length ? `${feature.label_fa}: ${parts.join('، ')}` : feature.label_fa
 }
 
+/** The tutor allowance as a sentence about what is *left*, not a used/limit
+ * pair: «امروز ۷ سؤال دیگر می‌توانی بپرسی». `null` when unknown. */
+export function tutorAllowanceLine(feature: FeatureState | undefined): string | null {
+  if (!feature || feature.locked) return null
+  const left = (s?: { limit: number | null; used: number }) =>
+    s && s.limit != null ? Math.max(0, s.limit - s.used) : null
+  const today = left(feature.daily)
+  const month = left(feature.monthly)
+  if (today == null && month == null) return 'سؤال از پاندرابات: نامحدود'
+  const nowLeft = Math.min(today ?? Infinity, month ?? Infinity)
+  if (nowLeft <= 0) {
+    const bamboo = typeof feature.credit_price === 'number' ? '، یا با بامبو ادامه بده' : ''
+    return month === 0
+      ? `سؤال‌های این ماهت تمام شد${bamboo}.`
+      : `سؤال‌های امروزت تمام شد؛ فردا دوباره می‌توانی بپرسی${bamboo}.`
+  }
+  return `امروز ${toFa(nowLeft)} سؤال دیگر از پاندرابات می‌توانی بپرسی.`
+}
+
 /** A subscription's `ends_at` -> a Persian calendar date, or `null` for a
  * plan that never expires (the free plan, or no active subscription). */
 export function planExpiryLabel(endsAt: string | null): string | null {
