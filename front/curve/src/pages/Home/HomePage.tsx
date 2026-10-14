@@ -10,6 +10,7 @@ import { DailyChallengeCard } from './components/DailyChallengeCard'
 import { PlanList } from './components/PlanList'
 import { RoadmapTeaser } from './components/RoadmapTeaser'
 import { useHomeData } from './useHomeData'
+import { HomeSkeleton } from '../../shared/components/Skeletons'
 import { toFa } from '../../utils/faDigits'
 import { homeProgressSummary } from '../../shared/api/roadmapMappers'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
@@ -32,7 +33,7 @@ export function HomePage() {
       <HomeHeader />
       <HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} />
       {home.status === 'loading' && (
-        <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '40px' }}>در حال بارگذاری…</Typography>
+        <Box aria-busy="true"><HomeSkeleton /></Box>
       )}
 
       {home.status === 'error' && (

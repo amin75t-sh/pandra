@@ -16,6 +16,7 @@ import type { SessionCardData } from '../../shared/api/adaptiveLearningMappers'
 import { errorMessage } from '../../shared/api/client'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { openPlanRequired, useFeatureLocked } from '../../shared/hooks/useFeatureLock'
+import { CardSkeleton } from '../../shared/components/Skeletons'
 import { FilterTabs } from './components/FilterTabs'
 import type { FilterValue } from './components/FilterTabs'
 import { RoadmapCard } from './components/RoadmapCard'
@@ -166,9 +167,10 @@ export function RoadmapPage() {
 
       {/* Loading */}
       {items === null && !error && (
-        <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '32px' }}>
-          در حال بارگذاری نقشه‌ها…
-        </Typography>
+        <Box aria-busy="true" sx={{ display: 'grid', gap: '10px', mt: '12px' }}>
+          <CardSkeleton height={110} />
+          <CardSkeleton height={110} />
+        </Box>
       )}
 
       {/* Error / unauthorized + retry */}

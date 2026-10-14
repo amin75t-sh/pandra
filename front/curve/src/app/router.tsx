@@ -1,7 +1,8 @@
 import { lazy, Suspense } from 'react'
 import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate } from 'react-router-dom'
-import { Box, CircularProgress } from '@mui/material'
+import { Box } from '@mui/material'
+import { PageSkeleton } from '../shared/components/Skeletons'
 import { AuthLayout } from '../layouts/AuthLayout'
 import { AppLayout } from '../layouts/AppLayout'
 import { BOTTOM_NAV_OFFSET } from '../theme/layout'
@@ -45,11 +46,11 @@ const RoadmapReviewPage = lazy(() => import('../pages/AdaptiveLearning/RoadmapRe
 const LearningSessionPage = lazy(() => import('../pages/AdaptiveLearning/LearningSessionPage').then((m) => ({ default: m.LearningSessionPage })))
 const AdaptationReviewPage = lazy(() => import('../pages/AdaptiveLearning/AdaptationReviewPage').then((m) => ({ default: m.AdaptationReviewPage })))
 
-/** Centered spinner shown while a route's chunk is in flight. */
+/** A screen-shaped placeholder while a route's chunk is in flight. */
 function RouteFallback() {
   return (
-    <Box sx={{ minHeight: '60dvh', display: 'grid', placeItems: 'center' }}>
-      <CircularProgress size={28} />
+    <Box aria-busy="true" sx={{ minHeight: '60dvh' }}>
+      <PageSkeleton />
     </Box>
   )
 }

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
-import { Box, CircularProgress } from '@mui/material'
+import { Box } from '@mui/material'
+import { PageSkeleton } from '../../shared/components/Skeletons'
 import { useNavigate } from 'react-router-dom'
 import { BackHeader } from '../../shared/components/AppHeader'
 import { ErrorState, EmptyState } from '../../shared/components/ErrorState'
@@ -67,7 +68,7 @@ export function PlansPage() {
           />
         )
       ) : (
-        <Box sx={{ display: 'grid', placeItems: 'center', p: 4 }}><CircularProgress size={24} /></Box>
+        <Box aria-busy="true"><PageSkeleton cards={5} /></Box>
       )}
     </Box>
   )

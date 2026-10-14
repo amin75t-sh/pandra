@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
-import { Box, CircularProgress, Typography } from '@mui/material'
+import { Box, Typography } from '@mui/material'
+import { ProfileSkeleton } from '../../shared/components/Skeletons'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { APP_INLINE_GUTTER } from '../../theme/layout'
@@ -47,7 +48,7 @@ export function ProfilePage() {
   const profile = profileRes.data
 
   if (profileRes.loading && !profile) {
-    return <Box sx={{ display: 'grid', placeItems: 'center', minHeight: '60dvh' }}><CircularProgress size={28} /></Box>
+    return <Box aria-busy="true" sx={{ mx: `calc(-1 * ${APP_INLINE_GUTTER})`, mt: '-20px' }}><ProfileSkeleton /></Box>
   }
 
   if (profileRes.error || !profile) {
