@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { Box } from '@mui/material'
 import { PageSkeleton } from '../shared/components/Skeletons'
+import { RouteError } from './RouteError'
 import { AuthLayout } from '../layouts/AuthLayout'
 import { AppLayout } from '../layouts/AppLayout'
 import { BOTTOM_NAV_OFFSET } from '../theme/layout'
@@ -69,6 +70,7 @@ const suspended = (node: ReactNode) => <Suspense fallback={<RouteFallback />}>{n
 export const router = createBrowserRouter([
   {
     element: <AuthLayout />,
+    errorElement: <RouteError />,
     children: [
       {
         element: <GuestGuard />,
@@ -90,6 +92,8 @@ export const router = createBrowserRouter([
   // ---- authenticated app ----------------------------------------------------
   {
     element: <AuthGuard />,
+    // A page that throws while rendering shows a way out, never a blank screen.
+    errorElement: <RouteError />,
     children: [
       {
         element: <AppLayout nav="home" />,
