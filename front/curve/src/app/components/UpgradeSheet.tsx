@@ -8,7 +8,7 @@ import { AppIcon } from '../../shared/icons/AppIcon'
 import { PAYMENT_REQUIRED_EVENT } from '../../shared/api/client'
 import type { PaymentRequiredDetail } from '../../shared/api/client'
 import { billingApi, billingChannel } from '../../shared/api/billingApi'
-import type { CreditPack, Plan } from '../../shared/api/billingApi'
+import type { CreditPack, FeatureState, Plan } from '../../shared/api/billingApi'
 import { bambooOfferLine, formatBamboo, packsThatHelp, plansThatHelp, upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
 import { router } from '../router'
 import { invalidateBambooBalance } from '../../shared/hooks/useBambooBalance'
@@ -21,6 +21,7 @@ interface Offer {
   balance: number
   canPay: boolean
   labels: Record<string, string>
+  features: Record<string, FeatureState>
 }
 
 /**
@@ -79,7 +80,7 @@ export function UpgradeSheet() {
           // the price only to a learner without a subscription).
           const packs = packsThatHelp(res.credit_packs ?? [], wall ?? {})
           setOffer({ channel, plans, packs, balance: me.credits?.balance ?? 0,
-                     canPay: res.gateways.length > 0, labels })
+                     canPay: res.gateways.length > 0, labels, features: me.features })
         })
         .catch(() => {
           // The message-only fallback below is the whole answer here.
@@ -196,6 +197,7 @@ export function UpgradeSheet() {
           packs={sellable.packs}
           balance={sellable.balance}
           labels={sellable.labels}
+          current={sellable.features}
           channel={sellable.channel}
           canPay
           highlight={detail?.feature}

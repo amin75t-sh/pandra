@@ -270,6 +270,38 @@ export function planFeatureLines(
   return lines.sort((a, b) => Number(b.key === first) - Number(a.key === first))
 }
 
+/** What the learner has *now* for a feature, to set against a plan's row:
+ * «الان: روزانه ۱۰», «الان: ندارد»; `null` when it is already unlimited. */
+export function currentCapLabel(feature: FeatureState | undefined): string | null {
+  if (!feature) return null
+  if (feature.locked) return 'الان: ندارد'
+  if (feature.daily?.limit != null) return `الان: روزانه ${toFa(feature.daily.limit)}`
+  if (feature.monthly?.limit != null) return `الان: ماهانه ${toFa(feature.monthly.limit)}`
+  return null
+}
+
+/** What one bamboo buys, from the learner's own prices: «سؤال از پاندرابات:
+ * ۱ بامبو». Only features sold for bamboo (a subscriber gets none). */
+export function bambooUseLines(features: Record<string, FeatureState>): { key: string; text: string }[] {
+  return Object.entries(features)
+    .filter(([, f]) => typeof f.credit_price === 'number')
+    .sort(([, a], [, b]) => (a.credit_price ?? 0) - (b.credit_price ?? 0))
+    .map(([key, f]) => ({ key, text: `${f.label_fa}: ${formatBamboo(f.credit_price ?? 0)}` }))
+}
+
+/** A pack's price per bamboo, rounded to a whole toman: «هر بامبو ۹,۰۰۰ تومان». */
+export function packUnitPriceLabel(pack: { price_rials: number; credits: number }): string | null {
+  if (pack.credits <= 0) return null
+  return `هر بامبو ${formatToman(Math.round(pack.price_rials / pack.credits / 10) * 10)}`
+}
+
+/** The pack with the lowest price per bamboo, when there is a real choice. */
+export function bestValuePackId(packs: { id: string; price_rials: number; credits: number }[]): string | null {
+  const priced = packs.filter((p) => p.credits > 0)
+  if (priced.length < 2) return null
+  return priced.reduce((best, p) => (p.price_rials / p.credits < best.price_rials / best.credits ? p : best)).id
+}
+
 /** Plans shorter than this are not restated as a monthly price. */
 const MONTH_DAYS = 30
 

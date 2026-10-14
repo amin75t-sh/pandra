@@ -39,6 +39,10 @@ import { splitSubjectsByField } from '../src/shared/subjectFields.ts'
 import {
   formatToman,
   tutorAllowanceLine,
+  currentCapLabel,
+  bambooUseLines,
+  packUnitPriceLabel,
+  bestValuePackId,
   planDurationLabel,
   featureUsageLine,
   planExpiryLabel,
@@ -682,6 +686,24 @@ check('the plan card says how many questions are left, not used/limit', () => {
   assert.equal(f({ limit: 10, used: 10 }, { credit_price: 1 }),
     'سؤال‌های امروزت تمام شد؛ فردا دوباره می‌توانی بپرسی، یا با بامبو ادامه بده.')
   assert.equal(f({ limit: 10, used: 2 }, { monthly: { limit: 150, used: 150 } }), 'سؤال‌های این ماهت تمام شد.')
+})
+
+check('paywall rows compare a plan with what the learner has now', () => {
+  assert.equal(currentCapLabel({ locked: true, label_fa: 'x' }), 'الان: ندارد')
+  assert.equal(currentCapLabel({ locked: false, label_fa: 'x', daily: { limit: 10, used: 0 } }), 'الان: روزانه ۱۰')
+  assert.equal(currentCapLabel({ locked: false, label_fa: 'x', daily: { limit: null, used: 0 } }), null)
+})
+
+check('packs say what a bamboo buys and which pack is the best value', () => {
+  assert.deepEqual(bambooUseLines({
+    'roadmap.generate': { locked: false, label_fa: 'ساخت نقشهٔ راه', credit_price: 5 },
+    'tutor.message': { locked: false, label_fa: 'گفتگو با پاندرابات', credit_price: 1 },
+    'adaptive.generate': { locked: true, label_fa: 'تطبیقی', credit_price: null },
+  }).map((l) => l.text), ['گفتگو با پاندرابات: ۱ بامبو', 'ساخت نقشهٔ راه: ۵ بامبو'])
+  assert.equal(packUnitPriceLabel({ price_rials: 900000, credits: 100 }), 'هر بامبو ۹۰۰ تومان')
+  const packs = [{ id: 'a', price_rials: 500000, credits: 20 }, { id: 'b', price_rials: 900000, credits: 100 }]
+  assert.equal(bestValuePackId(packs), 'b')
+  assert.equal(bestValuePackId(packs.slice(0, 1)), null)
 })
 
 check("the new-chat picker puts the learner's field first, in study order", () => {
