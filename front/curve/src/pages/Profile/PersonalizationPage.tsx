@@ -157,7 +157,7 @@ export function PersonalizationPage() {
         </Box>
       </Box>
 
-      <Box sx={{ display: 'grid', direction: 'ltr', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
         {DISPLAY_AVATARS.map((avatar) => {
           const selected = selectedId === avatar.id
           const available = avatar.price === 0 || totalXp >= avatar.price || selected
@@ -185,7 +185,6 @@ export function PersonalizationPage() {
                 bgcolor: tokens.surface,
                 color: tokens.fg,
                 fontFamily: 'inherit',
-                direction: 'rtl',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',

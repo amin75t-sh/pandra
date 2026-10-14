@@ -64,7 +64,9 @@ export function ImageReadingCard({ reading, sessionSubject, onConfirm, onSkip, b
                 fontFamily: 'monospace',
                 fontSize: 11.5,
                 lineHeight: 1.6,
-                direction: 'ltr',
+                // OCR'd text keeps its own reading order; @noflip stops the
+                // RTL plugin turning this into `rtl`.
+                direction: 'ltr /* @noflip */',
                 unicodeBidi: 'plaintext',
               }}
             >

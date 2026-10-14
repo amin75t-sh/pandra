@@ -58,7 +58,7 @@ export function PhonePage() {
         </PrimaryButton>
       }
     >
-      <Typography variant="h1" sx={{ fontSize: 14, textAlign: 'left', fontWeight: 400, color: tokens.accentStrong, my: 1 }}>
+      <Typography variant="h1" sx={{ fontSize: 14, textAlign: 'start', fontWeight: 400, color: tokens.accentStrong, my: 1 }}>
         برای ورود و ثبت‌نام لطفا شماره موبایل خود را وارد کنید
       </Typography>
       <PhoneField

@@ -70,7 +70,7 @@ export function CompleteProfilePage() {
         </>
       }
     >
-      <Typography variant="h1" sx={{ fontSize: 14, textAlign: 'left', fontWeight: 400, color: tokens.accentStrong, mt: 1 }}>
+      <Typography variant="h1" sx={{ fontSize: 14, textAlign: 'start', fontWeight: 400, color: tokens.accentStrong, mt: 1 }}>
         اطلاعاتت رو وارد کن تا شروع کنیم
       </Typography>
 

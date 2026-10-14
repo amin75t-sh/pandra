@@ -150,7 +150,6 @@ export function FocusStartSheet({ open, busy, onClose, onChooseMinutes }: FocusS
                   bgcolor: tokens.primary3,
                   color: tokens.accentOn,
                   display: 'flex',
-                  direction: 'ltr',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '7px',

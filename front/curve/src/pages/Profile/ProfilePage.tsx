@@ -225,7 +225,7 @@ export function ProfilePage() {
               مشاهده همه
             </Box>
           </Box>
-          <Box sx={{ display: 'grid', direction: 'ltr', gridTemplateColumns: 'repeat(4, 1fr)', gap: '7px' }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '7px' }}>
             {achievementPreview.map((achievement) => (
               <Box
                 key={achievement.code}
