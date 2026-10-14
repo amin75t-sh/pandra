@@ -28,6 +28,8 @@ from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.services.billing import features as billing_features
 from backend.app.services.billing import windows as billing_windows
 from backend.app.repositories.tutor_repository import TutorRepository
+from backend.app.repositories.progress_repository import ProgressRepository
+from backend.app.services.progress_service import ProgressService
 from backend.app.services import attachment_store
 from backend.app.services.image_reading_service import ImageUnreadable
 from backend.app.services.roadmap_suggestion_service import RoadmapSuggestionService
@@ -134,6 +136,7 @@ def post_message(session_id: str, req: PostMessageRequest,
     # Only reached if the service call above did not raise: a provider
     # failure must not burn the learner's quota.
     billing.consume(user.id, feature)
+    _record_learning_day(db, user.id)
     return PostMessageResponse(user=user_msg, ai=ai_msg)
 
 
@@ -260,7 +263,18 @@ def _sse(event: str, payload: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _stream_message(gen, on_error=None):
+def _record_learning_day(db: Session, user_id: str) -> None:
+    """Asking the tutor counts as a day of study for the streak (no XP: a
+    product ruling). Uses the request's session, which the stream keeps
+    using until it ends. Never allowed to break the answer that triggered it."""
+    try:
+        ProgressService(ProgressRepository(db)).record_activity(user_id)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.exception("progress: recording a tutor learning day failed")
+
+
+def _stream_message(gen, on_error=None, on_success=None):
     """Wrap the service's semantic events as SSE; map provider failures to a
     terminal `error` event (nothing was persisted).
 
@@ -271,6 +285,8 @@ def _stream_message(gen, on_error=None):
     try:
         for ev in gen:
             yield _sse(ev.pop("event"), ev)
+        if on_success is not None:
+            on_success()
         return
     except RateLimitError:
         frame = {"code": "RATE_LIMITED", "message": _RATE_LIMIT_MSG}
@@ -327,7 +343,8 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
         billing.refund(user.id, billing_features.TUTOR_MESSAGE, day=charge_day,
                        ref=charge_ref)
 
-    return StreamingResponse(_stream_message(gen, on_error=_refund),
+    return StreamingResponse(_stream_message(gen, on_error=_refund,
+                                             on_success=lambda: _record_learning_day(db, user.id)),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

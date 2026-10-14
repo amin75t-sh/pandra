@@ -128,6 +128,13 @@ class ProgressService:
         return self._event_payload(event, prog.total_xp, prog.current_level,
                                    leveled_up=leveled_up, daily=daily_before + awarded)
 
+    def record_activity(self, user_id: str) -> None:
+        """A day of learning that earns no XP (a question to the tutor): it
+        keeps the daily streak alive, nothing else. Idempotent within a day."""
+        prog = self.repo.get_or_create_progress(user_id, for_update=True)
+        self._advance_streak(prog, self._local_date(self._now_utc()))
+        self.repo.commit()
+
     def _advance_streak(self, prog, today: date) -> None:
         last = prog.last_qualifying_activity_date
         if last == today:

@@ -19,6 +19,7 @@ import backend.app.models.auth   # noqa: F401  register users/otp/tokens
 import backend.app.models.tutor  # noqa: F401  register tutor sessions/messages
 import backend.app.models.tutor_attachment  # noqa: F401  register tutor attachments
 import backend.app.models.billing  # noqa: F401  register plans/subscriptions
+import backend.app.models.progress  # noqa: F401  register streak/XP progress
 from backend.app.models.billing import Plan
 from backend.app.services.billing.features import FEATURE_KEYS
 from backend.app.services import tutor_service as tutor_service_mod
@@ -530,6 +531,18 @@ def test_message_stream_emits_tokens_and_done(monkeypatch):
         "closing_line": "", "status": "pending", "roadmap_id": None}
     msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
     assert any(m["text"] == "سلام دنیا" for m in msgs)
+
+
+def test_a_question_to_the_tutor_keeps_the_streak_but_earns_no_xp(monkeypatch):
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_fake_stream))
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
+                       json={"text": "موازنه رو درس بده"}, headers=h) as r:
+        "".join(r.iter_text())
+    progress = client.get("/api/progress", headers=h).json()
+    assert progress["currentStreakDays"] == 1
+    assert progress["totalXp"] == 0
 
 
 def test_message_stream_reports_each_phase_before_the_answer(monkeypatch):
