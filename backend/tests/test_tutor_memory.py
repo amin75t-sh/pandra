@@ -50,7 +50,7 @@ def fake_models(monkeypatch):
     calls = {"embed": 0, "chat": 0}
     facts = {"next": []}
 
-    def fake_embed(texts):
+    def fake_embed(texts, **_kw):
         calls["embed"] += 1
         return [_vec(t) for t in texts]
 
@@ -198,6 +198,74 @@ def test_mem0_failure_degrades_to_legacy_behaviour(mem0_memory, monkeypatch):
     assert [m["content"] for m in memory.recent("s1", 8)] == ["الف", "ب"]
     assert memory.recall("s1", "x", window=0) == []
     memory.remember("s1", "user", "بدون خطا")      # swallowed, logged
+
+
+def _sqlite_texts(store):
+    """Every learner/assistant text mem0 keeps in its SQLite side tables."""
+    with store.db._lock:
+        rows = store.db.connection.execute(
+            "SELECT content FROM messages UNION ALL "
+            "SELECT old_memory FROM history UNION ALL "
+            "SELECT new_memory FROM history").fetchall()
+    return {r[0] for r in rows if r[0]}
+
+
+def test_forget_session_leaves_no_learner_text_anywhere(mem0_memory):
+    """A deleted chat's words must be gone from Chroma AND mem0's SQLite
+    (`messages` keeps the last turns for extraction context, `history` keeps
+    every ADD/DELETE with the full text)."""
+    memory, repo, models = mem0_memory
+    models.facts["next"] = ["واقعیت محرمانه"]
+    _converse(memory, repo, "gone", [("متن محرمانه", "جواب محرمانه")] * 2)
+    models.facts["next"] = ["واقعیت دیگر"]
+    _converse(memory, repo, "kept", [("متن دیگر", "جواب دیگر")])
+    memory.forget_session("gone")
+    for store in (memory._turns, memory._facts):
+        assert store.get_all(filters={"run_id": "gone"}, top_k=100)["results"] == []
+        texts = _sqlite_texts(store)
+        assert not {t for t in texts if "محرمانه" in t}, texts
+    # the other chat is untouched
+    assert memory._facts.get_all(filters={"run_id": "kept"}, top_k=100)["results"]
+    assert "متن دیگر" in _sqlite_texts(memory._turns) | _sqlite_texts(memory._facts)
+
+
+def test_forget_session_handles_more_than_a_page(mem0_memory):
+    """Chroma's list() pages at 100; a long chat must be removed completely."""
+    memory, repo, _ = mem0_memory
+    _converse(memory, repo, "long", [(f"س{i}", f"ج{i}") for i in range(60)])
+    memory.forget_session("long")
+    assert memory._turns.get_all(filters={"run_id": "long"}, top_k=1000)["results"] == []
+
+
+def test_extraction_runs_on_the_background_worker(tmp_path, fake_models):
+    """The real path: extraction on the shared single-worker executor."""
+    repo = FakeRepo()
+    client = chromadb.EphemeralClient()
+    turns = mem0_adapters.make_memory(f"t_{tmp_path.name}", client,
+                                      str(tmp_path / "turns.db"))
+    facts = mem0_adapters.make_memory(f"f_{tmp_path.name}", client,
+                                      str(tmp_path / "facts.db"))
+    memory = Mem0Memory(repo, turns=turns, facts=facts)       # default executor
+    fake_models.facts["next"] = ["از رشتهٔ پس‌زمینه"]
+    memory.extract("bg", "سؤال", "جواب")
+    mem0_store._EXECUTOR.submit(lambda: None).result(timeout=30)   # one worker: FIFO
+    got = facts.get_all(filters={"run_id": "bg"}, top_k=10)["results"]
+    assert [f["memory"] for f in got] == ["از رشتهٔ پس‌زمینه"]
+
+
+def test_embedding_calls_fail_fast(monkeypatch):
+    """remember/recall run inside the request: a slow embedding service must
+    cost one short attempt, not the default retry budget."""
+    seen = {}
+
+    def fake_embed(texts, **kw):
+        seen.update(kw)
+        return [[0.0] for _ in texts]
+
+    monkeypatch.setattr(mem0_adapters, "embed_texts", fake_embed)
+    mem0_adapters.ClientsEmbedder().embed("x", "add")
+    assert seen["attempts"] == 1
+    assert seen["timeout"] <= 15
 
 
 def test_empty_text_is_not_stored(mem0_memory):

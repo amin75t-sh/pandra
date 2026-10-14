@@ -276,21 +276,25 @@ def _completion_from_sse(body: str) -> Optional[dict]:
                          "message": {"role": "assistant", "content": content}}],
             "usage": usage or {}}
 
-def embed_texts(texts: List[str], batch: int = 32) -> List[List[float]]:
+def embed_texts(texts: List[str], batch: int = 32, timeout: Optional[int] = None,
+                attempts: Optional[int] = None) -> List[List[float]]:
     """BGE-M3 dense embeddings. Batched to keep requests small. Speaks either the
     self-hosted "raw" shape or an OpenAI-compatible /v1/embeddings gateway,
-    selected by EMBED_FORMAT."""
+    selected by EMBED_FORMAT. `timeout` / `attempts` override the service
+    defaults for callers that sit on a learner's request and must fail fast."""
     log.info("embed: %d texts in %d batch(es)", len(texts), (len(texts) + batch - 1) // batch)
     out: List[List[float]] = []
     for i in range(0, len(texts), batch):
         chunk = texts[i:i + batch]
         if EMBED_FORMAT == "openai":
-            resp = _call(EMBED, {"model": EMBED_MODEL, "input": chunk})
+            resp = _call(EMBED, {"model": EMBED_MODEL, "input": chunk},
+                         timeout=timeout, attempts=attempts)
             # keep provider order deterministic regardless of how data is returned
             rows = sorted(resp["data"], key=lambda d: d.get("index", 0))
             out.extend(r["embedding"] for r in rows)
         else:
-            resp = _call(EMBED, {"embedding_type": "dense", "sentences_1": chunk})
+            resp = _call(EMBED, {"embedding_type": "dense", "sentences_1": chunk},
+                         timeout=timeout, attempts=attempts)
             out.extend(resp["embeddings_1"])
     return out
 

@@ -28,7 +28,7 @@ def test_llm_answers_through_clients_chat(monkeypatch):
 def test_embedder_single_and_batch_go_through_embed_texts(monkeypatch):
     calls = []
 
-    def fake_embed(texts):
+    def fake_embed(texts, **_kw):
         calls.append(list(texts))
         return [[float(len(t))] for t in texts]
 
@@ -41,5 +41,5 @@ def test_embedder_single_and_batch_go_through_embed_texts(monkeypatch):
 
 def test_embedder_batch_of_nothing_makes_no_call(monkeypatch):
     monkeypatch.setattr(mem0_adapters, "embed_texts",
-                        lambda texts: pytest.fail("no call expected"))
+                        lambda texts, **kw: pytest.fail("no call expected"))
     assert ClientsEmbedder().embed_batch([], "add") == []

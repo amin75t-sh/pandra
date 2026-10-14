@@ -33,6 +33,10 @@ from mem0 import Memory  # noqa: E402  (env above must be set first)
 
 # Extraction output is a small JSON object; this caps a runaway reply.
 _EXTRACTION_MAX_TOKENS = 1200
+# `remember` and `recall` embed inside the learner's request (before `done` on
+# the stream). One short attempt: a slow embedding service then costs a few
+# seconds and a fallback to the DB history, not the default retry budget.
+_EMBED_TIMEOUT = int(os.environ.get("MEM0_EMBED_TIMEOUT", "8"))
 
 
 class ClientsLLM:
@@ -50,11 +54,13 @@ class ClientsEmbedder:
     """mem0 calls `embed(text, action)` and `embed_batch(texts, action)`."""
 
     def embed(self, text, memory_action=None) -> List[float]:
-        return embed_texts([text])[0]
+        return embed_texts([text], timeout=_EMBED_TIMEOUT, attempts=1)[0]
 
     def embed_batch(self, texts, memory_action="add") -> List[List[float]]:
         texts = list(texts)
-        return embed_texts(texts) if texts else []
+        if not texts:
+            return []
+        return embed_texts(texts, timeout=_EMBED_TIMEOUT, attempts=1)
 
 
 def make_memory(collection_name: str, chroma_client, history_db_path: str,

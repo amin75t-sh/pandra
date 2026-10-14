@@ -22,6 +22,7 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timezone
 from typing import Dict, List
 
 from backend.app.services.tutor_memory.legacy import LegacyMemory
@@ -32,8 +33,9 @@ log = logging.getLogger("tutor.memory")
 # whole and sorted here.
 _TURN_LIMIT = 10000
 _RECALL_TOP_K = 5
-# Chroma's list() pages at 100, so delete_all removes at most that many per call.
-_FORGET_MAX_ROUNDS = 200
+# forget_session re-lists until a chat is empty; a bound so a store that never
+# empties (a delete silently failing) cannot spin forever.
+_FORGET_MAX_ROUNDS = 20
 
 FACT_INSTRUCTIONS = """\
 این گفتگو بین یک دانش‌آموز دبیرستانی و معلم خصوصی‌اش (پاندرابات) است.
@@ -137,13 +139,34 @@ class Mem0Memory:
             log.exception("tutor memory: could not schedule extraction")
 
     def forget_session(self, session_id: str) -> None:
+        """Remove the chat from Chroma AND from mem0's SQLite side tables.
+
+        mem0's own delete leaves the text behind: `messages` keeps the last
+        turns of every scope as extraction context, and `history` records each
+        ADD and DELETE with the full text. A deleted chat must not survive on
+        disk, so both are purged here.
+
+        Queued behind any extraction still pending for this chat (the worker is
+        FIFO), so a late extraction cannot write the chat back after the purge.
+        `recent` already returns nothing once the chat's DB rows are gone."""
+        try:
+            self._run_async(lambda: self._forget_now(session_id))
+        except Exception:
+            log.exception("tutor memory: could not schedule forget for %s", session_id)
+
+    def _forget_now(self, session_id: str) -> None:
         for store in (self._turns, self._facts):
             try:
+                ids = set()
                 for _ in range(_FORGET_MAX_ROUNDS):
-                    if not store.get_all(filters={"run_id": session_id},
-                                         top_k=1)["results"]:
+                    rows = store.get_all(filters={"run_id": session_id},
+                                         top_k=_TURN_LIMIT)["results"]
+                    if not rows:
                         break
-                    store.delete_all(run_id=session_id)
+                    for r in rows:
+                        ids.add(r["id"])
+                        store.delete(r["id"])
+                _purge_sqlite(store.db, session_id, ids)
             except Exception:
                 log.exception("tutor memory: forget failed for session %s", session_id)
 
@@ -161,12 +184,40 @@ class Mem0Memory:
         """Copy a pre-mem0 chat's last messages in, ordered by when they were said."""
         for m in db_rows:
             if (m.text or "").strip():
-                seq = int(m.created_at.timestamp() * 1_000_000_000)
+                # SQLite hands back the stored UTC time without a zone; read as
+                # local time it would land hours off from the live `seq`s.
+                at = m.created_at
+                if at.tzinfo is None:
+                    at = at.replace(tzinfo=timezone.utc)
+                seq = int(at.timestamp() * 1_000_000_000)
                 self._add_turn(session_id, "assistant" if m.author == "ai" else "user",
                                m.text, seq)
         log.info("tutor memory: imported %d messages for session %s",
                  len(db_rows), session_id)
         return self._turn_rows(session_id)
+
+
+def _purge_sqlite(db, session_id: str, memory_ids) -> None:
+    """Delete a chat's rows from mem0's SQLiteManager (`db`).
+
+    Uses mem0's own lock and BEGIN/COMMIT pattern. `messages` is keyed by the
+    session scope string mem0 builds (`run_id=<id>` for a run-only scope);
+    `history` has no session column, so it is keyed by the deleted memory ids."""
+    ids = list(memory_ids)
+    with db._lock:
+        try:
+            db.connection.execute("BEGIN")
+            db.connection.execute("DELETE FROM messages WHERE session_scope = ?",
+                                  (f"run_id={session_id}",))
+            for i in range(0, len(ids), 500):
+                chunk = ids[i:i + 500]
+                db.connection.execute(
+                    f"DELETE FROM history WHERE memory_id IN ({','.join('?' * len(chunk))})",
+                    chunk)
+            db.connection.execute("COMMIT")
+        except Exception:
+            db.connection.execute("ROLLBACK")
+            raise
 
 
 # ---- the process-wide stores ------------------------------------------------------

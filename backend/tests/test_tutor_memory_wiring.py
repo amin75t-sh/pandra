@@ -158,7 +158,7 @@ def test_followup_chip_sees_the_previous_answer_on_mem0(monkeypatch, tmp_path):
     from backend.app.services.tutor_memory import Mem0Memory
 
     monkeypatch.setattr(mem0_adapters, "embed_texts",
-                        lambda texts: [[float(len(t) % 7), 1.0] for t in texts])
+                        lambda texts, **kw: [[float(len(t) % 7), 1.0] for t in texts])
     monkeypatch.setattr(mem0_adapters, "chat", lambda messages, **kw: '{"memory": []}')
     client_ = chromadb.EphemeralClient()
     turns = mem0_adapters.make_memory(f"t_{tmp_path.name}", client_,
