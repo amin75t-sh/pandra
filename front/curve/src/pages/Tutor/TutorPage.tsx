@@ -895,6 +895,7 @@ export function TutorPage() {
         open={historyOpen}
         mode={historyMode}
         subjects={subjects}
+        field={profileRes.data?.field}
         activeSessionId={sessionId}
         reloadKey={historyKey}
         onClose={() => setHistoryOpen(false)}

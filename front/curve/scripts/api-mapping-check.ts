@@ -35,6 +35,7 @@ import {
   nodeStatusToBookmarkState,
 } from '../src/shared/api/adaptiveLearningMappers.ts'
 import { toHistoryRow, filterBySubject } from '../src/pages/Tutor/historyMappers.ts'
+import { splitSubjectsByField } from '../src/shared/subjectFields.ts'
 import {
   formatToman,
   planDurationLabel,
@@ -662,6 +663,14 @@ check('a store pack counts as credited only once the balance grew', () => {
   assert.equal(bambooArrived(10, { credits: { balance: 60 } }), true)
   assert.equal(bambooArrived(10, { credits: { balance: 10 } }), false)
   assert.equal(bambooArrived(0, {}), false)
+})
+
+check("the new-chat picker puts the learner's field first, in study order", () => {
+  const subjects = ['chemistry', 'farsi', 'defense', 'arabic'].map((id) => ({ subject_en: id }))
+  const { mine, rest } = splitSubjectsByField(subjects, 'علوم انسانی')
+  assert.deepEqual(mine.map((s) => s.subject_en), ['farsi', 'arabic'])
+  assert.deepEqual(rest.map((s) => s.subject_en), ['chemistry', 'defense'])
+  assert.deepEqual(splitSubjectsByField(subjects, null).mine, [])
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)

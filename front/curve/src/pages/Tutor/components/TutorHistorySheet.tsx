@@ -9,12 +9,15 @@ import type { ChatSession, SubjectInfo } from '../../../shared/api/tutorApi'
 import { toHistoryRow, filterBySubject } from '../historyMappers'
 import { toFa } from '../../../utils/faDigits'
 import { SubjectTabs } from './SubjectTabs'
+import { SubjectGrid } from './SubjectGrid'
 
 export interface TutorHistorySheetProps {
   open: boolean
   /** `list` shows the history; `new` shows the subject picker. */
   mode: 'list' | 'new'
   subjects: SubjectInfo[]
+  /** The learner's field (رشته): the new-chat picker lists its subjects first. */
+  field?: string | null
   activeSessionId: string | null
   onClose: () => void
   onModeChange: (mode: 'list' | 'new') => void
@@ -52,7 +55,7 @@ function emptyHistoryMessage(query: string, subjectFilter: string | null): strin
  * because the list is one page of the user's own chats.
  */
 export function TutorHistorySheet({
-  open, mode, subjects, activeSessionId, onClose, onModeChange,
+  open, mode, subjects, field, activeSessionId, onClose, onModeChange,
   onPickSession, onPickSubject, onDeleted, reloadKey,
 }: TutorHistorySheetProps) {
   const toast = useToast()
@@ -175,11 +178,11 @@ export function TutorHistorySheet({
       </Box>
 
       {mode === 'new' ? (
-        <Box sx={{ p: '20px' }}>
+        <Box sx={{ p: '20px', overflowY: 'auto' }}>
           <Typography sx={{ color: tokens.muted, fontSize: 12.5, mb: '14px', lineHeight: 1.9 }}>
             درس این گفتگو را انتخاب کن. درس بعد از ساخت گفتگو ثابت می‌ماند.
           </Typography>
-          <SubjectTabs subjects={subjects} value={null} onChange={onPickSubject} />
+          <SubjectGrid subjects={subjects} field={field} onPick={onPickSubject} />
         </Box>
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
