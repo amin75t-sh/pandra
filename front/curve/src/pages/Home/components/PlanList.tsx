@@ -7,7 +7,6 @@ import { Card } from '../../../shared/components/Card'
 import { AppIcon } from '../../../shared/icons/AppIcon'
 import { MarkdownText } from '../../../shared/components/MarkdownText'
 import { toFa } from '../../../utils/faDigits'
-import pandaCoin from '../../../assets/panda-coin.png'
 
 /** `locked` rows are later steps of the staircase: they open the roadmap,
  * which explains the lock, rather than the lesson itself. */
@@ -113,10 +112,10 @@ export function PlanList({
                   backgroundColor: tokens.primary3,
                 }}
               >
+                <AppIcon name="bolt" sx={{ color: tokens.accentOn, '& svg': { width: 14, height: 14 } }} />
                 <Typography component="span" sx={{ color: tokens.accentOn, fontSize: 11, lineHeight: '20px' }}>
-                  {toFa(LESSON_COIN_REWARD)}
+                  {toFa(LESSON_COIN_REWARD)} امتیاز
                 </Typography>
-                <Box component="img" src={pandaCoin} alt="" sx={{ width: 24, height: 24, borderRadius: '50%', objectFit: 'cover', flex: 'none' }} />
               </Box>
               <Box sx={{ width: 20, height: 20, display: 'grid', placeItems: 'center', color: tokens.accent, flex: 'none' }}>
                 <AppIcon name="chevron" sx={{ '& svg': { width: 14, height: 14 } }} />

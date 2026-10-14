@@ -3,7 +3,6 @@ import { Box, CircularProgress, Typography } from '@mui/material'
 import { tokens } from '../../../theme/tokens'
 import { AppIcon } from '../../../shared/icons/AppIcon'
 import { toFa } from '../../../utils/faDigits'
-import pandaCoin from '../../../assets/panda-coin.png'
 import pandaFocusStop from '../../../assets/mascot/panda-focus-stop.webp'
 
 const FOCUS_CHOICES = [
@@ -158,9 +157,9 @@ export function FocusStartSheet({ open, busy, onClose, onChooseMinutes }: FocusS
                   boxSizing: 'border-box',
                 }}
               >
-                <Box component="img" src={pandaCoin} alt="" sx={{ width: 24, height: 24 }} />
-                <Typography component="span" dir="ltr" sx={{ fontSize: 14, lineHeight: 1, fontWeight: 500 }}>
-                  {toFa(points)}
+                <AppIcon name="bolt" sx={{ '& svg': { width: 18, height: 18 } }} />
+                <Typography component="span" sx={{ fontSize: 14, lineHeight: 1, fontWeight: 500 }}>
+                  {toFa(points)} امتیاز
                 </Typography>
               </Box>
               <AppIcon name="chevron" sx={{ width: 20, height: 20, color: tokens.primary2 }} />

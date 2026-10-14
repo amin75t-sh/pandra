@@ -11,6 +11,7 @@ import { billingApi, billingChannel } from '../../shared/api/billingApi'
 import type { CreditPack, Plan } from '../../shared/api/billingApi'
 import { bambooOfferLine, formatBamboo, packsThatHelp, plansThatHelp, upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
 import { router } from '../router'
+import { invalidateBambooBalance } from '../../shared/hooks/useBambooBalance'
 
 /** What the paywall needs, fetched each time the sheet opens. */
 interface Offer {
@@ -204,6 +205,7 @@ export function UpgradeSheet() {
             close()
           }}
           onBambooCredited={(balance) => {
+            invalidateBambooBalance()
             toast.show(`موجودی بامبوی شما ${formatBamboo(balance)} شد.`)
             close()
           }}
