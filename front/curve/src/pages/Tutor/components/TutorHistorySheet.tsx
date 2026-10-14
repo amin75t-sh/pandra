@@ -317,9 +317,12 @@ export function TutorHistorySheet({
                     onClick={() => setConfirmId(row.id)}
                     sx={{
                       flex: 'none', display: 'grid', placeItems: 'center',
+                      // A quiet icon, not a boxed button: it asks before it
+                      // deletes, so it needs no visual weight on every row.
                       width: 32, height: 32, borderRadius: '9px',
-                      border: `1px solid ${tokens.border}`, bgcolor: 'transparent',
-                      color: tokens.muted, cursor: 'pointer',
+                      border: 'none', bgcolor: 'transparent',
+                      color: tokens.faint, opacity: 0.7, cursor: 'pointer',
+                      '&:hover': { opacity: 1 },
                       '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
                     }}
                   >
