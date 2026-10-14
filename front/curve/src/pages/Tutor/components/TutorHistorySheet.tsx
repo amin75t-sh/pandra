@@ -258,7 +258,7 @@ export function TutorHistorySheet({
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: '7px', mb: '5px' }}>
                     <Box component="span" sx={{
                       flex: 'none', px: '8px', py: '2px', borderRadius: '999px',
-                      bgcolor: tokens.primaryLow, color: tokens.accent,
+                      bgcolor: tokens.primaryLow, color: tokens.accentMuted,
                       fontSize: 10.5, fontWeight: 800,
                     }}>
                       {row.subject}

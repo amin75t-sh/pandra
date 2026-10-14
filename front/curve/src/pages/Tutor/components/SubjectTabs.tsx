@@ -68,7 +68,8 @@ export function SubjectTabs({ subjects, value, onChange }: SubjectTabsProps) {
               borderColor: active ? tokens.tealDark : 'transparent',
               borderRadius: '9999px',
               backgroundColor: active ? tokens.tealDark : tokens.primaryLow,
-              color: active ? tokens.accentOn : disabled ? tokens.muted : tokens.accent,
+              // accent on primaryLow is 2.9:1; accentMuted clears 4.5:1.
+              color: active ? tokens.accentOn : disabled ? tokens.muted : tokens.accentMuted,
               fontSize: 14,
               fontWeight: 700,
               cursor: disabled ? 'not-allowed' : 'pointer',

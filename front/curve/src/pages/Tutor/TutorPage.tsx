@@ -594,7 +594,8 @@ export function TutorPage() {
               height: '27px',
               borderRadius: '999px',
               bgcolor: tokens.primaryLow,
-              color: tokens.accent,
+              // accent on primaryLow is 2.9:1; accentMuted clears 4.5:1.
+              color: tokens.accentMuted,
               fontSize: 10.5,
               fontWeight: 800,
             }}
@@ -672,9 +673,11 @@ export function TutorPage() {
                     // for the AI and `flex-start` for the student, not the other
                     // way around.
                     alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
-                    backgroundColor: m.author === 'ai' ? tokens.neutral4 : tokens.primary2,
+                    // The answer sits on a white card with a hairline, not a
+                    // grey slab on a grey page: long answers read lighter.
+                    backgroundColor: m.author === 'ai' ? tokens.surface : tokens.primary2,
                     color: m.author === 'ai' ? tokens.fg : tokens.accentOn,
-                    border: 'none',
+                    border: m.author === 'ai' ? `1px solid ${tokens.borderStrong}` : 'none',
                     borderEndEndRadius: m.author === 'ai' ? '4px' : undefined,
                     borderEndStartRadius: m.author === 'user' ? '4px' : undefined,
                   }}
@@ -995,7 +998,7 @@ export function TutorPage() {
                   border: 'none',
                   borderRadius: '9999px',
                   backgroundColor: tokens.neutral3,
-                  color: tokens.faint,
+                  color: tokens.muted,
                   fontSize: 11.5,
                   fontWeight: 700,
                   cursor: sending || offline ? 'not-allowed' : 'pointer',
