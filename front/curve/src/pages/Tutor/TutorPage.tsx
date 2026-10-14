@@ -708,9 +708,20 @@ export function TutorPage() {
                       }}
                     />
                   ) : m.author === 'ai' ? (
-                    <MarkdownText sx={{ fontSize: 13 }}>
-                      {[m.text, m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
-                    </MarkdownText>
+                    // A tap on a superscript source number opens this
+                    // answer's sources, like the «مراجع» button below it.
+                    <Box
+                      onClick={(e) => {
+                        if (!m.evidence?.sources?.length) return
+                        if (!(e.target as HTMLElement).closest('.ta-cite')) return
+                        setActiveSources(m.evidence.sources)
+                        setSourcesOpen(true)
+                      }}
+                    >
+                      <MarkdownText citations sx={{ fontSize: 13 }}>
+                        {[m.text, m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
+                      </MarkdownText>
+                    </Box>
                   ) : (
                     <>
                       {m.attachment_url ? (
