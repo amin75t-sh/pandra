@@ -23,3 +23,17 @@ def test_pointing_phrases_count_only_in_math_books(text):
 @pytest.mark.parametrize("text", ["شکل بازه را بنویسید", "به شکل ساده‌تر بنویسید", "این تابع"])
 def test_the_bare_word_shape_never_counts(text):
     assert not refers_to_figure(text, math_book=True)
+
+
+@pytest.mark.parametrize("text", ["به نقشهٔ زیر توجه کنید", "تصویر مقابل", "نقشه‌های زیر"])
+def test_maps_and_photos_are_pointed_at_the_same_way(text):
+    assert refers_to_figure(text, math_book=True)
+
+
+@pytest.mark.parametrize("text", ["نقشهٔ ۲ را ببینید", "تصویر 3"])
+def test_a_numbered_map_or_photo_counts_in_every_book(text):
+    assert refers_to_figure(text, math_book=False)
+
+
+def test_a_map_word_without_a_pointer_does_not_count():
+    assert not refers_to_figure("نقشه‌کشی شهری یکی از شاخه‌هاست", math_book=True)
