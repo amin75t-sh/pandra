@@ -434,11 +434,26 @@ export function TutorPage() {
     }
   }
 
-  const quickActions = [
-    { label: 'مثال‌های بیشتر', prompt: 'مثال‌های بیشتری بزن' },
-    { label: 'آسون‌تر توضیح بده', prompt: 'آسون‌تر توضیح بده' },
-    { label: 'نمونه سوال بده', prompt: 'یک نمونه سؤال از این مبحث بده' },
-  ]
+  // Follow-ups belong to the newest answer only: buttons under an old answer
+  // read as acting on it, but they would act on the conversation's end.
+  const lastAiIndex = messages.reduce((last, m, idx) => (m.author === 'ai' ? idx : last), -1)
+  const lastAiHasActions = Boolean(messages[lastAiIndex]?.next_actions?.length)
+  const emptyChat = Boolean(sessionId) && messages.length === 0
+  // One row of suggestions above the composer, never two: starters for an
+  // empty chat, generic follow-ups only when the answer brought none.
+  const quickActions = emptyChat
+    ? [
+        { label: 'از کجا شروع کنم؟', prompt: 'می‌خواهم این درس را بخوانم؛ از کجا شروع کنم؟' },
+        { label: 'خلاصهٔ مهم‌ترین‌ها', prompt: 'یک خلاصهٔ کوتاه از مهم‌ترین مباحث این درس بده' },
+        { label: 'سؤال امتحانی بده', prompt: 'یک سؤال امتحان نهایی از این درس بده تا حل کنم' },
+      ]
+    : lastAiHasActions
+      ? []
+      : [
+          { label: 'مثال‌های بیشتر', prompt: 'مثال‌های بیشتری بزن' },
+          { label: 'ساده‌تر توضیح بده', prompt: 'ساده‌تر توضیح بده' },
+          { label: 'نمونه سؤال بده', prompt: 'یک نمونه سؤال از این مبحث بده' },
+        ]
 
   // A user message carries no `image_reading` of its own — only the AI card
   // that follows it does. Detect "this user message had an image" from that
@@ -830,7 +845,7 @@ export function TutorPage() {
                     </Box>
                   </Box>
                 ) : null}
-                {m.author === 'ai' && !m.streaming && m.next_actions?.length ? (
+                {m.author === 'ai' && !m.streaming && i === lastAiIndex && m.next_actions?.length ? (
                   <Box
                     className="ta-message-actions"
                     sx={{
@@ -960,7 +975,7 @@ export function TutorPage() {
           '& > *': { width: '100%' },
         }}
       >
-        {messages.length > 0 && (
+        {quickActions.length > 0 && (
           <Box
             className="ta-quick-actions"
             sx={{ display: 'flex', flexWrap: 'nowrap', overflowX: 'auto', gap: '8px', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}
