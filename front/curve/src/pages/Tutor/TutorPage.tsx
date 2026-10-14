@@ -978,7 +978,7 @@ export function TutorPage() {
           '& > *': { width: '100%' },
         }}
       >
-        {quickActions.length > 0 && (
+        {sessionId && quickActions.length > 0 && (
           <Box
             className="ta-quick-actions"
             sx={{ display: 'flex', flexWrap: 'nowrap', overflowX: 'auto', gap: '8px', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}

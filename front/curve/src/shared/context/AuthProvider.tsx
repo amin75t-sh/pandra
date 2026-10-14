@@ -9,6 +9,7 @@ import {
 } from '../../utils/storage'
 import { AuthContext, type AuthState } from './auth-context'
 import { claimThisDevice, unlinkThisDevice } from '../push/deviceLink'
+import { invalidateBambooBalance } from '../hooks/useBambooBalance'
 
 /** Holds auth state (phone in-flight, token, user) for the onboarding flow. */
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -25,6 +26,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearSession = useCallback(() => {
     clearToken()
+    // The header's cached balance belongs to the account that just left.
+    invalidateBambooBalance()
     clearPendingPhone()
     setToken(null)
     setUser(null)
