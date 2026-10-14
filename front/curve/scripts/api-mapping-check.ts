@@ -34,7 +34,7 @@ import {
   currentNode,
   nodeStatusToBookmarkState,
 } from '../src/shared/api/adaptiveLearningMappers.ts'
-import { toHistoryRow, filterBySubject } from '../src/pages/Tutor/historyMappers.ts'
+import { toHistoryRow, filterBySubject, plainPreview } from '../src/pages/Tutor/historyMappers.ts'
 import { splitSubjectsByField } from '../src/shared/subjectFields.ts'
 import {
   formatToman,
@@ -425,6 +425,14 @@ check('history row uses updated_at, falling back to created_at', () => {
   assert.equal(toHistoryRow(session(), now).when, 'اکنون')
   assert.equal(toHistoryRow(session({ updated_at: null }), now).when, '۵ دقیقه پیش')
   assert.equal(toHistoryRow(session({ updated_at: null, created_at: null })).when, '')
+})
+
+check('history preview drops markdown, citations and LaTeX delimiters', () => {
+  const preview = (text: string) => toHistoryRow(session({ last_message_preview: text })).preview
+  assert.equal(preview('### داده‌ها و خواسته\n* **داده‌ها**: فرمول'), 'داده‌ها و خواسته داده‌ها: فرمول')
+  assert.equal(preview('حل $x^2 - 11x = -10$ با روش تجزیه [منبع 1].'), 'حل x^2 - 11x = -10 با روش تجزیه .')
+  assert.equal(plainPreview('$\\cos^2 x$ و [منبع ۲، ۳]'), 'cos^2 x و ')
+  assert.equal(toHistoryRow(session({ title: '**شیمی**' })).title, 'شیمی')
 })
 
 check('history row trims a long preview to one line', () => {
