@@ -241,6 +241,70 @@ def _looks_casual(message):
     return any(marker in text for marker in _CASUAL_MARKERS)
 
 
+# Register: does the learner write spoken Persian? Single words that only the
+# spoken form uses, compared with ZWNJ removed (students type «میشه» and «می‌شه»).
+# «را» and «چیست» are deliberately absent from both lists: they are ordinary
+# written Persian, and reading them as "formal" would change the voice for most
+# learners, who write neutrally.
+_SPOKEN_WORDS = frozenset({
+    "چیه", "چیا", "چجوری", "چجوریه", "چطوری", "چطوریه", "چیکار", "چیکاره", "کیه",
+    "اینو", "اونو", "اینا", "اونا", "یه", "رو", "دیگه", "خب", "مرسی", "آره",
+    "نفهمیدم", "نفهمیدمش", "نگرفتم", "نمیفهمم", "میشه", "نمیشه", "میخوام",
+    "میخواد", "میکنه", "میکنن", "داره", "دارن", "میده", "میره", "میاد", "هستن",
+})
+# A spoken present-tense verb written with its ZWNJ: «می‌مونه», «نمی‌شه». The
+# ZWNJ is required, so a noun like «میوه» or «میله» never matches.
+_SPOKEN_VERB = re.compile("^ن?می‌\\S+ه$")
+# Polite written forms. Only these outweigh spoken words in the same message.
+_FORMAL_WORDS = frozenset({"دهید", "کنید", "بفرمایید", "نمایید", "میباشد",
+                           "بفرمائید", "بگویید", "بدهید"})
+_TOKEN_SPLIT = re.compile(r"[\s،,.?!؟:؛«»()\"']+")
+# _FA_FOLD without its ZWNJ->space rule: _SPOKEN_VERB needs the ZWNJ intact.
+_FA_FOLD_LETTERS = {k: v for k, v in _FA_FOLD.items() if k != ord("‌")}
+# How many of the learner's earlier messages to consult when this one is neutral.
+_REGISTER_LOOKBACK = 3
+
+
+def _register_of(text):
+    """'casual', 'formal' or None (nothing to go on) for one message."""
+    folded = str(text or "").translate(_FA_FOLD_LETTERS)
+    spoken = formal = 0
+    tokens = _TOKEN_SPLIT.split(folded)
+    for i, token in enumerate(tokens):
+        bare = token.replace("‌", "")
+        # «رو به بالا», «رو به افزایش» is written Persian (physics says it a lot)
+        if bare == "رو" and i + 1 < len(tokens) and tokens[i + 1] == "به":
+            continue
+        if bare in _SPOKEN_WORDS or _SPOKEN_VERB.match(token):
+            spoken += 1
+        elif bare in _FORMAL_WORDS:
+            formal += 1
+    if "یعنی چی" in " ".join(folded.split()):
+        spoken += 1
+    if spoken > formal:
+        return "casual"
+    if formal > spoken:
+        return "formal"
+    return None
+
+
+def speaks_casually(message, history=None):
+    """Whether the learner writes spoken Persian, so the tutor should answer in it.
+
+    This message decides when it shows a register; a neutral one («فتوسنتز»)
+    takes the learner's most recent message that does. Only the learner's own
+    turns count — the tutor's prose is never their voice."""
+    register = _register_of(message)
+    if register is None:
+        earlier = [m.get("content") for m in (history or [])
+                   if m.get("role") == "user"]
+        for text in reversed(earlier[-_REGISTER_LOOKBACK:]):
+            register = _register_of(text)
+            if register is not None:
+                break
+    return register == "casual"
+
+
 class PlannerUnavailable(RuntimeError):
     """The turn planner could not classify a message that has conversation history.
 
