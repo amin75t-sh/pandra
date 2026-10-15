@@ -42,7 +42,7 @@ export function OtpPage() {
 
   // Android Chrome (and so the TWA) never offers the code from
   // autocomplete="one-time-code" alone: it needs the WebOTP API, and an SMS
-  // whose last line is `@pandrabot.ir #<code>` (set on the FarazSMS pattern).
+  // whose last line is `@app.pandrabot.ir #<code>` (set on the FarazSMS pattern).
   // Chrome then asks once and fills the code in. Elsewhere this is a no-op.
   useEffect(() => {
     if (!('OTPCredential' in window)) return
