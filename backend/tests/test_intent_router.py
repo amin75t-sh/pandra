@@ -204,7 +204,9 @@ def test_answer_msgs_splices_history_between_system_and_final_user():
     assert [m["role"] for m in msgs] == ["system", "user", "assistant", "user"]
     # the final user message is still the grounded one (منابع + پرسش)
     assert "منابع:" in msgs[-1]["content"]
-    assert msgs[-1]["content"].endswith("پرسش: خیلی ساده توضیح بده")
+    # «چیه؟» in the history makes this learner casual, so the register note
+    # follows the question; the question itself is still in the final turn.
+    assert "پرسش: خیلی ساده توضیح بده" in msgs[-1]["content"]
 
 
 def test_direct_msgs_has_no_grounding_clamp():

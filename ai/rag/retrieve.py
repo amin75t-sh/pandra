@@ -626,16 +626,25 @@ def _claim_line(false_claim):
     return (f"\nادعای نادرست دانش‌آموز (باید طبق قاعدهٔ ۱۲ تصحیح شود): «{false_claim}»")
 
 
-def _role_style(role, learner_text, history):
-    """The «سبک مخاطب» line: the teacher's, or the student's in their own register.
-    Read from the learner's words here rather than carried on the plan, so every
-    path that builds a prompt (including plan=None callers) gets it."""
+def _is_casual(role, learner_text, history):
+    """Whether to answer in spoken Persian. Read from the learner's words here
+    rather than carried on the plan, so every path that builds a prompt
+    (including plan=None callers) gets it. A teacher always gets their own style."""
+    return role != "teacher" and speaks_casually(learner_text, history)
+
+
+def _role_style(role, casual):
+    """The «سبک مخاطب» line: the teacher's, or the student's in their register."""
     styles = get_prompt("retrieve.answer_role_style")
     if role == "teacher":
         return styles["teacher"]
-    if speaks_casually(learner_text, history):
-        return styles["student_casual"]
-    return styles["student"]
+    return styles["student_casual"] if casual else styles["student"]
+
+
+def _with_casual_note(turn, casual):
+    """The learner's turn, with the register repeated after it when casual: the
+    system prompt alone left most casual questions with textbook prose."""
+    return f"{turn}\n\n{get_prompt('retrieve.casual_turn_note')}" if casual else turn
 
 
 def _answer_msgs(query, hits, role, subject, history=None, plan=None,
@@ -677,7 +686,8 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
     depth_rules = get_prompt("retrieve.answer_depth_rules")
     depth_rule = depth_rules.get(depth, depth_rules["standard"])
     # The learner's own sentence, not the normalizer's corrected (formalized) query.
-    role_style = _role_style(role, original_query or query, history)
+    casual = _is_casual(role, original_query or query, history)
+    role_style = _role_style(role, casual)
     # subject-aware persona (was hardcoded to شیمی, which made math answers hedge
     # "اگر منظورتان کاربرد در شیمی است"). Falls back to a generic tutor when unknown.
     domain = f"کتاب‌های «{subject}»" if subject else "کتاب‌های درسی"
@@ -686,7 +696,8 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
                             question_type=question_type, depth=depth,
                             depth_rule=depth_rule, claim_line=_claim_line(false_claim),
                             format_rule=format_rule, role_style=role_style,
-                            voice_rules=get_prompt("retrieve.voice_rules"))
+                            voice_rules=get_prompt("retrieve.voice_rules"),
+                            decimal_rule=get_prompt("retrieve.decimal_rule"))
     notes_block = format_notes(notes)
     if notes_block:
         sys_msg = f"{sys_msg}\n\n{notes_block}"
@@ -703,7 +714,8 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
                f"پرسش بازنویسی‌شده برای جست‌وجو: {query}\n"
                "اگر «جملهٔ اصلی دانش‌آموز» ادعای نادرستی دارد، طبق قاعدهٔ ۱۲ اول آن را "
                "کوتاه تصحیح کن؛ اگر ادعای نادرستی ندارد، مستقیم پاسخ بده.")
-    msgs.append({"role": "user", "content": f"منابع:\n{ctx}\n\n{ask}"})
+    msgs.append({"role": "user",
+                 "content": _with_casual_note(f"منابع:\n{ctx}\n\n{ask}", casual)})
     return msgs
 
 
@@ -743,17 +755,19 @@ def _direct_msgs(text, subject, history, plan=None, notes=None):
     retrieved context — the model continues the discussion from history."""
     domain = f"درس «{subject}»" if subject else "درس‌های دبیرستان"
     plan = plan or {}
+    casual = _is_casual("student", text, history)
     sys_msg = render_prompt("retrieve.direct_system", domain=domain,
                             answer_depth=plan.get("answer_depth", "standard"),
                             voice_rules=get_prompt("retrieve.voice_rules"),
-                            role_style=_role_style("student", text, history))
+                            role_style=_role_style("student", casual),
+                            decimal_rule=get_prompt("retrieve.decimal_rule"))
     notes_block = format_notes(notes)
     if notes_block:
         sys_msg = f"{sys_msg}\n\n{notes_block}"
     msgs = [{"role": "system", "content": sys_msg}]
     if history:
         msgs.extend({"role": m["role"], "content": m["content"]} for m in history)
-    msgs.append({"role": "user", "content": text})
+    msgs.append({"role": "user", "content": _with_casual_note(text, casual)})
     return msgs
 
 

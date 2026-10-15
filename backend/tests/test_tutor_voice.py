@@ -124,3 +124,49 @@ def test_non_stream_path_gets_the_casual_style_too(monkeypatch):
     TutorRagService(store=store).generate_reply(
         "شیمی", "اسید چیست", original_text="اسید چیه اصلا؟")
     assert CASUAL_STYLE in seen["system"]
+
+
+# ---- the register is repeated next to the question ---------------------------
+CASUAL_NOTE = "دانش‌آموز محاوره‌ای نوشته"
+
+
+def test_casual_note_sits_in_the_final_user_turn_on_both_paths():
+    """Measured: with the register only at the end of a long system prompt whose
+    examples are written Persian, 5 of 8 casual questions still got textbook
+    prose. The last user turn is what the model reads right before answering."""
+    grounded = retrieve_mod._answer_msgs("اسید چیست", HITS, "student", "شیمی",
+                                         original_query="اسید چیه اصلا؟")[-1]["content"]
+    history = [{"role": "user", "content": "اسید چیه؟"},
+               {"role": "assistant", "content": "اسید ماده‌ای است ترش."}]
+    direct = retrieve_mod._direct_msgs("نگرفتم", "شیمی", history, {})[-1]["content"]
+    assert CASUAL_NOTE in grounded
+    assert CASUAL_NOTE in direct and direct.startswith("نگرفتم")
+
+
+def test_no_casual_note_for_written_persian_or_a_teacher():
+    plain = retrieve_mod._answer_msgs("اسید چیست", HITS, "student", "شیمی",
+                                      original_query="اسید چیست؟")[-1]["content"]
+    teacher = retrieve_mod._answer_msgs("اسید چیست", HITS, "teacher", "شیمی",
+                                        original_query="اسید چیه؟")[-1]["content"]
+    direct = retrieve_mod._direct_msgs("ممکن است ساده‌تر بیان کنید؟", "شیمی",
+                                       [], {})[-1]["content"]
+    assert CASUAL_NOTE not in plain and CASUAL_NOTE not in teacher
+    assert direct == "ممکن است ساده‌تر بیان کنید؟"
+
+
+# ---- decimals ------------------------------------------------------------------
+def test_book_decimal_slash_never_becomes_a_division_inside_latex():
+    """Iranian textbooks write the decimal point as «/» («54/0km/h», «3/1415»;
+    1153 chunks in the corpus). Copied into LaTeX it reads as division: a
+    sampled answer wrote $\\frac{54}{3/6}$ for 54 ÷ 3.6 and «9/45 × 10^4»."""
+    grounded = retrieve_mod._answer_msgs("q", HITS, "student", "فیزیک")[0]["content"]
+    direct = retrieve_mod._direct_msgs("q", "فیزیک", [], {})[0]["content"]
+    for sys in (grounded, direct):
+        assert "ممیز" in sys and "$3.6$" in sys
+
+
+def test_rule_11_does_not_teach_written_persian_as_the_only_correct_form():
+    """Rule 11's only «درست است» example was written Persian, and a casual answer
+    copied it word for word («اسید ماده‌ای است که مزهٔ ترش دارد»)."""
+    sys = retrieve_mod._answer_msgs("q", HITS, "student", "شیمی")[0]["content"]
+    assert "«اسید ماده‌ایه که مزهٔ ترش داره»" in sys
