@@ -18,6 +18,7 @@ from ai.rag.conversation_notes import format_notes
 from ai.rag.lexical import get_index as get_bm25_index
 from ai.index.vector_store import get_store
 from ai.rag.query_normalizer import normalize_query
+from ai.rag.intent_router import speaks_casually
 from ai.common.logging import get_logger, step
 from ai.config import get_prompt, render_prompt
 
@@ -625,6 +626,18 @@ def _claim_line(false_claim):
     return (f"\nادعای نادرست دانش‌آموز (باید طبق قاعدهٔ ۱۲ تصحیح شود): «{false_claim}»")
 
 
+def _role_style(role, learner_text, history):
+    """The «سبک مخاطب» line: the teacher's, or the student's in their own register.
+    Read from the learner's words here rather than carried on the plan, so every
+    path that builds a prompt (including plan=None callers) gets it."""
+    styles = get_prompt("retrieve.answer_role_style")
+    if role == "teacher":
+        return styles["teacher"]
+    if speaks_casually(learner_text, history):
+        return styles["student_casual"]
+    return styles["student"]
+
+
 def _answer_msgs(query, hits, role, subject, history=None, plan=None,
                  original_query=None, notes=None):
     """Build the grounded system+user messages shared by answer() and answer_stream().
@@ -663,8 +676,8 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
     # These rules give the depth an actual shape to produce.
     depth_rules = get_prompt("retrieve.answer_depth_rules")
     depth_rule = depth_rules.get(depth, depth_rules["standard"])
-    role_styles = get_prompt("retrieve.answer_role_style")
-    role_style = role_styles["teacher"] if role == "teacher" else role_styles["student"]
+    # The learner's own sentence, not the normalizer's corrected (formalized) query.
+    role_style = _role_style(role, original_query or query, history)
     # subject-aware persona (was hardcoded to شیمی, which made math answers hedge
     # "اگر منظورتان کاربرد در شیمی است"). Falls back to a generic tutor when unknown.
     domain = f"کتاب‌های «{subject}»" if subject else "کتاب‌های درسی"
@@ -672,7 +685,8 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
     sys_msg = render_prompt("retrieve.answer_system", domain=domain,
                             question_type=question_type, depth=depth,
                             depth_rule=depth_rule, claim_line=_claim_line(false_claim),
-                            format_rule=format_rule, role_style=role_style)
+                            format_rule=format_rule, role_style=role_style,
+                            voice_rules=get_prompt("retrieve.voice_rules"))
     notes_block = format_notes(notes)
     if notes_block:
         sys_msg = f"{sys_msg}\n\n{notes_block}"
@@ -716,7 +730,7 @@ def answer_stream(query, hits, role="student", subject=None, history=None, plan=
     log.info("answer_stream: role=%s subject=%s hits=%d history=%d",
              role, subject, len(hits), len(history) if history else 0)
     yield from chat_stream(_answer_msgs(query, hits, role, subject, history, plan,
-                                        notes=notes),
+                                        original_query, notes=notes),
                            max_tokens=_answer_max_tokens())
 
 
@@ -730,7 +744,9 @@ def _direct_msgs(text, subject, history, plan=None, notes=None):
     domain = f"درس «{subject}»" if subject else "درس‌های دبیرستان"
     plan = plan or {}
     sys_msg = render_prompt("retrieve.direct_system", domain=domain,
-                            answer_depth=plan.get("answer_depth", "standard"))
+                            answer_depth=plan.get("answer_depth", "standard"),
+                            voice_rules=get_prompt("retrieve.voice_rules"),
+                            role_style=_role_style("student", text, history))
     notes_block = format_notes(notes)
     if notes_block:
         sys_msg = f"{sys_msg}\n\n{notes_block}"

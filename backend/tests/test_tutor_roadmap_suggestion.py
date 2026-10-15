@@ -111,11 +111,14 @@ def _send_worthy(client, token, session_id):
             iter(["جواب نمونه"]),
         )
         yield  # pragma: no cover - makes this a generator function
-    trs.TutorRagService.generate_reply_events = _events
-    with client.stream("POST", f"/api/app/tutor/sessions/{session_id}/messages/stream",
-                       json={"text": "موازنه را کامل درس بده"},
-                       headers=_auth(token)) as r:
-        body = "".join(r.iter_text())
+    # Scoped: a bare class assignment outlived this test and replaced the real
+    # method for every test that ran after it.
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(trs.TutorRagService, "generate_reply_events", _events)
+        with client.stream("POST", f"/api/app/tutor/sessions/{session_id}/messages/stream",
+                           json={"text": "موازنه را کامل درس بده"},
+                           headers=_auth(token)) as r:
+            body = "".join(r.iter_text())
     return body
 
 
