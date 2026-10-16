@@ -26,6 +26,7 @@ from backend.app.services.tutor_title_service import fallback_title, generate_ti
 import re
 
 import ai.config as CFG
+from ai.config.grades import is_learner_subject
 from ai.rag.intent_router import PlannerUnavailable, classify as classify_intent
 
 log = logging.getLogger("tutor.service")
@@ -58,12 +59,16 @@ class TutorService:
         self.memory = memory or get_tutor_memory(repo)
 
     # ---- subjects -----------------------------------------------------------
-    def subjects(self) -> List[SubjectInfo]:
+    def subjects(self, user: Optional[User] = None) -> List[SubjectInfo]:
         """All known subjects with an availability flag. `available` is true only
-        when the corpus actually has >=1 book of that subject."""
+        when the corpus actually has >=1 book of that subject; `for_learner`
+        when one of them is in `user`'s own grade and رشته."""
         avail = set(CFG.get_available_subjects())
+        grade = getattr(user, "grade", None)
+        field = getattr(user, "field", None)
         return [SubjectInfo(subject=s["subject"], subject_en=s["subject_en"],
-                            available=s["subject"] in avail)
+                            available=s["subject"] in avail,
+                            for_learner=is_learner_subject(s["subject"], grade, field))
                 for s in CFG.SUBJECTS]
 
     def _resolve_subject(self, token: str) -> dict:

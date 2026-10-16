@@ -1,7 +1,7 @@
 /**
  * Which tutor subjects belong to which high-school field (رشته), by the
- * subject's English id from `GET /tutor/subjects`. Used only to put a
- * learner's own subjects first; every subject stays pickable.
+ * subject's English id from `GET /tutor/subjects`. Used only to order the
+ * picker: a learner's own subjects first, in study order.
  *
  * The lists hold the corpus subjects a learner of that field actually studies
  * (official 1405-1406 catalogue, mirrored by BOOK_MAJORS in ai/config/books.py),

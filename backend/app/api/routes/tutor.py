@@ -62,7 +62,7 @@ def _service(db: Session) -> TutorService:
 # ---- 1. subjects ------------------------------------------------------------
 @router.get("/subjects", response_model=SubjectsResponse)
 def list_subjects(user=Depends(get_current_user), db: Session = Depends(get_db)):
-    return SubjectsResponse(subjects=_service(db).subjects())
+    return SubjectsResponse(subjects=_service(db).subjects(user))
 
 
 # ---- 2. list sessions (history) ---------------------------------------------

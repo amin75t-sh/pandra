@@ -29,7 +29,8 @@ from ai.rag.retrieve import (retrieve_multi, retrieve_topic, answer, answer_stre
 from ai.rag.clients import RERANK_DISABLED
 from ai.index.vector_store import get_store, COLLECTION
 from ai.config import get_collection_for_subject
-from ai.config.grades import grade_scope
+from ai.config.grades import grade_scope, mentioned_grade, scoped_books
+from ai.rag.page_range import detect_page_range, page_window
 from ai.config.paths import OUTPUT_DIR
 from backend.app.config import settings
 from ai.common.logging import get_logger
@@ -209,8 +210,8 @@ class TutorRagService:
         the budget and strategy the router's plan calls for.
 
         `grade` is the learner's profile grade («دهم», "11", ...). It narrows the
-        scope to that grade and below and ranks that grade first (RAG-003, see
-        `ai.config.grades.grade_scope`); None keeps the subject-only scope.
+        scope to that grade (see `ai.config.grades.grade_scope`); None keeps
+        the subject-only scope.
         `field` is their رشته («علوم تجربی», ...): it narrows to the editions
         that رشته studies (فیزیک of تجربی, not of ریاضی)."""
         store = self._store_for(subject)
@@ -232,6 +233,52 @@ class TutorRagService:
                               question_type=question_type,
                               collection=self._collection_for(subject),
                               prefer_grade=prefer_grade)
+
+    @staticmethod
+    def _asked_grade(subject: str, grade: Optional[str], *texts) -> Optional[str]:
+        """The grade to search: one the learner names («شیمی دهم», «شیمی ۱»)
+        wins over their profile grade, which is the default."""
+        for text in texts:
+            named = mentioned_grade(text or "", subject)
+            if named:
+                return named
+        return grade
+
+    def _page_window(self, subject: str, texts, grade: Optional[str],
+                     field: Optional[str]):
+        """The pages a «۲۰ صفحهٔ اول کتاب» ask names, read from the learner's
+        own official book by page number, or None for any other ask. The
+        learner's words are checked first, then the router's rewrite (a
+        follow-up «ادامه بده» becomes «صفحه ۹ تا ۲۰ را توضیح بده»)."""
+        pages = next((p for p in map(detect_page_range, texts) if p), None)
+        if pages is None:
+            return None
+        books = [b for b in scoped_books(subject, grade, field)
+                 if b.get("is_official", True)]
+        return page_window(self._store_for(subject), books, *pages)
+
+    def _search(self, subject: str, queries: List[str], rerank_q: str,
+                plan: Optional[Dict], text: str, original_text: Optional[str],
+                grade: Optional[str], field: Optional[str]):
+        """(hits, tail): the chunks to answer from, and a line to append after
+        the answer («برای ادامه …») when a page range did not fit in one."""
+        texts = [t for t in (original_text, text) if t]
+        grade = self._asked_grade(subject, grade, *texts)
+        window = self._page_window(subject, texts, grade, field)
+        if window is None:
+            return self._retrieve(subject, queries, rerank_q, plan, text,
+                                  grade=grade, field=field), ""
+        return window.hits, self._continuation(window)
+
+    @staticmethod
+    def _continuation(window) -> str:
+        if not window.hits or not window.truncated:
+            return ""
+        fa = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+        covered = f"{window.first}".translate(fa), f"{window.covered_last}".translate(fa)
+        rest = f"{window.covered_last + 1}".translate(fa), f"{window.last}".translate(fa)
+        return (f"این توضیح صفحه‌های {covered[0]} تا {covered[1]} کتاب «{window.book}» "
+                f"را پوشش داد. برای ادامه بنویس: «صفحه {rest[0]} تا {rest[1]} را توضیح بده».")
 
     @staticmethod
     def _collection_for(subject: Optional[str]) -> str:
@@ -266,8 +313,8 @@ class TutorRagService:
         rerank_q = nq.get("corrected_query") or text
 
         # 2) retrieve within THIS subject's collection (never cross-subject)
-        hits = self._retrieve(subject, queries, rerank_q, plan, text, grade=grade,
-                             field=field)
+        hits, tail = self._search(subject, queries, rerank_q, plan, text,
+                                  original_text, grade, field)
 
         # 3) no usable context -> say so in the model's own words, never fabricate
         if not hits:
@@ -298,6 +345,8 @@ class TutorRagService:
         figures = _figure_markdown(hits)
         if figures:
             reply = f"{reply}\n\n{figures}"
+        if tail:
+            reply = f"{reply}\n\n{tail}"
         return {"text": reply, **meta}
 
     def generate_reply_stream(self, subject: str, text: str, role: str = "student",
@@ -335,8 +384,8 @@ class TutorRagService:
         queries = (nq.get("retrieval_queries") or [text])[:5]
         rerank_q = nq.get("corrected_query") or text
         yield {"event": "status", "phase": "searching"}
-        hits = self._retrieve(subject, queries, rerank_q, plan, text, grade=grade,
-                             field=field)
+        hits, tail = self._search(subject, queries, rerank_q, plan, text,
+                                  original_text, grade, field)
         if not hits:
             meta = {"grounding_status": "insufficient", "sources": [],
                     "evidence": {"sources": []},
@@ -358,6 +407,8 @@ class TutorRagService:
             figures = _figure_markdown(hits)
             if figures:
                 yield f"\n\n{figures}"
+            if tail:
+                yield f"\n\n{tail}"
 
         return meta, _gen()
 

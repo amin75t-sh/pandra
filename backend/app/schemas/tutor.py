@@ -15,6 +15,9 @@ class SubjectInfo(BaseModel):
     subject: str          # Persian label, e.g. "شیمی"
     subject_en: str       # english id, e.g. "chemistry"
     available: bool       # true when the corpus has >=1 book of that subject
+    # true when the subject has a book in the learner's own grade and رشته (the
+    # new-chat picker shows only these); None when the profile has no grade.
+    for_learner: Optional[bool] = None
 
 
 class SubjectsResponse(BaseModel):
