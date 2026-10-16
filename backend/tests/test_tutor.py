@@ -145,6 +145,29 @@ def test_subjects_reports_availability():
     assert subs["فیزیک"]["available"] is False
 
 
+def test_subjects_mark_the_learners_own_grade_and_field():
+    """The new-chat picker shows only the subjects of the learner's grade and
+    رشته: a grade-11 تجربی learner has زیست‌شناسی, not حسابان."""
+    from backend.app.models.auth import User
+    from backend.app.utils.phone import normalize_phone
+    token = _login("09120000011")
+    db = _TestSession()
+    user = db.query(User).filter(User.phone == normalize_phone("09120000011")).one()
+    user.grade, user.field = "یازدهم", "علوم تجربی"
+    db.commit()
+    db.close()
+    subs = {s["subject"]: s for s in client.get(
+        "/api/app/tutor/subjects", headers=_auth(token)).json()["subjects"]}
+    assert subs["شیمی"]["for_learner"] is True
+    assert subs["زیست‌شناسی"]["for_learner"] is True
+    assert subs["حسابان"]["for_learner"] is False
+
+
+def test_subjects_without_a_grade_leave_the_picker_unfiltered():
+    subs = client.get("/api/app/tutor/subjects", headers=_auth(_login())).json()["subjects"]
+    assert {s["for_learner"] for s in subs} == {None}
+
+
 # ---- auth guard on every endpoint -------------------------------------------
 def test_all_tutor_endpoints_require_auth():
     assert client.get("/api/app/tutor/sessions").status_code == 401
