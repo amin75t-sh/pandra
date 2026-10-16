@@ -39,6 +39,7 @@ from typing import List, Optional, Dict
 
 from ai.rag.clients import chat
 from ai.rag.conversation_notes import format_notes
+from ai.rag.page_range import detect_page_range
 from ai.common.logging import get_logger, step
 from ai.config import get_prompt
 
@@ -485,6 +486,21 @@ def classify(message: str, history: Optional[List[Dict]] = None,
             "reason": "quiz_keyword", "difficulty": quiz["difficulty"],
             "question_type": "quick_check", "answer_depth": "brief",
             "false_claim": "", "learning_signals": [], "next_action_types": [],
+            "roadmap": {"needed": False, "explicit": False, "title": "",
+                        "reason_code": "", "reason": ""},
+        }
+
+    # Deterministic page-range shortcut («۲۰ صفحهٔ اول کتاب رو توضیح بده»). The
+    # pages are read from the book by number (TutorRagService), so this only has
+    # to keep the ask on the RAG path: the LLM has sent it to `followup` (with
+    # history) and to `unrelated` (first turn) — and «صفحه ۲۱ تا ۴۰» is
+    # standalone whatever came before.
+    if detect_page_range(message) is not None:
+        return {
+            "intent": RAG_QUESTION, "standalone_query": message,
+            "reason": "page_range", "question_type": "broad_learning",
+            "answer_depth": "deep", "false_claim": "", "learning_signals": [],
+            "next_action_types": ["quick_check"],
             "roadmap": {"needed": False, "explicit": False, "title": "",
                         "reason_code": "", "reason": ""},
         }
