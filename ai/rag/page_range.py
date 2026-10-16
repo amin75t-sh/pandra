@@ -39,7 +39,10 @@ _NUMBER_WORDS = {
     "هشت": 8, "نه": 9, "ده": 10, "پانزده": 15, "بیست": 20, "سی": 30,
     "چهل": 40, "پنجاه": 50,
 }
-_NUM = r"(\d{1,3}|" + "|".join(sorted(_NUMBER_WORDS, key=len, reverse=True)) + r")"
+# Whole words only: \w matches Persian letters, so «ده» would otherwise match
+# inside «بده» and «نه» inside «نهایی».
+_NUM = (r"((?<!\d)\d{1,3}(?!\d)|(?<!\w)(?:"
+        + "|".join(sorted(_NUMBER_WORDS, key=len, reverse=True)) + r")(?!\w))")
 # «صفحه», «صفحه‌ی», «صفحهٔ», «صفحات», «صفحه‌های» — after folding ZWNJ/ٔ away.
 _PAGE = r"(?:صفحات|صفحه\s*(?:ها|های|ی)?)"
 _TO = r"\s*(?:تا|الی|-|–|—)\s*(?:" + _PAGE + r"\s*)?"

@@ -33,6 +33,9 @@ def _fresh_offsets():
     # not a page range
     ("مول چیه", None), ("صفحه داغ چیه", None), ("اختصاص ۳ تا", None),
     ("۵ صفحه‌ی اول فصل ۲", None), ("", None), (None, None),
+    # a number word inside another word is not a number
+    ("توضیح بده صفحه اول کتاب", None), ("صفحه نهایی", None),
+    ("صفحه هفته‌ی بعد", None),
 ])
 def test_detect_page_range(text, expected):
     assert detect_page_range(text) == expected
