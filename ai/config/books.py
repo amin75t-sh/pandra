@@ -44,7 +44,7 @@ BOOKS_META = [
         "source_file": "shimi(2)-1404.pdf",
         "pdf_filename": "shimi(2)-1404.pdf",
         "chunk_id_prefix": "sh2",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -490,7 +490,7 @@ BOOKS_META = [
         "book_id": "lab_10", "book": "آزمایشگاه علوم تجربی (۱)", "grade": "10", "grade_label": "دهم",
         "subject": "آزمایشگاه علوم تجربی", "source_file": "10-lab.pdf",
         "pdf_filename": "new_books/10-lab.pdf", "chunk_id_prefix": "lab10",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -504,28 +504,28 @@ BOOKS_META = [
         "book_id": "religion_10", "book": "دین و زندگی (۱)", "grade": "10", "grade_label": "دهم",
         "subject": "دین و زندگی", "source_file": "10-religion.pdf",
         "pdf_filename": "new_books/10-religion.pdf", "chunk_id_prefix": "rel10",
-        "printed_offset": None,
+        "printed_offset": 10,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "writing_10", "book": "نگارش (۱)", "grade": "10", "grade_label": "دهم",
         "subject": "نگارش", "source_file": "10-writing.pdf",
         "pdf_filename": "new_books/10-writing.pdf", "chunk_id_prefix": "wrt10",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "english_10", "book": "زبان انگلیسی (۱)", "grade": "10", "grade_label": "دهم",
         "subject": "زبان انگلیسی", "source_file": "10-english.pdf",
         "pdf_filename": "new_books/10-english.pdf", "chunk_id_prefix": "eng10",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "english_10_workbook", "book": "زبان انگلیسی (۱) - کتاب کار", "grade": "10", "grade_label": "دهم",
         "subject": "زبان انگلیسی", "source_file": "10-english-workbook.pdf",
         "pdf_filename": "new_books/10-english-workbook.pdf", "chunk_id_prefix": "ewb10",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -546,14 +546,14 @@ BOOKS_META = [
         "book_id": "english_11", "book": "زبان انگلیسی (۲)", "grade": "11", "grade_label": "یازدهم",
         "subject": "زبان انگلیسی", "source_file": "11-english.pdf",
         "pdf_filename": "new_books/11-english.pdf", "chunk_id_prefix": "eng11",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "english_11_workbook", "book": "زبان انگلیسی (۲) - کتاب کار", "grade": "11", "grade_label": "یازدهم",
         "subject": "زبان انگلیسی", "source_file": "11-english-workbook.pdf",
         "pdf_filename": "new_books/11-english-workbook.pdf", "chunk_id_prefix": "ewb11",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -574,7 +574,7 @@ BOOKS_META = [
         "book_id": "lab_11", "book": "آزمایشگاه علوم تجربی (۲)", "grade": "11", "grade_label": "یازدهم",
         "subject": "آزمایشگاه علوم تجربی", "source_file": "11-lab.pdf",
         "pdf_filename": "new_books/11-lab.pdf", "chunk_id_prefix": "lab11",
-        "printed_offset": None,
+        "printed_offset": 6,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -588,21 +588,21 @@ BOOKS_META = [
         "book_id": "writing_11", "book": "نگارش (۲)", "grade": "11", "grade_label": "یازدهم",
         "subject": "نگارش", "source_file": "11-writing.pdf",
         "pdf_filename": "new_books/11-writing.pdf", "chunk_id_prefix": "wrt11",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "english_12", "book": "زبان انگلیسی (۳)", "grade": "12", "grade_label": "دوازدهم",
         "subject": "زبان انگلیسی", "source_file": "12-english.pdf",
         "pdf_filename": "new_books/12-english.pdf", "chunk_id_prefix": "eng12",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "english_12_workbook", "book": "زبان انگلیسی (۳) - کتاب کار", "grade": "12", "grade_label": "دوازدهم",
         "subject": "زبان انگلیسی", "source_file": "12-english-workbook.pdf",
         "pdf_filename": "new_books/12-english-workbook.pdf", "chunk_id_prefix": "ewb12",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -644,7 +644,7 @@ BOOKS_META = [
         "book_id": "writing_12", "book": "نگارش (۳)", "grade": "12", "grade_label": "دوازدهم",
         "subject": "نگارش", "source_file": "12-writing.pdf",
         "pdf_filename": "new_books/12-writing.pdf", "chunk_id_prefix": "wrt12",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     # ---- رشته-specific books (official 1405-1406 editions from chap.sch.ir; the
@@ -654,7 +654,7 @@ BOOKS_META = [
         "book_id": "physics_riazi_10", "book": "فیزیک ۱ (رشته ریاضی)", "grade": "10", "grade_label": "دهم",
         "subject": "فیزیک", "source_file": "10-physics-110209.pdf",
         "pdf_filename": "new_books/riazi/10-physics-110209.pdf", "chunk_id_prefix": "phr10",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [  # hand-verified 2026-10-15 from the printed فهرست (the extractor got it wrong)
             {"chapter": "1", "title": "فیزیک و اندازه‌گیری", "page_start": 1, "page_end": 22},
             {"chapter": "2", "title": "ویژگی‌های فیزیکی مواد", "page_start": 23, "page_end": 52},
@@ -667,21 +667,21 @@ BOOKS_META = [
         "book_id": "geometry_10", "book": "هندسه ۱", "grade": "10", "grade_label": "دهم",
         "subject": "هندسه", "source_file": "10-geometry-110213.pdf",
         "pdf_filename": "new_books/riazi/10-geometry-110213.pdf", "chunk_id_prefix": "gmt10",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "physics_riazi_11", "book": "فیزیک ۲ (رشته ریاضی)", "grade": "11", "grade_label": "یازدهم",
         "subject": "فیزیک", "source_file": "11-physics-111209.pdf",
         "pdf_filename": "new_books/riazi/11-physics-111209.pdf", "chunk_id_prefix": "phr11",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "geometry_11", "book": "هندسه ۲", "grade": "11", "grade_label": "یازدهم",
         "subject": "هندسه", "source_file": "11-geometry-111213.pdf",
         "pdf_filename": "new_books/riazi/11-geometry-111213.pdf", "chunk_id_prefix": "gmt11",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -695,21 +695,21 @@ BOOKS_META = [
         "book_id": "statistics_probability_11", "book": "آمار و احتمال", "grade": "11", "grade_label": "یازدهم",
         "subject": "آمار و احتمال", "source_file": "11-statistics-probability-111215.pdf",
         "pdf_filename": "new_books/riazi/11-statistics-probability-111215.pdf", "chunk_id_prefix": "stp11",
-        "printed_offset": None,
+        "printed_offset": 6,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "physics_riazi_12", "book": "فیزیک ۳ (رشته ریاضی)", "grade": "12", "grade_label": "دوازدهم",
         "subject": "فیزیک", "source_file": "12-physics-112209.pdf",
         "pdf_filename": "new_books/riazi/12-physics-112209.pdf", "chunk_id_prefix": "phr12",
-        "printed_offset": None,
+        "printed_offset": 10,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "geometry_12", "book": "هندسه ۳", "grade": "12", "grade_label": "دوازدهم",
         "subject": "هندسه", "source_file": "12-geometry-112213.pdf",
         "pdf_filename": "new_books/riazi/12-geometry-112213.pdf", "chunk_id_prefix": "gmt12",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -723,7 +723,7 @@ BOOKS_META = [
         "book_id": "discrete_math_12", "book": "ریاضیات گسسته", "grade": "12", "grade_label": "دوازدهم",
         "subject": "ریاضیات گسسته", "source_file": "12-discrete-math-112215.pdf",
         "pdf_filename": "new_books/riazi/12-discrete-math-112215.pdf", "chunk_id_prefix": "dsc12",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -737,7 +737,7 @@ BOOKS_META = [
         "book_id": "religion_ensani_10", "book": "دین و زندگی (۱) (رشته انسانی)", "grade": "10", "grade_label": "دهم",
         "subject": "دین و زندگی", "source_file": "10-religion-110205.pdf",
         "pdf_filename": "new_books/ensani/10-religion-110205.pdf", "chunk_id_prefix": "rle10",
-        "printed_offset": None,
+        "printed_offset": 10,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [  # hand-verified 2026-10-15 from the printed فهرست (the extractor got it wrong)
             {"chapter": "1", "title": "درس اول: هدف زندگی", "page_start": 2, "page_end": 11},
             {"chapter": "2", "title": "درس دوم: قدرت پرواز", "page_start": 12, "page_end": 21},
@@ -758,14 +758,14 @@ BOOKS_META = [
         "book_id": "arabic_ensani_10", "book": "عربی ۱ (رشته انسانی)", "grade": "10", "grade_label": "دهم",
         "subject": "عربی", "source_file": "10-arabic-110207.pdf",
         "pdf_filename": "new_books/ensani/10-arabic-110207.pdf", "chunk_id_prefix": "are10",
-        "printed_offset": None,
+        "printed_offset": 12,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "math_statistics_10", "book": "ریاضی و آمار ۱", "grade": "10", "grade_label": "دهم",
         "subject": "ریاضی و آمار", "source_file": "10-math-statistics-110212.pdf",
         "pdf_filename": "new_books/ensani/10-math-statistics-110212.pdf", "chunk_id_prefix": "mst10",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [  # hand-verified 2026-10-15 from the printed فهرست (the extractor got it wrong)
             {"chapter": "1", "title": "معادلهٔ درجهٔ دوم", "page_start": 9, "page_end": 38},
             {"chapter": "2", "title": "تابع", "page_start": 39, "page_end": 70},
@@ -777,28 +777,28 @@ BOOKS_META = [
         "book_id": "history_10", "book": "تاریخ ۱ (ایران و جهان باستان)", "grade": "10", "grade_label": "دهم",
         "subject": "تاریخ", "source_file": "10-history-110219.pdf",
         "pdf_filename": "new_books/ensani/10-history-110219.pdf", "chunk_id_prefix": "hst10",
-        "printed_offset": None,
+        "printed_offset": 10,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "sociology_10", "book": "جامعه‌شناسی ۱", "grade": "10", "grade_label": "دهم",
         "subject": "جامعه‌شناسی", "source_file": "10-sociology-110220.pdf",
         "pdf_filename": "new_books/ensani/10-sociology-110220.pdf", "chunk_id_prefix": "soc10",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "economics_10", "book": "اقتصاد", "grade": "10", "grade_label": "دهم",
         "subject": "اقتصاد", "source_file": "10-economics-110221.pdf",
         "pdf_filename": "new_books/ensani/10-economics-110221.pdf", "chunk_id_prefix": "eco10",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "logic_10", "book": "منطق", "grade": "10", "grade_label": "دهم",
         "subject": "منطق", "source_file": "10-logic-110223.pdf",
         "pdf_filename": "new_books/ensani/10-logic-110223.pdf", "chunk_id_prefix": "lgc10",
-        "printed_offset": None,
+        "printed_offset": 10,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -812,21 +812,21 @@ BOOKS_META = [
         "book_id": "religion_ensani_11", "book": "دین و زندگی (۲) (رشته انسانی)", "grade": "11", "grade_label": "یازدهم",
         "subject": "دین و زندگی", "source_file": "11-religion-111205.pdf",
         "pdf_filename": "new_books/ensani/11-religion-111205.pdf", "chunk_id_prefix": "rle11",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "arabic_ensani_11", "book": "عربی ۲ (رشته انسانی)", "grade": "11", "grade_label": "یازدهم",
         "subject": "عربی", "source_file": "11-arabic-111207.pdf",
         "pdf_filename": "new_books/ensani/11-arabic-111207.pdf", "chunk_id_prefix": "are11",
-        "printed_offset": None,
+        "printed_offset": 10,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "math_statistics_11", "book": "ریاضی و آمار ۲", "grade": "11", "grade_label": "یازدهم",
         "subject": "ریاضی و آمار", "source_file": "11-math-statistics-111212.pdf",
         "pdf_filename": "new_books/ensani/11-math-statistics-111212.pdf", "chunk_id_prefix": "mst11",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -845,28 +845,28 @@ BOOKS_META = [
         "book_id": "history_11", "book": "تاریخ ۲", "grade": "11", "grade_label": "یازدهم",
         "subject": "تاریخ", "source_file": "11-history-111219.pdf",
         "pdf_filename": "new_books/ensani/11-history-111219.pdf", "chunk_id_prefix": "hst11",
-        "printed_offset": None,
+        "printed_offset": 10,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "sociology_11", "book": "جامعه‌شناسی ۲", "grade": "11", "grade_label": "یازدهم",
         "subject": "جامعه‌شناسی", "source_file": "11-sociology-111222.pdf",
         "pdf_filename": "new_books/ensani/11-sociology-111222.pdf", "chunk_id_prefix": "soc11",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "psychology_11", "book": "روان‌شناسی", "grade": "11", "grade_label": "یازدهم",
         "subject": "روان‌شناسی", "source_file": "11-psychology-111224.pdf",
         "pdf_filename": "new_books/ensani/11-psychology-111224.pdf", "chunk_id_prefix": "psy11",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "philosophy_11", "book": "فلسفه ۱", "grade": "11", "grade_label": "یازدهم",
         "subject": "فلسفه", "source_file": "11-philosophy-111226.pdf",
         "pdf_filename": "new_books/ensani/11-philosophy-111226.pdf", "chunk_id_prefix": "phl11",
-        "printed_offset": None,
+        "printed_offset": 6,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -880,21 +880,21 @@ BOOKS_META = [
         "book_id": "religion_ensani_12", "book": "دین و زندگی (۳) (رشته انسانی)", "grade": "12", "grade_label": "دوازدهم",
         "subject": "دین و زندگی", "source_file": "12-religion-112205.pdf",
         "pdf_filename": "new_books/ensani/12-religion-112205.pdf", "chunk_id_prefix": "rle12",
-        "printed_offset": None,
+        "printed_offset": 6,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "arabic_ensani_12", "book": "عربی ۳ (رشته انسانی)", "grade": "12", "grade_label": "دوازدهم",
         "subject": "عربی", "source_file": "12-arabic-112207.pdf",
         "pdf_filename": "new_books/ensani/12-arabic-112207.pdf", "chunk_id_prefix": "are12",
-        "printed_offset": None,
+        "printed_offset": 12,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "math_statistics_12", "book": "ریاضی و آمار ۳", "grade": "12", "grade_label": "دوازدهم",
         "subject": "ریاضی و آمار", "source_file": "12-math-statistics-112212.pdf",
         "pdf_filename": "new_books/ensani/12-math-statistics-112212.pdf", "chunk_id_prefix": "mst12",
-        "printed_offset": None,
+        "printed_offset": 6,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
@@ -908,28 +908,28 @@ BOOKS_META = [
         "book_id": "history_12", "book": "تاریخ ۳ (ایران و جهان معاصر)", "grade": "12", "grade_label": "دوازدهم",
         "subject": "تاریخ", "source_file": "12-history-112219.pdf",
         "pdf_filename": "new_books/ensani/12-history-112219.pdf", "chunk_id_prefix": "hst12",
-        "printed_offset": None,
+        "printed_offset": 10,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "sociology_12", "book": "جامعه‌شناسی ۳", "grade": "12", "grade_label": "دوازدهم",
         "subject": "جامعه‌شناسی", "source_file": "12-sociology-112222.pdf",
         "pdf_filename": "new_books/ensani/12-sociology-112222.pdf", "chunk_id_prefix": "soc12",
-        "printed_offset": None,
+        "printed_offset": 8,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "cultural_analysis_12", "book": "تحلیل فرهنگی", "grade": "12", "grade_label": "دوازدهم",
         "subject": "تحلیل فرهنگی", "source_file": "12-cultural-analysis-112223.pdf",
         "pdf_filename": "new_books/ensani/12-cultural-analysis-112223.pdf", "chunk_id_prefix": "cul12",
-        "printed_offset": None,
+        "printed_offset": 0,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
     {
         "book_id": "philosophy_12", "book": "فلسفه ۲", "grade": "12", "grade_label": "دوازدهم",
         "subject": "فلسفه", "source_file": "12-philosophy-112226.pdf",
         "pdf_filename": "new_books/ensani/12-philosophy-112226.pdf", "chunk_id_prefix": "phl12",
-        "printed_offset": None,
+        "printed_offset": 6,  # detected 2026-10-18: PDF footer page numbers agree with chunk text
         "chapters": [],
     },
 ]
