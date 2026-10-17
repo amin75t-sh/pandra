@@ -24,7 +24,9 @@ from backend.app.admin.views import build_views
 from backend.app.config import settings
 from backend.app.database import Base
 from backend.app.models.auth import User
-from backend.app.models.billing import Plan, Payment, Subscription, UsageCounter
+from backend.app.models.billing import (
+    CreditBalance, CreditLedgerEntry, CreditPack, FeatureCreditPrice,
+    Plan, Payment, Subscription, UsageCounter)
 import backend.app.models.tutor  # noqa: F401  register the rest of the metadata
 import backend.app.models.progress  # noqa: F401
 import backend.app.models.roadmaps  # noqa: F401
@@ -203,6 +205,61 @@ def test_a_non_free_plan_can_still_be_archived():
     }))
 
 
+def test_bamboo_packs_are_authored_but_never_deleted():
+    view = _view_for(CreditPack)
+    assert view.can_create(_request()) is True
+    assert view.can_delete(_request()) is False
+
+
+def test_a_pack_sku_must_start_with_bamboo_and_name_a_known_store():
+    errors = _view_for(CreditPack).pack_errors
+    for sku in ("bamboo20", "bamboo100", "bamboo300", "bamboo_50"):
+        assert errors({"credits": 20, "price_rials": 1000,
+                       "gateway_skus": {"bazaar": sku, "myket": sku}}) == {}, sku
+    # Not a bamboo SKU, or not a shape the app's purchase link accepts.
+    for sku in ("1month", "bamboo", "trial_subscription", "bamboo۲۰", "bamboo 20",
+                "bamboo20\n", "bamboo/20", "bamboo" + "0" * 123, 20):
+        res = errors({"credits": 20, "price_rials": 1000, "gateway_skus": {"myket": sku}})
+        assert "gateway_skus" in res, sku
+    assert "bamboo" in errors({"credits": 20, "price_rials": 1000,
+                               "gateway_skus": {"myket": "1month"}})["gateway_skus"]
+    assert errors({"credits": 20, "price_rials": 1000,
+                   "gateway_skus": {"myket": "bamboo" + "0" * 122}}) == {}
+    assert "gateway_skus" in errors({"credits": 20, "price_rials": 1000,
+                                     "gateway_skus": {"googleplay": "bamboo20"}})
+    assert "credits" in errors({"credits": 0, "price_rials": 1000, "gateway_skus": {}})
+    assert "price_rials" in errors({"credits": 5, "price_rials": 0, "gateway_skus": {}})
+
+
+def test_a_bamboo_price_needs_a_registered_feature_and_a_positive_amount():
+    errors = _view_for(FeatureCreditPrice).price_errors
+    assert errors({"feature_key": "tutor.message", "credits": 1}) == {}
+    assert "feature_key" in errors({"feature_key": "tutor.mesage", "credits": 1})
+    assert "credits" in errors({"feature_key": "tutor.message", "credits": 0})
+
+
+def test_the_panel_refuses_a_bamboo_price_on_a_check_only_feature():
+    errors = _view_for(FeatureCreditPrice).price_errors
+    result = errors({"feature_key": "daily_challenge", "credits": 1})
+    assert "feature_key" in result
+    assert "چالش روزانه" in result["feature_key"]
+
+
+def test_bamboo_balances_are_read_only_and_the_ledger_only_takes_grants():
+    assert _view_for(CreditBalance).can_edit(_request()) is False
+    ledger = _view_for(CreditLedgerEntry)
+    assert ledger.can_create(_request()) is True
+    assert ledger.can_edit(_request()) is False
+    assert ledger.can_delete(_request()) is False
+
+
+def test_support_grants_bamboo_but_cannot_price_it():
+    from backend.app.admin.roles import Role
+
+    assert _view_for(CreditLedgerEntry).can_create(_request(Role.SUPPORT)) is True
+    assert _view_for(CreditPack).can_edit(_request(Role.SUPPORT)) is False
+
+
 # ---- rendered through a booted panel ---------------------------------------
 # The converter's per-model field mapping only executes at render time, and
 # `UsageCounter` has a composite primary key (user_id, feature_key, day) — the
@@ -267,7 +324,9 @@ def _login(client):
                        follow_redirects=False)
 
 
-@pytest.mark.parametrize("slug", ["plan", "subscription", "payment", "usage-counter"])
+@pytest.mark.parametrize("slug", ["plan", "subscription", "payment", "usage-counter",
+                                  "credit-pack", "feature-credit-price",
+                                  "credit-balance", "credit-ledger-entry"])
 def test_every_billing_list_page_renders(panel, slug):
     _login(panel)
     assert panel.get(f"/admin/{slug}/list").status_code == 200
@@ -393,3 +452,69 @@ def test_editing_the_free_plan_while_unchecking_is_free_and_archiving_is_refused
     assert reloaded.is_free is True
     assert reloaded.is_archived is False
     db.close()
+
+
+def test_a_bamboo_grant_through_the_panel_lands_in_the_ledger_and_the_balance(panel):
+    _login(panel)
+    db = _TestSession()
+    user_id = db.query(User).filter_by(phone=LEARNER_PHONE).first().id
+    db.close()
+
+    page = panel.get("/admin/credit-ledger-entry/create")
+    assert page.status_code == 200
+    token = re.search(r'name="csrftoken"\s+value="([^"]+)"', page.text).group(1)
+    response = panel.post("/admin/credit-ledger-entry/create", data={
+        "csrftoken": token, "user_id": user_id, "delta": "7", "note": "جبران خطا",
+    }, follow_redirects=False)
+    assert response.status_code in (200, 302, 303), response.text
+
+    db = _TestSession()
+    entry = db.query(CreditLedgerEntry).filter_by(user_id=user_id).one()
+    assert (entry.kind, entry.delta, entry.note) == ("grant", 7, "جبران خطا")
+    assert db.get(CreditBalance, user_id).balance == 7
+    db.close()
+
+
+def test_a_panel_grant_cannot_overdraw(panel):
+    _login(panel)
+    db = _TestSession()
+    user_id = db.query(User).filter_by(phone=LEARNER_PHONE).first().id
+    db.close()
+    page = panel.get("/admin/credit-ledger-entry/create")
+    token = re.search(r'name="csrftoken"\s+value="([^"]+)"', page.text).group(1)
+    panel.post("/admin/credit-ledger-entry/create", data={
+        "csrftoken": token, "user_id": user_id, "delta": "-3", "note": "کسر",
+    }, follow_redirects=False)
+    db = _TestSession()
+    assert db.query(CreditLedgerEntry).count() == 0
+    db.close()
+
+
+def test_a_plan_store_sku_must_be_a_valid_plan_sku_for_a_known_store():
+    from starlette_admin.exceptions import FormValidationError
+    view = _view_for(Plan)
+
+    def check(skus):
+        try:
+            asyncio.run(view.validate(_request(), {"limits": {}, "gateway_skus": skus}))
+        except FormValidationError as exc:
+            return exc.errors
+        return {}
+
+    assert check({"myket": "1month", "bazaar": "6month"}) == {}
+    assert check({}) == {} and check(None) == {} and check('{"myket": "1year"}') == {}
+    for sku in ("bamboo20", "trial_subscription", "", "has space", "x" * 129, 5, None):
+        assert "gateway_skus" in check({"bazaar": sku}), sku
+    assert "gateway_skus" in check({"googleplay": "1month"})
+    assert "gateway_skus" in check(["1month"])
+    assert "gateway_skus" in check("{not json")
+    assert re.search(r"[\u0600-\u06FF]", check({"myket": "bamboo20"})["gateway_skus"])
+
+
+def test_sku_and_limits_errors_are_reported_together():
+    from starlette_admin.exceptions import FormValidationError
+    view = _view_for(Plan)
+    with pytest.raises(FormValidationError) as exc:
+        asyncio.run(view.validate(_request(), {
+            "limits": {"nope.key": {"daily": 1}}, "gateway_skus": {"myket": "bamboo20"}}))
+    assert set(exc.value.errors) >= {"gateway_skus", "limits"}

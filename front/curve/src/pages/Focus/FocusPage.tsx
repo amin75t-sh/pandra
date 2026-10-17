@@ -156,7 +156,9 @@ export function FocusPage() {
         {/* Centred as a group in the space left below the sticky header,
             rather than packed at the top with dead space underneath. */}
         <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: '20px' }}>
-          <Box component="img" src={pandaTimerDesk} alt="پاندا پشت میز مطالعه، کنار ساعت و کتاب‌ها" sx={{ width: 240, maxWidth: '100%', height: 'auto', display: 'block', mx: 'auto' }} />
+          {/* The art has an opaque white ground; multiply melts it into the
+              off-white page instead of showing a white box. */}
+          <Box component="img" src={pandaTimerDesk} alt="پاندا پشت میز مطالعه، کنار ساعت و کتاب‌ها" sx={{ width: 240, maxWidth: '100%', height: 'auto', display: 'block', mx: 'auto', mixBlendMode: 'multiply' }} />
 
           <PrimaryButton onClick={() => setStartSheetOpen(true)} disabled={busy}>
             شروع تایمر
@@ -190,7 +192,7 @@ export function FocusPage() {
       {/* Centred as a group in the space left below the sticky header,
           rather than packed at the top with dead space underneath. */}
       <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: '18px' }}>
-        <Box component="img" src={pandaTimerDesk} alt="پاندا پشت میز مطالعه، کنار ساعت و کتاب‌ها" sx={{ width: 240, maxWidth: '100%', height: 'auto', display: 'block', mx: 'auto' }} />
+        <Box component="img" src={pandaTimerDesk} alt="پاندا پشت میز مطالعه، کنار ساعت و کتاب‌ها" sx={{ width: 240, maxWidth: '100%', height: 'auto', display: 'block', mx: 'auto', mixBlendMode: 'multiply' }} />
 
         {/* The Figma timer is a bordered card readout, not a dashboard dial. */}
         <Box

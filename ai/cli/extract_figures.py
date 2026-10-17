@@ -164,6 +164,27 @@ def batch_qualifying_cluster(page):
     return None
 
 
+# Raster mode (--raster): geography and history books carry maps and photos
+# as embedded images, which the vector clustering above never sees. A page's
+# largest image wins, between a decorative icon and a full-page background.
+RASTER_MIN_AREA_FRAC = 0.06
+RASTER_MAX_AREA_FRAC = 0.85
+
+
+def raster_qualifying_box(page):
+    """Largest embedded image on `page` sized like a map or photo, or None."""
+    page_area = page.width * page.height
+    best, best_area = None, 0.0
+    for im in page.images:
+        x0, top = max(im["x0"], 0), max(im["top"], 0)
+        x1, bottom = min(im["x1"], page.width), min(im["bottom"], page.height)
+        area = max(x1 - x0, 0) * max(bottom - top, 0)
+        if RASTER_MIN_AREA_FRAC * page_area <= area <= RASTER_MAX_AREA_FRAC * page_area \
+                and area > best_area:
+            best, best_area = (x0, top, x1, bottom), area
+    return best
+
+
 def extract(book_id, pdf_page_1based, out_name=None, cluster_index=0):
     bm = get_book_meta(book_id=book_id)
     pdf_path = book_pdf_path(bm)
@@ -196,7 +217,7 @@ def extract(book_id, pdf_page_1based, out_name=None, cluster_index=0):
     return out_path
 
 
-def run_batch(book_id):
+def run_batch(book_id, raster=False):
     """Unattended pass over every page of `book_id`: extract at most one
     (the best-qualifying) figure per page, using the stricter BATCH_*
     filters. Returns [{"pdf_page": int, "path": "<book_id>/pN.png"}, ...] --
@@ -209,7 +230,7 @@ def run_batch(book_id):
     with pdfplumber.open(pdf_path) as pl:
         n_pages = len(pl.pages)
         for page in pl.pages:
-            bbox = batch_qualifying_cluster(page)
+            bbox = raster_qualifying_box(page) if raster else batch_qualifying_cluster(page)
             if bbox is not None:
                 candidates.append((page.page_number, bbox))
     if not candidates:
@@ -239,11 +260,13 @@ if __name__ == "__main__":
     ap.add_argument("--page", type=int, help="pdf page, 1-based")
     ap.add_argument("--batch", action="store_true",
                     help="unattended pass over every page (stricter filters)")
+    ap.add_argument("--raster", action="store_true",
+                    help="with --batch: crop embedded maps/photos instead of vector figures")
     ap.add_argument("--cluster-index", type=int, default=0)
     ap.add_argument("--out-name")
     a = ap.parse_args()
     if a.batch:
-        run_batch(a.book)
+        run_batch(a.book, raster=a.raster)
     else:
         if a.page is None:
             ap.error("--page is required unless --batch is set")

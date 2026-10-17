@@ -178,7 +178,7 @@ export function sourceCitationLabel(entry: SourcePackEntry): string {
         : `صفحهٔ ${toFa(entry.page_start)}`,
     )
   }
-  return parts.join(' · ') || 'منبع کتاب'
+  return parts.join('، ') || 'منبع کتاب'
 }
 
 // ---- staged lesson: stage kind -------------------------------------------------

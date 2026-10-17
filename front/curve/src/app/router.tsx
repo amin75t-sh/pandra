@@ -1,7 +1,9 @@
 import { lazy, Suspense } from 'react'
 import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate } from 'react-router-dom'
-import { Box, CircularProgress } from '@mui/material'
+import { Box } from '@mui/material'
+import { PageSkeleton } from '../shared/components/Skeletons'
+import { RouteError } from './RouteError'
 import { AuthLayout } from '../layouts/AuthLayout'
 import { AppLayout } from '../layouts/AppLayout'
 import { BOTTOM_NAV_OFFSET } from '../theme/layout'
@@ -46,14 +48,12 @@ const DiagnosticPage = lazy(() => import('../pages/AdaptiveLearning/DiagnosticPa
 const RoadmapReviewPage = lazy(() => import('../pages/AdaptiveLearning/RoadmapReviewPage').then((m) => ({ default: m.RoadmapReviewPage })))
 const LearningSessionPage = lazy(() => import('../pages/AdaptiveLearning/LearningSessionPage').then((m) => ({ default: m.LearningSessionPage })))
 const AdaptationReviewPage = lazy(() => import('../pages/AdaptiveLearning/AdaptationReviewPage').then((m) => ({ default: m.AdaptationReviewPage })))
-// TEMP — visual QA only, remove before merging.
-const BubbleAlignPreview = lazy(() => import('../pages/Tutor/components/__BubbleAlignPreview').then((m) => ({ default: m.BubbleAlignPreview })))
 
-/** Centered spinner shown while a route's chunk is in flight. */
+/** A screen-shaped placeholder while a route's chunk is in flight. */
 function RouteFallback() {
   return (
-    <Box sx={{ minHeight: '60dvh', display: 'grid', placeItems: 'center' }}>
-      <CircularProgress size={28} />
+    <Box aria-busy="true" sx={{ minHeight: '60dvh' }}>
+      <PageSkeleton />
     </Box>
   )
 }
@@ -72,6 +72,7 @@ const suspended = (node: ReactNode) => <Suspense fallback={<RouteFallback />}>{n
 export const router = createBrowserRouter([
   {
     element: <AuthLayout />,
+    errorElement: <RouteError />,
     children: [
       {
         element: <GuestGuard />,
@@ -93,6 +94,8 @@ export const router = createBrowserRouter([
   // ---- authenticated app ----------------------------------------------------
   {
     element: <AuthGuard />,
+    // A page that throws while rendering shows a way out, never a blank screen.
+    errorElement: <RouteError />,
     children: [
       {
         element: <AppLayout nav="home" />,
@@ -180,6 +183,5 @@ export const router = createBrowserRouter([
       { path: '/notifications', element: suspended(<NotificationsPage />) },
     ],
   },
-  { path: '/__preview', element: suspended(<BubbleAlignPreview />) },
   { path: '*', element: <Navigate to="/app/home" replace /> },
 ])

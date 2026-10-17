@@ -27,13 +27,28 @@ Usage:
 import argparse, json, os, re
 
 from ai.config import OUTPUT_DIR, get_book_meta
+from ai.config.subjects import MATH_SUBJECTS
 
 FIGURES_DIR = os.path.join(OUTPUT_DIR, "figures")
 MANIFEST_PATH = os.path.join(FIGURES_DIR, "manifest.json")
 _PAGE_RE = re.compile(r"^p(\d+)\.png$")
 # a NUMBERED figure callout ("شکل 1ــ2", "شکل1ــ"), not the bare word "شکل"
 # (which is also ordinary Persian for "shape" -- "شکل بازه", "شکل مقابل").
-_FIGREF_RE = re.compile(r"شکل[\s\x08]{0,3}[۰-۹0-9]")
+_FIGREF_RE = re.compile(r"(?:شکل|نقشه|تصویر)[ٔه\s\u200c\x08]{0,3}[۰-۹0-9]")
+# ریاضی-family (and map) books never number their figures; they point at them
+# («شکل مقابل»، «مطابق شکل»، «نمودار زیر»). Still never the bare word «شکل».
+_Z = r"[\s\u200c]*"
+_DEICTIC_RE = re.compile(
+    rf"(?:شکل|نمودار|نمودارهای|نقشه|نقشهٔ|نقشه‌های|تصویر|تصاویر|عکس){_Z}"
+    rf"(?:مقابل|روبه{_Z}رو|رو{_Z}به{_Z}رو|زیر|بالا|داده{_Z}شده)"
+    rf"|(?:مطابق|در|به)\s+(?:شکل|نمودار|نقشه|تصویر){_Z}(?:مقابل|روبه|زیر|بالا)")
+# Geography and history point at their maps and photos the same way.
+_POINTING_SUBJECTS = MATH_SUBJECTS | {"جغرافیا", "تاریخ", "تاریخ معاصر"}
+
+
+def refers_to_figure(text: str, math_book: bool) -> bool:
+    """A chunk earns its page's crop only when it points at a figure."""
+    return bool(_FIGREF_RE.search(text) or (math_book and _DEICTIC_RE.search(text)))
 
 
 def _chunks_path(book_id):
@@ -41,6 +56,7 @@ def _chunks_path(book_id):
 
 
 def build_for_book(book_id):
+    math_book = get_book_meta(book_id=book_id).get("subject") in _POINTING_SUBJECTS
     book_dir = os.path.join(FIGURES_DIR, book_id)
     if not os.path.isdir(book_dir):
         print(f"[{book_id}] no figures directory, skipping")
@@ -62,7 +78,9 @@ def build_for_book(book_id):
             if not line:
                 continue
             c = json.loads(line)
-            if not _FIGREF_RE.search(c.get("text", "")):
+            # OCR'd chunks (the hard pages, where most figures are) carry only
+            # normalized_text; reading `text` alone skipped every one of them.
+            if not refers_to_figure(c.get("text") or c.get("normalized_text") or "", math_book):
                 continue
             p0, p1 = c.get("page_start"), c.get("page_end") or c.get("page_start")
             hit_page = None

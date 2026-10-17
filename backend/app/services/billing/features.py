@@ -21,6 +21,11 @@ FEATURE_KEYS = frozenset({
     ROADMAP_NODE, ADAPTIVE_GENERATE, DAILY_CHALLENGE, FINAL_EXAM_OPEN,
 })
 
+# Features that may carry a bamboo price. The daily challenge is a product
+# rule, not a gap: it belongs to the plans and is never sold for bamboo
+# (its route is also check-only, so a price would never be charged).
+CREDIT_CHARGEABLE_KEYS = frozenset(FEATURE_KEYS - {DAILY_CHALLENGE})
+
 # Used in the 402 message and in the admin panel's column labels.
 FEATURE_LABELS_FA = {
     TUTOR_MESSAGE: "گفتگو با پاندرابات",

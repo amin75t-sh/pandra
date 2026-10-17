@@ -122,6 +122,32 @@ def test_generate_reply_stream_grounded(monkeypatch):
     assert "".join(deltas) == "پاسخ کتابی"
 
 
+def test_generate_reply_events_reports_searching_between_normalize_and_retrieve(monkeypatch):
+    """The learner sees «understanding» while the question is rewritten, then
+    «searching» exactly while the books are searched — not one label for both."""
+    calls = []
+    monkeypatch.setattr(qn_mod, "chat",
+        lambda *a, **k: calls.append("normalize") or '{"corrected_query":"موازنه"}')
+    monkeypatch.setattr(retrieve_mod, "chat_stream",
+        lambda messages, *a, **k: iter(["پاسخ"]))
+
+    class RecordingStore(FakeStore):
+        def query(self, vector, k=20, where=None):
+            calls.append("retrieve")
+            return super().query(vector, k, where)
+
+    svc = TutorRagService(store=RecordingStore([_chunk("c1", "شیمی", "موازنه یعنی برابری اتم‌ها.")]))
+    events = svc.generate_reply_events("شیمی", "موازنه رو بهم درس بده")
+    assert next(events) == {"event": "status", "phase": "searching"}
+    assert calls == ["normalize"]
+    with pytest.raises(StopIteration) as stop:
+        next(events)
+    meta, deltas = stop.value.value
+    assert "retrieve" in calls
+    assert meta["grounding_status"] == "grounded"
+    assert "".join(deltas) == "پاسخ"
+
+
 def test_generate_reply_stream_insufficient():
     store = FakeStore([])
     svc = TutorRagService(store=store)

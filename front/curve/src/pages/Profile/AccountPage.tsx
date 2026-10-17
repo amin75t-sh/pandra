@@ -168,7 +168,7 @@ export function AccountPage() {
   }
 
   const name = user.display_name || 'کاربر پاندرابات'
-  const studyLine = [user.grade, user.field].filter(Boolean).join(' · ')
+  const studyLine = [user.grade, user.field].filter(Boolean).join('، ')
   const joined = joinedLabel(user.created_at)
 
   return (
@@ -285,25 +285,30 @@ export function AccountPage() {
                 component="button"
                 type="button"
                 onClick={startEdit}
+                // A filled 40px pill: the 28px pale one read as a label and
+                // was reported as hard to find and to tap.
                 sx={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '4px',
-                  height: 28,
-                  px: '10px',
+                  gap: '6px',
+                  minHeight: 40,
+                  px: '16px',
                   border: 0,
                   borderRadius: '9999px',
-                  bgcolor: tokens.accentPale,
-                  color: tokens.accentStrong,
+                  bgcolor: tokens.tealDark,
+                  color: tokens.accentOn,
                   fontFamily: 'inherit',
-                  fontSize: 12,
-                  fontWeight: 600,
+                  fontSize: 13.5,
+                  fontWeight: 800,
                   cursor: 'pointer',
+                  boxShadow: '0 4px 12px rgba(15, 118, 110, 0.22)',
+                  transition: 'transform .15s ease',
+                  '&:active': { transform: 'scale(.97)' },
                   '&:focus-visible': { outline: `2px solid ${tokens.primary2}`, outlineOffset: 2 },
                 }}
               >
-                <HugeiconsIcon icon={PencilEdit02Icon} size={14} color="currentColor" />
-                ویرایش
+                <HugeiconsIcon icon={PencilEdit02Icon} size={17} color="currentColor" />
+                ویرایش اطلاعات
               </Box>
             }
           >

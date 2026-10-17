@@ -28,7 +28,7 @@ def test_front_matter_is_labelled_like_ingestion():
 
 
 # ---- recitation-safe OCR: strip cutting, stream parsing, verification ---------
-from ai.cli.ocr_decorative_font_pages import _find_cuts, _parse_sse, _verify_ocr
+from ai.cli.ocr_decorative_font_pages import _find_cuts, _verify_ocr
 
 
 def test_cuts_land_in_blank_rows_never_through_a_text_line():
@@ -44,14 +44,28 @@ def test_cuts_land_in_blank_rows_never_through_a_text_line():
     assert cuts == sorted(cuts)
 
 
-def test_content_filter_finish_is_reported_not_swallowed():
+def test_content_filter_finish_is_reported_not_swallowed(monkeypatch):
     """The provider's recitation filter stops mid-page with finish_reason
     'content_filter'; returning that partial text as a successful OCR silently
     deletes the rest of the page from the corpus."""
+    import pytest
+    import ai.rag.clients as clients
     lines = ['data: {"choices":[{"delta":{"content":"آیا می‌دانید"}}]}',
              'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}',
              "data: [DONE]"]
-    assert _parse_sse(lines) == ("آیا می‌دانید", "content_filter")
+
+    class Stream:
+        def __iter__(self):
+            return iter((l + "\n").encode("utf-8") for l in lines)
+        def __enter__(self):
+            return self
+        def __exit__(self, *exc):
+            return False
+    monkeypatch.setattr(clients.urllib.request, "urlopen", lambda req, timeout=None: Stream())
+
+    with pytest.raises(clients.StreamIncomplete) as err:
+        clients.ocr_image("AAAA", "prompt", model="m", attempts=1)
+    assert err.value.reason == "content_filter"
 
 
 # A page like the real ones: a clean paragraph plus a letter-spaced side box.

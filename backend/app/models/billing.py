@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """SQLAlchemy models for the paywall: plans, subscriptions, payments, usage.
 
-Four new tables and deliberately no new column on `users`. The project has no
-Alembic — `create_all()` builds a brand-new table in full, while
+The paywall's four tables, and bamboo's four, and deliberately no new column
+on `users`. The project has no Alembic — `create_all()` builds a brand-new table in full, while
 `_sync_missing_columns` can only add *nullable* columns to a live one. New
 tables are therefore the safe shape, and `payments` is needed for idempotency
 regardless.
@@ -103,7 +103,11 @@ class Payment(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    plan_id: Mapped[str] = mapped_column(String(36), index=True)
+    # Nullable since bamboo: a Payment buys exactly one of a plan or a credit
+    # pack (`credit_pack_id`), never both, never neither — BillingService is
+    # what holds that. A database that predates this is relaxed once by
+    # `database._relax_payment_plan_id`; `_sync_missing_columns` cannot.
+    plan_id: Mapped[Optional[str]] = mapped_column(String(36), index=True, nullable=True)
     amount_rials: Mapped[int] = mapped_column(Integer, nullable=False)
     gateway: Mapped[str] = mapped_column(String(16), nullable=False)
     gateway_ref: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
@@ -125,6 +129,13 @@ class Payment(Base):
     valid_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     auto_renewing: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
 
+    # Bamboo purchases only. `credits` is the pack's size at checkout: editing
+    # the pack in the panel later must not change what this order delivers,
+    # and `raw` cannot carry it because `handle_callback` overwrites `raw`
+    # with the gateway's verdict before settling.
+    credit_pack_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    credits: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
     __table_args__ = (
         UniqueConstraint("gateway", "gateway_ref", name="uq_payment_gateway_ref"),
     )
@@ -143,3 +154,74 @@ class UsageCounter(Base):
     feature_key: Mapped[str] = mapped_column(String(40), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class CreditPack(Base):
+    """A bundle of bamboo (the learner-facing name for credits) staff sell.
+
+    Like `Plan`, this is product configuration authored in the panel. For a
+    store, `gateway_skus` names the store's product and the store console owns
+    the price; `price_rials` is then display-only. Never deleted, only
+    archived — a Payment keeps pointing at the pack it bought.
+    """
+    __tablename__ = "credit_packs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    key: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    title_fa: Mapped[str] = mapped_column(String(80))
+    credits: Mapped[int] = mapped_column(Integer, nullable=False)
+    price_rials: Mapped[int] = mapped_column(Integer, nullable=False)
+    gateway_skus: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class CreditBalance(Base):
+    """One learner's bamboo, as a cache of SUM(credit_ledger.delta).
+
+    It exists so a debit can be one conditional UPDATE (`WHERE balance >=
+    cost`), which is atomic on SQLite and PostgreSQL alike. Every change to it
+    is written in the same transaction as the ledger row that explains it
+    (see CreditService), so the two never disagree.
+    """
+    __tablename__ = "credit_balances"
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    balance: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class CreditLedgerEntry(Base):
+    """Append-only bamboo history: purchase, spend, refund, grant.
+
+    The two unique constraints are the idempotency guards. `(kind, ref)`: one
+    unit of work is charged once and refunded once (a spend and its refund
+    share the ref). `payment_id`: one payment credits once. Both are NULL on
+    the kinds that do not use them, and NULLs never collide.
+    """
+    __tablename__ = "credit_ledger"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    delta: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    feature_key: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    ref: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    payment_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+    __table_args__ = (
+        UniqueConstraint("kind", "ref", name="uq_credit_ledger_kind_ref"),
+        UniqueConstraint("payment_id", name="uq_credit_ledger_payment"),
+    )
+
+
+class FeatureCreditPrice(Base):
+    """What one use of a feature costs in bamboo. No row: not for sale with
+    bamboo. Keys are the closed registry in services/billing/features.py,
+    checked by the panel at save time."""
+    __tablename__ = "feature_credit_prices"
+    feature_key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    credits: Mapped[int] = mapped_column(Integer, nullable=False)

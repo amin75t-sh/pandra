@@ -13,10 +13,12 @@ Usage:
 """
 import os, sys, re, json
 from collections import Counter
-from ai.rag.clients import embed_texts, rerank, chat, chat_stream
+from ai.rag.clients import embed_texts, rerank, chat, chat_stream, decide
+from ai.rag.conversation_notes import format_notes
 from ai.rag.lexical import get_index as get_bm25_index
 from ai.index.vector_store import get_store
 from ai.rag.query_normalizer import normalize_query
+from ai.rag.intent_router import speaks_casually
 from ai.common.logging import get_logger, step
 from ai.config import get_prompt, render_prompt
 
@@ -96,13 +98,19 @@ MMR_DISABLED = os.environ.get("RAG_MMR_DISABLED", "").strip().lower() in {"1", "
 # whole shortlist in ONE call and returns an ordering, so cost is flat in the
 # candidate count. It is less precise than a real cross-encoder, but a ranking
 # that arrives is worth more than a better one that times out.
-LLM_RERANK = os.environ.get("RAG_LLM_RERANK", "1").strip().lower() in {"1", "true", "yes"}
+#
+# Which ranker orders the fused pool: "jev" (default, `_jev_rerank`), "llm" (the
+# listwise ranker above, kept for rollback) or "cross" (the bge cross-encoder).
+# Jev replaced the LLM after a 110-question benchmark across 9 subjects: the gold
+# chunk reached the answer prompt in 99% of questions vs 92% for the LLM, with no
+# subject losing, at ~1.8s median vs ~11s.
+RERANKER = os.environ.get("RAG_RERANKER", "").strip().lower() or "jev"
 LLM_RERANK_MAX_DOCS = int(os.environ.get("RAG_LLM_RERANK_MAX_DOCS", "40"))
 # Chars of each chunk shown to the ranker. Relevance is judged from the opening
 # of a chunk; sending all ~665 chars of 40 chunks would be a 26k-char prompt for
 # a decision that does not need it.
 LLM_RERANK_DOC_CHARS = int(os.environ.get("RAG_LLM_RERANK_DOC_CHARS", "320"))
-# Cap for the cross-encoder path (RAG_LLM_RERANK=0), measured at ~0.5s/doc.
+# Cap for the cross-encoder path (RAG_RERANKER=cross and the fallback), ~0.5s/doc.
 CROSS_RERANK_MAX_DOCS = int(os.environ.get("RAG_CROSS_RERANK_MAX_DOCS", "24"))
 
 # Prompt text lives in ai/config/prompts.yaml (retrieve.rerank_system) so it
@@ -139,19 +147,65 @@ def _llm_rerank(query, docs):
             for rank, i in enumerate(final)]
 
 
+JEV_MAX_DOCS = int(os.environ.get("RAG_JEV_MAX_DOCS", "40"))
+# Chars of each chunk Jev reads. Unlike the LLM ranker's 320, Jev is billed per
+# input token at a tiny rate and judges each passage on its own, so it gets most
+# of the chunk: at 320 chars it ranked WORSE than the LLM, at 800 clearly better
+# (the answer often sits past a chunk's opening).
+JEV_DOC_CHARS = int(os.environ.get("RAG_JEV_DOC_CHARS", "800"))
+# All passages travel in one state and each noul question names its passage id.
+# Putting each passage inside its own question instead ranked worse.
+_JEV_INSTRUCTIONS = (
+    "state.query is a high-school student's question about an Iranian textbook; "
+    "state.passages holds candidate textbook passages keyed by id. "
+    "Does passage {pid} contain information that helps answer state.query?")
+_JEV_CRITERIA = {
+    "true": "The passage states facts, definitions, rules, examples or worked "
+            "steps that directly help answer the question.",
+    "false": "The passage is only on a nearby topic, merely shares words with the "
+             "question, or does not help answer it.",
+}
+
+
+def _jev_rerank(query, docs):
+    """Score every doc in ONE Jev call (one noul question per passage) and order
+    by the yes-probability.
+
+    Same [{index, document, score}] shape as `rerank`, but here the score IS a
+    calibrated probability. Raises on any failure, including a missing answer
+    for some passage; the caller falls back.
+    """
+    passages = {f"p{i}": (d or "")[:JEV_DOC_CHARS] for i, d in enumerate(docs)}
+    questions = {pid: {"type": "noul",
+                       "instructions": _JEV_INSTRUCTIONS.format(pid=pid),
+                       "criteria": _JEV_CRITERIA}
+                 for pid in passages}
+    answers = decide({"query": query, "passages": passages}, questions)
+    scored = []
+    for i, d in enumerate(docs):
+        prob = (answers.get(f"p{i}") or {}).get("noul")
+        if not isinstance(prob, (int, float)):
+            raise ValueError(f"jev: no noul for p{i}: {answers.get(f'p{i}')!r}")
+        scored.append({"index": i, "document": d, "score": float(prob)})
+    # Stable on ties, so equal probabilities keep the fused order.
+    return sorted(scored, key=lambda r: r["score"], reverse=True)
+
+
 def _rank_docs(query, docs):
     """Rank `docs` with whichever ranker is configured, degrading safely.
 
-    LLM ranker (when enabled) -> cross-encoder -> incoming order. A ranking
-    failure must never fail the answer; it only costs ordering quality.
+    Jev or LLM ranker (per RERANKER) -> cross-encoder -> incoming order. A
+    ranking failure must never fail the answer; it only costs ordering quality.
     """
-    if LLM_RERANK and len(docs) > 1:
+    if RERANKER in {"llm", "jev"} and len(docs) > 1:
+        ranker, cap = ((_jev_rerank, JEV_MAX_DOCS) if RERANKER == "jev"
+                       else (_llm_rerank, LLM_RERANK_MAX_DOCS))
         try:
-            with step("retrieve.llm_rerank", log, docs=len(docs)):
-                return _llm_rerank(query, docs[:LLM_RERANK_MAX_DOCS])
+            with step(f"retrieve.{RERANKER}_rerank", log, docs=len(docs)):
+                return ranker(query, docs[:cap])
         except Exception as e:  # noqa: BLE001 -- ranking is best-effort
-            log.warning("llm_rerank failed, falling back: %s: %s",
-                        type(e).__name__, e)
+            log.warning("%s_rerank failed, falling back: %s: %s",
+                        RERANKER, type(e).__name__, e)
     # Hard cap for the cross-encoder. It costs ~0.5s per document on this host,
     # so an uncapped 64-chunk pool is a 30s+ stall in the middle of a chat turn.
     # Candidates arrive in fused-rank order, so the cap keeps the best ones.
@@ -572,8 +626,29 @@ def _claim_line(false_claim):
     return (f"\nادعای نادرست دانش‌آموز (باید طبق قاعدهٔ ۱۲ تصحیح شود): «{false_claim}»")
 
 
+def _is_casual(role, learner_text, history):
+    """Whether to answer in spoken Persian. Read from the learner's words here
+    rather than carried on the plan, so every path that builds a prompt
+    (including plan=None callers) gets it. A teacher always gets their own style."""
+    return role != "teacher" and speaks_casually(learner_text, history)
+
+
+def _role_style(role, casual):
+    """The «سبک مخاطب» line: the teacher's, or the student's in their register."""
+    styles = get_prompt("retrieve.answer_role_style")
+    if role == "teacher":
+        return styles["teacher"]
+    return styles["student_casual"] if casual else styles["student"]
+
+
+def _with_casual_note(turn, casual):
+    """The learner's turn, with the register repeated after it when casual: the
+    system prompt alone left most casual questions with textbook prose."""
+    return f"{turn}\n\n{get_prompt('retrieve.casual_turn_note')}" if casual else turn
+
+
 def _answer_msgs(query, hits, role, subject, history=None, plan=None,
-                 original_query=None):
+                 original_query=None, notes=None):
     """Build the grounded system+user messages shared by answer() and answer_stream().
 
     `history`, when given, is a list of prior turns as OpenAI-shaped dicts
@@ -581,7 +656,9 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
     spliced between the system persona and the final ``منابع:.../پرسش`` user
     message so the grounded answer can resolve follow-ups ("توضیح ساده‌تر بده")
     without the student having to restate the topic. ``history=None`` keeps the
-    original two-message behaviour (used by the CLI and legacy callers)."""
+    original two-message behaviour (used by the CLI and legacy callers).
+    `notes` are facts recalled from earlier in the chat than `history` reaches;
+    they are appended to the system message."""
     ctx = "\n\n".join(
         f"[منبع {i+1} | کتاب {h['payload'].get('book')} (پایه {h['payload'].get('grade')}) "
         f"| فصل {h['payload'].get('chapter')} | صفحه {h['payload']['page_start']}]\n"
@@ -608,8 +685,9 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
     # These rules give the depth an actual shape to produce.
     depth_rules = get_prompt("retrieve.answer_depth_rules")
     depth_rule = depth_rules.get(depth, depth_rules["standard"])
-    role_styles = get_prompt("retrieve.answer_role_style")
-    role_style = role_styles["teacher"] if role == "teacher" else role_styles["student"]
+    # The learner's own sentence, not the normalizer's corrected (formalized) query.
+    casual = _is_casual(role, original_query or query, history)
+    role_style = _role_style(role, casual)
     # subject-aware persona (was hardcoded to شیمی, which made math answers hedge
     # "اگر منظورتان کاربرد در شیمی است"). Falls back to a generic tutor when unknown.
     domain = f"کتاب‌های «{subject}»" if subject else "کتاب‌های درسی"
@@ -617,7 +695,12 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
     sys_msg = render_prompt("retrieve.answer_system", domain=domain,
                             question_type=question_type, depth=depth,
                             depth_rule=depth_rule, claim_line=_claim_line(false_claim),
-                            format_rule=format_rule, role_style=role_style)
+                            format_rule=format_rule, role_style=role_style,
+                            voice_rules=get_prompt("retrieve.voice_rules"),
+                            decimal_rule=get_prompt("retrieve.decimal_rule"))
+    notes_block = format_notes(notes)
+    if notes_block:
+        sys_msg = f"{sys_msg}\n\n{notes_block}"
     msgs = [{"role": "system", "content": sys_msg}]
     if history:
         msgs.extend({"role": m["role"], "content": m["content"]} for m in history)
@@ -631,7 +714,8 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
                f"پرسش بازنویسی‌شده برای جست‌وجو: {query}\n"
                "اگر «جملهٔ اصلی دانش‌آموز» ادعای نادرستی دارد، طبق قاعدهٔ ۱۲ اول آن را "
                "کوتاه تصحیح کن؛ اگر ادعای نادرستی ندارد، مستقیم پاسخ بده.")
-    msgs.append({"role": "user", "content": f"منابع:\n{ctx}\n\n{ask}"})
+    msgs.append({"role": "user",
+                 "content": _with_casual_note(f"منابع:\n{ctx}\n\n{ask}", casual)})
     return msgs
 
 
@@ -643,24 +727,26 @@ def _answer_max_tokens():
 
 
 def answer(query, hits, role="student", subject=None, history=None, plan=None,
-           original_query=None):
+           original_query=None, notes=None):
     log.info("answer: role=%s subject=%s grounded on %d hits history=%d",
              role, subject, len(hits), len(history) if history else 0)
     with step("answer.llm", log, role=role, hits=len(hits)):
         return chat(_answer_msgs(query, hits, role, subject, history, plan,
-                                 original_query), max_tokens=_answer_max_tokens(),
-                 strict=True)
+                                 original_query, notes=notes),
+                    max_tokens=_answer_max_tokens(), strict=True)
 
 
 def answer_stream(query, hits, role="student", subject=None, history=None, plan=None,
-                  original_query=None):
+                  original_query=None, notes=None):
     """Yield answer text deltas (streamed), grounded in `hits`."""
     log.info("answer_stream: role=%s subject=%s hits=%d history=%d",
              role, subject, len(hits), len(history) if history else 0)
-    yield from chat_stream(_answer_msgs(query, hits, role, subject, history, plan), max_tokens=_answer_max_tokens())
+    yield from chat_stream(_answer_msgs(query, hits, role, subject, history, plan,
+                                        original_query, notes=notes),
+                           max_tokens=_answer_max_tokens())
 
 
-def _direct_msgs(text, subject, history, plan=None):
+def _direct_msgs(text, subject, history, plan=None, notes=None):
     """Build the conversational messages for a direct (non-grounded) reply.
 
     Used for follow-ups and chitchat the intent router decided NOT to send
@@ -669,29 +755,37 @@ def _direct_msgs(text, subject, history, plan=None):
     retrieved context — the model continues the discussion from history."""
     domain = f"درس «{subject}»" if subject else "درس‌های دبیرستان"
     plan = plan or {}
+    casual = _is_casual("student", text, history)
     sys_msg = render_prompt("retrieve.direct_system", domain=domain,
-                            answer_depth=plan.get("answer_depth", "standard"))
+                            answer_depth=plan.get("answer_depth", "standard"),
+                            voice_rules=get_prompt("retrieve.voice_rules"),
+                            role_style=_role_style("student", casual),
+                            decimal_rule=get_prompt("retrieve.decimal_rule"))
+    notes_block = format_notes(notes)
+    if notes_block:
+        sys_msg = f"{sys_msg}\n\n{notes_block}"
     msgs = [{"role": "system", "content": sys_msg}]
     if history:
         msgs.extend({"role": m["role"], "content": m["content"]} for m in history)
-    msgs.append({"role": "user", "content": text})
+    msgs.append({"role": "user", "content": _with_casual_note(text, casual)})
     return msgs
 
 
-def answer_direct(text, subject=None, history=None, plan=None):
+def answer_direct(text, subject=None, history=None, plan=None, notes=None):
     """Direct (non-grounded) conversational reply. Skips retrieval entirely —
     used for follow-ups/chitchat where the router decided RAG is not needed."""
     log.info("answer_direct: subject=%s history=%d", subject, len(history) if history else 0)
     with step("answer_direct.llm", log, subject=subject,
               history=len(history) if history else 0):
-        return chat(_direct_msgs(text, subject, history, plan), max_tokens=_answer_max_tokens(),
-                    strict=True)
+        return chat(_direct_msgs(text, subject, history, plan, notes=notes),
+                    max_tokens=_answer_max_tokens(), strict=True)
 
 
-def answer_direct_stream(text, subject=None, history=None, plan=None):
+def answer_direct_stream(text, subject=None, history=None, plan=None, notes=None):
     """Yield direct (non-grounded) reply deltas, streamed."""
     log.info("answer_direct_stream: subject=%s history=%d", subject, len(history) if history else 0)
-    yield from chat_stream(_direct_msgs(text, subject, history, plan), max_tokens=_answer_max_tokens())
+    yield from chat_stream(_direct_msgs(text, subject, history, plan, notes=notes),
+                           max_tokens=_answer_max_tokens())
 
 # ---- guard replies (the tutor cannot answer from the books) -----------------
 # These three cases used to return fixed strings, which is what made the tutor

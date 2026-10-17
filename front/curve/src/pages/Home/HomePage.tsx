@@ -1,5 +1,5 @@
 import { Box, Typography } from '@mui/material'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { tokens, iconSize } from '../../theme/tokens'
 import { PrimaryButton } from '../../shared/components/Buttons'
 import { AppIcon } from '../../shared/icons/AppIcon'
@@ -11,6 +11,7 @@ import { FinalExamCard } from './components/FinalExamCard'
 import { PlanList } from './components/PlanList'
 import { RoadmapTeaser } from './components/RoadmapTeaser'
 import { useHomeData } from './useHomeData'
+import { HomeSkeleton } from '../../shared/components/Skeletons'
 import { toFa } from '../../utils/faDigits'
 import { homeProgressSummary } from '../../shared/api/roadmapMappers'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
@@ -31,9 +32,9 @@ export function HomePage() {
   return (
     <Box className="ta-stagger">
       <HomeHeader />
-      <Link to={"#"}><HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} /></Link>
+      <HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} />
       {home.status === 'loading' && (
-        <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '40px' }}>در حال بارگذاری…</Typography>
+        <Box aria-busy="true"><HomeSkeleton /></Box>
       )}
 
       {home.status === 'error' && (

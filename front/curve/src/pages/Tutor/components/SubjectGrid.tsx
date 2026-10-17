@@ -1,0 +1,62 @@
+import { Box } from '@mui/material'
+import { tokens } from '../../../theme/tokens'
+import type { SubjectInfo } from '../../../shared/api/tutorApi'
+import { splitSubjectsByField } from '../../../shared/subjectFields'
+
+export interface SubjectGridProps {
+  subjects: SubjectInfo[]
+  /** The learner's field (رشته), from the profile; puts its subjects first. */
+  field: string | null | undefined
+  onPick: (subject: string) => void
+}
+
+/**
+ * The new-conversation subject picker: the subjects of the learner's own grade
+ * and رشته (`for_learner`, decided server-side from the book registry), as one
+ * grid in study order. Other grades' and رشته's subjects are not offered — the
+ * tutor answers from the learner's own books. When the profile has no grade
+ * (`for_learner` null) every available subject is shown, the رشته's first.
+ */
+export function SubjectGrid({ subjects, field, onPick }: SubjectGridProps) {
+  const available = subjects.filter((s) => s.available)
+  const mine = available.filter((s) => s.for_learner)
+  const { mine: inField, rest } = splitSubjectsByField(mine.length > 0 ? mine : available, field)
+  const items = [...inField, ...rest]
+
+  return (
+    <Box
+      role="group"
+      aria-label="درس‌ها"
+      sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px' }}
+    >
+      {items.map((s) => (
+        <Box
+          key={s.subject}
+          component="button"
+          type="button"
+          onClick={() => onPick(s.subject)}
+          sx={{
+            minHeight: 56,
+            px: '8px',
+            py: '12px',
+            border: `1px solid ${tokens.primaryLow}`,
+            borderRadius: '14px',
+            backgroundColor: tokens.surface,
+            color: tokens.fg,
+            fontFamily: 'inherit',
+            fontSize: 13.5,
+            fontWeight: 700,
+            lineHeight: 1.5,
+            cursor: 'pointer',
+            transition: 'border-color .15s ease, background-color .15s ease',
+            '&:hover': { borderColor: tokens.teal, backgroundColor: tokens.primaryLow },
+            '&:active': { transform: 'scale(.98)' },
+            '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
+          }}
+        >
+          {s.subject}
+        </Box>
+      ))}
+    </Box>
+  )
+}

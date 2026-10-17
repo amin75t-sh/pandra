@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { Box, Tooltip, Typography } from '@mui/material'
+import { Box, InputBase, Tooltip, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens, iconSize } from '../../theme/tokens'
 import {
@@ -13,7 +13,8 @@ import { MarkdownText } from '../../shared/components/MarkdownText'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
 import { TutorHistorySheet } from './components/TutorHistorySheet'
-import { TypingDots } from './components/TypingDots'
+import { StreamStatus } from './components/StreamStatus'
+import { createTypewriter } from './typewriter'
 import { RoadmapSuggestionCard } from './components/RoadmapSuggestionCard'
 import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
@@ -52,9 +53,10 @@ import chatEmptyIcon from '../../assets/img/Timer/chat.webp'
  * wall-clock moment this message was created *in this session* (set at send
  * time / stream completion). Messages loaded from history have no `sentAt`
  * since the backend doesn't return per-message timestamps — we don't fabricate
- * a time for those, so only live-session messages show a clock.
+ * a time for those, so only live-session messages show a clock. `phase` is
+ * the stream's latest `status` (e.g. `searching`), shown until the first token.
  */
-type UiMsg = ChatMessage & { streaming?: boolean; sentAt?: string }
+type UiMsg = ChatMessage & { streaming?: boolean; sentAt?: string; phase?: string }
 
 /** How the connection badge reads for each real connection state. */
 const STATUS_META = {
@@ -72,6 +74,20 @@ const HEADER_TOOLTIP_SX = {
   borderRadius: '8px',
   px: '10px',
   py: '6px',
+}
+
+/** The composer row's height with a one-line message (matches the buttons). */
+const COMPOSER_ROW_HEIGHT = 42
+/** The message box grows up to this many lines, then scrolls inside. */
+const COMPOSER_MAX_ROWS = 5
+
+/** A touch-first device, whose on-screen Enter key should break the line. */
+function isTouchKeyboard(): boolean {
+  try {
+    return window.matchMedia('(pointer: coarse)').matches
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -108,12 +124,18 @@ export function TutorPage() {
   // bumped after each sent message so the sheet refetches in the new order
   const [historyKey, setHistoryKey] = useState(0)
   const areaRef = useRef<HTMLDivElement | null>(null)
+  // The message box grows with what's typed (up to COMPOSER_MAX_ROWS lines);
+  // whatever it adds over one line is added to the conversation's bottom
+  // clearance, so the newest message never hides behind a taller composer.
+  const composerFormRef = useRef<HTMLFormElement | null>(null)
+  const draftBoxRef = useRef<HTMLDivElement | null>(null)
+  const [composerExtra, setComposerExtra] = useState(0)
   const connection = useOnlineStatus()
   const offline = connection !== 'online'
   const profileRes = useAsync(getProfile)
   const composerAvatar = avatarByIdOrDefault(profileRes.data?.avatarId)
 
-  useDocumentTitle('پاندرابات')
+  useDocumentTitle('چت')
 
   // load subject list on mount
   useEffect(() => {
@@ -153,6 +175,22 @@ export function TutorPage() {
   useEffect(() => {
     areaRef.current?.scrollTo({ top: areaRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
+
+  useEffect(() => {
+    const box = draftBoxRef.current
+    if (!box || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      setComposerExtra(Math.max(0, box.offsetHeight - COMPOSER_ROW_HEIGHT))
+    })
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
+
+  // A taller composer keeps the thread pinned to its newest message.
+  useEffect(() => {
+    const area = areaRef.current
+    if (area) area.scrollTop = area.scrollHeight
+  }, [composerExtra])
 
   // poll for accepted suggestions until they resolve to created/failed
   useEffect(() => {
@@ -291,32 +329,46 @@ export function TutorPage() {
     setSending(true)
     const patch = (fn: (m: UiMsg) => UiMsg) =>
       setMessages((prev) => prev.map((m) => (m.session_id === streamId ? fn(m) : m)))
+    const typer = createTypewriter((chunk) => patch((m) => ({ ...m, text: m.text + chunk })))
+    // Set on `done`: resolves once the typewriter caught up and the saved
+    // message replaced the bubble. `sending` stays on until then.
+    let finalized: Promise<void> | null = null
+    let settled = false
     try {
       await streamSessionMessage(sessionId, clean, {
-        onToken: (delta) => patch((m) => ({ ...m, text: m.text + delta })),
+        onStatus: (phase) => patch((m) => ({ ...m, phase })),
+        onToken: (delta) => typer.push(delta),
         onDone: ({ ai }) => {
-          patch((m) => ({
-            ...ai,
-            session_id: ai.session_id ?? m.session_id,
-            streaming: false,
-            sentAt: new Date().toISOString(),
-            suggested_roadmap: ai.suggested_roadmap
-              ? {
-                  ...ai.suggested_roadmap,
-                  status: ai.suggested_roadmap.status ?? 'pending',
-                }
-              : null,
-          }))
-          // Message persisted — the history sheet's ordering/title/preview
-          // are now stale; bump so it refetches next time it opens.
-          setHistoryKey((k) => k + 1)
-          // This text resolved a pending reading card server-side (it was a
-          // correction) — the card's own status changed beyond what the
-          // streamed `ai` message carries, so refetch the whole transcript
-          // rather than leaving the old card's confirm/skip buttons live.
-          if (hadPendingReading) void reloadMessages()
+          settled = true
+          // `done` lands right behind the last token: let the typewriter finish
+          // that text first, then swap in the saved message (which may differ —
+          // a withheld answer is replaced wholesale).
+          finalized = typer.finish().then(() => {
+            patch((m) => ({
+              ...ai,
+              session_id: ai.session_id ?? m.session_id,
+              streaming: false,
+              sentAt: new Date().toISOString(),
+              suggested_roadmap: ai.suggested_roadmap
+                ? {
+                    ...ai.suggested_roadmap,
+                    status: ai.suggested_roadmap.status ?? 'pending',
+                  }
+                : null,
+            }))
+            // Message persisted — the history sheet's ordering/title/preview
+            // are now stale; bump so it refetches next time it opens.
+            setHistoryKey((k) => k + 1)
+            // This text resolved a pending reading card server-side (it was a
+            // correction) — the card's own status changed beyond what the
+            // streamed `ai` message carries, so refetch the whole transcript
+            // rather than leaving the old card's confirm/skip buttons live.
+            if (hadPendingReading) void reloadMessages()
+          })
         },
         onError: (msg, code) => {
+          settled = true
+          typer.stop()
           setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
           // Give the text back rather than losing it.
           updateDraft(clean)
@@ -330,7 +382,10 @@ export function TutorPage() {
           }
         },
       })
+      await finalized
     } finally {
+      // A stream that closed without `done`/`error` keeps every word it sent.
+      if (!settled) typer.flush()
       setSending(false)
     }
   }
@@ -379,11 +434,26 @@ export function TutorPage() {
     }
   }
 
-  const quickActions = [
-    { label: 'مثال‌های بیشتر', prompt: 'مثال‌های بیشتری بزن' },
-    { label: 'آسون‌تر توضیح بده', prompt: 'آسون‌تر توضیح بده' },
-    { label: 'نمونه سوال بده', prompt: 'یک نمونه سؤال از این مبحث بده' },
-  ]
+  // Follow-ups belong to the newest answer only: buttons under an old answer
+  // read as acting on it, but they would act on the conversation's end.
+  const lastAiIndex = messages.reduce((last, m, idx) => (m.author === 'ai' ? idx : last), -1)
+  const lastAiHasActions = Boolean(messages[lastAiIndex]?.next_actions?.length)
+  const emptyChat = Boolean(sessionId) && messages.length === 0
+  // One row of suggestions above the composer, never two: starters for an
+  // empty chat, generic follow-ups only when the answer brought none.
+  const quickActions = emptyChat
+    ? [
+        { label: 'از کجا شروع کنم؟', prompt: 'می‌خواهم این درس را بخوانم؛ از کجا شروع کنم؟' },
+        { label: 'خلاصهٔ مهم‌ترین‌ها', prompt: 'یک خلاصهٔ کوتاه از مهم‌ترین مباحث این درس بده' },
+        { label: 'سؤال امتحانی بده', prompt: 'یک سؤال امتحان نهایی از این درس بده تا حل کنم' },
+      ]
+    : lastAiHasActions
+      ? []
+      : [
+          { label: 'مثال‌های بیشتر', prompt: 'مثال‌های بیشتری بزن' },
+          { label: 'ساده‌تر توضیح بده', prompt: 'ساده‌تر توضیح بده' },
+          { label: 'نمونه سؤال بده', prompt: 'یک نمونه سؤال از این مبحث بده' },
+        ]
 
   // A user message carries no `image_reading` of its own — only the AI card
   // that follows it does. Detect "this user message had an image" from that
@@ -465,7 +535,7 @@ export function TutorPage() {
             />
             <Box>
               <Typography component="h1" sx={{ m: 0, fontSize: 16, fontWeight: 900 }}>
-                پاندرا بات
+                پاندرابات
               </Typography>
               <Box
                 component="span"
@@ -524,7 +594,8 @@ export function TutorPage() {
               height: '27px',
               borderRadius: '999px',
               bgcolor: tokens.primaryLow,
-              color: tokens.accent,
+              // accent on primaryLow is 2.9:1; accentMuted clears 4.5:1.
+              color: tokens.accentMuted,
               fontSize: 10.5,
               fontWeight: 800,
             }}
@@ -548,7 +619,7 @@ export function TutorPage() {
           // message list to hide behind it — the empty state has nothing to
           // scroll and shouldn't reserve that space, or the page grows
           // taller than the viewport and scrolls for no reason.
-          pb: sessionId ? `calc(164px + ${BOTTOM_SAFE_AREA})` : BOTTOM_SAFE_AREA,
+          pb: sessionId ? `calc(${164 + composerExtra}px + ${BOTTOM_SAFE_AREA})` : BOTTOM_SAFE_AREA,
           overflowY: 'auto',
         }}
       >
@@ -602,9 +673,11 @@ export function TutorPage() {
                     // for the AI and `flex-start` for the student, not the other
                     // way around.
                     alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
-                    backgroundColor: m.author === 'ai' ? tokens.neutral4 : tokens.primary2,
+                    // The answer sits on a white card with a hairline, not a
+                    // grey slab on a grey page: long answers read lighter.
+                    backgroundColor: m.author === 'ai' ? tokens.surface : tokens.primary2,
                     color: m.author === 'ai' ? tokens.fg : tokens.accentOn,
-                    border: 'none',
+                    border: m.author === 'ai' ? `1px solid ${tokens.borderStrong}` : 'none',
                     borderEndEndRadius: m.author === 'ai' ? '4px' : undefined,
                     borderEndStartRadius: m.author === 'user' ? '4px' : undefined,
                   }}
@@ -618,7 +691,7 @@ export function TutorPage() {
                     </Box>
                   )}
                   {m.author === 'ai' && m.streaming && !m.text ? (
-                    <TypingDots />
+                    <StreamStatus phase={m.phase} />
                   ) : m.author === 'ai' && m.image_reading ? (
                     // m.text is a plain-text fallback of this same card, kept
                     // for clients that don't render image_reading — shown here
@@ -653,9 +726,20 @@ export function TutorPage() {
                       }}
                     />
                   ) : m.author === 'ai' ? (
-                    <MarkdownText sx={{ fontSize: 13 }}>
-                      {[m.text, m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
-                    </MarkdownText>
+                    // A tap on a superscript source number opens this
+                    // answer's sources, like the «مراجع» button below it.
+                    <Box
+                      onClick={(e) => {
+                        if (!m.evidence?.sources?.length) return
+                        if (!(e.target as HTMLElement).closest('.ta-cite')) return
+                        setActiveSources(m.evidence.sources)
+                        setSourcesOpen(true)
+                      }}
+                    >
+                      <MarkdownText citations sx={{ fontSize: 13 }}>
+                        {[m.text, m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
+                      </MarkdownText>
+                    </Box>
                   ) : (
                     <>
                       {m.attachment_url ? (
@@ -764,7 +848,7 @@ export function TutorPage() {
                     </Box>
                   </Box>
                 ) : null}
-                {m.author === 'ai' && !m.streaming && m.next_actions?.length ? (
+                {m.author === 'ai' && !m.streaming && i === lastAiIndex && m.next_actions?.length ? (
                   <Box
                     className="ta-message-actions"
                     sx={{
@@ -840,6 +924,7 @@ export function TutorPage() {
         open={historyOpen}
         mode={historyMode}
         subjects={subjects}
+        field={profileRes.data?.field}
         activeSessionId={sessionId}
         reloadKey={historyKey}
         onClose={() => setHistoryOpen(false)}
@@ -855,6 +940,7 @@ export function TutorPage() {
           conversation. */}
       <Box
         component="form"
+        ref={composerFormRef}
         className="ta-chat-composer"
         onSubmit={(e) => {
           e.preventDefault()
@@ -892,7 +978,7 @@ export function TutorPage() {
           '& > *': { width: '100%' },
         }}
       >
-        {messages.length > 0 && (
+        {sessionId && quickActions.length > 0 && (
           <Box
             className="ta-quick-actions"
             sx={{ display: 'flex', flexWrap: 'nowrap', overflowX: 'auto', gap: '8px', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}
@@ -912,7 +998,7 @@ export function TutorPage() {
                   border: 'none',
                   borderRadius: '9999px',
                   backgroundColor: tokens.neutral3,
-                  color: tokens.faint,
+                  color: tokens.muted,
                   fontSize: 11.5,
                   fontWeight: 700,
                   cursor: sending || offline ? 'not-allowed' : 'pointer',
@@ -962,7 +1048,9 @@ export function TutorPage() {
           </Box>
         )}
 
-        <Box sx={{ display: 'grid', gridTemplateColumns: '40px 40px minmax(0, 1fr) 42px', gap: '8px', alignItems: 'center' }}>
+        {/* Bottom-aligned, so the avatar, camera and send button stay level
+            with the last line as the message box grows upward. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: '40px 40px minmax(0, 1fr) 42px', gap: '8px', alignItems: 'end' }}>
           <Box
             component="img"
             src={composerAvatar.image}
@@ -1010,9 +1098,11 @@ export function TutorPage() {
           >
             <AppIcon name="camera" sx={{ '& svg': { width: 19, height: 19 } }} />
           </Box>
-          <Box
-            component="input"
-            aria-label="پیام"
+          <InputBase
+            ref={draftBoxRef}
+            multiline
+            maxRows={COMPOSER_MAX_ROWS}
+            inputProps={{ 'aria-label': 'پیام', enterKeyHint: 'enter' }}
             placeholder={
               offline
                 ? 'اتصال قطع است — متن ذخیره می‌شود'
@@ -1027,19 +1117,31 @@ export function TutorPage() {
             // Typing stays enabled while offline: the draft is saved, so the
             // student can keep writing and send once the connection returns.
             disabled={!sessionId || sending}
-            onChange={(e) => updateDraft((e.target as HTMLInputElement).value)}
+            onChange={(e) => updateDraft(e.target.value)}
+            onKeyDown={(e) => {
+              // On a phone Enter is a new line and the send button sends; with
+              // a keyboard Enter sends and Shift+Enter breaks the line. Never
+              // mid-composition (an IME's Enter only confirms the word).
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || isTouchKeyboard()) return
+              e.preventDefault()
+              composerFormRef.current?.requestSubmit()
+            }}
             sx={{
               minWidth: 0,
-              height: 42,
+              minHeight: COMPOSER_ROW_HEIGHT,
+              boxSizing: 'border-box',
               border: `1px solid ${tokens.border}`,
               borderRadius: '10px',
               px: '17px',
+              py: '8px',
               color: tokens.fg,
               backgroundColor: tokens.surface,
-              boxShadow: 'none',
               fontFamily: 'inherit',
               fontSize: 14,
-              outline: 'none',
+              lineHeight: '24px',
+              '& textarea': { p: 0, lineHeight: '24px' },
+              // Past the last allowed row the box stops growing and scrolls.
+              '& textarea::-webkit-scrollbar': { width: 0 },
             }}
           />
           <Box

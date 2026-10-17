@@ -12,6 +12,13 @@ export interface ApiErrorDetails {
   limit?: number | null
   used?: number
   resets_at?: string | null
+  /** Bamboo per use of this feature, `null` when it can't be bought with
+   *  bamboo. Present only for a learner without a subscription. */
+  credit_price?: number | null
+  credit_balance?: number
+  /** The wall's plain-plan text, sent when `message` was rewritten to offer
+   *  bamboo — what a client that cannot sell bamboo shows instead. */
+  plan_message?: string
   [key: string]: unknown
 }
 

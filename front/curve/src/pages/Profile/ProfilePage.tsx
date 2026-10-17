@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
-import { Box, CircularProgress, Typography } from '@mui/material'
+import { Box, Typography } from '@mui/material'
+import { ProfileSkeleton } from '../../shared/components/Skeletons'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { APP_INLINE_GUTTER } from '../../theme/layout'
@@ -12,7 +13,7 @@ import { getProfile } from '../../shared/api/accountApi'
 import type { Achievement } from '../../shared/api/accountApi'
 import { toFa } from '../../utils/faDigits'
 import { avatarByIdOrDefault } from './personalizationCatalog'
-import profileCover from '../../assets/profile/profile-cover.webp'
+import { PlanCard } from './components/PlanCard'
 
 const LEVEL_SEGMENTS = 12
 const ACHIEVEMENT_PREVIEW_COUNT = 4
@@ -47,7 +48,7 @@ export function ProfilePage() {
   const profile = profileRes.data
 
   if (profileRes.loading && !profile) {
-    return <Box sx={{ display: 'grid', placeItems: 'center', minHeight: '60dvh' }}><CircularProgress size={28} /></Box>
+    return <Box aria-busy="true" sx={{ mx: `calc(-1 * ${APP_INLINE_GUTTER})`, mt: '-20px' }}><ProfileSkeleton /></Box>
   }
 
   if (profileRes.error || !profile) {
@@ -75,14 +76,14 @@ export function ProfilePage() {
 
   return (
     <Box className="ta-profile-page" sx={{ mx: `calc(-1 * ${APP_INLINE_GUTTER})`, mt: '-20px', pb: '24px' }}>
-      <Box sx={{ height: 100, overflow: 'hidden' }}>
-        <Box
-          component="img"
-          src={profileCover}
-          alt="کاور پروفایل با طرح بازی"
-          sx={{ width: '100%', height: '100%', display: 'block', objectFit: 'cover', objectPosition: 'center 46%' }}
-        />
-      </Box>
+      {/* Decorative brand band behind the avatar. */}
+      <Box
+        aria-hidden
+        sx={{
+          height: 100,
+          background: `linear-gradient(135deg, ${tokens.primary2}, ${tokens.teal})`,
+        }}
+      />
 
       <Box sx={{ px: APP_INLINE_GUTTER }}>
         <Box sx={{ position: 'relative', width: 80, height: 80, mx: 'auto', mt: '-41px' }}>
@@ -160,6 +161,8 @@ export function ProfilePage() {
           ))}
         </Box>
 
+        <PlanCard />
+
         <Box
           component="button"
           type="button"
@@ -222,7 +225,7 @@ export function ProfilePage() {
               مشاهده همه
             </Box>
           </Box>
-          <Box sx={{ display: 'grid', direction: 'ltr', gridTemplateColumns: 'repeat(4, 1fr)', gap: '7px' }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '7px' }}>
             {achievementPreview.map((achievement) => (
               <Box
                 key={achievement.code}

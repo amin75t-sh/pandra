@@ -10,6 +10,8 @@ delegates grounded answering to the TutorRagService boundary.
 import json
 import logging
 import os
+from typing import Optional
+from uuid import uuid4
 from urllib.error import URLError
 
 from fastapi import (APIRouter, BackgroundTasks, Depends, File, HTTPException,
@@ -26,6 +28,8 @@ from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.services.billing import features as billing_features
 from backend.app.services.billing import windows as billing_windows
 from backend.app.repositories.tutor_repository import TutorRepository
+from backend.app.repositories.progress_repository import ProgressRepository
+from backend.app.services.progress_service import ProgressService
 from backend.app.services import attachment_store
 from backend.app.services.image_reading_service import ImageUnreadable
 from backend.app.services.roadmap_suggestion_service import RoadmapSuggestionService
@@ -58,7 +62,7 @@ def _service(db: Session) -> TutorService:
 # ---- 1. subjects ------------------------------------------------------------
 @router.get("/subjects", response_model=SubjectsResponse)
 def list_subjects(user=Depends(get_current_user), db: Session = Depends(get_db)):
-    return SubjectsResponse(subjects=_service(db).subjects())
+    return SubjectsResponse(subjects=_service(db).subjects(user))
 
 
 # ---- 2. list sessions (history) ---------------------------------------------
@@ -132,6 +136,7 @@ def post_message(session_id: str, req: PostMessageRequest,
     # Only reached if the service call above did not raise: a provider
     # failure must not burn the learner's quota.
     billing.consume(user.id, feature)
+    _record_learning_day(db, user.id)
     return PostMessageResponse(user=user_msg, ai=ai_msg)
 
 
@@ -178,7 +183,7 @@ def skip_reading(session_id: str, message_id: str,
 def _build_roadmap_and_refund_on_failure(build_svc: RoadmapSuggestionService,
                                          message_id: str, user_id: str,
                                          title: str, subject: str,
-                                         charge_day) -> None:
+                                         charge_day, charge_ref: Optional[str] = None) -> None:
     """BackgroundTasks entry point for the accepted-roadmap build.
 
     The unit was charged when the build was queued (see `accept_roadmap`
@@ -197,14 +202,17 @@ def _build_roadmap_and_refund_on_failure(build_svc: RoadmapSuggestionService,
     visible timeout, so a build straddling local midnight is entirely
     plausible; re-deriving the day here would under-refund the day that was
     actually charged and could decrement a new day's counter the learner has
-    already earned legitimate usage on."""
+    already earned legitimate usage on.
+
+    `charge_ref` is the ref `accept_roadmap` charged with; it is what sends a
+    bamboo charge back to bamboo."""
     build_svc._build_roadmap(message_id, user_id, title, subject)
     db = SessionLocal()
     try:
         message = TutorRepository(db).get_message(message_id)
         if message is not None and message.roadmap_suggestion_status == "failed":
             EntitlementService(db).refund(user_id, billing_features.ROADMAP_GENERATE,
-                                          day=charge_day)
+                                          day=charge_day, ref=charge_ref)
             db.commit()
     except Exception:  # noqa: BLE001
         db.rollback()
@@ -228,13 +236,16 @@ def accept_roadmap(session_id: str, message_id: str,
     # rather than recomputed once it finally runs — see
     # _build_roadmap_and_refund_on_failure's docstring.
     charge_day = billing_windows.tehran_today()
+    # Per attempt, not per message: a suggestion whose build failed can be
+    # accepted again, and a message-derived ref would then collide.
+    charge_ref = f"accept-roadmap:{uuid4()}"
     background_tasks.add_task(
         _build_roadmap_and_refund_on_failure, build_svc, mid, user.id, title, subject,
-        charge_day)
+        charge_day, charge_ref)
     # Charged when the build is queued, not when it completes — the build
     # itself runs in the background task above. A build that later fails is
     # refunded by _build_roadmap_and_refund_on_failure once it's done.
-    billing.consume(user.id, billing_features.ROADMAP_GENERATE)
+    billing.consume(user.id, billing_features.ROADMAP_GENERATE, ref=charge_ref)
     return {"status": "accepted"}
 
 
@@ -252,7 +263,18 @@ def _sse(event: str, payload: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _stream_message(gen, on_error=None):
+def _record_learning_day(db: Session, user_id: str) -> None:
+    """Asking the tutor counts as a day of study for the streak (no XP: a
+    product ruling). Uses the request's session, which the stream keeps
+    using until it ends. Never allowed to break the answer that triggered it."""
+    try:
+        ProgressService(ProgressRepository(db)).record_activity(user_id)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.exception("progress: recording a tutor learning day failed")
+
+
+def _stream_message(gen, on_error=None, on_success=None):
     """Wrap the service's semantic events as SSE; map provider failures to a
     terminal `error` event (nothing was persisted).
 
@@ -263,6 +285,8 @@ def _stream_message(gen, on_error=None):
     try:
         for ev in gen:
             yield _sse(ev.pop("event"), ev)
+        if on_success is not None:
+            on_success()
         return
     except RateLimitError:
         frame = {"code": "RATE_LIMITED", "message": _RATE_LIMIT_MSG}
@@ -307,7 +331,8 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
     # returned, the only channel left is an SSE error frame, which the
     # frontend's manual reader never sees as a normal error response. A spent
     # quota must come back as a plain JSON 402 here, before generation starts.
-    billing.consume(user.id, billing_features.TUTOR_MESSAGE)
+    charge_ref = f"tutor-stream:{uuid4()}"
+    billing.consume(user.id, billing_features.TUTOR_MESSAGE, ref=charge_ref)
     # Captured at charge time: a stream that fails after local midnight must
     # refund the day it was charged on (see EntitlementService.refund).
     charge_day = billing_windows.tehran_today()
@@ -315,9 +340,11 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
         user, session_id, req.text, background_tasks=background_tasks)
 
     def _refund():
-        billing.refund(user.id, billing_features.TUTOR_MESSAGE, day=charge_day)
+        billing.refund(user.id, billing_features.TUTOR_MESSAGE, day=charge_day,
+                       ref=charge_ref)
 
-    return StreamingResponse(_stream_message(gen, on_error=_refund),
+    return StreamingResponse(_stream_message(gen, on_error=_refund,
+                                             on_success=lambda: _record_learning_day(db, user.id)),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

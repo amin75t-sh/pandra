@@ -8,6 +8,9 @@ export interface SubjectInfo {
   subject: string // Persian label, e.g. "شیمی"
   subject_en: string // english id, e.g. "chemistry"
   available: boolean
+  /** In the learner's own grade and رشته; null/absent when the profile has no
+   * grade (the new-chat picker then shows every subject). */
+  for_learner?: boolean | null
 }
 
 /** One conversation. The subject is fixed for the chat's whole life; the

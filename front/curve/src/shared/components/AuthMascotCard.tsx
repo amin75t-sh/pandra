@@ -33,7 +33,7 @@ export function AuthMascotCard({ onBack, children, footer, image = loginMascot, 
           icon="back"
           aria-label="بازگشت"
           onClick={onBack}
-          sx={{ position: 'absolute', top: 16, left: 16 }}
+          sx={{ position: 'absolute', top: 16, insetInlineStart: 16 }}
         />
       )}
 

@@ -63,12 +63,13 @@ _Q = [{"question": "q1", "options": ["a", "b", "c", "d"], "correct_index": 1,
 
 
 def _seed(user_id, *, questions=_Q, with_quiz=True, with_lesson=True,
-          roadmap_id="rm1", node_id="nd1"):
+          roadmap_id="rm1", node_id="nd1", create_roadmap=True, order=1):
     db = _TestSession()
     try:
-        db.add(Roadmap(id=roadmap_id, user_id=user_id, user_request="x", role="student"))
-        db.add(RoadmapNode(id=node_id, roadmap_id=roadmap_id, node_key="k",
-                           order=1, header="h"))
+        if create_roadmap:
+            db.add(Roadmap(id=roadmap_id, user_id=user_id, user_request="x", role="student"))
+        db.add(RoadmapNode(id=node_id, roadmap_id=roadmap_id, node_key=f"k{order}",
+                           order=order, header="h"))
         if with_quiz:
             db.add(RoadmapItemQuiz(roadmap_id=roadmap_id, roadmap_node_id=node_id,
                                    questions=questions))
@@ -162,6 +163,53 @@ def test_complete_lesson_awards_once():
 
     client.post("/api/roadmaps/rm1/items/nd1/complete", headers=h)   # idempotent
     assert _progress_total(h) == 30
+
+
+def test_roadmap_reports_which_steps_the_learner_completed():
+    login = _login(); h = _auth(login)
+    _seed(login["user"]["id"])
+    # The seeded node has no rag_task; as a not-yet-detailed node it serialises.
+    db = _TestSession()
+    db.get(RoadmapNode, "nd1").detail_status = "pending"
+    db.commit(); db.close()
+    node = client.get("/api/roadmaps/rm1", headers=h).json()["nodes"][0]
+    assert node["completed"] is False
+    assert node["has_lesson"] is True   # seeded with a generated lesson
+
+    client.post("/api/roadmaps/rm1/items/nd1/complete", headers=h)
+    node = client.get("/api/roadmaps/rm1", headers=h).json()["nodes"][0]
+    assert node["completed"] is True
+    card = client.get("/api/roadmaps", headers=h).json()[0]
+    assert (card["node_count"], card["completed_count"]) == (1, 1)
+
+
+@pytest.fixture
+def _plan_allows_everything(monkeypatch):
+    """The step lock is what's under test, not the plan wall in front of it."""
+    from backend.app.services.billing.entitlement_service import EntitlementService
+    monkeypatch.setattr(EntitlementService, "check", lambda *a, **k: None)
+
+
+def test_a_later_step_stays_locked_until_the_earlier_one_is_done(_plan_allows_everything):
+    login = _login(); h = _auth(login)
+    _seed(login["user"]["id"])          # nd1: step 1, with a lesson
+    db = _TestSession()
+    db.add(RoadmapNode(id="nd2", roadmap_id="rm1", node_key="k2", order=2, header="h2",
+                       detail_status="pending"))
+    db.commit(); db.close()
+
+    r = client.post("/api/roadmaps/rm1/items/nd2/detail", headers=h)
+    assert r.status_code == 403
+    assert r.json()["error"]["code"] == "STEP_LOCKED"
+
+
+def test_a_step_already_opened_stays_open_ahead_of_the_current_one(_plan_allows_everything):
+    login = _login(); h = _auth(login)
+    _seed(login["user"]["id"])
+    _seed(login["user"]["id"], roadmap_id="rm1", node_id="nd2", with_quiz=False,
+          create_roadmap=False, order=2)
+    r = client.post("/api/roadmaps/rm1/items/nd2/lesson", headers=h, json={"regenerate": False})
+    assert r.status_code == 200          # cached lesson, step 1 not finished
 
 
 def test_complete_requires_generated_lesson():

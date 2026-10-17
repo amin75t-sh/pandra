@@ -6,6 +6,7 @@ import { tokens, iconSize } from '../../theme/tokens'
 import { BackHeader } from '../../shared/components/AppHeader'
 import { Card } from '../../shared/components/Card'
 import { PrimaryButton, SecondaryButton } from '../../shared/components/Buttons'
+import { useToast } from '../../shared/components/Toast'
 import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { MarkdownText } from '../../shared/components/MarkdownText'
 import { AppIcon } from '../../shared/icons/AppIcon'
@@ -35,7 +36,7 @@ import { resolveQuickCheckCorrectIndex } from './quickCheck'
 type Phase = 'loading' | 'ready' | 'error'
 
 interface ErrState {
-  kind: 'rate_limit' | 'retriever' | 'provider' | 'auth' | 'network' | 'malformed' | 'generic'
+  kind: 'rate_limit' | 'retriever' | 'provider' | 'auth' | 'network' | 'malformed' | 'locked' | 'generic'
   message: string
 }
 
@@ -53,6 +54,8 @@ function classifyError(e: unknown): ErrState {
         return { kind: 'auth', message: 'برای دیدن این درس باید وارد شوی.' }
       case 'NETWORK_ERROR':
         return { kind: 'network', message: e.message }
+      case 'STEP_LOCKED':
+        return { kind: 'locked', message: e.message }
       default:
         return { kind: 'generic', message: e.message }
     }
@@ -62,6 +65,7 @@ function classifyError(e: unknown): ErrState {
 
 export function LessonPage() {
   const nav = useNavigate()
+  const toast = useToast()
   const { id, nodeId } = useParams()
   const { applyAward } = useUserProgress()
   const [phase, setPhase] = useState<Phase>('loading')
@@ -72,13 +76,18 @@ export function LessonPage() {
 
   useDocumentTitle(lesson?.title ?? null)
 
-  const markComplete = useCallback(async () => {
-    if (!id || !nodeId) return
+  /** Mark this step done. Resolves to whether it stuck: the next step only
+   * unlocks once it has, so moving on waits for a `true`. */
+  const markComplete = useCallback(async (): Promise<boolean> => {
+    if (!id || !nodeId) return false
     try {
       const res = await completeLessonNode(id, nodeId)
       res.awards.forEach(applyAward)
       setCompleted(true)
-    } catch { /* completion XP is best-effort; never block the lesson */ }
+      return true
+    } catch {
+      return false
+    }
   }, [id, nodeId, applyAward])
 
   const load = useCallback(
@@ -95,6 +104,7 @@ export function LessonPage() {
         const rm = await getRoadmap(id)
         setSubject(rm.detected_subject)
         const node = rm.nodes.find((n) => n.id === nodeId || n.node_key === nodeId)
+        setCompleted(Boolean(node?.completed))
         if (node && node.detail_status === 'pending') {
           await hydrateNodeDetail(id, node.id)
         }
@@ -137,12 +147,18 @@ export function LessonPage() {
                 ? 'محتوای کتاب در دسترس نیست'
                 : err.kind === 'auth'
                   ? 'نیاز به ورود'
-                  : 'مشکلی پیش آمد'}
+                  : err.kind === 'locked'
+                    ? 'این مرحله هنوز قفل است'
+                    : 'مشکلی پیش آمد'}
           </Typography>
           <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px', maxWidth: 300, mx: 'auto', lineHeight: 1.8 }}>
             {err.message}
           </Typography>
-          {err.kind !== 'auth' && <PrimaryButton onClick={() => void load(false)}>تلاش دوباره</PrimaryButton>}
+          {/* A locked step can't be retried open: send the learner back to
+              the roadmap, where the current step is. */}
+          {err.kind === 'locked' ? (
+            <PrimaryButton onClick={() => nav(`/app/roadmap/${id}`, { replace: true })}>برگشت به نقشهٔ راه</PrimaryButton>
+          ) : err.kind !== 'auth' && <PrimaryButton onClick={() => void load(false)}>تلاش دوباره</PrimaryButton>}
         </Box>
       </Box>
     )
@@ -357,7 +373,14 @@ export function LessonPage() {
         {nextNodeId && (
           <PrimaryButton
             startIcon={<AppIcon name="focus" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />}
-            onClick={() => nav(`/app/roadmap/${id}/lesson/${nextNodeId}`)}
+            // Moving on finishes this step, which is what unlocks the next one.
+            onClick={async () => {
+              if (!completed && !(await markComplete())) {
+                toast.show('ثبت پایان این درس ناموفق بود؛ دوباره بزن.')
+                return
+              }
+              nav(`/app/roadmap/${id}/lesson/${nextNodeId}`)
+            }}
           >
             {lesson.next_action?.label
               ? <MarkdownText component="span" variant="inline" color="inherit" sx={{ fontSize: 'inherit', fontWeight: 'inherit' }}>{lesson.next_action.label}</MarkdownText>
@@ -614,5 +637,5 @@ function sourceLabel(s: LessonSource): string {
   if (s.grade) parts.push(`پایه ${s.grade}`)
   if (s.section_title) parts.push(`«${s.section_title}»`)
   if (s.page_start) parts.push(`صفحهٔ ${toFa(s.page_start)}`)
-  return parts.join(' · ') || 'کتاب درسی'
+  return parts.join('، ') || 'کتاب درسی'
 }

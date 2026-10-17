@@ -647,9 +647,335 @@ BOOKS_META = [
         "printed_offset": None,
         "chapters": [],
     },
+    # ---- رشته-specific books (official 1405-1406 editions from chap.sch.ir; the
+    # code in each file name is the book's کد کتاب). Their رشته lives in
+    # BOOK_MAJORS below. chapters=[] until each فهرست is extracted.
+    {
+        "book_id": "physics_riazi_10", "book": "فیزیک ۱ (رشته ریاضی)", "grade": "10", "grade_label": "دهم",
+        "subject": "فیزیک", "source_file": "10-physics-110209.pdf",
+        "pdf_filename": "new_books/riazi/10-physics-110209.pdf", "chunk_id_prefix": "phr10",
+        "printed_offset": None,
+        "chapters": [  # hand-verified 2026-10-15 from the printed فهرست (the extractor got it wrong)
+            {"chapter": "1", "title": "فیزیک و اندازه‌گیری", "page_start": 1, "page_end": 22},
+            {"chapter": "2", "title": "ویژگی‌های فیزیکی مواد", "page_start": 23, "page_end": 52},
+            {"chapter": "3", "title": "کار، انرژی و توان", "page_start": 53, "page_end": 82},
+            {"chapter": "4", "title": "دما و گرما", "page_start": 83, "page_end": 126},
+            {"chapter": "5", "title": "ترمودینامیک", "page_start": 127, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "geometry_10", "book": "هندسه ۱", "grade": "10", "grade_label": "دهم",
+        "subject": "هندسه", "source_file": "10-geometry-110213.pdf",
+        "pdf_filename": "new_books/riazi/10-geometry-110213.pdf", "chunk_id_prefix": "gmt10",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "physics_riazi_11", "book": "فیزیک ۲ (رشته ریاضی)", "grade": "11", "grade_label": "یازدهم",
+        "subject": "فیزیک", "source_file": "11-physics-111209.pdf",
+        "pdf_filename": "new_books/riazi/11-physics-111209.pdf", "chunk_id_prefix": "phr11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "geometry_11", "book": "هندسه ۲", "grade": "11", "grade_label": "یازدهم",
+        "subject": "هندسه", "source_file": "11-geometry-111213.pdf",
+        "pdf_filename": "new_books/riazi/11-geometry-111213.pdf", "chunk_id_prefix": "gmt11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "calculus_11", "book": "حسابان ۱", "grade": "11", "grade_label": "یازدهم",
+        "subject": "حسابان", "source_file": "11-calculus-111214.pdf",
+        "pdf_filename": "new_books/riazi/11-calculus-111214.pdf", "chunk_id_prefix": "clc11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "statistics_probability_11", "book": "آمار و احتمال", "grade": "11", "grade_label": "یازدهم",
+        "subject": "آمار و احتمال", "source_file": "11-statistics-probability-111215.pdf",
+        "pdf_filename": "new_books/riazi/11-statistics-probability-111215.pdf", "chunk_id_prefix": "stp11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "physics_riazi_12", "book": "فیزیک ۳ (رشته ریاضی)", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "فیزیک", "source_file": "12-physics-112209.pdf",
+        "pdf_filename": "new_books/riazi/12-physics-112209.pdf", "chunk_id_prefix": "phr12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "geometry_12", "book": "هندسه ۳", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "هندسه", "source_file": "12-geometry-112213.pdf",
+        "pdf_filename": "new_books/riazi/12-geometry-112213.pdf", "chunk_id_prefix": "gmt12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "calculus_12", "book": "حسابان ۲", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "حسابان", "source_file": "12-calculus-112214.pdf",
+        "pdf_filename": "new_books/riazi/12-calculus-112214.pdf", "chunk_id_prefix": "clc12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "discrete_math_12", "book": "ریاضیات گسسته", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "ریاضیات گسسته", "source_file": "12-discrete-math-112215.pdf",
+        "pdf_filename": "new_books/riazi/12-discrete-math-112215.pdf", "chunk_id_prefix": "dsc12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "literary_sciences_10", "book": "علوم و فنون ادبی ۱", "grade": "10", "grade_label": "دهم",
+        "subject": "علوم و فنون ادبی", "source_file": "10-literary-sciences-110203.pdf",
+        "pdf_filename": "new_books/ensani/10-literary-sciences-110203.pdf", "chunk_id_prefix": "lit10",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "religion_ensani_10", "book": "دین و زندگی (۱) (رشته انسانی)", "grade": "10", "grade_label": "دهم",
+        "subject": "دین و زندگی", "source_file": "10-religion-110205.pdf",
+        "pdf_filename": "new_books/ensani/10-religion-110205.pdf", "chunk_id_prefix": "rle10",
+        "printed_offset": None,
+        "chapters": [  # hand-verified 2026-10-15 from the printed فهرست (the extractor got it wrong)
+            {"chapter": "1", "title": "درس اول: هدف زندگی", "page_start": 2, "page_end": 11},
+            {"chapter": "2", "title": "درس دوم: قدرت پرواز", "page_start": 12, "page_end": 21},
+            {"chapter": "3", "title": "درس سوم: خود حقیقی", "page_start": 22, "page_end": 28},
+            {"chapter": "4", "title": "درس چهارم: چیستی مرگ", "page_start": 29, "page_end": 37},
+            {"chapter": "5", "title": "درس پنجم: چگونگی مرگ", "page_start": 38, "page_end": 45},
+            {"chapter": "6", "title": "درس ششم: آیندهٔ روشن", "page_start": 46, "page_end": 54},
+            {"chapter": "7", "title": "درس هفتم: منزلگاه بعد", "page_start": 55, "page_end": 66},
+            {"chapter": "8", "title": "درس هشتم: فرجام کار", "page_start": 67, "page_end": 79},
+            {"chapter": "9", "title": "درس نهم: آهنگ سفر", "page_start": 80, "page_end": 92},
+            {"chapter": "10", "title": "درس دهم: اعتماد بر او", "page_start": 93, "page_end": 98},
+            {"chapter": "11", "title": "درس یازدهم: یاری از دو یار عزیز", "page_start": 99, "page_end": 113},
+            {"chapter": "12", "title": "درس دوازدهم: فضیلت آراستگی", "page_start": 114, "page_end": 126},
+            {"chapter": "13", "title": "درس سیزدهم: پیام پوشیدگی", "page_start": 127, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "arabic_ensani_10", "book": "عربی ۱ (رشته انسانی)", "grade": "10", "grade_label": "دهم",
+        "subject": "عربی", "source_file": "10-arabic-110207.pdf",
+        "pdf_filename": "new_books/ensani/10-arabic-110207.pdf", "chunk_id_prefix": "are10",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "math_statistics_10", "book": "ریاضی و آمار ۱", "grade": "10", "grade_label": "دهم",
+        "subject": "ریاضی و آمار", "source_file": "10-math-statistics-110212.pdf",
+        "pdf_filename": "new_books/ensani/10-math-statistics-110212.pdf", "chunk_id_prefix": "mst10",
+        "printed_offset": None,
+        "chapters": [  # hand-verified 2026-10-15 from the printed فهرست (the extractor got it wrong)
+            {"chapter": "1", "title": "معادلهٔ درجهٔ دوم", "page_start": 9, "page_end": 38},
+            {"chapter": "2", "title": "تابع", "page_start": 39, "page_end": 70},
+            {"chapter": "3", "title": "کار با داده‌های آماری", "page_start": 71, "page_end": 98},
+            {"chapter": "4", "title": "نمایش داده‌ها", "page_start": 99, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "history_10", "book": "تاریخ ۱ (ایران و جهان باستان)", "grade": "10", "grade_label": "دهم",
+        "subject": "تاریخ", "source_file": "10-history-110219.pdf",
+        "pdf_filename": "new_books/ensani/10-history-110219.pdf", "chunk_id_prefix": "hst10",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "sociology_10", "book": "جامعه‌شناسی ۱", "grade": "10", "grade_label": "دهم",
+        "subject": "جامعه‌شناسی", "source_file": "10-sociology-110220.pdf",
+        "pdf_filename": "new_books/ensani/10-sociology-110220.pdf", "chunk_id_prefix": "soc10",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "economics_10", "book": "اقتصاد", "grade": "10", "grade_label": "دهم",
+        "subject": "اقتصاد", "source_file": "10-economics-110221.pdf",
+        "pdf_filename": "new_books/ensani/10-economics-110221.pdf", "chunk_id_prefix": "eco10",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "logic_10", "book": "منطق", "grade": "10", "grade_label": "دهم",
+        "subject": "منطق", "source_file": "10-logic-110223.pdf",
+        "pdf_filename": "new_books/ensani/10-logic-110223.pdf", "chunk_id_prefix": "lgc10",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "literary_sciences_11", "book": "علوم و فنون ادبی ۲", "grade": "11", "grade_label": "یازدهم",
+        "subject": "علوم و فنون ادبی", "source_file": "11-literary-sciences-111203.pdf",
+        "pdf_filename": "new_books/ensani/11-literary-sciences-111203.pdf", "chunk_id_prefix": "lit11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "religion_ensani_11", "book": "دین و زندگی (۲) (رشته انسانی)", "grade": "11", "grade_label": "یازدهم",
+        "subject": "دین و زندگی", "source_file": "11-religion-111205.pdf",
+        "pdf_filename": "new_books/ensani/11-religion-111205.pdf", "chunk_id_prefix": "rle11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "arabic_ensani_11", "book": "عربی ۲ (رشته انسانی)", "grade": "11", "grade_label": "یازدهم",
+        "subject": "عربی", "source_file": "11-arabic-111207.pdf",
+        "pdf_filename": "new_books/ensani/11-arabic-111207.pdf", "chunk_id_prefix": "are11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "math_statistics_11", "book": "ریاضی و آمار ۲", "grade": "11", "grade_label": "یازدهم",
+        "subject": "ریاضی و آمار", "source_file": "11-math-statistics-111212.pdf",
+        "pdf_filename": "new_books/ensani/11-math-statistics-111212.pdf", "chunk_id_prefix": "mst11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "geography_11", "book": "جغرافیا ۲ (جغرافیای ناحیه‌ای)", "grade": "11", "grade_label": "یازدهم",
+        "subject": "جغرافیا", "source_file": "11-geography-111218.pdf",
+        "pdf_filename": "new_books/ensani/11-geography-111218.pdf", "chunk_id_prefix": "gph11",
+        "printed_offset": None,
+        "chapters": [  # hand-verified 2026-10-15 from the printed فهرست (the extractor got it wrong)
+            {"chapter": "1", "title": "ناحیه چیست؟", "page_start": 1, "page_end": 18},
+            {"chapter": "2", "title": "نواحی طبیعی", "page_start": 19, "page_end": 66},
+            {"chapter": "3", "title": "نواحی انسانی", "page_start": 67, "page_end": 114},
+            {"chapter": "4", "title": "نواحی سیاسی", "page_start": 115, "page_end": 999},
+        ],
+    },
+    {
+        "book_id": "history_11", "book": "تاریخ ۲", "grade": "11", "grade_label": "یازدهم",
+        "subject": "تاریخ", "source_file": "11-history-111219.pdf",
+        "pdf_filename": "new_books/ensani/11-history-111219.pdf", "chunk_id_prefix": "hst11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "sociology_11", "book": "جامعه‌شناسی ۲", "grade": "11", "grade_label": "یازدهم",
+        "subject": "جامعه‌شناسی", "source_file": "11-sociology-111222.pdf",
+        "pdf_filename": "new_books/ensani/11-sociology-111222.pdf", "chunk_id_prefix": "soc11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "psychology_11", "book": "روان‌شناسی", "grade": "11", "grade_label": "یازدهم",
+        "subject": "روان‌شناسی", "source_file": "11-psychology-111224.pdf",
+        "pdf_filename": "new_books/ensani/11-psychology-111224.pdf", "chunk_id_prefix": "psy11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "philosophy_11", "book": "فلسفه ۱", "grade": "11", "grade_label": "یازدهم",
+        "subject": "فلسفه", "source_file": "11-philosophy-111226.pdf",
+        "pdf_filename": "new_books/ensani/11-philosophy-111226.pdf", "chunk_id_prefix": "phl11",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "literary_sciences_12", "book": "علوم و فنون ادبی ۳", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "علوم و فنون ادبی", "source_file": "12-literary-sciences-112203.pdf",
+        "pdf_filename": "new_books/ensani/12-literary-sciences-112203.pdf", "chunk_id_prefix": "lit12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "religion_ensani_12", "book": "دین و زندگی (۳) (رشته انسانی)", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "دین و زندگی", "source_file": "12-religion-112205.pdf",
+        "pdf_filename": "new_books/ensani/12-religion-112205.pdf", "chunk_id_prefix": "rle12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "arabic_ensani_12", "book": "عربی ۳ (رشته انسانی)", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "عربی", "source_file": "12-arabic-112207.pdf",
+        "pdf_filename": "new_books/ensani/12-arabic-112207.pdf", "chunk_id_prefix": "are12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "math_statistics_12", "book": "ریاضی و آمار ۳", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "ریاضی و آمار", "source_file": "12-math-statistics-112212.pdf",
+        "pdf_filename": "new_books/ensani/12-math-statistics-112212.pdf", "chunk_id_prefix": "mst12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "geography_12", "book": "جغرافیا ۳ (کاربردی)", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "جغرافیا", "source_file": "12-geography-112218.pdf",
+        "pdf_filename": "new_books/ensani/12-geography-112218.pdf", "chunk_id_prefix": "gph12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "history_12", "book": "تاریخ ۳ (ایران و جهان معاصر)", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "تاریخ", "source_file": "12-history-112219.pdf",
+        "pdf_filename": "new_books/ensani/12-history-112219.pdf", "chunk_id_prefix": "hst12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "sociology_12", "book": "جامعه‌شناسی ۳", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "جامعه‌شناسی", "source_file": "12-sociology-112222.pdf",
+        "pdf_filename": "new_books/ensani/12-sociology-112222.pdf", "chunk_id_prefix": "soc12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "cultural_analysis_12", "book": "تحلیل فرهنگی", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "تحلیل فرهنگی", "source_file": "12-cultural-analysis-112223.pdf",
+        "pdf_filename": "new_books/ensani/12-cultural-analysis-112223.pdf", "chunk_id_prefix": "cul12",
+        "printed_offset": None,
+        "chapters": [],
+    },
+    {
+        "book_id": "philosophy_12", "book": "فلسفه ۲", "grade": "12", "grade_label": "دوازدهم",
+        "subject": "فلسفه", "source_file": "12-philosophy-112226.pdf",
+        "pdf_filename": "new_books/ensani/12-philosophy-112226.pdf", "chunk_id_prefix": "phl12",
+        "printed_offset": None,
+        "chapters": [],
+    },
 ]
 
+# The رشته (major) that studies each book, from the official 1405-1406 catalogue
+# (chap.sch.ir › متوسطه نظری › <رشته> › <پایه>). A book missing here is studied
+# by every رشته. Retrieval narrows a learner to their own رشته's books
+# (ai.config.grades.grade_scope); without this, a تجربی learner asking about
+# فیزیک ۳ would be answered from the ریاضی edition, which teaches more.
+MAJORS = ("riazi", "tajrobi", "ensani")
+_RT = ("riazi", "tajrobi")
+BOOK_MAJORS = {
+    # shared by ریاضی and تجربی only
+    "shimi_10": _RT, "shimi_11": _RT, "shimi_12": _RT, "riazi_10": _RT,
+    "arabic_10": _RT, "arabic_11": _RT, "arabic_12": _RT,
+    "religion_10": _RT, "religion_11": _RT, "religion_12": _RT,
+    "lab_10": _RT, "lab_11": _RT, "geology_11": _RT,
+    "contemporary_history_11": _RT, "social_identity_12": _RT,
+    # تجربی only
+    "riazi_11": ("tajrobi",), "riazi_12": ("tajrobi",), "riazi_12_komak": ("tajrobi",),
+    "physics_10": ("tajrobi",), "physics_11": ("tajrobi",), "physics_12": ("tajrobi",),
+    "biology_10": ("tajrobi",), "biology_11": ("tajrobi",), "biology_12": ("tajrobi",),
+    # ریاضی only
+    **{b: ("riazi",) for b in (
+        "physics_riazi_10", "physics_riazi_11", "physics_riazi_12",
+        "geometry_10", "geometry_11", "geometry_12", "calculus_11", "calculus_12",
+        "statistics_probability_11", "discrete_math_12")},
+    # انسانی only
+    **{b: ("ensani",) for b in (
+        "literary_sciences_10", "literary_sciences_11", "literary_sciences_12",
+        "religion_ensani_10", "religion_ensani_11", "religion_ensani_12",
+        "arabic_ensani_10", "arabic_ensani_11", "arabic_ensani_12",
+        "math_statistics_10", "math_statistics_11", "math_statistics_12",
+        "history_10", "history_11", "history_12",
+        "sociology_10", "sociology_11", "sociology_12",
+        "geography_11", "geography_12", "economics_10", "logic_10",
+        "psychology_11", "philosophy_11", "philosophy_12", "cultural_analysis_12")},
+}
+
 _BOOK_KEYS = ("book_id", "book", "grade", "grade_label", "subject", "source_file")
+
+
+def _stamp_majors(b):
+    """Every book carries `majors`: the رشته that study it (see BOOK_MAJORS)."""
+    b.setdefault("majors", BOOK_MAJORS.get(b.get("book_id"), MAJORS))
+    return b
 
 
 def _stamp_authority(b):
@@ -736,8 +1062,8 @@ def get_books_meta():
     import ai.config as _cfg
     books = getattr(_cfg, "BOOKS_META", None)
     if not books:
-        return [_merge_extracted_chapters(_stamp_authority(dict(BOOK_META)))]
-    return [_merge_extracted_chapters(_stamp_authority(dict(b))) for b in books]
+        return [_merge_extracted_chapters(_stamp_majors(_stamp_authority(dict(BOOK_META))))]
+    return [_merge_extracted_chapters(_stamp_majors(_stamp_authority(dict(b)))) for b in books]
 
 
 def get_book_meta(book_id=None, book=None, grade=None):

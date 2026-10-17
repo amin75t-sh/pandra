@@ -18,9 +18,10 @@ from backend.app.services.learning_reward_service import LearningRewardService
 from backend.app.schemas.progress import (
     QuizAnswerRequest, QuizAnswerResponse, LessonCompleteResponse)
 from backend.app.errors import (APIError, not_found, llm_error, retriever_error,
-                                 bad_request, rate_limited, unauthorized)
+                                 bad_request, rate_limited, unauthorized, forbidden)
 from ai.rag.clients import RateLimitError
 from backend.app.repositories.roadmap_repository import RoadmapRepository
+from backend.app.repositories.progress_repository import ProgressRepository
 from backend.app.services.roadmap_planner_service import roadmap_planner_service
 from backend.app.services.roadmap_lesson_service import RoadmapLessonService
 from backend.app.services.quiz_service import RoadmapQuizService
@@ -46,7 +47,7 @@ _RATE_LIMIT_MSG = ("سرویس هوش مصنوعی موقتاً شلوغ است 
                    "دوباره تلاش کنید.")
 
 # ---- serializers ------------------------------------------------------------
-def _node_resp(node) -> RoadmapNodeResponse:
+def _node_resp(node, completed: bool = False, has_lesson: bool = False) -> RoadmapNodeResponse:
     status = getattr(node, "detail_status", "ready") or "ready"
     # pending nodes have no rag_task yet (only a filters stub); expose None so
     # the response validates. Ready nodes expose the full rag_task.
@@ -66,7 +67,8 @@ def _node_resp(node) -> RoadmapNodeResponse:
         source_scope=getattr(node, "source_scope", None) or {},
         coverage_score=getattr(node, "coverage_score", 0.0) or 0.0,
         coverage_status=getattr(node, "coverage_status", None),
-        coverage_version=getattr(node, "coverage_version", 0) or 0)
+        coverage_version=getattr(node, "coverage_version", 0) or 0,
+        completed=completed, has_lesson=has_lesson)
 
 
 def _structure_node_resp(node) -> RoadmapStructureNodeOut:
@@ -116,7 +118,23 @@ def _structure_resp(rm, repo=None) -> RoadmapStructureResponse:
         nodes=[_structure_node_resp(n) for n in rm.nodes],
         **_replacement_fields(repo, rm))
 
-def _roadmap_resp(rm, repo=None) -> RoadmapResponse:
+def _ensure_step_unlocked(db: Session, rm, node, user_id: str) -> None:
+    """A roadmap is walked step by step: building a step's lesson (or its
+    detail) needs every earlier step finished. A step that already has a
+    lesson stays open, so nothing a learner reached before is taken away."""
+    earlier = [n.id for n in rm.nodes if n.order < node.order]
+    if not earlier:
+        return
+    done = ProgressRepository(db).completed_node_ids(user_id, earlier)
+    if len(done) == len(earlier):
+        return
+    if RoadmapRepository(db).get_lesson(rm.id, node.id) is not None:
+        return
+    raise forbidden("STEP_LOCKED", "اول مرحله‌های قبلی را کامل کن تا این مرحله باز شود.")
+
+
+def _roadmap_resp(rm, repo=None, completed_ids: frozenset = frozenset(),
+                  lesson_ids: frozenset = frozenset()) -> RoadmapResponse:
     return RoadmapResponse(
         roadmap_id=rm.id, user_request=rm.user_request,
         detected_subject=rm.detected_subject, detected_book=rm.detected_book,
@@ -125,7 +143,7 @@ def _roadmap_resp(rm, repo=None) -> RoadmapResponse:
                                      lesson=rm.detected_lesson, topic=rm.detected_topic),
         roadmap_title=rm.roadmap_title, roadmap_summary=rm.roadmap_summary,
         level=rm.level, next_action_label=rm.next_action_label,
-        nodes=[_node_resp(n) for n in rm.nodes],
+        nodes=[_node_resp(n, n.id in completed_ids, n.id in lesson_ids) for n in rm.nodes],
         **_replacement_fields(repo, rm))
 
 
@@ -434,6 +452,7 @@ def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get
         # Idempotent cache hit: no LLM call, so no charge.
         log.info("node_detail_cache_hit roadmap=%s node=%s", roadmap_id, node_id)
         return _node_resp(node)
+    _ensure_step_unlocked(db, rm, node, user.id)
     try:
         detail = plan_node_detail(
             {"header": node.header,
@@ -526,7 +545,10 @@ def get_roadmap(roadmap_id: str, db: Session = Depends(get_db),
     # with no owner (unauthenticated/legacy dev data) stay readable by anyone.
     if user is not None and rm.user_id and rm.user_id != user.id:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
-    return _roadmap_resp(rm, repo)
+    completed_ids = frozenset(ProgressRepository(db).completed_node_ids(
+        user.id, [n.id for n in rm.nodes])) if user is not None else frozenset()
+    return _roadmap_resp(rm, repo, completed_ids,
+                         frozenset(repo.node_ids_with_lessons(rm.id)))
 
 # ---- 2b. delete roadmap -----------------------------------------------------
 @router.delete("/{roadmap_id}", status_code=204)
@@ -562,10 +584,15 @@ def list_roadmaps(session_id: str | None = None, user_id: str | None = None,
     rows = repo.list_roadmaps(
         session_id=session_id, user_id=user_id, selected_book=selected_book,
         selected_grade=selected_grade, limit=limit, offset=offset)
+    # One ledger read for every listed step, so each card can show real progress.
+    completed = (ProgressRepository(db).completed_node_ids(
+        user.id, [n.id for r in rows for n in r.nodes]) if user is not None else set())
     return [RoadmapListItem(roadmap_id=r.id, roadmap_title=r.roadmap_title, level=r.level,
                             user_request=r.user_request, selected_book=r.selected_book,
                             selected_grade=r.selected_grade,
                             created_at=r.created_at.isoformat(),
+                            node_count=len(r.nodes),
+                            completed_count=sum(1 for n in r.nodes if n.id in completed),
                             **_replacement_fields(repo, r)) for r in rows]
 
 # ---- 4. generate lesson for clicked item -----------------------------------
@@ -588,6 +615,7 @@ def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonReque
             # Cache hit: no LLM call, so no charge.
             log.info("lesson_cache_hit roadmap=%s node=%s", roadmap_id, node.id)
             return _lesson_resp(existing)
+    _ensure_step_unlocked(db, rm, node, user.id)
 
     svc = RoadmapLessonService(repo)
     try:

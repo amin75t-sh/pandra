@@ -17,6 +17,7 @@ you it was cut in the wrong place.
 import base64
 import json
 import logging
+import re
 import secrets
 import urllib.request
 from dataclasses import dataclass, field
@@ -262,11 +263,41 @@ STORE_CHANNELS = STORE_GATEWAYS
 _BAZAAR_API = "https://pardakht.cafebazaar.ir/devapi/v2/api"
 _MYKET_API = "https://developer.myket.ir/api/partners"
 
-# The only product ids Bazaar sells for this app. `trial_subscription` is the
-# store's own free trial: it is deliberately absent, so it can never be turned
-# into a paid plan (a receipt for it is refused before Bazaar is even asked).
-BAZAAR_PRODUCT_IDS = frozenset({"1month", "3month", "1year"})
-MYKET_PRODUCT_IDS = frozenset({"1month", "3month", "1year"})
+# The shape the Android app's purchase link accepts (PurchaseLink.isIdentifier).
+# The single source: the admin panel validates SKUs with this same pattern.
+STORE_SKU_SHAPE = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+
+# SKUs that are never a paid plan. `trial_subscription` is Bazaar's own free
+# trial: a receipt for it must never become a paid plan.
+NON_PLAN_SKUS = frozenset({"trial_subscription"})
+
+_INAPP_KIND = "androidpublisher#inappPurchase"
+
+# A bamboo pack's store product, e.g. Bazaar's `bamboo20`, `bamboo100` and
+# `bamboo300` (ids fixed in the store console). Packs are consumable one-off
+# products, so they can never collide with a plan SKU (`is_store_plan_sku` refuses this
+# prefix), and
+# the prefix is the whole rule for telling one from the other — the Android
+# app holds the same rule in StoreCatalog.isConsumable.
+BAMBOO_SKU_PREFIX = "bamboo"
+
+
+def is_bamboo_sku(sku: str) -> bool:
+    return (isinstance(sku, str) and sku.startswith(BAMBOO_SKU_PREFIX)
+            and len(sku) > len(BAMBOO_SKU_PREFIX))
+
+
+def is_store_plan_sku(store: str, sku: Optional[str]) -> bool:
+    """A plan SKU this store may sell. Plan SKUs are data (`Plan.gateway_skus`),
+    so the rule is a shape, not a list: the app's identifier shape, not a
+    bamboo SKU (the whole `bamboo` prefix is reserved for packs: the app would
+    buy and consume it as one) and not on the
+    denylist (`trial_subscription`)."""
+    return (store in STORE_GATEWAYS and isinstance(sku, str)
+            and STORE_SKU_SHAPE.fullmatch(sku) is not None
+            and not sku.startswith(BAMBOO_SKU_PREFIX) and sku not in NON_PLAN_SKUS)
+
+
 _SUBSCRIPTION_KIND = "androidpublisher#subscriptionPurchase"
 
 # (status code, parsed JSON body or {}). Injectable so the adapter's decisions
@@ -311,6 +342,7 @@ def _ms_to_naive_utc(value) -> datetime:
 
 class BazaarGateway:
     """Cafe Bazaar subscriptions, checked against Bazaar's developer API.
+    Bamboo packs (SKU prefix bamboo, e.g. bamboo20) are consumables and go to _verify_inapp.
 
     The purchase itself happens in the Android app (Poolakey); the app then
     posts the purchase token here, and this adapter asks Bazaar whether it is
@@ -350,9 +382,53 @@ class BazaarGateway:
         self._get = http_get or _http_get
         self._now = now or (lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
+    def _verify_inapp(self, payment: Payment, purchase_token: str,
+                      product_id: str) -> Verdict:
+        """A bamboo pack: a consumable one-off product, checked on Bazaar's
+        in-app purchase endpoint with the same Pishkhan header.
+
+        `consumptionState` decides nothing. Our verify runs BEFORE the app
+        consumes (the app consumes only after a 2xx), and Bazaar's own docs
+        define its 0/1 the opposite way round from Google's — so it is kept
+        in `raw` for the record and never read. `purchaseState` is: 0 paid,
+        1 refunded. Idempotency is the purchase token's hash (BillingService),
+        so the verdict carries no `gateway_ref`.
+        """
+        url = (f"{self._base}/validate/{quote(self._package, safe='')}"
+               f"/inapp/{quote(product_id, safe='')}"
+               f"/purchases/{quote(purchase_token, safe='')}/")
+        try:
+            status, body = self._get(
+                url, {"CAFEBAZAAR-PISHKHAN-API-SECRET": self._secret}, self._timeout)
+        except (URLError, TimeoutError, OSError) as exc:
+            log.warning("billing: bazaar unreachable for payment %s: %s",
+                        payment.id, type(exc).__name__)
+            return Verdict(status="pending", raw={"error": type(exc).__name__},
+                           reason="unreachable")
+        if status == 404 and body.get("error") == "not_found":
+            return Verdict(status="failed", raw=_safe_raw(body), reason="not_found")
+        if status != 200:
+            log.error("billing: bazaar answered %s for payment %s (error=%s)",
+                      status, payment.id, body.get("error"))
+            return Verdict(status="pending",
+                           raw={"status": status, "error": body.get("error")},
+                           reason="bazaar_error")
+        if body.get("kind") != _INAPP_KIND:
+            return Verdict(status="failed", raw=_safe_raw(body), reason="unexpected_kind")
+        try:
+            state = int(body["purchaseState"])
+        except (KeyError, TypeError, ValueError):
+            return Verdict(status="pending", raw=_safe_raw(body), reason="bazaar_error")
+        if state != 0:
+            return Verdict(status="failed", raw=_safe_raw(body),
+                           reason=f"purchase_state_{state}")
+        return Verdict(status="paid", raw=_safe_raw(body))
+
     def verify_receipt(self, payment: Payment, purchase_token: str,
                        product_id: str) -> Verdict:
-        if product_id not in BAZAAR_PRODUCT_IDS:
+        if is_bamboo_sku(product_id):
+            return self._verify_inapp(payment, purchase_token, product_id)
+        if not is_store_plan_sku("bazaar", product_id):
             return Verdict(status="failed", reason="unsupported_product")
         url = (f"{self._base}/applications/{quote(self._package, safe='')}"
                f"/subscriptions/{quote(product_id, safe='')}"
@@ -415,7 +491,7 @@ class MyketGateway:
 
     def verify_receipt(self, payment: Payment, purchase_token: str,
                        product_id: str) -> Verdict:
-        if product_id not in MYKET_PRODUCT_IDS:
+        if not (is_store_plan_sku("myket", product_id) or is_bamboo_sku(product_id)):
             return Verdict(status="failed", reason="unsupported_product")
         url = (f"{self._base}/applications/{quote(self._package, safe='')}"
                f"/purchases/products/{quote(product_id, safe='')}/verify")
@@ -510,4 +586,7 @@ def available_gateways(channel: str) -> list[str]:
         return ["bazaar"] if settings.BAZAAR_API_SECRET else []
     if channel == "myket":
         return ["myket"] if settings.MYKET_ACCESS_TOKEN else []
+    if settings.PAYMENT_GATEWAY == "mock" and not settings.PAYMENT_MOCK_ENABLED:
+        # A free "payment" on a public site is not a sale; stay closed.
+        return []
     return [settings.PAYMENT_GATEWAY]

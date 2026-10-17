@@ -7,11 +7,12 @@
 import logging
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
 from backend.app.database import get_db
+from backend.app.errors import APIError, api_error_response
 from backend.app.api.routes.auth import get_current_user
 from backend.app.repositories.billing_repository import BillingRepository
 from backend.app.services.billing import gateways
@@ -20,7 +21,7 @@ from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.models.billing import Subscription
 from backend.app.schemas.billing import (
     BazaarVerifyRequest, BazaarVerifyResponse, CheckoutRequest, CheckoutResponse,
-    MeResponse, MyketVerifyRequest, MyketVerifyResponse, PlanOut, PlansResponse)
+    CreditPackOut, MeResponse, MyketVerifyRequest, MyketVerifyResponse, OrderPurchaseResponse, PlanOut, PlansResponse)
 
 log = logging.getLogger("billing")
 router = APIRouter(prefix="/api/app/billing", tags=["billing"])
@@ -29,23 +30,36 @@ router = APIRouter(prefix="/api/app/billing", tags=["billing"])
 @router.get("/plans", response_model=PlansResponse)
 def list_plans(channel: str = Query(default="web"),
                user=Depends(get_current_user), db: Session = Depends(get_db)):
-    plans = BillingRepository(db).purchasable_plans()
+    repo = BillingRepository(db)
+    plans = repo.purchasable_plans()
+    packs = repo.purchasable_credit_packs()
     if channel in gateways.STORE_CHANNELS:
         # A store sells only what its console defines: a plan with no SKU
-        # there would show a buy button whose checkout can only answer 400.
-        plans = [p for p in plans if (p.gateway_skus or {}).get(channel)]
+        # there — or a plan SKU that is not a plan, or a pack SKU that is not
+        # a bamboo SKU — would show a buy button whose checkout can only
+        # answer 400.
+        plans = [p for p in plans if gateways.is_store_plan_sku(
+            channel, (p.gateway_skus or {}).get(channel))]
+        packs = [k for k in packs if gateways.is_bamboo_sku(
+            (k.gateway_skus or {}).get(channel))]
     return PlansResponse(
         plans=[PlanOut(id=p.id, key=p.key, title_fa=p.title_fa,
                        price_rials=p.price_rials, duration_days=p.duration_days,
                        limits=p.limits or {}) for p in plans],
+        credit_packs=[CreditPackOut(id=k.id, key=k.key, title_fa=k.title_fa,
+                                    credits=k.credits, price_rials=k.price_rials)
+                      for k in packs],
         gateways=gateways.available_gateways(channel))
 
 
 @router.post("/checkout", response_model=CheckoutResponse)
 def checkout(req: CheckoutRequest, user=Depends(get_current_user),
              db: Session = Depends(get_db)):
-    payment, redirect_url = BillingService(db).checkout(
-        user.id, req.plan_id, req.channel)
+    svc = BillingService(db)
+    if req.credit_pack_id is not None:
+        payment, redirect_url = svc.checkout_pack(user.id, req.credit_pack_id, req.channel)
+    else:
+        payment, redirect_url = svc.checkout(user.id, req.plan_id, req.channel)
     return CheckoutResponse(payment_id=payment.id, redirect_url=redirect_url)
 
 
@@ -58,8 +72,10 @@ def callback(gateway: str, request: Request, db: Session = Depends(get_db)):
     """
     payment = BillingService(db).handle_callback(gateway, dict(request.query_params))
     base = (settings.PAYMENT_CALLBACK_BASE_URL or settings.PUBLIC_BASE_URL).rstrip("/")
-    return RedirectResponse(
-        url=f"{base}/app/plans/callback?status={payment.status}", status_code=303)
+    query = f"status={payment.status}"
+    if payment.credit_pack_id and payment.status == "paid":
+        query += f"&credits={payment.credits}"
+    return RedirectResponse(url=f"{base}/app/plans/callback?{query}", status_code=303)
 
 
 @router.post("/bazaar/verify", response_model=BazaarVerifyResponse)
@@ -95,6 +111,24 @@ def myket_verify(req: MyketVerifyRequest, db: Session = Depends(get_db)):
     return MyketVerifyResponse(
         status=payment.status,
         ends_at=sub.ends_at.isoformat() if sub is not None else None)
+
+
+@router.get("/orders/{order}/purchase", response_model=OrderPurchaseResponse)
+def order_purchase(order: str, store: str = Query(default=""),
+                   db: Session = Depends(get_db)):
+    """What this order buys at `store`, so the Android app carries no product
+    list. No bearer token, like the verify routes: the unguessable order id is
+    the credential. A paid order is 409 (the app's verify response may have
+    been lost); every other refusal is the same 404. Never cached."""
+    headers = {"Cache-Control": "no-store"}
+    try:
+        sku, consumable = BillingService(db).order_purchase(order, store)
+    except APIError as exc:
+        res = api_error_response(exc.status_code, exc.code, exc.message, exc.details)
+        res.headers.update(headers)
+        return res
+    return JSONResponse(OrderPurchaseResponse(sku=sku, consumable=consumable).model_dump(),
+                        headers=headers)
 
 
 @router.get("/me", response_model=MeResponse)

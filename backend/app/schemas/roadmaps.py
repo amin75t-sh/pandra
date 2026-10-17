@@ -165,6 +165,13 @@ class RoadmapNodeResponse(BaseModel):
     coverage_score: float = 0.0
     coverage_status: Optional[str] = None
     coverage_version: int = 0
+    # The requesting learner has finished this step's lesson. Always False for
+    # an anonymous read; the roadmap unlocks step by step from these.
+    completed: bool = False
+    # A lesson has already been generated for this step (it was opened). Such
+    # a step stays open even ahead of the current one, so nothing a learner
+    # has already reached gets locked away.
+    has_lesson: bool = False
 
 # Structure-phase node (Phase 3 two-phase planner): lean, detail_status=pending.
 # The detail fields (description/learning_goal/rag_task/completion_check) are
@@ -230,6 +237,9 @@ class RoadmapListItem(BaseModel):
     selected_book: Optional[str] = None
     selected_grade: Optional[str] = None
     created_at: str
+    # Steps in the roadmap and how many the requesting learner has finished.
+    node_count: int = 0
+    completed_count: int = 0
     needs_rebuild: bool = False
     replacement_roadmap_id: Optional[str] = None
 

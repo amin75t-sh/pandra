@@ -28,7 +28,7 @@ function pageLabel(source: EvidenceSource): string | null {
 
 function sourceSummary(source: EvidenceSource): string {
   const parts = [source.grade ? `پایهٔ ${toFa(source.grade)}` : null, pageLabel(source)]
-  return parts.filter(Boolean).join(' · ')
+  return parts.filter(Boolean).join('، ')
 }
 
 /** Textbook chunks backing one tutor answer, kept separate from the chat text. */
@@ -133,7 +133,7 @@ export function TutorSourcesSheet({ open, sources, onClose }: TutorSourcesSheetP
                   </Box>
                   <Box sx={{ minWidth: 0 }}>
                     <Typography sx={{ fontSize: 12.5, fontWeight: 800, color: tokens.fg }}>
-                      منبع {toFa(index + 1)}{source.book ? ` · ${source.book}` : ''}
+                      منبع {toFa(index + 1)}{source.book ? `، ${source.book}` : ''}
                       {source.source_kind === 'supplementary' ? (
                         // PRD §5.2: a guide page must say it is not the textbook,
                         // whatever the book happens to be named.

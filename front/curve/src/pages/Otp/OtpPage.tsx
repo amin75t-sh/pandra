@@ -23,6 +23,8 @@ export function OtpPage() {
   const [code, setCode] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // Bumped on every resend so the SMS listener below re-arms for the new code.
+  const [smsRound, setSmsRound] = useState(0)
   const [devCode, setDevCode] = useState<string | null>(
     (loc.state as { devCode?: string | null } | null)?.devCode ?? null,
   )
@@ -37,6 +39,28 @@ export function OtpPage() {
   useEffect(() => {
     if (!phone) nav('/phone', { replace: true })
   }, [phone, nav])
+
+  // Android Chrome (and so the TWA) never offers the code from
+  // autocomplete="one-time-code" alone: it needs the WebOTP API, and an SMS
+  // whose last line is `@app.pandrabot.ir #<code>` (set on the FarazSMS pattern).
+  // Chrome then asks once and fills the code in. Elsewhere this is a no-op.
+  useEffect(() => {
+    if (!('OTPCredential' in window)) return
+    const ac = new AbortController()
+    navigator.credentials
+      .get({ otp: { transport: ['sms'] }, signal: ac.signal } as CredentialRequestOptions)
+      .then((cred) => {
+        const sms = (cred as (Credential & { code?: string }) | null)?.code ?? ''
+        const value = sms.replace(/\D/g, '').slice(0, CODE_LEN)
+        if (value.length < CODE_LEN) return
+        setCode(value)
+        submit(value)
+      })
+      // Aborted, refused or timed out: typing the code still works.
+      .catch(() => {})
+    return () => ac.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [smsRound])
 
   async function submit(value = code) {
     if (value.length < CODE_LEN || loading) return
@@ -59,6 +83,7 @@ export function OtpPage() {
       const res = await requestOtp(phone)
       setDevCode(res.dev_code ?? null)
       setError('')
+      setSmsRound((n) => n + 1)
       if (res.dev_code) console.info('DEV OTP code:', res.dev_code)
     } catch (e) {
       setError(errorMessage(e))
@@ -80,7 +105,7 @@ export function OtpPage() {
         </PrimaryButton>
       }
     >
-      <Typography variant="h1" sx={{ fontSize: 16, textAlign: 'left', fontWeight: 400, color: tokens.accentStrong, mb: 2.5 ,mt:1 }}>
+      <Typography variant="h1" sx={{ fontSize: 16, textAlign: 'start', fontWeight: 400, color: tokens.accentStrong, mb: 2.5 ,mt:1 }}>
         کد ارسال شده به شماره{' '}
         <Box component="span" dir="ltr" sx={{ display: 'inline-block' }}>
           {toFa(phone.replace('+98', '0'))}
@@ -94,7 +119,7 @@ export function OtpPage() {
         <Alert
           severity="info"
           icon={false}
-          sx={{ mt: 1, px: 0, fontSize: 13, textAlign: 'right' }}
+          sx={{ mt: 1, px: 0, fontSize: 13, textAlign: 'start' }}
         >
           کد آزمایشی (حالت توسعه): <b>{toFa(devCode)}</b>
         </Alert>

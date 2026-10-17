@@ -11,6 +11,7 @@ provide inert dummy defaults here *only when unset*. A real .env still wins. Thi
 keeps the whole suite runnable with no live AI credentials or network access.
 """
 import os
+import tempfile
 
 os.environ.setdefault("EMBED_URL", "http://test.invalid/embed")
 os.environ.setdefault("RERANK_URL", "http://test.invalid/rerank")
@@ -19,6 +20,17 @@ os.environ.setdefault("CHAT_URL", "http://test.invalid/chat")
 # fail fast: on some networks test.invalid resolves and RESETS the connection,
 # which is retryable, so the default 4 attempts add ~13s of backoff per call.
 os.environ.setdefault("RAG_HTTP_MAX_ATTEMPTS", "1")
+# The production ranker is Jev, a paid live API whose key may sit in ai/.env.
+# Tests that want a ranker set it themselves; everything else gets the
+# cross-encoder path, which every retrieval test already mocks.
+os.environ.setdefault("RAG_RERANKER", "cross")
+# mem0 reads these when first imported — which `pytest.importorskip("mem0")` does
+# before ai/rag/mem0_adapters.py can default them. No PostHog calls from tests,
+# and no writes to ~/.mem0.
+os.environ.setdefault("MEM0_TELEMETRY", "False")
+os.environ.setdefault("MEM0_DIR", tempfile.mkdtemp(prefix="mem0_tests_"))
+# Billing tests buy through the mock gateway, which is closed unless enabled.
+os.environ.setdefault("PAYMENT_MOCK_ENABLED", "true")
 
 import pytest
 

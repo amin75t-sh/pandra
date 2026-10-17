@@ -199,7 +199,7 @@ def generate_roadmap(session_id: str, db: Session = Depends(get_db),
         # retry carrying the same Idempotency-Key, which hands back the
         # original job and must not pay twice; a job that failed to reach the
         # broker never got real work done, so it is not charged either.
-        billing.consume(user.id, billing_features.ADAPTIVE_GENERATE)
+        billing.consume(user.id, billing_features.ADAPTIVE_GENERATE, ref=f"job:{job.id}")
     # A job that failed to reach the broker is already terminal — moving the
     # session to "roadmap_generating" would claim work that will never start.
     if job.status != "failed":
@@ -292,7 +292,7 @@ def generate_node_lesson(session_id: str, node_id: str, db: Session = Depends(ge
                                  idempotency_key or str(uuid4()), {"node_id": node.id})
     if created and job.status != "failed":
         # Same reserve-at-enqueue rule as roadmap/generate above.
-        billing.consume(user.id, billing_features.ADAPTIVE_GENERATE)
+        billing.consume(user.id, billing_features.ADAPTIVE_GENERATE, ref=f"job:{job.id}")
     log.info("adaptive_lesson_job_enqueued session=%s node=%s job=%s",
              session.id, node.id, job.id)
     return _job_resp(job)

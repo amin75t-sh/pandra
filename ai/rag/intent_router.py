@@ -38,6 +38,8 @@ import sys
 from typing import List, Optional, Dict
 
 from ai.rag.clients import chat
+from ai.rag.conversation_notes import format_notes
+from ai.rag.page_range import detect_page_range
 from ai.common.logging import get_logger, step
 from ai.config import get_prompt
 
@@ -210,9 +212,15 @@ def _payload(message, history, subject):
     }
 
 
-def _classify_llm(message, history, subject):
-    """One classification attempt via the chat LLM. Raises on any failure."""
-    user = SCHEMA_HINT + "\n\nورودی:\n" + json.dumps(
+def _classify_llm(message, history, subject, notes=None):
+    """One classification attempt via the chat LLM. Raises on any failure.
+    `notes` (facts from earlier in the chat than `history` reaches) go before
+    the input, so a «همون مسئله» long after the problem was stated resolves."""
+    user = SCHEMA_HINT
+    notes_block = format_notes(notes)
+    if notes_block:
+        user += "\n\n" + notes_block
+    user += "\n\nورودی:\n" + json.dumps(
         _payload(message, history, subject), ensure_ascii=False)
     return _extract_json(chat(
         [{"role": "system", "content": SYS}, {"role": "user", "content": user}],
@@ -232,6 +240,70 @@ def _looks_casual(message):
     if len(text.split()) > 8:
         return False
     return any(marker in text for marker in _CASUAL_MARKERS)
+
+
+# Register: does the learner write spoken Persian? Single words that only the
+# spoken form uses, compared with ZWNJ removed (students type «میشه» and «می‌شه»).
+# «را» and «چیست» are deliberately absent from both lists: they are ordinary
+# written Persian, and reading them as "formal" would change the voice for most
+# learners, who write neutrally.
+_SPOKEN_WORDS = frozenset({
+    "چیه", "چیا", "چجوری", "چجوریه", "چطوری", "چطوریه", "چیکار", "چیکاره", "کیه",
+    "اینو", "اونو", "اینا", "اونا", "یه", "رو", "دیگه", "خب", "مرسی", "آره",
+    "نفهمیدم", "نفهمیدمش", "نگرفتم", "نمیفهمم", "میشه", "نمیشه", "میخوام",
+    "میخواد", "میکنه", "میکنن", "داره", "دارن", "میده", "میره", "میاد", "هستن",
+})
+# A spoken present-tense verb written with its ZWNJ: «می‌مونه», «نمی‌شه». The
+# ZWNJ is required, so a noun like «میوه» or «میله» never matches.
+_SPOKEN_VERB = re.compile("^ن?می‌\\S+ه$")
+# Polite written forms. Only these outweigh spoken words in the same message.
+_FORMAL_WORDS = frozenset({"دهید", "کنید", "بفرمایید", "نمایید", "میباشد",
+                           "بفرمائید", "بگویید", "بدهید"})
+_TOKEN_SPLIT = re.compile(r"[\s،,.?!؟:؛«»()\"']+")
+# _FA_FOLD without its ZWNJ->space rule: _SPOKEN_VERB needs the ZWNJ intact.
+_FA_FOLD_LETTERS = {k: v for k, v in _FA_FOLD.items() if k != ord("‌")}
+# How many of the learner's earlier messages to consult when this one is neutral.
+_REGISTER_LOOKBACK = 3
+
+
+def _register_of(text):
+    """'casual', 'formal' or None (nothing to go on) for one message."""
+    folded = str(text or "").translate(_FA_FOLD_LETTERS)
+    spoken = formal = 0
+    tokens = _TOKEN_SPLIT.split(folded)
+    for i, token in enumerate(tokens):
+        bare = token.replace("‌", "")
+        # «رو به بالا», «رو به افزایش» is written Persian (physics says it a lot)
+        if bare == "رو" and i + 1 < len(tokens) and tokens[i + 1] == "به":
+            continue
+        if bare in _SPOKEN_WORDS or _SPOKEN_VERB.match(token):
+            spoken += 1
+        elif bare in _FORMAL_WORDS:
+            formal += 1
+    if "یعنی چی" in " ".join(folded.split()):
+        spoken += 1
+    if spoken > formal:
+        return "casual"
+    if formal > spoken:
+        return "formal"
+    return None
+
+
+def speaks_casually(message, history=None):
+    """Whether the learner writes spoken Persian, so the tutor should answer in it.
+
+    This message decides when it shows a register; a neutral one («فتوسنتز»)
+    takes the learner's most recent message that does. Only the learner's own
+    turns count — the tutor's prose is never their voice."""
+    register = _register_of(message)
+    if register is None:
+        earlier = [m.get("content") for m in (history or [])
+                   if m.get("role") == "user"]
+        for text in reversed(earlier[-_REGISTER_LOOKBACK:]):
+            register = _register_of(text)
+            if register is not None:
+                break
+    return register == "casual"
 
 
 class PlannerUnavailable(RuntimeError):
@@ -370,7 +442,8 @@ def _ground(data, message):
 
 # ---------- public API ------------------------------------------------------
 def classify(message: str, history: Optional[List[Dict]] = None,
-             subject: Optional[str] = None) -> Dict:
+             subject: Optional[str] = None,
+             notes: Optional[List[str]] = None) -> Dict:
     """Classify the intent of `message` given `history`.
 
     Returns ``{"intent": "rag_question"|"followup",
@@ -417,6 +490,21 @@ def classify(message: str, history: Optional[List[Dict]] = None,
                         "reason_code": "", "reason": ""},
         }
 
+    # Deterministic page-range shortcut («۲۰ صفحهٔ اول کتاب رو توضیح بده»). The
+    # pages are read from the book by number (TutorRagService), so this only has
+    # to keep the ask on the RAG path: the LLM has sent it to `followup` (with
+    # history) and to `unrelated` (first turn) — and «صفحه ۲۱ تا ۴۰» is
+    # standalone whatever came before.
+    if detect_page_range(message) is not None:
+        return {
+            "intent": RAG_QUESTION, "standalone_query": message,
+            "reason": "page_range", "question_type": "broad_learning",
+            "answer_depth": "deep", "false_claim": "", "learning_signals": [],
+            "next_action_types": ["quick_check"],
+            "roadmap": {"needed": False, "explicit": False, "title": "",
+                        "reason_code": "", "reason": ""},
+        }
+
     history = list(history or [])
     # First turn of any session: the message is trivially standalone, so with the
     # guard OFF we skip the LLM entirely (keeps the common path round-trip free).
@@ -430,7 +518,7 @@ def classify(message: str, history: Optional[List[Dict]] = None,
               history=len(history)):
         for attempt in range(2):
             try:
-                data = _classify_llm(message, history, subject)
+                data = _classify_llm(message, history, subject, notes)
                 break
             except Exception as e:  # noqa: BLE001 -- intentional broad fallback
                 log.warning("intent_router attempt %d failed: %s: %s",

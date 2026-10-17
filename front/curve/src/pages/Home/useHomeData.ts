@@ -11,7 +11,7 @@ export interface HomeData {
   totalSteps: number
   active: { roadmapId: string; title: string; subject: string | null } | null
   continueNode: { nodeId: string; header: string; difficulty: Difficulty } | null
-  plan: { nodeId: string; header: string; difficulty: Difficulty }[]
+  plan: { nodeId: string; header: string; difficulty: Difficulty; locked: boolean }[]
   teaser: RoadmapCardData[]
   reload: () => void
 }
@@ -41,9 +41,11 @@ export function useHomeData(): HomeData {
           ? { nodeId: open.id, header: open.display_title?.trim() || open.header,
               difficulty: open.estimated_difficulty }
           : null,
-        plan: rm.nodes.slice(0, 3).map((n) => ({
+        // Today's plan is the next few unfinished steps, not the first three.
+        // Only the first of them is open; the rest unlock one by one.
+        plan: rm.nodes.filter((n) => !n.completed).slice(0, 3).map((n, i) => ({
           nodeId: n.id, header: n.display_title?.trim() || n.header,
-          difficulty: n.estimated_difficulty })),
+          difficulty: n.estimated_difficulty, locked: i > 0 && !n.has_lesson })),
         teaser: items.slice(0, 3).map(mapListItemToCard),
       })
     } catch (e) {

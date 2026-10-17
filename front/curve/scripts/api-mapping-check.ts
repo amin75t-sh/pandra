@@ -11,6 +11,9 @@ import assert from 'node:assert/strict'
 import {
   mapListItemToCard,
   mapNodeToStep,
+  mapNodesToSteps,
+  currentStepIndex,
+  firstOpenNode,
   lessonGroundingNotice,
   roadmapRebuildAction,
   LEVEL_LABEL,
@@ -31,9 +34,15 @@ import {
   currentNode,
   nodeStatusToBookmarkState,
 } from '../src/shared/api/adaptiveLearningMappers.ts'
-import { toHistoryRow, filterBySubject } from '../src/pages/Tutor/historyMappers.ts'
+import { toHistoryRow, filterBySubject, plainPreview } from '../src/pages/Tutor/historyMappers.ts'
+import { splitSubjectsByField } from '../src/shared/subjectFields.ts'
 import {
-  formatRials,
+  formatToman,
+  tutorAllowanceLine,
+  currentCapLabel,
+  bambooUseLines,
+  packUnitPriceLabel,
+  bestValuePackId,
   planDurationLabel,
   featureUsageLine,
   planExpiryLabel,
@@ -46,6 +55,10 @@ import {
   planSavingLabel,
   plansThatHelp,
   storePaymentCopy,
+  formatBamboo,
+  bambooOfferLine,
+  packsThatHelp,
+  bambooArrived,
 } from '../src/shared/api/billingMappers.ts'
 import {
   scoreSteps, formatScore, attemptProgress, canReveal, examBadge, parseServerTime,
@@ -72,10 +85,23 @@ check('maps a list item to the card shape', () => {
   })
   assert.equal(card.id, 'r1')
   assert.equal(card.title, 'استوکیومتری')
-  assert.equal(card.source, `شیمی ۳ · ${LEVEL_LABEL.beginner}`)
+  assert.equal(card.source, `شیمی ۳، ${LEVEL_LABEL.beginner}`)
   assert.equal(card.progress, 0)
   assert.equal(card.state, 'active')
   assert.equal(card.fromChat, true)
+})
+
+check('a card shows the share of finished steps and is done when all are', () => {
+  const item = {
+    roadmap_id: 'r3', roadmap_title: 'x', level: 'beginner', user_request: 'x',
+    selected_book: null, selected_grade: null, created_at: '2026-01-01T00:00:00',
+  }
+  const half = mapListItemToCard({ ...item, node_count: 6, completed_count: 2 })
+  assert.equal(half.progress, 33)
+  assert.equal(half.state, 'active')
+  const all = mapListItemToCard({ ...item, node_count: 6, completed_count: 6 })
+  assert.equal(all.progress, 100)
+  assert.equal(all.state, 'done')
 })
 
 check('falls back to user_request + generic source when fields are empty', () => {
@@ -102,12 +128,12 @@ check('maps a ready node to a step with description meta', () => {
       estimated_difficulty: 'easy', content_types_to_retrieve: [], rag_task: null,
       completion_check: '', detail_status: 'ready',
     },
-    0,
+    'active',
   )
   assert.equal(step.n, 1)
   assert.equal(step.title, 'اسید چیست')
   assert.equal(step.meta, 'تعریف اسید')
-  assert.equal(step.today, true) // first step flagged
+  assert.equal(step.state, 'active')
 })
 
 check('pending node gets a "tap to open" hint', () => {
@@ -118,10 +144,27 @@ check('pending node gets a "tap to open" hint', () => {
       estimated_difficulty: 'medium', content_types_to_retrieve: [], rag_task: null,
       completion_check: '', detail_status: 'pending',
     },
-    1,
+    'locked',
   )
   assert.equal(step.meta, 'برای دیدن درس این مرحله، بازش کن')
-  assert.equal(step.today, undefined)
+})
+
+check('a roadmap is a staircase: done steps, one current step, the rest locked', () => {
+  const node = (id: string, completed: boolean) => ({
+    id, node_key: id, order: 1, header: id, description: '', learning_goal: '',
+    prerequisites: [], estimated_difficulty: 'easy' as const, content_types_to_retrieve: [],
+    rag_task: null, completion_check: '', detail_status: 'ready', completed,
+  })
+  const nodes = [node('a', true), node('b', false), node('c', false)]
+  assert.deepEqual(mapNodesToSteps(nodes).map((st) => st.state), ['done', 'active', 'locked'])
+  assert.equal(currentStepIndex(nodes), 1)
+  assert.equal(firstOpenNode(nodes)?.id, 'b')
+  // A later step that was already opened stays open rather than locking.
+  const opened = [node('a', false), { ...node('b', false), has_lesson: true }, node('c', false)]
+  assert.deepEqual(mapNodesToSteps(opened).map((st) => st.state), ['active', 'open', 'locked'])
+  const allDone = [node('a', true), node('b', true)]
+  assert.deepEqual(mapNodesToSteps(allDone).map((st) => st.state), ['done', 'done'])
+  assert.equal(firstOpenNode(allDone), null)
 })
 
 // ---- lesson grounding / backend state mapping -------------------------------
@@ -295,11 +338,11 @@ check('resolves a stage\'s cited chunks from the source pack', () => {
 })
 
 check('formats a source citation with book, chapter, and page range', () => {
-  assert.equal(sourceCitationLabel(sourcePack[0]), 'ریاضی ۳ · فصل ۴ · صفحهٔ ۶۵ تا ۷۰')
+  assert.equal(sourceCitationLabel(sourcePack[0]), 'ریاضی ۳، فصل ۴، صفحهٔ ۶۵ تا ۷۰')
 })
 
 check('formats a single-page citation without a range', () => {
-  assert.equal(sourceCitationLabel(sourcePack[1]), 'ریاضی ۳ · فصل ۴ · صفحهٔ ۷۱')
+  assert.equal(sourceCitationLabel(sourcePack[1]), 'ریاضی ۳، فصل ۴، صفحهٔ ۷۱')
 })
 
 check('maps stage kinds to Persian labels', () => {
@@ -393,6 +436,14 @@ check('history row uses updated_at, falling back to created_at', () => {
   assert.equal(toHistoryRow(session({ updated_at: null, created_at: null })).when, '')
 })
 
+check('history preview drops markdown, citations and LaTeX delimiters', () => {
+  const preview = (text: string) => toHistoryRow(session({ last_message_preview: text })).preview
+  assert.equal(preview('### داده‌ها و خواسته\n* **داده‌ها**: فرمول'), 'داده‌ها و خواسته داده‌ها: فرمول')
+  assert.equal(preview('حل $x^2 - 11x = -10$ با روش تجزیه [منبع 1].'), 'حل x^2 - 11x = -10 با روش تجزیه .')
+  assert.equal(plainPreview('$\\cos^2 x$ و [منبع ۲، ۳]'), 'cos^2 x و ')
+  assert.equal(toHistoryRow(session({ title: '**شیمی**' })).title, 'شیمی')
+})
+
 check('history row trims a long preview to one line', () => {
   const long = 'الف '.repeat(40)
   const row = toHistoryRow(session({ last_message_preview: long }))
@@ -406,8 +457,8 @@ check('subject filter passes everything through when no subject is chosen', () =
 })
 
 // ---- billing: GET /billing/plans -> plan card copy ---------------------------
-check('formats a Rial price with Persian digits and thousands separators', () => {
-  assert.equal(formatRials(12500000), '۱۲,۵۰۰,۰۰۰ ریال')
+check('shows a rial price in toman with Persian digits and thousands separators', () => {
+  assert.equal(formatToman(12500000), '۱,۲۵۰,۰۰۰ تومان')
 })
 
 check('formats a plan duration in days, empty for a non-purchasable 0-day plan', () => {
@@ -436,7 +487,9 @@ check('paywall features skip a key the backend sent no label for', () => {
 
 check('monthly price restates only plans longer than a month', () => {
   assert.equal(planMonthlyPriceLabel({ price_rials: 900000, duration_days: 30 }), null)
-  assert.equal(planMonthlyPriceLabel({ price_rials: 3000000, duration_days: 90 }), 'ماهی ۱,۰۰۰,۰۰۰ ریال')
+  assert.equal(planMonthlyPriceLabel({ price_rials: 3000000, duration_days: 90 }), 'ماهی ۱۰۰,۰۰۰ تومان')
+  // 8,100,000 rials a year is 66,575.3 toman a month: rounded to a clean figure
+  assert.equal(planMonthlyPriceLabel({ price_rials: 8100000, duration_days: 365 }), 'ماهی ۶۶,۶۰۰ تومان')
 })
 
 check('saving badge compares per-day price with the dearest plan of the same features', () => {
@@ -491,7 +544,7 @@ check('mock pay return URL encodes a ref that needs it', () => {
 })
 
 check('checkout amount formats the same way a plan price does', () => {
-  assert.equal(formatRials(590000), '۵۹۰,۰۰۰ ریال')
+  assert.equal(formatToman(590000), '۵۹,۰۰۰ تومان')
 })
 
 // ---- billing: GET /billing/callback/{gateway} -> CallbackPage's ?status= -----
@@ -504,6 +557,61 @@ check('payment callback copy: paid vs. failed vs. an unsettled/unknown status', 
   // learner to pay again.
   assert.equal(paymentCallbackCopy('pending').tone, 'pending')
   assert.equal(paymentCallbackCopy(null).tone, 'pending')
+})
+
+// ---- bamboo (pay-as-you-go) --------------------------------------------------
+check('bamboo amounts use Persian digits and the name «بامبو»', () => {
+  assert.equal(formatBamboo(50), '۵۰ بامبو')
+  assert.equal(formatBamboo(1200), '۱,۲۰۰ بامبو')
+})
+
+check('a wall bamboo can pass names its price and the balance; one it cannot is null', () => {
+  assert.equal(
+    bambooOfferLine({ credit_price: 3, credit_balance: 1 }),
+    'این کار ۳ بامبو است؛ موجودی شما ۱ بامبو.',
+  )
+  assert.equal(bambooOfferLine({ credit_price: null, credit_balance: 4 }), null)
+  // A subscriber's 402 carries no bamboo fields at all.
+  assert.equal(bambooOfferLine({}), null)
+})
+
+check('only packs that would get the learner past the wall are offered', () => {
+  const packs = [{ id: 'a', credits: 1 }, { id: 'b', credits: 10 }]
+  assert.deepEqual(packsThatHelp(packs, { credit_price: 3, credit_balance: 1 }).map((p) => p.id), ['b'])
+  assert.deepEqual(packsThatHelp(packs, { credit_price: 3, credit_balance: 2 }).map((p) => p.id), ['a', 'b'])
+  assert.deepEqual(packsThatHelp(packs, { credit_price: null }), [])
+  assert.deepEqual(packsThatHelp(packs, {}), [])
+})
+
+check('a paid bamboo order says how much bamboo arrived', () => {
+  const copy = paymentCallbackCopy('paid', 50)
+  assert.equal(copy.tone, 'success')
+  assert.equal(copy.body, '۵۰ بامبو به حساب شما اضافه شد.')
+  assert.notEqual(paymentCallbackCopy('paid').body, copy.body)
+})
+
+check('a feature locked on the plan but sold for bamboo says so', () => {
+  assert.equal(
+    featureUsageLine({ locked: true, label_fa: 'یادگیری تطبیقی', credit_price: 3 }),
+    'یادگیری تطبیقی: با ۳ بامبو',
+  )
+  assert.equal(
+    featureUsageLine({ locked: true, label_fa: 'یادگیری تطبیقی', credit_price: null }),
+    'یادگیری تطبیقی: در پلن شما نیست',
+  )
+  // Where bamboo cannot be bought (the store channels) a price is not advertised.
+  assert.equal(
+    featureUsageLine({ locked: true, label_fa: 'یادگیری تطبیقی', credit_price: 3 }, false),
+    'یادگیری تطبیقی: در پلن شما نیست',
+  )
+})
+
+check('upgrade sheet body: bamboo message only when bamboo is on sale, else the plan text', () => {
+  const wall = { code: 'PLAN_REQUIRED', message: 'با ۳ بامبو استفاده کن.', plan_message: 'پلن خود را ارتقا دهید.' }
+  assert.equal(upgradeSheetCopy(wall, true).body, 'با ۳ بامبو استفاده کن.')
+  assert.equal(upgradeSheetCopy(wall, false).body, 'پلن خود را ارتقا دهید.')
+  assert.equal(upgradeSheetCopy(wall).body, 'پلن خود را ارتقا دهید.')
+  assert.equal(upgradeSheetCopy({ code: 'PLAN_REQUIRED', message: 'متن.' }, false).body, 'متن.')
 })
 
 // ---- billing: GET /billing/me -> profile row + upgrade sheet -----------------
@@ -521,7 +629,7 @@ check('feature usage line: locked, unlimited, and metered never collapse into th
       locked: false, label_fa: 'گفتگو با پاندرابات',
       daily: { limit: 10, used: 3 }, monthly: { limit: 150, used: 40 },
     }),
-    'گفتگو با پاندرابات: امروز ۳ از ۱۰ · این ماه ۴۰ از ۱۵۰',
+    'گفتگو با پاندرابات: امروز ۳ از ۱۰، این ماه ۴۰ از ۱۵۰',
   )
 })
 
@@ -649,6 +757,48 @@ check('final exam: badge shows the free pick', () => {
 check('final exam: report reasons are labelled in Persian', () => {
   assert.deepEqual(Object.keys(REPORT_REASON_LABELS), ['text', 'answer', 'score', 'figure', 'other'])
   assert.equal(REPORT_REASON_LABELS.answer, 'پاسخ رسمی اشتباه است')
+})
+
+check('a store pack counts as credited only once the balance grew', () => {
+  assert.equal(bambooArrived(10, { credits: { balance: 60 } }), true)
+  assert.equal(bambooArrived(10, { credits: { balance: 10 } }), false)
+  assert.equal(bambooArrived(0, {}), false)
+})
+
+check('the plan card says how many questions are left, not used/limit', () => {
+  const f = (daily: { limit: number | null; used: number }, extra = {}) =>
+    tutorAllowanceLine({ locked: false, label_fa: 'x', daily, ...extra })
+  assert.equal(f({ limit: 10, used: 3 }), 'امروز ۷ سؤال دیگر از پاندرابات می‌توانی بپرسی.')
+  assert.equal(f({ limit: null, used: 3 }), 'سؤال از پاندرابات: نامحدود')
+  assert.equal(f({ limit: 10, used: 10 }, { credit_price: 1 }),
+    'سؤال‌های امروزت تمام شد؛ فردا دوباره می‌توانی بپرسی، یا با بامبو ادامه بده.')
+  assert.equal(f({ limit: 10, used: 2 }, { monthly: { limit: 150, used: 150 } }), 'سؤال‌های این ماهت تمام شد.')
+})
+
+check('paywall rows compare a plan with what the learner has now', () => {
+  assert.equal(currentCapLabel({ locked: true, label_fa: 'x' }), 'الان: ندارد')
+  assert.equal(currentCapLabel({ locked: false, label_fa: 'x', daily: { limit: 10, used: 0 } }), 'الان: روزانه ۱۰')
+  assert.equal(currentCapLabel({ locked: false, label_fa: 'x', daily: { limit: null, used: 0 } }), null)
+})
+
+check('packs say what a bamboo buys and which pack is the best value', () => {
+  assert.deepEqual(bambooUseLines({
+    'roadmap.generate': { locked: false, label_fa: 'ساخت نقشهٔ راه', credit_price: 5 },
+    'tutor.message': { locked: false, label_fa: 'گفتگو با پاندرابات', credit_price: 1 },
+    'adaptive.generate': { locked: true, label_fa: 'تطبیقی', credit_price: null },
+  }).map((l) => l.text), ['گفتگو با پاندرابات: ۱ بامبو', 'ساخت نقشهٔ راه: ۵ بامبو'])
+  assert.equal(packUnitPriceLabel({ price_rials: 900000, credits: 100 }), 'هر بامبو ۹۰۰ تومان')
+  const packs = [{ id: 'a', price_rials: 500000, credits: 20 }, { id: 'b', price_rials: 900000, credits: 100 }]
+  assert.equal(bestValuePackId(packs), 'b')
+  assert.equal(bestValuePackId(packs.slice(0, 1)), null)
+})
+
+check("the new-chat picker puts the learner's field first, in study order", () => {
+  const subjects = ['chemistry', 'farsi', 'defense', 'arabic'].map((id) => ({ subject_en: id }))
+  const { mine, rest } = splitSubjectsByField(subjects, 'علوم انسانی')
+  assert.deepEqual(mine.map((s) => s.subject_en), ['farsi', 'arabic'])
+  assert.deepEqual(rest.map((s) => s.subject_en), ['chemistry', 'defense'])
+  assert.deepEqual(splitSubjectsByField(subjects, null).mine, [])
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)

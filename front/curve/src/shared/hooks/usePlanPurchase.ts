@@ -1,26 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { billingApi, isStoreChannel } from '../api/billingApi'
-import type { BillingMe, Plan } from '../api/billingApi'
+import type { BillingMe, CreditPack, Plan } from '../api/billingApi'
 import { errorMessage } from '../api/client'
 import { useToast } from '../components/Toast'
+import { bambooArrived } from '../api/billingMappers'
 
 /** A store purchase handed to the app, waiting for the learner to come back. */
 export interface StorePurchase {
-  planId: string
-  planKey: string
+  /** The plan's or pack's id; the paywall shows the link only for it. */
+  itemId: string
   /** `pandra://purchase?sku=…&order=…`, from checkout. */
   link: string
-  /** The caller's plan when the purchase started, to tell a new credit from
-   *  a subscription that was already there. */
-  before: BillingMe['plan']
+  /** Whether `GET /me` now shows this purchase landed. */
+  landed: (me: BillingMe) => boolean
+  /** Called with that `GET /me` when it has. */
+  onLanded: (me: BillingMe) => void
 }
 
 /** How long after returning to give the app's verify call a second chance. */
 const RECHECK_MS = 2000
 
-function credited(purchase: StorePurchase, now: BillingMe['plan']): boolean {
-  if (now.key !== purchase.planKey) return false
-  return purchase.before.key !== purchase.planKey || now.ends_at !== purchase.before.ends_at
+function planLanded(planKey: string, before: BillingMe['plan']) {
+  return (me: BillingMe) =>
+    me.plan.key === planKey && (before.key !== planKey || me.plan.ends_at !== before.ends_at)
 }
 
 export interface PlanPurchase {
@@ -29,6 +31,8 @@ export interface PlanPurchase {
   /** On a store channel, the purchase waiting on its second tap. */
   pending: StorePurchase | null
   buy: (plan: Plan) => Promise<void>
+  /** Buy a bamboo pack: two taps in a store, like a plan; a redirect on the web. */
+  buyPack: (pack: CreditPack) => Promise<void>
   /** Drop a pending store purchase — its link carries one plan's SKU and
    *  order, so it must not survive the learner picking another plan. */
   reset: () => void
@@ -49,11 +53,13 @@ export interface PlanPurchase {
  * back to the page is the cue to look at the plan again: `onCredited` if it
  * changed, otherwise the pending purchase is quietly dropped. A cancel in
  * Bazaar and a verify the app is still retrying look the same from here, and
- * neither is a failed payment, so neither says so.
+ * neither is a failed payment, so neither says so. A bamboo pack is spotted
+ * by the balance growing.
  */
 export function usePlanPurchase(
   channel: string,
   onCredited: (plan: BillingMe['plan']) => void,
+  onBambooCredited?: (balance: number) => void,
 ): PlanPurchase {
   const toast = useToast()
   const store = isStoreChannel(channel)
@@ -64,6 +70,10 @@ export function usePlanPurchase(
   const onCreditedRef = useRef(onCredited)
   useEffect(() => {
     onCreditedRef.current = onCredited
+  })
+  const onBambooCreditedRef = useRef(onBambooCredited)
+  useEffect(() => {
+    onBambooCreditedRef.current = onBambooCredited
   })
 
   const buy = useCallback(
@@ -76,10 +86,43 @@ export function usePlanPurchase(
             billingApi.checkout(plan.id, channel),
             billingApi.getMe(),
           ])
-          setPending({ planId: plan.id, planKey: plan.key, link: redirect_url, before: me.plan })
+          setPending({
+            itemId: plan.id, link: redirect_url,
+            landed: planLanded(plan.key, me.plan),
+            onLanded: (now) => onCreditedRef.current(now.plan),
+          })
           setBuyingId(null)
         } else {
           const { redirect_url } = await billingApi.checkout(plan.id, channel)
+          window.location.href = redirect_url
+        }
+      } catch (e) {
+        toast.show(errorMessage(e, 'شروع خرید ناموفق بود.'))
+        setBuyingId(null)
+      }
+    },
+    [buyingId, store, channel, toast],
+  )
+
+  const buyPack = useCallback(
+    async (pack: CreditPack) => {
+      if (buyingId) return
+      setBuyingId(pack.id)
+      try {
+        if (store) {
+          const [{ redirect_url }, me] = await Promise.all([
+            billingApi.checkoutPack(pack.id, channel),
+            billingApi.getMe(),
+          ])
+          const before = me.credits?.balance ?? 0
+          setPending({
+            itemId: pack.id, link: redirect_url,
+            landed: (now) => bambooArrived(before, now),
+            onLanded: (now) => onBambooCreditedRef.current?.(now.credits?.balance ?? 0),
+          })
+          setBuyingId(null)
+        } else {
+          const { redirect_url } = await billingApi.checkoutPack(pack.id, channel)
           window.location.href = redirect_url
         }
       } catch (e) {
@@ -101,9 +144,9 @@ export function usePlanPurchase(
       try {
         const me = await billingApi.getMe()
         if (cancelled) return
-        if (credited(pending!, me.plan)) {
+        if (pending!.landed(me)) {
           setPending(null)
-          onCreditedRef.current(me.plan)
+          pending!.onLanded(me)
           return
         }
       } catch {
@@ -127,5 +170,5 @@ export function usePlanPurchase(
     }
   }, [pending])
 
-  return { buyingId, pending, buy, reset }
+  return { buyingId, pending, buy, buyPack, reset }
 }

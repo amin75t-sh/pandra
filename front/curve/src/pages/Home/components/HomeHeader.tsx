@@ -3,10 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { tokens, iconSize } from '../../../theme/tokens'
 import { APP_INLINE_GUTTER } from '../../../theme/layout'
 import { AppIcon } from '../../../shared/icons/AppIcon'
-import { useUserProgress } from '../../../shared/context/ProgressProvider'
-import { toFa } from '../../../utils/faDigits'
 import pandaAvatar from '../../../assets/mascot/panda-avatar.webp'
-import pandaCoin from '../../../assets/panda-coin.png'
+import { BambooChip } from '../../../shared/components/BambooChip'
 
 /**
  * Home's hero header — dark-primary rounded bar: notifications bell,
@@ -16,8 +14,6 @@ import pandaCoin from '../../../assets/panda-coin.png'
  */
 export function HomeHeader() {
   const nav = useNavigate()
-  const { progress } = useUserProgress()
-  const totalXp = progress?.totalXp ?? 0
   return (
     <Box
       component="header"
@@ -84,12 +80,7 @@ export function HomeHeader() {
         <Box component="button" type="button" aria-label="اعلان‌ها" onClick={() => nav('/notifications')} sx={{ width: 32, height: 32, display: 'grid', placeItems: 'center', borderRadius: '10px', border: 0, bgcolor: 'transparent', color: tokens.accentOn, cursor: 'pointer' }}>
           <AppIcon name="bell" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />
         </Box>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <Box component="img" src={pandaCoin} alt="" sx={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover', flex: 'none' }} />
-          <Typography component="span" aria-label={`${toFa(totalXp)} امتیاز`} sx={{ fontSize: 12, fontWeight: 700, color: tokens.accentOn }}>
-            {toFa(totalXp)}
-          </Typography>
-        </Box>
+        <BambooChip />
       </Box>
     </Box>
   )

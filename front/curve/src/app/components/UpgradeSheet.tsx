@@ -8,16 +8,20 @@ import { AppIcon } from '../../shared/icons/AppIcon'
 import { PAYMENT_REQUIRED_EVENT } from '../../shared/api/client'
 import type { PaymentRequiredDetail } from '../../shared/api/client'
 import { billingApi, billingChannel } from '../../shared/api/billingApi'
-import type { Plan } from '../../shared/api/billingApi'
-import { plansThatHelp, upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
+import type { CreditPack, FeatureState, Plan } from '../../shared/api/billingApi'
+import { bambooOfferLine, formatBamboo, packsThatHelp, plansThatHelp, upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
 import { router } from '../router'
+import { invalidateBambooBalance } from '../../shared/hooks/useBambooBalance'
 
 /** What the paywall needs, fetched each time the sheet opens. */
 interface Offer {
   channel: string
   plans: Plan[]
+  packs: CreditPack[]
+  balance: number
   canPay: boolean
   labels: Record<string, string>
+  features: Record<string, FeatureState>
 }
 
 /**
@@ -72,7 +76,11 @@ export function UpgradeSheet() {
           // Only plans that lift this wall: selling one that leaves the
           // learner where they are would be worse than selling nothing.
           const plans = plansThatHelp(res.plans, wall ?? {})
-          setOffer({ channel, plans, canPay: res.gateways.length > 0, labels })
+          // Bamboo only when this wall can be passed with it (the backend sends
+          // the price only to a learner without a subscription).
+          const packs = packsThatHelp(res.credit_packs ?? [], wall ?? {})
+          setOffer({ channel, plans, packs, balance: me.credits?.balance ?? 0,
+                     canPay: res.gateways.length > 0, labels, features: me.features })
         })
         .catch(() => {
           // The message-only fallback below is the whole answer here.
@@ -85,13 +93,29 @@ export function UpgradeSheet() {
     return () => window.removeEventListener(PAYMENT_REQUIRED_EVENT, onPaymentRequired)
   }, [])
 
+  // The sheet belongs to the screen that hit the wall: leaving it (Back, a
+  // tab, any navigation) closes the sheet. Keyed on `location.key` because
+  // the router also notifies on loading/idle changes within one location,
+  // and a 402 that lands just after a navigation must not close at once.
+  useEffect(() => {
+    let key = router.state.location.key
+    return router.subscribe((state) => {
+      if (state.location.key === key) return
+      key = state.location.key
+      setOpen(false)
+    })
+  }, [])
+
   const close = () => setOpen(false)
 
   // Narrow on `code` before trusting `resets_at` — it's only populated for
   // QUOTA_EXCEEDED (PLAN_REQUIRED only ever carries {feature}).
-  const copy = detail && upgradeSheetCopy(detail)
   const resets = detail?.code === 'QUOTA_EXCEEDED' ? resetsAtLabel(detail.resets_at) : null
-  const sellable = offer && offer.canPay && offer.plans.length > 0 ? offer : null
+  const sellable = offer && offer.canPay && (offer.plans.length > 0 || offer.packs.length > 0) ? offer : null
+  // Bamboo is mentioned only when a pack is actually offered below.
+  const bambooOnSale = (sellable?.packs.length ?? 0) > 0
+  const copy = detail && upgradeSheetCopy(detail, bambooOnSale)
+  const bamboo = detail && bambooOnSale ? bambooOfferLine(detail) : null
 
   const heading = copy && (
     <Box sx={{ textAlign: 'center', mb: '20px' }}>
@@ -115,6 +139,11 @@ export function UpgradeSheet() {
       {resets && (
         <Typography sx={{ mt: '4px', color: tokens.faint, fontSize: 11 }}>
           بازنشانی: {resets}
+        </Typography>
+      )}
+      {bamboo && (
+        <Typography sx={{ mt: '6px', color: tokens.fg, fontSize: 12.5, fontWeight: 700 }}>
+          {bamboo}
         </Typography>
       )}
     </Box>
@@ -165,13 +194,21 @@ export function UpgradeSheet() {
           // purchase belong to the moment the learner hit the wall.
           key={openKey}
           plans={sellable.plans}
+          packs={sellable.packs}
+          balance={sellable.balance}
           labels={sellable.labels}
+          current={sellable.features}
           channel={sellable.channel}
           canPay
           highlight={detail?.feature}
           header={heading}
           onCredited={(plan) => {
             toast.show(`اشتراک «${plan.title_fa}» فعال شد.`)
+            close()
+          }}
+          onBambooCredited={(balance) => {
+            invalidateBambooBalance()
+            toast.show(`موجودی بامبوی شما ${formatBamboo(balance)} شد.`)
             close()
           }}
           onLegal={() => {

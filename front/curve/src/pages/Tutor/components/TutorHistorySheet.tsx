@@ -9,12 +9,15 @@ import type { ChatSession, SubjectInfo } from '../../../shared/api/tutorApi'
 import { toHistoryRow, filterBySubject } from '../historyMappers'
 import { toFa } from '../../../utils/faDigits'
 import { SubjectTabs } from './SubjectTabs'
+import { SubjectGrid } from './SubjectGrid'
 
 export interface TutorHistorySheetProps {
   open: boolean
   /** `list` shows the history; `new` shows the subject picker. */
   mode: 'list' | 'new'
   subjects: SubjectInfo[]
+  /** The learner's field (رشته): the new-chat picker lists its subjects first. */
+  field?: string | null
   activeSessionId: string | null
   onClose: () => void
   onModeChange: (mode: 'list' | 'new') => void
@@ -52,7 +55,7 @@ function emptyHistoryMessage(query: string, subjectFilter: string | null): strin
  * because the list is one page of the user's own chats.
  */
 export function TutorHistorySheet({
-  open, mode, subjects, activeSessionId, onClose, onModeChange,
+  open, mode, subjects, field, activeSessionId, onClose, onModeChange,
   onPickSession, onPickSubject, onDeleted, reloadKey,
 }: TutorHistorySheetProps) {
   const toast = useToast()
@@ -175,11 +178,11 @@ export function TutorHistorySheet({
       </Box>
 
       {mode === 'new' ? (
-        <Box sx={{ p: '20px' }}>
+        <Box sx={{ p: '20px', overflowY: 'auto' }}>
           <Typography sx={{ color: tokens.muted, fontSize: 12.5, mb: '14px', lineHeight: 1.9 }}>
             درس این گفتگو را انتخاب کن. درس بعد از ساخت گفتگو ثابت می‌ماند.
           </Typography>
-          <SubjectTabs subjects={subjects} value={null} onChange={onPickSubject} />
+          <SubjectGrid subjects={subjects} field={field} onPick={onPickSubject} />
         </Box>
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
@@ -255,7 +258,7 @@ export function TutorHistorySheet({
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: '7px', mb: '5px' }}>
                     <Box component="span" sx={{
                       flex: 'none', px: '8px', py: '2px', borderRadius: '999px',
-                      bgcolor: tokens.primaryLow, color: tokens.accent,
+                      bgcolor: tokens.primaryLow, color: tokens.accentMuted,
                       fontSize: 10.5, fontWeight: 800,
                     }}>
                       {row.subject}
@@ -276,7 +279,7 @@ export function TutorHistorySheet({
                     </Typography>
                   )}
                   <Typography sx={{ fontSize: 10.5, color: tokens.muted }}>
-                    {row.when}{row.count ? ` · ${toFa(row.count)} پیام` : ''}
+                    {row.when}{row.count ? `، ${toFa(row.count)} پیام` : ''}
                   </Typography>
                 </Box>
 
@@ -314,9 +317,12 @@ export function TutorHistorySheet({
                     onClick={() => setConfirmId(row.id)}
                     sx={{
                       flex: 'none', display: 'grid', placeItems: 'center',
+                      // A quiet icon, not a boxed button: it asks before it
+                      // deletes, so it needs no visual weight on every row.
                       width: 32, height: 32, borderRadius: '9px',
-                      border: `1px solid ${tokens.border}`, bgcolor: 'transparent',
-                      color: tokens.muted, cursor: 'pointer',
+                      border: 'none', bgcolor: 'transparent',
+                      color: tokens.faint, opacity: 0.7, cursor: 'pointer',
+                      '&:hover': { opacity: 1 },
                       '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
                     }}
                   >

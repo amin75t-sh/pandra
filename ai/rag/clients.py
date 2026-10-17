@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Thin clients for the self-hosted RAG services declared in .env:
-  EMBED_URL   BGE-M3 dense embeddings (1024-dim)  [auth: EMBED_API_KEY]
-  RERANK_URL  bge-reranker-base                   [no auth]
-  CHAT_URL    OpenAI-compatible chat              [auth: CHAT_API_KEY]
-Auth is optional per service: when the *_API_KEY is set it is sent as
-`Authorization: Bearer <key>`, otherwise the request goes out unauthenticated
-(self-hosted services that don't check tokens keep working untouched).
+The ONE place this project talks to an AI provider. Every call — chat, vision,
+OCR, embeddings, cross-encoder, Jev — goes through here, so retries, 429
+handling, auth, proxies and logging behave the same everywhere.
+
+Services, each configured the same way (see `Service`):
+  CHAT    OpenAI-compatible chat gateway   chat(), chat_stream(), post_chat(), ocr_image()
+  EMBED   BGE-M3 dense embeddings          embed_texts()
+  RERANK  bge-reranker-base cross-encoder  rerank()
+  JEV     TypeSafe Jev (System One API)    decide()
 Uses only the std lib (urllib) so there are no deps.
 """
 import os, json, time, itertools, urllib.request, urllib.error
 import http.client
-from typing import List, Dict, Optional
+from typing import List, Dict, NamedTuple, Optional
 from ai.common.logging import get_logger, LOG_BODY
 from ai.config.paths import ENV_FILE
 
@@ -66,13 +68,54 @@ def _load_env(path=None):
                 os.environ.setdefault(k.strip(), v.strip())
 _load_env()
 
-EMBED_URL = os.environ["EMBED_URL"]
-RERANK_URL = os.environ["RERANK_URL"]
-CHAT_URL = os.environ["CHAT_URL"]
+
+class Service(NamedTuple):
+    """One HTTP provider. Every service reads the same four settings:
+
+      <NAME>_URL      endpoint
+      <NAME>_API_KEY  sent as `Authorization: Bearer <key>` when set; unset means
+                      unauthenticated (self-hosted services that check no token)
+      <NAME>_PROXY    HTTP proxy (http://host:port) for THIS service only, so one
+                      provider behind a proxy never drags the others along the way
+                      a process-wide HTTPS_PROXY would
+      <NAME>_TIMEOUT  seconds, the default when a caller passes none
+    """
+    url: str
+    api_key: Optional[str]
+    proxy: Optional[str]
+    timeout: int
+
+    def headers(self) -> Dict[str, str]:
+        return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+
+
+def _service(name: str, url: Optional[str] = None, timeout: int = 120,
+             legacy_key: Optional[str] = None) -> Service:
+    env = os.environ
+    return Service(
+        url=url if url is not None else env[f"{name}_URL"],
+        api_key=env.get(f"{name}_API_KEY") or (env.get(legacy_key) if legacy_key else None),
+        proxy=env.get(f"{name}_PROXY") or None,
+        timeout=int(env.get(f"{name}_TIMEOUT") or timeout))
+
+
+# OPENROUTER_API_KEY is the chat key's legacy name, still honored so existing
+# ai/.env files keep working; CHAT_API_KEY wins when both are set.
+CHAT = _service("CHAT", legacy_key="OPENROUTER_API_KEY")
+EMBED = _service("EMBED")
+RERANK = _service("RERANK")
+# Jev (TypeSafe's decision model), the retrieval reranker: it returns a calibrated
+# yes-probability per passage instead of generated text. Short timeout: it sits in
+# the middle of a chat turn and has a fallback ranker.
+JEV = _service("JEV", url=os.environ.get("JEV_URL", "https://api.typesafe.ai/v1/systemone"),
+               timeout=15)
+JEV_MODEL = os.environ.get("JEV_MODEL", "jev-latest")
+
+# Flat names for existing importers.
+CHAT_URL, CHAT_API_KEY = CHAT.url, CHAT.api_key
+EMBED_URL, EMBED_API_KEY = EMBED.url, EMBED.api_key
+RERANK_URL = RERANK.url
 MODEL_NAME = os.environ.get("MODEL_NAME")
-# Bearer token for CHAT_URL. OPENROUTER_API_KEY is the legacy name (still honored
-# so existing ai/.env files keep working); CHAT_API_KEY wins when both are set.
-CHAT_API_KEY = os.environ.get("CHAT_API_KEY") or os.environ.get("OPENROUTER_API_KEY")
 # Embedding provider shape. Default "raw" = the self-hosted BGE-M3 service
 # ({"embedding_type","sentences_1"} -> {"embeddings_1"}). Set EMBED_FORMAT=openai
 # to talk to an OpenAI-compatible /v1/embeddings gateway (e.g. ArvanCloud):
@@ -80,7 +123,6 @@ CHAT_API_KEY = os.environ.get("CHAT_API_KEY") or os.environ.get("OPENROUTER_API_
 # BGE-M3 @ 1024-dim L2-normalized, so stored vectors stay compatible either way.
 EMBED_FORMAT = os.environ.get("EMBED_FORMAT", "raw").lower()
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "bge-m3")
-EMBED_API_KEY = os.environ.get("EMBED_API_KEY")
 # Kill-switch for the reranker (e.g. when the rerank service is down/slow):
 # retrieval falls back to dense-only order. Any of 1/true/yes enables it.
 RERANK_DISABLED = os.environ.get("RERANK_DISABLED", "").strip().lower() in {"1", "true", "yes"}
@@ -104,7 +146,23 @@ _RETRY_STATUS = {500, 502, 503, 504}
 # connection (rather than refusing it) doesn't pay four backoffs per call.
 _MAX_ATTEMPTS = int(os.environ.get("RAG_HTTP_MAX_ATTEMPTS", "4"))
 
-def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
+def _urlopen(req, timeout, proxy=None):
+    """urlopen, through `proxy` when one is given."""
+    if proxy:
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+        return opener.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _call(svc: Service, payload: dict, timeout=None, attempts=None) -> dict:
+    """POST `payload` to a service with its auth, proxy and default timeout."""
+    return _post(svc.url, payload, timeout=timeout or svc.timeout,
+                 headers=svc.headers(), proxy=svc.proxy, attempts=attempts)
+
+
+def _post(url: str, payload: dict, timeout=120, headers=None, proxy=None,
+          attempts=None) -> dict:
     hdrs = {"Content-Type": "application/json"}
     if headers:
         hdrs.update(headers)
@@ -113,11 +171,12 @@ def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
     log.info("HTTP req #%d POST %s (%d bytes)", rid, url, len(body))
     if LOG_BODY:
         log.debug("HTTP req #%d body: %s", rid, json.dumps(payload, ensure_ascii=False)[:1000])
+    max_attempts = min(attempts, _MAX_ATTEMPTS) if attempts else _MAX_ATTEMPTS
     t0 = time.perf_counter()
-    for attempt in range(1, _MAX_ATTEMPTS + 1):
+    for attempt in range(1, max_attempts + 1):
         req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with _urlopen(req, timeout, proxy) as r:
                 raw = r.read().decode("utf-8")
                 status = r.status
             break
@@ -129,10 +188,10 @@ def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
             except Exception:
                 pass
             log.error("HTTP req #%d FAILED %d (%.0f ms) attempt %d/%d %s :: %s",
-                      rid, e.code, dt, attempt, _MAX_ATTEMPTS, url, detail)
+                      rid, e.code, dt, attempt, max_attempts, url, detail)
             if e.code == 429:                   # rate limited -> distinct, surfaceable error
                 raise RateLimitError(url=url) from e
-            if e.code in _RETRY_STATUS and attempt < _MAX_ATTEMPTS:
+            if e.code in _RETRY_STATUS and attempt < max_attempts:
                 time.sleep(0.5 * 2 ** (attempt - 1))   # 0.5s, 1s, 2s backoff
                 continue
             raise
@@ -142,8 +201,8 @@ def _post(url: str, payload: dict, timeout=120, headers=None) -> dict:
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             dt = (time.perf_counter() - t0) * 1000
             log.error("HTTP req #%d ERROR (%.0f ms) attempt %d/%d %s :: %s: %s",
-                      rid, dt, attempt, _MAX_ATTEMPTS, url, type(e).__name__, e)
-            if attempt < _MAX_ATTEMPTS:         # transient network blip -> retry
+                      rid, dt, attempt, max_attempts, url, type(e).__name__, e)
+            if attempt < max_attempts:         # transient network blip -> retry
                 time.sleep(0.5 * 2 ** (attempt - 1))
                 continue
             raise
@@ -217,24 +276,44 @@ def _completion_from_sse(body: str) -> Optional[dict]:
                          "message": {"role": "assistant", "content": content}}],
             "usage": usage or {}}
 
-def embed_texts(texts: List[str], batch: int = 32) -> List[List[float]]:
+def embed_texts(texts: List[str], batch: int = 32, timeout: Optional[int] = None,
+                attempts: Optional[int] = None) -> List[List[float]]:
     """BGE-M3 dense embeddings. Batched to keep requests small. Speaks either the
     self-hosted "raw" shape or an OpenAI-compatible /v1/embeddings gateway,
-    selected by EMBED_FORMAT."""
+    selected by EMBED_FORMAT. `timeout` / `attempts` override the service
+    defaults for callers that sit on a learner's request and must fail fast."""
     log.info("embed: %d texts in %d batch(es)", len(texts), (len(texts) + batch - 1) // batch)
     out: List[List[float]] = []
     for i in range(0, len(texts), batch):
         chunk = texts[i:i + batch]
         if EMBED_FORMAT == "openai":
-            headers = {"Authorization": f"Bearer {EMBED_API_KEY}"} if EMBED_API_KEY else None
-            resp = _post(EMBED_URL, {"model": EMBED_MODEL, "input": chunk}, headers=headers)
+            resp = _call(EMBED, {"model": EMBED_MODEL, "input": chunk},
+                         timeout=timeout, attempts=attempts)
             # keep provider order deterministic regardless of how data is returned
             rows = sorted(resp["data"], key=lambda d: d.get("index", 0))
             out.extend(r["embedding"] for r in rows)
         else:
-            resp = _post(EMBED_URL, {"embedding_type": "dense", "sentences_1": chunk})
+            resp = _call(EMBED, {"embedding_type": "dense", "sentences_1": chunk},
+                         timeout=timeout, attempts=attempts)
             out.extend(resp["embeddings_1"])
     return out
+
+def decide(state, questions: Dict[str, Dict]) -> Dict[str, Dict]:
+    """One Jev call: `questions` is {key: {type, instructions,
+    criteria}}, the result is the response's `answers` ({key: {type, noul, ...}}).
+    Raises when the key is missing or the call fails; callers fall back.
+
+    Two attempts, not the usual four: this sits in the middle of a chat turn and
+    has a fallback ranker, so a dead route should give up fast.
+    """
+    if not JEV.api_key:
+        raise RuntimeError("JEV_API_KEY is not set")
+    resp = _call(JEV, {"model": JEV_MODEL, "state": state, "questions": questions},
+                 attempts=2)
+    answers = resp.get("answers")
+    if not isinstance(answers, dict):
+        raise ValueError(f"jev: response has no answers: {str(resp)[:200]!r}")
+    return answers
 
 def rerank(query: str, docs: List[str]) -> List[Dict]:
     """Return [{index, document, score}] sorted by score desc.
@@ -247,12 +326,36 @@ def rerank(query: str, docs: List[str]) -> List[Dict]:
         return [{"index": i, "document": d, "score": 1.0 - i * 1e-6}
                 for i, d in enumerate(docs)]
     log.info("rerank: %d docs", len(docs))
-    resp = _post(RERANK_URL, {"query": query, "docs": docs})
+    resp = _call(RERANK, {"query": query, "docs": docs})
     data = resp.get("data", [])
     return sorted(data, key=lambda d: d["score"], reverse=True)
 
+def _chat_payload(messages, max_tokens, temperature, model=None,
+                  reasoning_effort=None, stream=None) -> dict:
+    """The chat request body. `model` / `reasoning_effort` override MODEL_NAME /
+    CHAT_REASONING_EFFORT for one call (vision and OCR pin their own)."""
+    payload = {"messages": messages, "max_tokens": max_tokens,
+               "temperature": temperature}
+    if stream is not None:
+        payload["stream"] = stream
+    model = model or MODEL_NAME
+    if model:
+        payload["model"] = model
+    effort = reasoning_effort or CHAT_REASONING_EFFORT
+    if effort:
+        payload["reasoning_effort"] = effort
+    return payload
+
+
+def post_chat(payload: dict, timeout=None) -> dict:
+    """POST a ready chat body to the gateway; the raw completion object back.
+    For callers that need more than the text (vision checks finish_reason)."""
+    return _call(CHAT, payload, timeout=timeout)
+
+
 def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
-         timeout: int = 120, stream: bool | None = None, strict: bool = False) -> str:
+         timeout: Optional[int] = None, stream: bool | None = None, strict: bool = False,
+         model: Optional[str] = None, reasoning_effort: Optional[str] = None) -> str:
     """One completion, as text.
 
     ``strict=True`` checks that the answer actually finished: a ``finish_reason``
@@ -262,20 +365,12 @@ def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
     and fallback paths — and turned on by the tutor's answer builders, whose
     output is saved and shown as the answer.
     """
-    payload = {"messages": messages, "max_tokens": max_tokens,
-               "temperature": temperature}
-    if stream is not None:
-        payload["stream"] = stream
-    if MODEL_NAME:
-        payload["model"] = MODEL_NAME
-    if CHAT_REASONING_EFFORT:
-        payload["reasoning_effort"] = CHAT_REASONING_EFFORT
-    headers = {}
-    if CHAT_API_KEY:
-        headers["Authorization"] = f"Bearer {CHAT_API_KEY}"
+    payload = _chat_payload(messages, max_tokens, temperature, model,
+                            reasoning_effort, stream)
     log.info("chat: model=%s msgs=%d max_tokens=%d temp=%s timeout=%s",
-             MODEL_NAME or "default", len(messages), max_tokens, temperature, timeout)
-    resp = _post(CHAT_URL, payload, headers=headers, timeout=timeout)
+             payload.get("model", "default"), len(messages), max_tokens, temperature,
+             timeout or CHAT.timeout)
+    resp = post_chat(payload, timeout=timeout)
     choice = resp["choices"][0]
     content = choice["message"].get("content") or ""
     finish_reason = choice.get("finish_reason")
@@ -284,7 +379,7 @@ def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
         (log.error if strict else log.warning)(
             "chat: answer INCOMPLETE (%s, %d chars)", reason, len(content))
         if strict:
-            raise AnswerIncomplete(reason, url=CHAT_URL)
+            raise AnswerIncomplete(reason, url=CHAT.url)
     usage = resp.get("usage") or {}
     if usage:
         log.info("chat: done tokens prompt=%s completion=%s total=%s reply_chars=%d",
@@ -294,7 +389,8 @@ def chat(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
 
 
 def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float = 0.2,
-                timeout: int = 120, strict: bool = True):
+                timeout: Optional[int] = None, strict: bool = True,
+                model: Optional[str] = None, reasoning_effort: Optional[str] = None):
     """Yield content-string deltas from the chat model as they arrive.
 
     Uses the OpenAI-compatible SSE protocol (``stream: true``):
@@ -315,19 +411,13 @@ def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float 
     a cut) for callers that deliberately salvage partial output; the breakage is
     still logged.
     """
-    payload = {"messages": messages, "max_tokens": max_tokens,
-               "temperature": temperature, "stream": True}
-    if MODEL_NAME:
-        payload["model"] = MODEL_NAME
-    if CHAT_REASONING_EFFORT:
-        payload["reasoning_effort"] = CHAT_REASONING_EFFORT
-    hdrs = {"Content-Type": "application/json"}
-    if CHAT_API_KEY:
-        hdrs["Authorization"] = f"Bearer {CHAT_API_KEY}"
+    payload = _chat_payload(messages, max_tokens, temperature, model,
+                            reasoning_effort, stream=True)
+    hdrs = {"Content-Type": "application/json", **CHAT.headers()}
     body = json.dumps(payload).encode("utf-8")
     rid = next(_req_seq)
-    log.info("HTTP req #%d POST(stream) %s (%d bytes)", rid, CHAT_URL, len(body))
-    req = urllib.request.Request(CHAT_URL, data=body, headers=hdrs, method="POST")
+    log.info("HTTP req #%d POST(stream) %s (%d bytes)", rid, CHAT.url, len(body))
+    req = urllib.request.Request(CHAT.url, data=body, headers=hdrs, method="POST")
     t0 = time.perf_counter()
     n_deltas = 0
     saw_done = False
@@ -339,10 +429,10 @@ def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float 
         log.error("HTTP req #%d stream INCOMPLETE (%.0f ms, %d deltas): %s %s",
                   rid, dt_, n_deltas, reason, detail[:200])
         if strict:
-            raise StreamIncomplete(reason, detail[:200], url=CHAT_URL)
+            raise StreamIncomplete(reason, detail[:200], url=CHAT.url)
 
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with _urlopen(req, timeout or CHAT.timeout, CHAT.proxy) as r:
             for raw_line in r:
                 line = raw_line.decode("utf-8", errors="replace").rstrip("\n\r")
                 if not line.startswith("data:"):
@@ -377,9 +467,9 @@ def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float 
     except urllib.error.HTTPError as e:
         dt = (time.perf_counter() - t0) * 1000
         if e.code == 429:
-            log.error("HTTP req #%d 429 (%.0f ms) %s", rid, dt, CHAT_URL)
-            raise RateLimitError(url=CHAT_URL) from e
-        log.error("HTTP req #%d FAILED %d (%.0f ms) %s", rid, e.code, dt, CHAT_URL)
+            log.error("HTTP req #%d 429 (%.0f ms) %s", rid, dt, CHAT.url)
+            raise RateLimitError(url=CHAT.url) from e
+        log.error("HTTP req #%d FAILED %d (%.0f ms) %s", rid, e.code, dt, CHAT.url)
         raise
     except http.client.IncompleteRead as e:
         # The body was cut mid-chunk. Not a URLError, so without this it reached
@@ -396,3 +486,31 @@ def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float 
     dt = (time.perf_counter() - t0) * 1000
     log.info("HTTP req #%d -> stream done (%.0f ms, %d deltas, finish=%s)",
              rid, dt, n_deltas, finish_reason or ("[DONE]" if saw_done else "-"))
+
+
+def ocr_image(jpeg_b64: str, prompt: str, model: str, max_tokens: int = 3500,
+              timeout: int = 180, attempts: int = 4) -> str:
+    """Transcribe one page image with a vision model; the text, never a fragment.
+
+    Streams (long pages outlast a buffered gateway response), with reasoning off
+    — OCR models are reasoning models, and their English chain-of-thought leaks
+    into the transcript otherwise. The stream is checked like any answer: a cut,
+    `length` or `content_filter` (the provider's recitation filter stopping a
+    verbatim page mid-way) raises StreamIncomplete instead of returning the part
+    already read, because a partial page spliced into the corpus silently deletes
+    the rest of it. Every failure is retried with backoff before it is raised.
+    """
+    messages = [{"role": "user", "content": [
+        {"type": "text", "text": prompt},
+        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{jpeg_b64}"}}]}]
+    for attempt in range(1, attempts + 1):
+        try:
+            return "".join(chat_stream(messages, max_tokens=max_tokens, temperature=0.0,
+                                       timeout=timeout, model=model,
+                                       reasoning_effort="none")).strip()
+        except (urllib.error.URLError, TimeoutError, ConnectionError, RuntimeError) as e:
+            if attempt >= attempts:
+                raise
+            log.warning("ocr_image: attempt %d/%d failed, retrying: %s: %s",
+                        attempt, attempts, type(e).__name__, e)
+            time.sleep(0.8 * 2 ** (attempt - 1))

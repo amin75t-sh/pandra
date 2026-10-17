@@ -46,6 +46,9 @@ export interface RoadmapListItem {
   selected_book: string | null
   selected_grade: string | null
   created_at: string
+  /** Steps in the roadmap and how many the learner has finished. */
+  node_count?: number
+  completed_count?: number
   needs_rebuild?: boolean
   replacement_roadmap_id?: string | null
 }
@@ -74,6 +77,11 @@ export interface RoadmapNode {
   coverage_score?: number
   coverage_status?: string | null
   coverage_version?: number
+  /** The learner finished this step's lesson. Steps unlock one at a time. */
+  completed?: boolean
+  /** A lesson was already generated for it: it stays open even ahead of the
+   * current step, so nothing a learner already reached gets locked. */
+  has_lesson?: boolean
 }
 
 export interface Roadmap {
