@@ -115,13 +115,15 @@ def test_revise_reading_sends_no_image(monkeypatch):
 
 def test_ingest_and_tutor_use_separate_models(monkeypatch):
     page = json.dumps({"page_kind": "other", "questions": [], "answers": []})
+    # The defaults may coincide; each path must still read its own setting.
+    monkeypatch.setattr(vision, "INGEST_VISION_MODEL", "ingest-model")
+    monkeypatch.setattr(vision, "VISION_MODEL", "tutor-model")
     models = []
     monkeypatch.setattr(vision, "_post_chat", lambda p: (models.append(p["model"]), _gateway_reply(page))[1])
     vision.read_page_json(b"png", "prompt")
-    assert models == [vision.INGEST_VISION_MODEL]
+    assert models == ["ingest-model"]
 
     models.clear()
     monkeypatch.setattr(vision, "_post_chat", lambda p: (models.append(p["model"]), _gateway_reply(GOOD))[1])
     vision.read_image("Zm9v", subject="فیزیک")
-    assert models == [vision.VISION_MODEL]
-    assert vision.INGEST_VISION_MODEL != vision.VISION_MODEL
+    assert models == ["tutor-model"]
