@@ -111,7 +111,7 @@ def test_crop_figure_writes_a_png_and_refuses_an_empty_box(tmp_path):
         crop_figure(_page(0), [0.5, 0.5, 0.5, 0.9], str(tmp_path / "x.png"))
 
 
-def test_read_page_json_retries_once_then_refuses(monkeypatch):
+def test_read_page_json_retries_then_refuses(monkeypatch):
     calls = []
     def fake(payload):
         calls.append(payload)
@@ -119,7 +119,14 @@ def test_read_page_json_retries_once_then_refuses(monkeypatch):
     monkeypatch.setattr(vision, "_post_chat", fake)
     with pytest.raises(vision.VisionError):
         vision.read_page_json(b"png", "prompt")
-    assert len(calls) == 2
+    assert len(calls) == vision.INGEST_PAGE_ATTEMPTS == 3
+
+
+def test_read_page_json_survives_two_empty_replies(monkeypatch):
+    replies = [{"choices": [{"finish_reason": None, "message": {"content": ""}}]}] * 2 + [
+        {"choices": [{"finish_reason": "stop", "message": {"content": '{"page_kind": "other"}'}}]}]
+    monkeypatch.setattr(vision, "_post_chat", lambda payload: replies.pop(0))
+    assert vision.read_page_json(b"png", "prompt") == {"page_kind": "other"}
 
 
 def test_read_page_json_returns_the_object(monkeypatch):

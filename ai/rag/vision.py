@@ -33,6 +33,7 @@ VISION_MODEL = os.environ.get("VISION_MODEL", "ag/gemini-3.8-flash-high")
 # Final exam ingest reads pages with its own model. The tutor route above is
 # pinned separately, so changing the ingest model must never move the tutor.
 INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "ag/gemini-3.8-flash-high")
+INGEST_PAGE_ATTEMPTS = 3
 VISION_MAX_TOKENS = int(os.environ.get("VISION_MAX_TOKENS", "1500"))
 VISION_TIMEOUT_S = int(os.environ.get("VISION_TIMEOUT_S", "180"))
 
@@ -214,7 +215,9 @@ def read_page_json(image_png: bytes, prompt: str, *, max_tokens: int = 6000,
                    text_layer: str = "") -> Dict[str, Any]:
     """One page image in, one JSON object out — for OFFLINE ingest (the final
     exam bank), not the tutor flow. Same paranoia as `read_image`: a cut-off
-    reply or non-JSON is refused, with exactly one retry. Shape validation is
+    reply or non-JSON is refused, retried up to INGEST_PAGE_ATTEMPTS times in all
+    (the gateway sometimes streams an empty body, and a refused page drops every
+    question on it). Shape validation is
     the caller's job (ai/ingest/final_exam_extract.py). `text_layer`, when
     given, is the PDF's embedded text, sent after the image between the
     TEXT_LAYER delimiters the prompt refers to."""
@@ -233,8 +236,11 @@ def read_page_json(image_png: bytes, prompt: str, *, max_tokens: int = 6000,
     def attempt() -> Dict[str, Any]:
         return _parse(_latex_safe_json(_extract(_post_chat(payload))))
 
-    try:
-        return attempt()
-    except VisionError as first:
-        log.warning("read_page_json: first attempt rejected (%s); retrying once", first)
-        return attempt()
+    for n in range(1, INGEST_PAGE_ATTEMPTS + 1):
+        try:
+            return attempt()
+        except VisionError as exc:
+            if n == INGEST_PAGE_ATTEMPTS:
+                raise
+            log.warning("read_page_json: attempt %d/%d rejected (%s); retrying",
+                        n, INGEST_PAGE_ATTEMPTS, exc)
