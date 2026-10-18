@@ -162,13 +162,61 @@ def _match(questions, answers: dict, total_score: float) -> Extraction:
     return Extraction(out, warnings)
 
 
+def _row_cut(image) -> float:
+    """Where to split a page in two, as a fraction of its height: the full-width
+    table rule nearest the middle, so no question row is cut in half. Exam pages
+    are one big table; with no rule found, the middle."""
+    gray = image.convert("L")
+    w, h = gray.size
+    px = gray.load()
+    best = None
+    for y in range(int(h * 0.3), int(h * 0.7)):
+        dark = sum(1 for x in range(0, w, 4) if px[x, y] < 110)
+        if dark >= 0.7 * (w // 4) and (best is None or abs(y - h / 2) < abs(best - h / 2)):
+            best = y
+    return (best if best is not None else h // 2) / h
+
+
+def _read_in_halves(page: RenderedPage, read_page: Callable[[RenderedPage], dict]) -> dict:
+    """Read a page as its top and bottom half. Gemini refuses some whole exam
+    pages (finish_reason content_filter) yet reads each half; figure boxes come
+    back in half-page fractions and are mapped onto the whole page."""
+    w, h = page.image.size
+    cut = _row_cut(page.image)
+    merged = {"page_kind": None, "questions": [], "answers": []}
+    for top, bottom in ((0.0, cut), (cut, 1.0)):
+        half = RenderedPage(page.index, page.source,
+                            page.image.crop((0, int(top * h), w, int(bottom * h))))
+        data = read_page(half)
+        if not isinstance(data, dict):
+            raise ValueError("پاسخ بینایی معتبر نبود")
+        merged["page_kind"] = merged["page_kind"] or data.get("page_kind")
+        for q in data.get("questions") or []:
+            for f in (q.get("figures") or []) if isinstance(q, dict) else []:
+                b = f.get("bbox") if isinstance(f, dict) else None
+                if isinstance(b, list) and len(b) == 4:
+                    f["bbox"] = [b[0], top + float(b[1]) * (bottom - top),
+                                 b[2], top + float(b[3]) * (bottom - top)]
+            merged["questions"].append(q)
+        merged["answers"] += data.get("answers") or []
+    return merged
+
+
 def extract_exam(pages: list[RenderedPage], read_page: Callable[[RenderedPage], dict],
                  total_score: float = 20.0) -> Extraction:
     readings, warnings = [], []
     for page in pages:
         where = f"{_SOURCE_FA.get(page.source, 'فایل')} صفحهٔ {page.index + 1}"
         try:
-            reading, row_warnings = _parse(read_page(page), page, where)
+            try:
+                data = read_page(page)
+            except Exception as exc:
+                if "content_filter" not in str(exc):
+                    raise
+                data = _read_in_halves(page, read_page)
+                warnings.append(f"{where}: کل صفحه فیلتر شد؛ دو نیمه جدا خوانده شد — "
+                                f"سؤالِ مرزِ دو نیمه را بازبینی کن.")
+            reading, row_warnings = _parse(data, page, where)
         except Exception as exc:   # one bad page must not lose the rest of the exam
             warnings.append(f"{where}: خوانده نشد ({exc}).")
             continue

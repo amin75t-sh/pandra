@@ -275,3 +275,44 @@ def test_page_prompt_makes_the_text_layer_authoritative():
     prompt = get_prompt("final_exam.page")
     assert "TEXT_LAYER" in prompt and "AUTHORITATIVE" in prompt
     assert "If there is no TEXT_LAYER block, read the image as before." in prompt
+
+
+# ---- a filtered page is read in two halves ---------------------------------
+def _ruled_page():
+    """A 100x200 white page with a full-width table rule at y=120."""
+    img = Image.new("RGB", (100, 200), "white")
+    for x in range(100):
+        img.putpixel((x, 120), (0, 0, 0))
+    return RenderedPage(0, "questions", img)
+
+
+def test_a_content_filtered_page_is_read_as_two_halves_cut_on_a_rule():
+    seen = []
+
+    def read(page):
+        seen.append(page.image.size)
+        if len(seen) == 1:
+            raise vision.VisionError("vision reply finish_reason='content_filter', refusing to use it")
+        top = len(seen) == 2
+        return {"page_kind": "questions",
+                "questions": [_q("1" if top else "2", figures=[[0.1, 0.5, 0.9, 1.0]])]}
+
+    result = extract_exam([_ruled_page()], read, total_score=2.0)
+    assert seen == [(100, 200), (100, 120), (100, 80)]
+    assert [m.label for m in result.questions] == ["1", "2"]
+    top_box, bottom_box = (m.figures[0].bbox for m in result.questions)
+    assert top_box == pytest.approx([0.1, 0.3, 0.9, 0.6])      # half fractions -> page fractions
+    assert bottom_box == pytest.approx([0.1, 0.8, 0.9, 1.0])
+    assert any("دو نیمه" in w for w in result.warnings)
+
+
+def test_other_page_failures_are_not_retried_in_halves():
+    calls = []
+
+    def read(page):
+        calls.append(page)
+        raise vision.VisionError("vision reply finish_reason=None, refusing to use it")
+
+    result = extract_exam([_ruled_page()], read)
+    assert len(calls) == 1
+    assert any("خوانده نشد" in w for w in result.warnings)
