@@ -25,6 +25,12 @@ FEATURE_KEYS = frozenset({
 # (its route is also check-only, so a price would never be charged).
 CREDIT_CHARGEABLE_KEYS = frozenset(FEATURE_KEYS - {DAILY_CHALLENGE})
 
+# Open features a bamboo-mode plan lets through without a bamboo price. Any
+# other open feature with no price row is refused (fail closed), so a price
+# row left out can never become unlimited AI usage. FINAL_EXAM_OPEN joins
+# this set when `feat/final-exam-bank` merges.
+FREE_WHEN_UNPRICED = frozenset({DAILY_CHALLENGE})
+
 # Used in the 402 message and in the admin panel's column labels.
 FEATURE_LABELS_FA = {
     TUTOR_MESSAGE: "گفتگو با پاندرابات",

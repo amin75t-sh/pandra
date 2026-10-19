@@ -168,7 +168,8 @@ def test_refund_follows_the_ledger_even_after_subscribing(db):
 def test_snapshot_reports_balance_and_prices(db):
     _bamboo(db, 4)
     snap = EntitlementService(db).snapshot("u1")
-    assert snap["credits"] == {"balance": 4}
+    # `credits` is CreditService.breakdown(): a superset of {"balance"}.
+    assert snap["credits"] == {"balance": 4, "plan": None, "free": 0, "purchased": 4}
     assert snap["features"]["tutor.message"]["credit_price"] == 1
     assert snap["features"]["adaptive.generate"] == {
         "locked": True, "label_fa": "یادگیری تطبیقی", "credit_price": 3}

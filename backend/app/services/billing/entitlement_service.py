@@ -8,12 +8,22 @@ shrink what they already paid for. A learner without one reads the *live* free
 plan row, because they have no subscription to snapshot — which is also what
 makes free-tier tuning in the panel take effect immediately.
 
-Bamboo (`CreditService`) is the second way past a wall, and only for a learner
-WITHOUT a subscription: their free quota is spent first, then bamboo. A
-subscriber never spends bamboo and is never offered it (the pay-as-you-go
-spec's product rule).
+Two modes, chosen per learner by data (`Governance.bamboo`):
+
+*Quota (legacy).* A subscription without `period_credits_snapshot`, or — with
+no subscription — a free plan without `period_credits`. Caps are free
+allowances. Bamboo (`CreditService`) is the second way past a wall, and only
+for a learner WITHOUT a subscription: their free quota is spent first, then
+bamboo. A legacy subscriber never spends bamboo and is never offered it.
+
+*Bamboo.* A subscription with `period_credits_snapshot`, or a free plan with
+`period_credits`. The gate (key in `limits`) is absolute — bamboo never opens
+a locked feature; `daily`/`monthly` caps are ceilings, not allowances; and
+every open use is paid in bamboo, except the unpriced `FREE_WHEN_UNPRICED`
+keys. Any other open feature without a price is refused (fail closed).
 """
 import logging
+from dataclasses import dataclass
 from datetime import date
 from typing import Optional
 from uuid import uuid4
@@ -24,7 +34,8 @@ from backend.app.errors import APIError, plan_required, quota_exceeded
 from backend.app.repositories.billing_repository import BillingRepository
 from backend.app.services.billing import windows
 from backend.app.services.billing.credit_service import CreditService
-from backend.app.services.billing.features import FEATURE_KEYS, FEATURE_LABELS_FA
+from backend.app.services.billing.features import (
+    FEATURE_KEYS, FEATURE_LABELS_FA, FREE_WHEN_UNPRICED)
 
 log = logging.getLogger("billing")
 
@@ -35,28 +46,52 @@ def _fa(n: int) -> str:
     return str(n).translate(_FA_DIGITS)
 
 
+@dataclass(frozen=True)
+class Governance:
+    """What governs one learner right now: whether a live subscription does,
+    the caps that apply, and whether the governing plan is a bamboo plan."""
+    subscribed: bool
+    limits: dict
+    bamboo: bool
+
+
 class EntitlementService:
     def __init__(self, db: Session):
         self.db = db
         self.repo = BillingRepository(db)
 
     # ---- plan resolution -------------------------------------------------
-    def _resolve(self, user_id: str) -> tuple[bool, dict]:
-        """`(subscribed, limits)`: whether a live subscription governs this
-        learner, and the caps that apply to them."""
+    def _resolve(self, user_id: str) -> Governance:
+        """The subscription's snapshot when one is live, else the live free
+        plan. Bamboo mode iff that source carries bamboo per period."""
         sub = self.repo.active_subscription(user_id)
         if sub is not None:
-            return True, sub.limits_snapshot or {}
+            return Governance(True, sub.limits_snapshot or {},
+                              sub.period_credits_snapshot is not None)
         free = self.repo.free_plan()
         if free is None:
             # Seeding runs in init_db, so this means a broken deployment rather
             # than a new user. Locking everything is the safe read.
             log.error("billing: no free plan row — everything is locked")
-            return False, {}
-        return False, free.limits or {}
+            return Governance(False, {}, False)
+        return Governance(False, free.limits or {}, free.period_credits is not None)
+
+    def _govern(self, user_id: str) -> Governance:
+        """`_resolve`, after handing out any free bamboo now due (welcome
+        once, the monthly top-up). Skipped when the free plan carries none."""
+        free = self.repo.free_plan()
+        if free is not None and (free.welcome_credits is not None
+                                 or free.period_credits is not None):
+            sub = self.repo.active_subscription(user_id)
+            # A legacy (quota) subscriber still gets the free top-up, per spec.
+            eligible = sub is None or sub.period_credits_snapshot is None
+            CreditService(self.db).ensure_free_grants(
+                user_id, free, eligible_for_monthly=eligible,
+                today=windows.tehran_today())
+        return self._resolve(user_id)
 
     def limits_for(self, user_id: str) -> dict:
-        return self._resolve(user_id)[1]
+        return self._resolve(user_id).limits
 
     def plan_label(self, user_id: str) -> dict:
         sub = self.repo.active_subscription(user_id)
@@ -148,7 +183,10 @@ class EntitlementService:
         """Raise a 402 unless the quota has room or — without a subscription —
         the bamboo balance covers one use."""
         self._validate(feature_key)
-        subscribed, limits = self._resolve(user_id)
+        gov = self._govern(user_id)
+        if gov.bamboo:
+            return self._check_bamboo(user_id, feature_key, gov.limits)
+        subscribed, limits = gov.subscribed, gov.limits
         wall = self._quota_wall(user_id, feature_key, limits.get(feature_key))
         if wall is None:
             return
@@ -161,8 +199,113 @@ class EntitlementService:
             return
         raise self._offer_bamboo(wall, feature_key, price, balance)
 
+    # ---- bamboo mode -----------------------------------------------------
+    @staticmethod
+    def _unpriced_wall(feature_key: str) -> APIError:
+        label = FEATURE_LABELS_FA[feature_key]
+        return plan_required(f"«{label}» فعلاً در دسترس نیست.",
+                             {"feature": feature_key, "unpriced": True})
+
+    @staticmethod
+    def _credits_wall(feature_key: str, price: int, balance: int) -> APIError:
+        """Out of bamboo. Same code as a spent quota so shipped clients show a
+        paywall; `scope="credits"` and no `resets_at` tell them it is not one."""
+        label = FEATURE_LABELS_FA[feature_key]
+        return quota_exceeded(
+            f"بامبوی کافی برای «{label}» نداری؛ {_fa(price)} بامبو لازم است. "
+            f"شارژ کن یا پلن بالاتر بگیر.",
+            {"feature": feature_key, "scope": "credits", "credit_price": price,
+             "credit_balance": balance})
+
+    def _check_bamboo(self, user_id: str, feature_key: str, limits: dict) -> None:
+        """Gate, then ceiling, then price, then balance — first wall raises."""
+        wall = self._quota_wall(user_id, feature_key, limits.get(feature_key))
+        if wall is not None:
+            raise wall
+        credits = CreditService(self.db)
+        price = credits.price(feature_key)
+        if price is None:
+            if feature_key in FREE_WHEN_UNPRICED:
+                return
+            log.error("billing: open feature %s has no bamboo price — refused", feature_key)
+            raise self._unpriced_wall(feature_key)
+        balance = credits.balance(user_id)
+        if balance >= price:
+            return
+        raise self._credits_wall(feature_key, price, balance)
+
+    def _consume_bamboo(self, user_id: str, feature_key: str, limits: dict,
+                        amount: int, ref: Optional[str]) -> None:
+        """`_check_bamboo`'s order, charging as it goes. The usage counter is
+        bumped first even without caps (it is the ceiling's record), and is
+        restored on every refusal after it."""
+        caps = limits.get(feature_key)
+        if caps is None:
+            raise self._quota_wall(user_id, feature_key, None)
+        day = windows.tehran_today()
+        over = self._charge_quota(user_id, feature_key, caps, amount, day=day)
+        if over is not None:
+            raise (self._quota_wall(user_id, feature_key, caps)
+                   or self._fallback_wall(feature_key, caps, over))
+        credits = CreditService(self.db)
+        price = credits.price(feature_key)
+        if price is None:
+            if feature_key in FREE_WHEN_UNPRICED:
+                return
+            self.repo.bump(user_id, feature_key, day, -amount)
+            log.error("billing: open feature %s has no bamboo price — refused", feature_key)
+            raise self._unpriced_wall(feature_key)
+        try:
+            paid = credits.spend(user_id, feature_key, ref or str(uuid4()), units=amount)
+        except APIError:
+            # CREDIT_REF_REUSED: refused, so the use must not stay counted.
+            self.repo.bump(user_id, feature_key, day, -amount)
+            raise
+        if paid:
+            return
+        self.repo.bump(user_id, feature_key, day, -amount)
+        raise self._credits_wall(feature_key, price, credits.balance(user_id))
+
+    def _refund_bamboo(self, user_id: str, feature_key: str, amount: int,
+                       day: Optional[date], ref: Optional[str]) -> None:
+        """Bamboo mode counts every use, so a refund gives back both: the
+        bamboo `ref` paid (if any) and the counter of `day`. A `ref` already
+        refunded is answered without touching the counter again."""
+        if ref is not None:
+            credits = CreditService(self.db)
+            if credits.repo.entry("refund", ref) is not None:
+                return
+            credits.refund(user_id, ref)
+        self.repo.bump(user_id, feature_key, day or windows.tehran_today(), -amount)
+
+    def _snapshot_bamboo(self, user_id: str, subscribed: bool, limits: dict) -> dict:
+        """Every feature with its bamboo price (subscribers spend bamboo too);
+        `daily`/`monthly` only where a ceiling exists."""
+        credits = CreditService(self.db)
+        day = windows.tehran_today()
+        features = {}
+        for key in sorted(FEATURE_KEYS):
+            caps = limits.get(key)
+            entry = {"locked": caps is None, "label_fa": FEATURE_LABELS_FA[key],
+                     "credit_price": credits.price(key)}
+            if caps and (caps.get("daily") is not None or caps.get("monthly") is not None):
+                daily_used, monthly_used = self.repo.used(user_id, key, day)
+                entry["daily"] = {"limit": caps.get("daily"), "used": daily_used}
+                entry["monthly"] = {"limit": caps.get("monthly"), "used": monthly_used}
+            features[key] = entry
+        plan = self.plan_label(user_id)
+        if subscribed:
+            sub = self.repo.active_subscription(user_id)
+            plan["period_credits"] = sub.period_credits_snapshot if sub else None
+        else:
+            free = self.repo.free_plan()
+            plan["period_credits"] = free.period_credits if free else None
+            plan["next_top_up_at"] = windows.next_monthly_reset().isoformat()
+        return {"plan": plan, "features": features, "credits": credits.breakdown(user_id)}
+
+    # ---- quota counter ---------------------------------------------------
     def _charge_quota(self, user_id: str, feature_key: str, caps: dict,
-                      amount: int) -> Optional[str]:
+                      amount: int, day: Optional[date] = None) -> Optional[str]:
         """Charge first, then compare the result to the cap. None when it fit;
         otherwise the scope that overran, with the counter already restored.
 
@@ -178,8 +321,11 @@ class EntitlementService:
         learner without a subscription and with a bamboo price, both then pay
         bamboo even though one free unit remained: rare, never over-grants, may
         overcharge one unit.
+
+        `day` (default: today in Tehran) lets a caller that must restore the
+        counter later decrement exactly the day that was charged.
         """
-        day = windows.tehran_today()
+        day = day or windows.tehran_today()
         new_daily = self.repo.bump(user_id, feature_key, day, amount)
         daily_limit = caps.get("daily")
         if daily_limit is not None and new_daily > daily_limit:
@@ -208,7 +354,10 @@ class EntitlementService:
         only one their learners see.
         """
         self._validate(feature_key)
-        subscribed, limits = self._resolve(user_id)
+        gov = self._govern(user_id)
+        if gov.bamboo:
+            return self._consume_bamboo(user_id, feature_key, gov.limits, amount, ref)
+        subscribed, limits = gov.subscribed, gov.limits
         caps = limits.get(feature_key)
         over = None
         if caps is not None:
@@ -252,8 +401,12 @@ class EntitlementService:
         the Tehran date the charge landed on, not today: a job enqueued before
         local midnight and failing after it would otherwise credit the wrong
         counter.
+
+        In bamboo mode every use is counted, so both go back (`_refund_bamboo`).
         """
         self._validate(feature_key)
+        if self._resolve(user_id).bamboo:
+            return self._refund_bamboo(user_id, feature_key, amount, day, ref)
         if ref is not None and CreditService(self.db).refund(user_id, ref):
             return
         self.repo.bump(user_id, feature_key, day or windows.tehran_today(), -amount)
@@ -262,8 +415,12 @@ class EntitlementService:
     def snapshot(self, user_id: str) -> dict:
         """What `GET /billing/me` returns: enough for the UI to show a lock
         *before* the learner walks into a 402. A subscriber is shown no bamboo
-        price, because bamboo is never spent while subscribed."""
-        subscribed, limits = self._resolve(user_id)
+        price, because bamboo is never spent while subscribed (bamboo mode:
+        `_snapshot_bamboo`)."""
+        gov = self._govern(user_id)
+        if gov.bamboo:
+            return self._snapshot_bamboo(user_id, gov.subscribed, gov.limits)
+        subscribed, limits = gov.subscribed, gov.limits
         credits = CreditService(self.db)
         day = windows.tehran_today()
         features = {}
@@ -283,4 +440,4 @@ class EntitlementService:
                 "credit_price": price,
             }
         return {"plan": self.plan_label(user_id), "features": features,
-                "credits": {"balance": credits.balance(user_id)}}
+                "credits": credits.breakdown(user_id)}
