@@ -12,7 +12,7 @@ charge). Which source a charge comes from is EntitlementService's decision,
 not this module's.
 """
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from sqlalchemy import select
@@ -20,7 +20,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.errors import conflict
-from backend.app.models.billing import CreditBalance, CreditLedgerEntry, CreditLot, Payment
+from backend.app.models.billing import CreditBalance, CreditLedgerEntry, CreditLot, Payment, Plan
+from backend.app.services.billing.windows import jalali_year_month
 from backend.app.repositories.credit_repository import FREE_SOURCES, CreditRepository, _now
 
 log = logging.getLogger("billing")
@@ -178,6 +179,25 @@ class CreditService:
         except IntegrityError:
             return False
         return True
+
+    def ensure_free_grants(self, user_id: str, free_plan: Plan,
+                           eligible_for_monthly: bool, today: date) -> None:
+        """Welcome bamboo once, then a monthly top-up of the free pool back to
+        `period_credits` (never stacking). Idempotent by ref; commits only if
+        it wrote something."""
+        wrote = False
+        if free_plan.welcome_credits:
+            wrote |= self.add_granted_lot(
+                user_id, "welcome", free_plan.welcome_credits, f"welcome:{user_id}")
+        if free_plan.period_credits and eligible_for_monthly:
+            jy, jm = jalali_year_month(today)
+            ref = f"free:{user_id}:{jy:04d}{jm:02d}"
+            if self.repo.lot_by_ref(ref) is None:
+                have = self.repo.lot_remaining_sum(user_id, FREE_SOURCES, _now())
+                wrote |= self.add_granted_lot(
+                    user_id, "free_monthly", max(0, free_plan.period_credits - have), ref)
+        if wrote:
+            self.db.commit()
 
     def breakdown(self, user_id: str) -> dict:
         now = _now()

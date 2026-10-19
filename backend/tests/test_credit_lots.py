@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Bamboo lots: spend order, per-lot refund, legacy migration, breakdown."""
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import create_engine
@@ -13,7 +13,7 @@ import backend.app.models.auth  # noqa: F401
 import backend.app.models.adaptive_learning  # noqa: F401
 from backend.app.models.auth import User
 from backend.app.models.billing import (
-    CreditBalance, CreditLedgerEntry, CreditLot, FeatureCreditPrice)
+    CreditBalance, CreditLedgerEntry, CreditLot, FeatureCreditPrice, Plan)
 from backend.app.repositories.credit_repository import _now
 from backend.app.services.billing.credit_service import (
     CreditService, migrate_legacy_balances)
@@ -163,3 +163,69 @@ def test_breakdown_splits_sources(db):
 def test_breakdown_without_plan_lots(db):
     _lot(db, "purchase", 4)
     assert CreditService(db).breakdown("u1")["plan"] is None
+
+
+# ---- free-plan grants -------------------------------------------------------
+
+_DAY1 = date(2026, 10, 19)   # 27 Mehr 1405
+_DAY2 = date(2026, 11, 25)   # Azar 1405, the next Jalali month
+
+
+def _free_plan(welcome=70, period=20):
+    return Plan(key="free", title_fa="رایگان", is_free=True,
+                welcome_credits=welcome, period_credits=period)
+
+
+def _free_lots(db):
+    return db.query(CreditLot).filter(CreditLot.ref.like("free:%")).all()
+
+
+def test_first_touch_gives_70_and_no_top_up(db):
+    svc = CreditService(db)
+    svc.ensure_free_grants("u1", _free_plan(), True, _DAY1)
+    assert svc.balance("u1") == 70
+    lots = _free_lots(db)
+    assert [(l.source, l.amount) for l in lots] == [("free_monthly", 0)]
+    _in_sync(db)
+
+
+def test_top_up_fills_to_20_next_month(db):
+    svc = CreditService(db)
+    svc.ensure_free_grants("u1", _free_plan(), True, _DAY1)
+    welcome = svc.repo.lot_by_ref("welcome:u1")
+    welcome.remaining = 5
+    svc.repo.add_entry(user_id="u1", delta=-65, kind="spend", ref="spent:x")
+    db.commit()
+    svc.ensure_free_grants("u1", _free_plan(), True, _DAY2)
+    assert svc.balance("u1") == 20
+    assert sorted(l.amount for l in _free_lots(db)) == [0, 15]
+    _in_sync(db)
+
+
+def test_top_up_does_not_stack(db):
+    svc = CreditService(db)
+    _lot(db, "free_monthly", 20, ref="free:u1:old")
+    svc.ensure_free_grants("u1", _free_plan(welcome=None), True, _DAY2)
+    assert svc.balance("u1") == 20
+    assert [l.amount for l in _free_lots(db) if l.ref != "free:u1:old"] == [0]
+
+
+def test_top_up_once_per_month(db):
+    svc = CreditService(db)
+    svc.ensure_free_grants("u1", _free_plan(), True, _DAY1)
+    svc.ensure_free_grants("u1", _free_plan(), True, _DAY1)
+    assert len(_free_lots(db)) == 1
+    assert svc.balance("u1") == 70
+
+
+def test_no_monthly_when_not_eligible(db):
+    svc = CreditService(db)
+    svc.ensure_free_grants("u1", _free_plan(), False, _DAY1)
+    assert _free_lots(db) == []
+    assert [l.source for l in db.query(CreditLot).all()] == ["welcome"]
+
+
+def test_unset_columns_grant_nothing(db):
+    svc = CreditService(db)
+    svc.ensure_free_grants("u1", _free_plan(None, None), True, _DAY1)
+    assert db.query(CreditLot).count() == 0
