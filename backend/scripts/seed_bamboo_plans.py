@@ -15,11 +15,12 @@ Run from the PROJECT ROOT, against the same DATABASE_URL the API uses:
 from __future__ import annotations
 
 import argparse
+import sys
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
-from backend.app.database import SessionLocal, init_db
+from backend.app.database import SessionLocal
 from backend.app.models.billing import FeatureCreditPrice, Plan
 from backend.app.services.billing import features as F
 
@@ -85,6 +86,16 @@ def seed(db: Session, dry_run: bool) -> list[str]:
     return actions
 
 
+def schema_ready(db: Session) -> bool:
+    """The new tables/columns come from the app's boot (init_db), never from
+    this script, so a database the new backend has not booted against is
+    refused rather than migrated."""
+    insp = inspect(db.get_bind())
+    if not insp.has_table("credit_lots") or not insp.has_table("plans"):
+        return False
+    return "period_credits" in {c["name"] for c in insp.get_columns("plans")}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -92,9 +103,13 @@ def main(argv: list[str] | None = None) -> int:
                     help="write the changes (default: dry run)")
     args = ap.parse_args(argv)
 
-    init_db()
     db = SessionLocal()
     try:
+        if not schema_ready(db):
+            print("schema is missing credit_lots / plans.period_credits — "
+                  "deploy and boot the new backend first, then re-run",
+                  file=sys.stderr)
+            return 1
         for line in seed(db, dry_run=not args.apply):
             print(line)
         if args.apply:

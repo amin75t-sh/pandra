@@ -11,6 +11,7 @@ import backend.app.models.auth  # noqa: F401
 import backend.app.models.billing  # noqa: F401
 from backend.app.models.billing import CreditPack, FeatureCreditPrice, Plan
 from backend.app.services.billing import features as F
+import backend.scripts.seed_bamboo_plans as script
 from backend.scripts.seed_bamboo_plans import seed
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
@@ -64,10 +65,10 @@ def test_apply_creates_six_archived_plans_with_spec_values(db):
         assert p.is_archived is True
         assert p.is_free is False
         assert p.gateway_skus == {}
-        expected = list(BASE_GATES)
-        if key[:3] != "sta" and "final_exam.open" in F.FEATURE_KEYS:
-            expected.append("final_exam.open")
-        assert set(p.limits) == set(expected)
+        # final_exam.open is not in FEATURE_KEYS on this branch, so every
+        # tier (starter, pro, max) gets exactly the six base gates.
+        assert "final_exam.open" not in F.FEATURE_KEYS
+        assert set(p.limits) == set(BASE_GATES)
         assert all(v == {} for v in p.limits.values())
     prices = {r.feature_key: r.credits
               for r in db.execute(select(FeatureCreditPrice)).scalars()}
@@ -109,3 +110,42 @@ def test_existing_plan_and_other_rows_are_untouched(db):
     assert plans["free"].limits == {"x": 1}
     assert any("pro_1m" in a and "exists, skipped" in a for a in actions)
     assert len(db.execute(select(CreditPack)).scalars().all()) == 1
+
+
+# ---- CLI ------------------------------------------------------------------
+
+@pytest.fixture
+def cli(db, monkeypatch):
+    """Point the CLI at the test engine; init_db must never be reached."""
+    monkeypatch.setattr(script, "SessionLocal", _Session)
+    assert not hasattr(script, "init_db")
+    return script.main
+
+
+def _fresh(db):
+    db.rollback()
+    return len(db.execute(select(Plan)).scalars().all())
+
+
+def test_cli_default_is_dry_run(cli, db):
+    assert cli([]) == 0
+    assert _fresh(db) == 0
+    assert db.execute(select(FeatureCreditPrice)).scalars().all() == []
+
+
+def test_cli_apply_commits_six_plans(cli, db):
+    assert cli(["--apply"]) == 0
+    assert _fresh(db) == 6
+
+
+def test_cli_refuses_database_without_new_schema(monkeypatch, capsys):
+    old = create_engine("sqlite://", poolclass=StaticPool,
+                        connect_args={"check_same_thread": False})
+    with old.begin() as c:
+        c.exec_driver_sql("CREATE TABLE plans (id VARCHAR(36), key VARCHAR(40))")
+    Old = sessionmaker(bind=old, autoflush=False, autocommit=False)
+    monkeypatch.setattr(script, "SessionLocal", Old)
+    assert script.main(["--apply"]) != 0
+    assert "boot the new backend" in capsys.readouterr().err
+    with old.connect() as c:
+        assert c.exec_driver_sql("SELECT COUNT(*) FROM plans").scalar() == 0
