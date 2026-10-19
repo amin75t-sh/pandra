@@ -17,7 +17,6 @@ import {
   formatBamboo,
   formatToman,
   honestDiscount,
-  isDowngrade,
   monthlyRials,
   packUnitPriceLabel,
   planDurationLabel,
@@ -25,6 +24,7 @@ import {
   planMonthlyPriceLabel,
   planSavingLabel,
   planTier,
+  replacesPaidPlan,
   splitByPeriod,
   storePaymentCopy,
 } from '../api/billingMappers'
@@ -42,8 +42,9 @@ export interface PaywallProps {
    *  plan row is set against it, and the packs say what a bamboo buys. */
   current?: Record<string, FeatureState>
   channel: string
-  /** Key of the learner's current plan, to tell a downgrade from an upgrade. */
-  currentPlanKey?: string | null
+  /** The learner's current plan (`GET /billing/me`'s `plan`): buying a
+   *  different one ends it early, which is confirmed first. */
+  currentPlan?: { key: string | null; ends_at: string | null } | null
   /** False when this channel has no working gateway: plans are shown, not sold. */
   canPay: boolean
   /** The feature the learner just ran into; it leads the checklist. */
@@ -69,7 +70,7 @@ export interface PaywallProps {
  * sheet the call to action stays in reach; on a page it simply flows.
  */
 export function Paywall({
-  plans, packs = [], balance, labels, current, channel, currentPlanKey = null, canPay, highlight, header, onCredited, onBambooCredited, onLegal,
+  plans, packs = [], balance, labels, current, channel, currentPlan = null, canPay, highlight, header, onCredited, onBambooCredited, onLegal,
 }: PaywallProps) {
   const bestPackId = bestValuePackId(packs)
   const bambooUses = current ? bambooUseLines(current) : []
@@ -81,7 +82,7 @@ export function Paywall({
   const [selectedId, setSelectedId] = useState(
     (monthly.find((p) => p.is_featured) ?? plans[0])?.id ?? packs[0]?.id,
   )
-  const [confirmDowngrade, setConfirmDowngrade] = useState(false)
+  const [confirmReplace, setConfirmReplace] = useState(false)
   const purchase = usePlanPurchase(channel, onCredited, onBambooCredited)
   const selected = visiblePlans.find((p) => p.id === selectedId) ?? (packs.length ? undefined : visiblePlans[0])
   const selectedPack = packs.find((k) => k.id === selectedId)
@@ -111,7 +112,7 @@ export function Paywall({
   function onContinue() {
     if (selectedPack) void purchase.buyPack(selectedPack)
     else if (selected) {
-      if (isDowngrade(selected, currentPlanKey, plans)) setConfirmDowngrade(true)
+      if (currentPlan && replacesPaidPlan(selected, currentPlan)) setConfirmReplace(true)
       else void purchase.buy(selected)
     }
   }
@@ -268,8 +269,8 @@ export function Paywall({
       </Box>
 
       <Dialog
-        open={confirmDowngrade}
-        onClose={() => setConfirmDowngrade(false)}
+        open={confirmReplace}
+        onClose={() => setConfirmReplace(false)}
         slotProps={{ paper: { sx: { borderRadius: '22px', p: '24px 20px', maxWidth: 320, textAlign: 'center', bgcolor: tokens.bg } } }}
       >
         <Typography sx={{ mt: 0, mb: '18px', fontSize: 13, color: tokens.fg, lineHeight: 1.9 }}>
@@ -278,13 +279,13 @@ export function Paywall({
         <Box sx={{ display: 'grid', gap: '8px' }}>
           <DangerButton
             onClick={() => {
-              setConfirmDowngrade(false)
+              setConfirmReplace(false)
               if (selected) void purchase.buy(selected)
             }}
           >
             ادامهٔ خرید
           </DangerButton>
-          <SecondaryButton onClick={() => setConfirmDowngrade(false)}>انصراف</SecondaryButton>
+          <SecondaryButton onClick={() => setConfirmReplace(false)}>انصراف</SecondaryButton>
         </Box>
       </Dialog>
     </Box>
@@ -307,7 +308,7 @@ function PlanOption({
   const legacy = bamboo == null
   const monthly = legacy ? planMonthlyPriceLabel(plan) : null
   const messages = bamboo != null && messageBamboo ? Math.round(bamboo / messageBamboo) : null
-  const lines = legacy ? [] : planFeatureLines(plan.limits, labels, highlight)
+  const lines = legacy ? [] : planFeatureLines(plan.limits, labels, highlight, { bamboo: true })
   // The badge: the featured plan, else (legacy lists) a per-day saving.
   const badge = plan.is_featured ? 'پیشنهاد ما' : legacy ? saving : null
   return (
@@ -368,9 +369,12 @@ function PlanOption({
           </Typography>
         )}
         {lines.map((f) => (
-          <Typography key={f.key} sx={{ fontSize: 11.5, color: tokens.muted }}>
-            ✓ {f.label}: {f.detail}
-          </Typography>
+          <Box key={f.key} sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <AppIcon name="check" sx={{ color: tokens.accentStrong, '& svg': { width: 12, height: 12 } }} />
+            <Typography sx={{ fontSize: 11.5, color: tokens.muted }}>
+              {f.label}{f.detail ? `: ${f.detail}` : ''}
+            </Typography>
+          </Box>
         ))}
       </Box>
       <Box sx={{ textAlign: 'end', flexShrink: 0 }}>

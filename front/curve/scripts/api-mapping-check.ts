@@ -66,7 +66,8 @@ import {
   honestDiscount,
   creditsWallLine,
   bambooBreakdownLines,
-  isDowngrade,
+  replacesPaidPlan,
+  planCardAllowanceLine,
 } from '../src/shared/api/billingMappers.ts'
 
 let passed = 0
@@ -667,6 +668,11 @@ check('upgrade sheet title branches on PLAN_REQUIRED vs QUOTA_EXCEEDED, body is 
     upgradeSheetCopy({ code: 'QUOTA_EXCEEDED', message: 'سهمیهٔ امروز تمام شد.' }),
     { title: 'سهمیه تمام شد', body: 'سهمیهٔ امروز تمام شد.' },
   )
+  // Out of bamboo is the same 402 code with scope `credits`: no quota there.
+  assert.equal(
+    upgradeSheetCopy({ code: 'QUOTA_EXCEEDED', scope: 'credits', message: 'بامبوی شما کافی نیست.' }).title,
+    'بامبو تمام شد',
+  )
 })
 
 check('store payment copy names the store the app was installed from', () => {
@@ -759,12 +765,54 @@ check('honest discount compares a six-month plan with six months of its own tier
   assert.equal(honestDiscount(S6, []), null)
 })
 
-check('downgrade means fewer bamboo per month than the current plan', () => {
-  assert.equal(isDowngrade(S1, 'pro_6m', SEED_PLANS), true)
-  assert.equal(isDowngrade(M1, 'pro_6m', SEED_PLANS), false)
-  assert.equal(isDowngrade(P1, 'pro_6m', SEED_PLANS), false)
-  assert.equal(isDowngrade(S1, null, SEED_PLANS), false)
-  assert.equal(isDowngrade(S1, 'gone_1m', SEED_PLANS), false)
+check('a purchase that ends a current paid plan early asks first', () => {
+  const now = new Date('2026-10-19T12:00:00Z')
+  const paid = (key: string) => ({ key, ends_at: '2026-11-10T00:00:00' })
+  // A different tier or length ends the paid one, whatever its bamboo.
+  assert.equal(replacesPaidPlan(M1, paid('pro_6m'), now), true)
+  assert.equal(replacesPaidPlan(S1, paid('pro_6m'), now), true)
+  // A legacy (quota) plan is paid for too.
+  assert.equal(replacesPaidPlan(P1, paid('pro-1m'), now), true)
+  // The same plan again is a renewal: it adds time, ends nothing.
+  assert.equal(replacesPaidPlan(S1, paid('starter_1m'), now), false)
+  // The free plan never expires, and has nothing paid to lose.
+  assert.equal(replacesPaidPlan(P1, { key: 'free', ends_at: null }, now), false)
+  assert.equal(replacesPaidPlan(P1, { key: null, ends_at: null }, now), false)
+  // A plan that already ran out is not cut short.
+  assert.equal(replacesPaidPlan(P1, { key: 'pro_6m', ends_at: '2026-10-19T11:00:00' }, now), false)
+})
+
+check('bamboo plan cards list their gates without «نامحدود»', () => {
+  // The six gates `seed_bamboo_plans._gates` writes, each an empty caps object.
+  const gates = ['tutor.message', 'tutor.image_read', 'roadmap.generate', 'roadmap.node', 'adaptive.generate', 'daily_challenge']
+  const labels = Object.fromEntries(gates.map((k) => [k, `برچسب ${k}`]))
+  for (const seeded of SEED_PLANS) {
+    const plan = { ...seeded, limits: Object.fromEntries(gates.map((k) => [k, {}])) }
+    const lines = planFeatureLines(plan.limits, labels, 'tutor.message', { bamboo: true })
+    assert.equal(lines.length, gates.length)
+    for (const l of lines) {
+      assert.ok(!`${l.label} ${l.detail}`.includes('نامحدود'), `${plan.key} ${l.key}`)
+      assert.equal(l.detail, '')
+    }
+  }
+  // A cap a bamboo plan does set is still shown.
+  const capped = planFeatureLines({ 'tutor.message': { daily: 5 } }, labels, undefined, { bamboo: true })
+  assert.equal(capped[0].detail, 'روزانه ۵')
+})
+
+check('the plan card states no question allowance on a bamboo plan', () => {
+  const features = { 'tutor.message': { locked: false, label_fa: 'x' } }
+  assert.equal(planCardAllowanceLine({ plan: { key: 'pro_1m', title_fa: 'x', ends_at: '2026-11-10T00:00:00', period_credits: 400 }, features }), null)
+  // The free plan in bamboo mode too.
+  assert.equal(planCardAllowanceLine({ plan: { key: 'free', title_fa: 'x', ends_at: null, period_credits: 20 }, features }), null)
+  // A legacy plan keeps its quota sentence.
+  assert.equal(
+    planCardAllowanceLine({
+      plan: { key: 'pro-1m', title_fa: 'x', ends_at: '2026-11-10T00:00:00', period_credits: null },
+      features: { 'tutor.message': { locked: false, label_fa: 'x', daily: { limit: 10, used: 3 } } },
+    }),
+    'امروز ۷ سؤال دیگر از پاندرابات می‌توانی بپرسی.',
+  )
 })
 
 check('the bamboo wall and breakdown read in learner words', () => {

@@ -59,8 +59,9 @@ export interface FeatureState {
   label_fa: string
   daily?: { limit: number | null; used: number }
   monthly?: { limit: number | null; used: number }
-  /** Bamboo per use; `null` when not sold for bamboo, and always `null` for
-   *  a subscriber (bamboo is never spent while subscribed). */
+  /** Bamboo per use; `null` when not sold for bamboo. A bamboo plan
+   *  (subscription or free) pays every use with it; only a legacy quota
+   *  subscription, which never spends bamboo, always gets `null`. */
   credit_price?: number | null
 }
 

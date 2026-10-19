@@ -8,7 +8,7 @@ import { AppIcon } from '../../shared/icons/AppIcon'
 import { PAYMENT_REQUIRED_EVENT } from '../../shared/api/client'
 import type { PaymentRequiredDetail } from '../../shared/api/client'
 import { billingApi, billingChannel } from '../../shared/api/billingApi'
-import type { CreditPack, FeatureState, Plan } from '../../shared/api/billingApi'
+import type { BillingMe, CreditPack, FeatureState, Plan } from '../../shared/api/billingApi'
 import { bambooOfferLine, creditsWallLine, formatBamboo, packsThatHelp, plansThatHelp, upgradeSheetCopy, resetsAtLabel } from '../../shared/api/billingMappers'
 import { router } from '../router'
 import { invalidateBambooBalance } from '../../shared/hooks/useBambooBalance'
@@ -19,7 +19,8 @@ interface Offer {
   plans: Plan[]
   packs: CreditPack[]
   balance: number
-  planKey: string | null
+  /** The learner's current plan, unfiltered: what a purchase would end. */
+  plan: BillingMe['plan']
   canPay: boolean
   labels: Record<string, string>
   features: Record<string, FeatureState>
@@ -77,10 +78,11 @@ export function UpgradeSheet() {
           // Only plans that lift this wall: selling one that leaves the
           // learner where they are would be worse than selling nothing.
           const plans = plansThatHelp(res.plans, wall ?? {})
-          // Bamboo only when this wall can be passed with it (the backend sends
-          // the price only to a learner without a subscription).
+          // Bamboo only when this wall can be passed with it: the feature has
+          // a bamboo price, and a pack plus the balance covers one use. (On a
+          // legacy quota subscription the backend sends no price.)
           const packs = packsThatHelp(res.credit_packs ?? [], wall ?? {})
-          setOffer({ channel, plans, packs, balance: me.credits?.balance ?? 0, planKey: me.plan.key,
+          setOffer({ channel, plans, packs, balance: me.credits?.balance ?? 0, plan: me.plan,
                      canPay: res.gateways.length > 0, labels, features: me.features })
         })
         .catch(() => {
@@ -203,7 +205,7 @@ export function UpgradeSheet() {
           labels={sellable.labels}
           current={sellable.features}
           channel={sellable.channel}
-          currentPlanKey={sellable.planKey}
+          currentPlan={sellable.plan}
           canPay
           highlight={detail?.feature}
           header={heading}

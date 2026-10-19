@@ -6,7 +6,7 @@ import { AppIcon } from '../../../shared/icons/AppIcon'
 import { billingApi } from '../../../shared/api/billingApi'
 import { useAsync } from '../../../shared/hooks/useAsync'
 import bambooIcon from '../../../assets/bamboo.svg'
-import { bambooBreakdownLines, formatBamboo, planExpiryLabel, tutorAllowanceLine, TUTOR_MESSAGE_FEATURE_KEY } from '../../../shared/api/billingMappers'
+import { bambooBreakdownLines, formatBamboo, planCardAllowanceLine, planExpiryLabel } from '../../../shared/api/billingMappers'
 
 /**
  * «پلن من» — the learner's standing in one card on the profile: plan and
@@ -21,11 +21,11 @@ export function PlanCard() {
   })
   if (!res.data) return null
 
-  const { plan, features, credits } = res.data
+  const { plan, credits } = res.data
   const expiry = planExpiryLabel(plan.ends_at)
   // A plan with no end date is the free tier (paid plans always expire).
   const free = !plan.ends_at
-  const allowance = tutorAllowanceLine(features[TUTOR_MESSAGE_FEATURE_KEY])
+  const allowance = planCardAllowanceLine(res.data)
   const balance = credits?.balance ?? 0
   const breakdown = bambooBreakdownLines(credits)
   const nextTopUp = planExpiryLabel(plan.next_top_up_at ?? null)
