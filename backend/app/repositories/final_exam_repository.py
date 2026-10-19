@@ -61,10 +61,12 @@ class FinalExamRepository:
 
     def chapter_questions(self, subject: str, chapter: int,
                           exam_ids: Optional[set[str]],
-                          limit: Optional[int] = None) -> list[FinalExamQuestion]:
+                          limit: Optional[int] = None,
+                          grade: Optional[int] = None) -> list[FinalExamQuestion]:
         """Published questions of one chapter, newest exam first. `exam_ids`
         None means any published exam; an empty set means none.
-        `limit` None means no limit."""
+        `limit` None means no limit. `grade` None means every grade — chapter 2
+        of شیمی ۲ and of شیمی ۳ share a subject and a number."""
         if exam_ids is not None and not exam_ids:
             return []
         stmt = (select(FinalExamQuestion)
@@ -76,6 +78,8 @@ class FinalExamRepository:
                           FinalExamQuestion.position))
         if exam_ids is not None:
             stmt = stmt.where(FinalExam.id.in_(exam_ids))
+        if grade is not None:
+            stmt = stmt.where(FinalExam.grade == grade)
         if limit is not None:
             stmt = stmt.limit(limit)
         return list(self.db.execute(stmt).scalars())

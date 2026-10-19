@@ -84,10 +84,13 @@ class FinalExamService:
                 if exam_id in published_ids}
 
     # ---- catalog ------------------------------------------------------------
-    def catalog(self, user_id: str, track: Optional[str]) -> dict:
+    def catalog(self, user_id: str, track: Optional[str], grade: Optional[int] = None) -> dict:
+        """`grade` is the learner's own: a grade-12 learner never sees شیمی ۲.
+        None (no grade on the profile) shows every grade."""
         published = self.repo.published_exams()
         exams = [e for e in published
-                 if not track or track in (e.tracks or []) or "common" in (e.tracks or [])]
+                 if (not track or track in (e.tracks or []) or "common" in (e.tracks or []))
+                 and (grade is None or e.grade == grade)]
         entitled = self._entitled(user_id)
         # checked against ALL published exams, not the track-filtered list
         picks = self._live_picks(user_id, {e.id for e in published})
@@ -170,11 +173,12 @@ class FinalExamService:
                            {"examId": current})
         return {"subject": exam.subject, "examId": exam.id}
 
-    def start_chapter(self, user_id: str, subject: str, chapter: int) -> dict:
+    def start_chapter(self, user_id: str, subject: str, chapter: int,
+                      grade: Optional[int] = None) -> dict:
         if not self._entitled(user_id):
             self.ent.check(user_id, FINAL_EXAM_OPEN)        # raises PLAN_REQUIRED (402)
         limit = settings.FINAL_EXAM_CHAPTER_MAX_QUESTIONS
-        pool = self.repo.chapter_questions(subject, chapter, None)
+        pool = self.repo.chapter_questions(subject, chapter, None, grade=grade)
         picked = {q.id for q in random.sample(pool, min(len(pool), limit))}
         questions = [q for q in pool if q.id in picked]      # keep the natural order
         if not questions:

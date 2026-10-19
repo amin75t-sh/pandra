@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
+from ai.config.grades import normalize_grade
 from backend.app.api.routes.auth import get_current_user
 from backend.app.config import settings
 from backend.app.database import get_db
@@ -28,6 +29,11 @@ def require_final_exam_enabled() -> None:
         raise not_found("FINAL_EXAM_DISABLED", "This feature is not enabled.")
 
 
+def _learner_grade(user) -> Optional[int]:
+    grade = normalize_grade(getattr(user, "grade", None))
+    return int(grade) if grade else None
+
+
 router = APIRouter(
     prefix="/api/final-exams", tags=["final-exams"],
     dependencies=[Depends(get_current_user), Depends(require_final_exam_enabled)])
@@ -36,13 +42,14 @@ router = APIRouter(
 @router.get("/catalog", response_model=CatalogOut)
 def get_catalog(track: Optional[Literal["riazi", "tajrobi", "ensani"]] = None,
                 db: Session = Depends(get_db), user=Depends(get_current_user)):
-    return FinalExamService(db).catalog(user.id, track)
+    return FinalExamService(db).catalog(user.id, track, _learner_grade(user))
 
 
 @router.post("/chapter-attempts", response_model=AttemptOut)
 def start_chapter_attempt(req: ChapterAttemptRequest, db: Session = Depends(get_db),
                           user=Depends(get_current_user)):
-    return FinalExamService(db).start_chapter(user.id, req.subject, req.chapter)
+    return FinalExamService(db).start_chapter(user.id, req.subject, req.chapter,
+                                              _learner_grade(user))
 
 
 @router.post("/{exam_id}/free-pick", response_model=FreePickOut)

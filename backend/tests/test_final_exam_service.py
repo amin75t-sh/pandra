@@ -43,10 +43,10 @@ def db():
 
 
 def _exam(db, *, is_free=False, status="published", subject="chemistry", year=1403,
-          n=2, chapter=1, tracks=("riazi", "tajrobi"), session=None):
+          n=2, chapter=1, tracks=("riazi", "tajrobi"), session=None, grade=12):
     exam = FinalExam(subject=subject, title_fa="شیمی ۳", tracks=list(tracks),
                      session_label=session or f"خرداد {year}", year=year,
-                     status=status, is_free=is_free)
+                     status=status, is_free=is_free, grade=grade)
     for i in range(n):
         exam.questions.append(FinalExamQuestion(
             position=i + 1, label=str(i + 1), body_md=f"سؤال {i + 1}", max_score=1.25,
@@ -135,6 +135,23 @@ def test_catalog_chapter_counts_are_full_and_locked_for_free_users(db):
     assert free["chaptersLocked"] is True
     paid = FinalExamService(db).catalog("paid", None)["subjects"][0]
     assert paid["chaptersLocked"] is False
+
+
+def test_catalog_shows_only_the_learners_grade(db):
+    _exam(db, year=1403, grade=12)
+    _exam(db, year=1404, grade=11)
+    svc = FinalExamService(db)
+    assert [e["year"] for e in svc.catalog("u1", None, 12)["subjects"][0]["exams"]] == [1403]
+    assert [e["year"] for e in svc.catalog("u1", None, 11)["subjects"][0]["exams"]] == [1404]
+    assert len(svc.catalog("u1", None, None)["subjects"][0]["exams"]) == 2   # no grade on the profile
+
+
+def test_chapter_drill_draws_only_from_the_learners_grade(db):
+    g12 = _exam(db, year=1403, grade=12)
+    _exam(db, year=1404, grade=11)
+    attempt = FinalExamService(db).start_chapter("paid", "chemistry", 1, grade=12)
+    ids = {q.id for q in g12.questions}
+    assert {q["id"] for q in attempt["questions"]} <= ids
 
 
 def test_catalog_filters_by_track(db):
