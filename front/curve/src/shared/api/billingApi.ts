@@ -33,6 +33,9 @@ export interface Plan {
   price_rials: number
   duration_days: number
   limits: Record<string, { daily: number | null; monthly: number | null }>
+  /** Bamboo granted per purchased period; `null` for a plan that grants none. */
+  period_credits?: number | null
+  is_featured?: boolean
 }
 
 /** A bamboo pack (pay-as-you-go credits). Store channels list only the
@@ -62,9 +65,22 @@ export interface FeatureState {
 }
 
 export interface BillingMe {
-  plan: { key: string | null; title_fa: string; ends_at: string | null }
+  plan: {
+    key: string | null
+    title_fa: string
+    ends_at: string | null
+    period_credits?: number | null
+    /** The free plan's next monthly bamboo top-up (naive UTC ISO). */
+    next_top_up_at?: string | null
+  }
   features: Record<string, FeatureState>
-  credits?: { balance: number }
+  credits?: {
+    balance: number
+    /** Bamboo from the active plan, which expires with it. */
+    plan?: { amount: number; expires_at: string } | null
+    free?: number
+    purchased?: number
+  }
 }
 
 export const billingApi = {

@@ -59,6 +59,14 @@ import {
   bambooOfferLine,
   packsThatHelp,
   bambooArrived,
+  splitByPeriod,
+  planTier,
+  monthlyRials,
+  bambooPerMonth,
+  honestDiscount,
+  creditsWallLine,
+  bambooBreakdownLines,
+  isDowngrade,
 } from '../src/shared/api/billingMappers.ts'
 
 let passed = 0
@@ -712,6 +720,70 @@ check("the new-chat picker puts the learner's field first, in study order", () =
   assert.deepEqual(mine.map((s) => s.subject_en), ['farsi', 'arabic'])
   assert.deepEqual(rest.map((s) => s.subject_en), ['chemistry', 'defense'])
   assert.deepEqual(splitSubjectsByField(subjects, null).mine, [])
+})
+
+const seedPlan = (key: string, price_rials: number, duration_days: number, period_credits: number, is_featured = false) =>
+  ({ id: key, key, title_fa: key, price_rials, duration_days, limits: {}, period_credits, is_featured })
+const SEED_PLANS = [
+  seedPlan('starter_1m', 2240000, 30, 150),
+  seedPlan('pro_1m', 4490000, 30, 400, true),
+  seedPlan('max_1m', 9080000, 30, 900),
+  seedPlan('starter_6m', 10750000, 180, 900),
+  seedPlan('pro_6m', 20200000, 180, 2400, true),
+  seedPlan('max_6m', 38150000, 180, 5400),
+]
+const [S1, P1, M1, S6, P6, M6] = SEED_PLANS
+
+check('bamboo plans split by period and keep their tier and monthly figures', () => {
+  const { monthly, sixMonth } = splitByPeriod(SEED_PLANS)
+  assert.deepEqual(monthly.map((p) => p.key), ['starter_1m', 'pro_1m', 'max_1m'])
+  assert.deepEqual(sixMonth.map((p) => p.key), ['starter_6m', 'pro_6m', 'max_6m'])
+  assert.equal(planTier(P6), 'pro')
+  assert.equal(planTier(S1), 'starter')
+  assert.equal(planTier({ ...S1, key: 'custom' }), 'custom')
+  assert.equal(monthlyRials(P6), 3366667)
+  assert.equal(monthlyRials(S1), 2240000)
+  assert.equal(bambooPerMonth(M6), 900)
+  assert.equal(bambooPerMonth(S1), 150)
+  assert.equal(bambooPerMonth({ ...S1, period_credits: null }), null)
+  assert.equal(bambooPerMonth({ ...S1, period_credits: undefined }), null)
+})
+
+check('honest discount compares a six-month plan with six months of its own tier', () => {
+  const { monthly } = splitByPeriod(SEED_PLANS)
+  assert.deepEqual(honestDiscount(S6, monthly), { percent: 20, strikeRials: 13440000 })
+  assert.deepEqual(honestDiscount(P6, monthly), { percent: 25, strikeRials: 26940000 })
+  assert.deepEqual(honestDiscount(M6, monthly), { percent: 30, strikeRials: 54480000 })
+  assert.equal(honestDiscount({ ...S6, key: 'other_6m' }, monthly), null)
+  assert.equal(honestDiscount({ ...S6, price_rials: 13440000 }, monthly), null)
+  assert.equal(honestDiscount(S6, []), null)
+})
+
+check('downgrade means fewer bamboo per month than the current plan', () => {
+  assert.equal(isDowngrade(S1, 'pro_6m', SEED_PLANS), true)
+  assert.equal(isDowngrade(M1, 'pro_6m', SEED_PLANS), false)
+  assert.equal(isDowngrade(P1, 'pro_6m', SEED_PLANS), false)
+  assert.equal(isDowngrade(S1, null, SEED_PLANS), false)
+  assert.equal(isDowngrade(S1, 'gone_1m', SEED_PLANS), false)
+})
+
+check('the bamboo wall and breakdown read in learner words', () => {
+  assert.equal(
+    creditsWallLine({ credit_price: 5, credit_balance: 2 }),
+    'این کار ۵ بامبو است؛ موجودی شما ۲ بامبو.',
+  )
+  assert.deepEqual(bambooBreakdownLines({ balance: 20, free: 20 }), ['رایگان: ۲۰ بامبو'])
+  const expires = '2026-10-15T00:00:00'
+  assert.deepEqual(
+    bambooBreakdownLines({ balance: 190, plan: { amount: 120, expires_at: expires }, free: 20, purchased: 50 }),
+    [
+      `بامبوی پلن: ۱۲۰ بامبو (تا ${planExpiryLabel(expires)})`,
+      'رایگان: ۲۰ بامبو',
+      'خریداری‌شده: ۵۰ بامبو',
+    ],
+  )
+  assert.deepEqual(bambooBreakdownLines({ balance: 0, plan: null, free: 0, purchased: 0 }), [])
+  assert.deepEqual(bambooBreakdownLines({ balance: 3 }), [])
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)

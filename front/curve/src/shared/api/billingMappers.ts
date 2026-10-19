@@ -11,7 +11,7 @@
  */
 import { toFa } from '../../utils/faDigits.ts'
 import { timeFa, parseUtc } from '../../utils/faDate.ts'
-import type { FeatureState } from './billingApi.ts'
+import type { BillingMe, FeatureState, Plan } from './billingApi.ts'
 
 /** The feature key the profile row surfaces usage for. Mirrors
  * `TUTOR_MESSAGE` in `backend/app/services/billing/features.py` — an
@@ -356,14 +356,81 @@ export function planSavingLabel(plan: PricedPlan, plans: PricedPlan[]): string |
  */
 export function plansThatHelp<P extends { limits: Record<string, { daily?: number | null; monthly?: number | null } | null> }>(
   plans: P[],
-  wall: { code?: string; feature?: string; scope?: 'daily' | 'monthly'; limit?: number | null },
+  wall: { code?: string; feature?: string; scope?: 'daily' | 'monthly' | 'credits'; limit?: number | null },
 ): P[] {
   const { feature } = wall
   if (!feature) return plans
   return plans.filter((plan) => {
     if (!(feature in plan.limits)) return false
-    if (wall.code !== 'QUOTA_EXCEEDED' || !wall.scope || wall.limit == null) return true
+    if (wall.code !== 'QUOTA_EXCEEDED' || !wall.scope || wall.scope === 'credits' || wall.limit == null) return true
     const cap = plan.limits[feature]?.[wall.scope]
     return cap == null || cap > wall.limit
   })
+}
+
+/** A six-month plan runs this many days; every other length is "monthly". */
+const SIX_MONTH_DAYS = 180
+
+/** Plans split by billing period, each list in the order given. */
+export function splitByPeriod(plans: Plan[]): { monthly: Plan[]; sixMonth: Plan[] } {
+  return {
+    monthly: plans.filter((p) => p.duration_days !== SIX_MONTH_DAYS),
+    sixMonth: plans.filter((p) => p.duration_days === SIX_MONTH_DAYS),
+  }
+}
+
+/** `pro_6m` -> `pro`: the plan key without its period suffix. */
+export function planTier(p: Plan): string {
+  return p.key.replace(/_(1m|6m)$/, '')
+}
+
+/** What the plan costs per 30 days, in whole rials. */
+export function monthlyRials(p: Plan): number {
+  return Math.round(p.price_rials / (p.duration_days / MONTH_DAYS))
+}
+
+/** Bamboo per 30 days, or `null` for a plan that states no bamboo. */
+export function bambooPerMonth(p: Plan): number | null {
+  if (p.period_credits == null) return null
+  return Math.round(p.period_credits / (p.duration_days / MONTH_DAYS))
+}
+
+/**
+ * The saving of a long plan against paying its own tier month by month:
+ * the strike-through is six monthly prices, the percent is what is shaved off
+ * it. `null` when the tier has no monthly plan or the long plan is no cheaper.
+ */
+export function honestDiscount(six: Plan, monthly: Plan[]): { percent: number; strikeRials: number } | null {
+  const same = monthly.find((m) => planTier(m) === planTier(six))
+  if (!same) return null
+  const strikeRials = (six.duration_days / MONTH_DAYS) * same.price_rials
+  const percent = Math.round((1 - six.price_rials / strikeRials) * 100)
+  return percent > 0 ? { percent, strikeRials } : null
+}
+
+/** The wall's bamboo sentence for the sheet; empty when the 402 has no price. */
+export function creditsWallLine(wall: { credit_price?: number | null; credit_balance?: number }): string {
+  return bambooOfferLine(wall) ?? ''
+}
+
+/** Where the learner's bamboo comes from, one line per non-empty source. */
+export function bambooBreakdownLines(c: BillingMe['credits']): string[] {
+  if (!c) return []
+  const lines: string[] = []
+  if (c.plan && c.plan.amount > 0) {
+    const until = planExpiryLabel(c.plan.expires_at)
+    lines.push(`بامبوی پلن: ${formatBamboo(c.plan.amount)}${until ? ` (تا ${until})` : ''}`)
+  }
+  if (c.free) lines.push(`رایگان: ${formatBamboo(c.free)}`)
+  if (c.purchased) lines.push(`خریداری‌شده: ${formatBamboo(c.purchased)}`)
+  return lines
+}
+
+/** Moving to `target` would give fewer bamboo a month than the current plan.
+ *  Unknown or missing current plan is never a downgrade. */
+export function isDowngrade(target: Plan, currentKey: string | null, plans: Plan[]): boolean {
+  const current = currentKey ? plans.find((p) => p.key === currentKey) : undefined
+  if (!current) return false
+  const [t, c] = [bambooPerMonth(target), bambooPerMonth(current)]
+  return t != null && c != null && t < c
 }
