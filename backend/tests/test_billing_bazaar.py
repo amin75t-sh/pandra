@@ -248,6 +248,44 @@ def test_store_renewal_grants_next_period(store):
     assert [l.expires_at for l in lots] == [first, later]
 
 
+def test_store_late_first_receipt_still_grants_the_next_renewal(store):
+    """The first receipt reaches us 20 days into the store's period: only 10
+    days are left on it. The renewal after it is a new period all the same."""
+    order, _, res = _bamboo_verify(store, days=10)
+    assert res.status_code == 200, res.text
+    assert len(_plan_lots()) == 1
+    store.active("tok-b", days=40)
+    _verify(order, token="tok-b", product_id=BAMBOO_SKU)
+    assert [l.amount for l in _plan_lots()] == [150, 150]
+
+
+def test_store_31_day_cadence_grants_one_lot_per_renewal(store):
+    """The store bills every 31 days on a 30-day plan: each renewal is one
+    period, however far the two calendars drift apart."""
+    order, first, _ = _bamboo_verify(store, days=31)
+    for i in range(1, 18):
+        store.verdicts["tok-b"].valid_until = first + timedelta(days=31 * i)
+        _verify(order, token="tok-b", product_id=BAMBOO_SKU)
+        assert len(_plan_lots()) == i + 1, f"renewal {i}"
+
+
+def test_store_lapsed_subscription_re_reported_grants_one_lot(store):
+    """A subscription that lapsed for months and is then reported renewed was
+    paid for once: one new lot, not one per month it was away."""
+    order, _, _ = _bamboo_verify(store)
+    db = _Session()
+    sub = db.query(Subscription).one()
+    sub.starts_at -= timedelta(days=90)
+    sub.ends_at -= timedelta(days=90)
+    for lot in db.query(CreditLot).filter_by(source="plan"):
+        lot.expires_at = sub.ends_at
+    db.commit()
+    db.close()
+    store.active("tok-b", days=30)
+    _verify(order, token="tok-b", product_id=BAMBOO_SKU)
+    assert [l.amount for l in _plan_lots()] == [150, 150]
+
+
 def test_buying_again_while_subscribed_is_answered_without_a_second_credit(store):
     auth = _auth()
     first = _checkout(auth)

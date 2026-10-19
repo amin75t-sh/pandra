@@ -608,7 +608,8 @@ class SubscriptionView(BaseView):
         self._grant_periods(request, obj)
 
     async def after_edit(self, request: Request, obj) -> None:
-        """Staff stretching `ends_at` adds the periods it now covers."""
+        """Staff stretching `ends_at` by over half a period adds that
+        period's lot (one per edit, as one store renewal would)."""
         self._grant_periods(request, obj)
 
     @staticmethod
@@ -1057,8 +1058,8 @@ def build_views() -> list:
                            display_name="بستهٔ بامبو", tier=Tier.OPERATIONAL),
             FeatureCreditPriceView(billing.FeatureCreditPrice, menu_label="قیمت بامبویی",
                                    display_name="قیمت بامبویی", tier=Tier.OPERATIONAL),
-            CreditLotView(billing.CreditLot, menu_label="بسته‌های بامبو (lot)",
-                          display_name="بستهٔ بامبو (lot)", tier=Tier.BILLING),
+            CreditLotView(billing.CreditLot, menu_label="موجودی بامبو (به تفکیک بسته)",
+                          display_name="بستهٔ موجودی بامبو", tier=Tier.BILLING),
             CreditBalanceView(billing.CreditBalance,
                               menu_label="موجودی بامبو (قدیمی، قبل از مهاجرت)",
                               display_name="موجودی بامبو (قدیمی)", tier=Tier.BILLING),

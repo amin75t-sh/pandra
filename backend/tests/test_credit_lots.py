@@ -249,6 +249,8 @@ def test_ensure_plan_periods_is_idempotent_and_skips_legacy(db):
     svc.ensure_plan_periods(sub, 30)
     svc.ensure_plan_periods(legacy, 30)
     db.commit()
-    assert db.query(CreditLot).filter_by(source="plan").count() == 2
-    assert svc.balance("u1") == 20 and svc.balance("u2") == 0
+    # One lot however long the first stretch is: periods are counted per
+    # renewal, never from elapsed time.
+    assert db.query(CreditLot).filter_by(source="plan").count() == 1
+    assert svc.balance("u1") == 10 and svc.balance("u2") == 0
     _in_sync(db)

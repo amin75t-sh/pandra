@@ -612,16 +612,13 @@ class BillingService:
             current.plan_key_snapshot = plan.key
             current.price_rials_snapshot = plan.price_rials
             current.limits_snapshot = dict(plan.limits or {})
-            converted = (current.period_credits_snapshot is None
-                         and plan.period_credits is not None)
             current.period_credits_snapshot = plan.period_credits
             if ends_at is not None:
                 current.ends_at = max(current.ends_at, ends_at)
             else:
                 current.ends_at = max(now, current.ends_at) + timedelta(days=plan.duration_days)
             self.db.flush()
-            CreditService(self.db).ensure_plan_periods(
-                current, plan.duration_days, only_last=converted)
+            CreditService(self.db).ensure_plan_periods(current, plan.duration_days)
             return current
 
         if current is not None:

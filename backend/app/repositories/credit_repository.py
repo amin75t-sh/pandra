@@ -76,6 +76,12 @@ class CreditRepository:
         return self.db.execute(
             select(CreditLot).where(CreditLot.ref == ref)).scalar_one_or_none()
 
+    def plan_lots(self, subscription_id: str) -> list[CreditLot]:
+        """Every `plan` lot one subscription has granted, expired included."""
+        return list(self.db.execute(
+            select(CreditLot).where(CreditLot.subscription_id == subscription_id,
+                                    CreditLot.source == "plan")).scalars())
+
     def get_lot(self, lot_id: str) -> Optional[CreditLot]:
         return self.db.get(CreditLot, lot_id)
 

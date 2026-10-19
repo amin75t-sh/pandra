@@ -177,6 +177,8 @@ class CreditService:
                                   ref=ref)
                 self.repo.add_entry(user_id=user_id, delta=amount, kind=source, ref=ref)
         except IntegrityError:
+            log.warning("billing: bamboo lot not granted (ref already taken) "
+                        "user_id=%s source=%s ref=%s", user_id, source, ref)
             return False
         return True
 
@@ -199,28 +201,31 @@ class CreditService:
         if wrote:
             self.db.commit()
 
-    def ensure_plan_periods(self, sub: Subscription, duration_days: int,
-                            only_last: bool = False) -> None:
-        """One `plan` lot per paid period of `sub`, each of the snapshotted
-        `period_credits`, all expiring at `sub.ends_at`. A six-month plan
-        therefore hands over all its bamboo up front, and a store period
-        reported late never arrives already burnt. Idempotent by the ref
-        `plan:{sub.id}:{k}`; `round` absorbs the few seconds a store's
-        `valid_until` drifts between reports. No-op for a legacy (quota)
-        subscription. `only_last` is for a legacy subscription converted on
-        renewal: periods before the last were not paid for in the bamboo
-        model, so they are recorded as 0-amount lots and only the newly paid
-        period grants bamboo. Does NOT commit."""
+    def ensure_plan_periods(self, sub: Subscription, duration_days: int) -> None:
+        """One `plan` lot of the snapshotted `period_credits` per paid period
+        of `sub`, counted per renewal and never from elapsed time: the first
+        lot when `sub` has none, then exactly one more each time `ends_at`
+        moves past the latest lot's expiry by over half a period. At most one
+        lot per call, so a late first receipt, a store cadence that drifts
+        from `duration_days`, or a lapsed subscription reported renewed can
+        never grant more than the one period that was paid. Each lot expires
+        at `sub.ends_at` as it stood then; a six-month plan's one lot carries
+        all its bamboo. Idempotent by the ref `plan:{sub.id}:{k}`. No-op for
+        a legacy (quota) subscription. Does NOT commit."""
         if sub.period_credits_snapshot is None:
             return
-        starts, ends = (d.astimezone(timezone.utc).replace(tzinfo=None)
-                        if d.tzinfo else d for d in (sub.starts_at, sub.ends_at))
-        periods = max(1, round((ends - starts) / timedelta(days=duration_days)))
-        for k in range(1, periods + 1):
-            amount = 0 if only_last and k < periods else sub.period_credits_snapshot
-            self.add_granted_lot(
-                sub.user_id, "plan", amount,
-                f"plan:{sub.id}:{k}", expires_at=ends, subscription_id=sub.id)
+        ends = sub.ends_at
+        if ends.tzinfo is not None:
+            ends = ends.astimezone(timezone.utc).replace(tzinfo=None)
+        lots = self.repo.plan_lots(sub.id)
+        if lots:
+            if ends - max(l.expires_at for l in lots) <= timedelta(days=duration_days) / 2:
+                return
+            k = max(int(l.ref.rsplit(":", 1)[1]) for l in lots) + 1
+        else:
+            k = 1
+        self.add_granted_lot(sub.user_id, "plan", sub.period_credits_snapshot,
+                             f"plan:{sub.id}:{k}", expires_at=ends, subscription_id=sub.id)
 
     def breakdown(self, user_id: str) -> dict:
         now = _now()

@@ -530,10 +530,8 @@ def test_legacy_sub_converted_on_renewal_gets_one_period_of_bamboo():
     db = _Session()
     sub = db.query(Subscription).one()
     assert sub.period_credits_snapshot == 150
-    lots = _plan_lots(db)
-    assert len(lots) == 3
-    assert [l.amount for l in lots if l.amount] == [150]
-    assert sum(l.remaining for l in lots) == 150
+    [lot] = _plan_lots(db)
+    assert (lot.amount, lot.remaining, lot.expires_at) == (150, 150, sub.ends_at)
     db.close()
 
 

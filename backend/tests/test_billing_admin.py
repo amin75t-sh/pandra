@@ -659,4 +659,6 @@ def test_lots_are_the_source_of_truth_and_balances_the_legacy_snapshot():
     assert set(lots.searchable_fields) == {"user_id", "ref"}
     assert lots.fields_default_sort == [("created_at", True)]
     assert "قدیمی" in _view_for(CreditBalance).menu_label
-    assert "lot" in lots.menu_label
+    assert lots.menu_label == "موجودی بامبو (به تفکیک بسته)"
+    # Never mistaken for the packs that are sold.
+    assert lots.menu_label != _view_for(CreditPack).menu_label
