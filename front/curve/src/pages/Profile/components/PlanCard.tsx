@@ -6,7 +6,7 @@ import { AppIcon } from '../../../shared/icons/AppIcon'
 import { billingApi } from '../../../shared/api/billingApi'
 import { useAsync } from '../../../shared/hooks/useAsync'
 import bambooIcon from '../../../assets/bamboo.svg'
-import { formatBamboo, planExpiryLabel, tutorAllowanceLine, TUTOR_MESSAGE_FEATURE_KEY } from '../../../shared/api/billingMappers'
+import { bambooBreakdownLines, formatBamboo, planExpiryLabel, tutorAllowanceLine, TUTOR_MESSAGE_FEATURE_KEY } from '../../../shared/api/billingMappers'
 
 /**
  * «پلن من» — the learner's standing in one card on the profile: plan and
@@ -27,6 +27,10 @@ export function PlanCard() {
   const free = !plan.ends_at
   const allowance = tutorAllowanceLine(features[TUTOR_MESSAGE_FEATURE_KEY])
   const balance = credits?.balance ?? 0
+  const breakdown = bambooBreakdownLines(credits)
+  const nextTopUp = planExpiryLabel(plan.next_top_up_at ?? null)
+  // A paid plan from before bamboo plans: its bamboo is not the plan's.
+  const legacy = !free && plan.period_credits == null
 
   return (
     <Box
@@ -61,6 +65,22 @@ export function PlanCard() {
           موجودی بامبو: <b>{formatBamboo(balance)}</b>
         </Typography>
       </Box>
+
+      {breakdown.length > 0 && (
+        <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none', display: 'grid', gap: '2px' }}>
+          {breakdown.map((line) => (
+            <Typography key={line} component="li" sx={{ fontSize: 11.5, color: tokens.muted, lineHeight: 1.8 }}>{line}</Typography>
+          ))}
+        </Box>
+      )}
+      {legacy && breakdown.length > 0 && (
+        <Typography sx={{ m: 0, fontSize: 11.5, color: tokens.muted, lineHeight: 1.8 }}>
+          این بامبو بعد از پایان اشتراک فعلی‌ات قابل استفاده است.
+        </Typography>
+      )}
+      {nextTopUp && (
+        <Typography sx={{ m: 0, fontSize: 11.5, color: tokens.muted }}>شارژ رایگان بعدی: {nextTopUp}</Typography>
+      )}
 
       <Box
         component="button"
