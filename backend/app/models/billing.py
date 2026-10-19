@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """SQLAlchemy models for the paywall: plans, subscriptions, payments, usage.
 
-The paywall's four tables, and bamboo's four, and deliberately no new column
+The paywall's four tables, and bamboo's six, and deliberately no new column
 on `users`. The project has no Alembic — `create_all()` builds a brand-new table in full, while
 `_sync_missing_columns` can only add *nullable* columns to a live one. New
 tables are therefore the safe shape, and `payments` is needed for idempotency
@@ -49,6 +49,11 @@ class Plan(Base):
     price_rials: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     duration_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Bamboo allotment, all nullable so a live table can gain them through
+    # `_sync_missing_columns`. NULL = the plan carries no bamboo.
+    period_credits: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    welcome_credits: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    is_featured: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     limits: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     gateway_skus: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
@@ -86,6 +91,9 @@ class Subscription(Base):
     plan_key_snapshot: Mapped[str] = mapped_column(String(40))
     price_rials_snapshot: Mapped[int] = mapped_column(Integer, default=0)
     limits_snapshot: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # NULL marks a legacy subscription (bought before bamboo plans).
+    period_credits_snapshot: Mapped[Optional[int]] = mapped_column(
+        Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
     __table_args__ = (Index("subscriptions_user_status_idx", "user_id", "status"),)
@@ -225,3 +233,39 @@ class FeatureCreditPrice(Base):
     __tablename__ = "feature_credit_prices"
     feature_key: Mapped[str] = mapped_column(String(40), primary_key=True)
     credits: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+LOT_SOURCES = ("welcome", "free_monthly", "plan", "purchase", "grant",
+               "legacy", "refund")
+
+
+class CreditLot(Base):
+    """A batch of bamboo with its own expiry. `remaining` is what is left of
+    `amount`; `expires_at` NULL never expires. `ref` is the idempotency key
+    for lots created by a one-off event (e.g. "welcome:<user>"), unique when
+    set, and NULLs never collide.
+    """
+    __tablename__ = "credit_lots"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    remaining: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    subscription_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    ref: Mapped[Optional[str]] = mapped_column(String(80), nullable=True, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+    __table_args__ = (
+        Index("credit_lots_user_expiry_idx", "user_id", "expires_at"),)
+
+
+class CreditLotDebit(Base):
+    """How much of one spend (a ledger row) was drawn from one lot, so a
+    refund can put it back where it came from."""
+    __tablename__ = "credit_lot_debits"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    ledger_entry_id: Mapped[str] = mapped_column(String(36), index=True)
+    lot_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
