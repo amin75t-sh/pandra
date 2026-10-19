@@ -229,3 +229,26 @@ def test_unset_columns_grant_nothing(db):
     svc = CreditService(db)
     svc.ensure_free_grants("u1", _free_plan(None, None), True, _DAY1)
     assert db.query(CreditLot).count() == 0
+
+
+def test_ensure_plan_periods_is_idempotent_and_skips_legacy(db):
+    from backend.app.models.billing import Subscription
+    svc = CreditService(db)
+    t0 = _now()
+    sub = Subscription(user_id="u1", plan_id="p", status="active", starts_at=t0,
+                       ends_at=t0 + timedelta(days=60), source="payment",
+                       plan_key_snapshot="k", price_rials_snapshot=1,
+                       limits_snapshot={}, period_credits_snapshot=10)
+    legacy = Subscription(user_id="u2", plan_id="p", status="active", starts_at=t0,
+                          ends_at=t0 + timedelta(days=30), source="payment",
+                          plan_key_snapshot="k", price_rials_snapshot=1,
+                          limits_snapshot={})
+    db.add_all([sub, legacy])
+    db.flush()
+    svc.ensure_plan_periods(sub, 30)
+    svc.ensure_plan_periods(sub, 30)
+    svc.ensure_plan_periods(legacy, 30)
+    db.commit()
+    assert db.query(CreditLot).filter_by(source="plan").count() == 2
+    assert svc.balance("u1") == 20 and svc.balance("u2") == 0
+    _in_sync(db)

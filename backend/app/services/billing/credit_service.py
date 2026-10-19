@@ -199,22 +199,27 @@ class CreditService:
         if wrote:
             self.db.commit()
 
-    def ensure_plan_periods(self, sub: Subscription, duration_days: int) -> None:
+    def ensure_plan_periods(self, sub: Subscription, duration_days: int,
+                            only_last: bool = False) -> None:
         """One `plan` lot per paid period of `sub`, each of the snapshotted
         `period_credits`, all expiring at `sub.ends_at`. A six-month plan
         therefore hands over all its bamboo up front, and a store period
         reported late never arrives already burnt. Idempotent by the ref
         `plan:{sub.id}:{k}`; `round` absorbs the few seconds a store's
         `valid_until` drifts between reports. No-op for a legacy (quota)
-        subscription. Does NOT commit."""
+        subscription. `only_last` is for a legacy subscription converted on
+        renewal: periods before the last were not paid for in the bamboo
+        model, so they are recorded as 0-amount lots and only the newly paid
+        period grants bamboo. Does NOT commit."""
         if sub.period_credits_snapshot is None:
             return
         starts, ends = (d.astimezone(timezone.utc).replace(tzinfo=None)
                         if d.tzinfo else d for d in (sub.starts_at, sub.ends_at))
         periods = max(1, round((ends - starts) / timedelta(days=duration_days)))
         for k in range(1, periods + 1):
+            amount = 0 if only_last and k < periods else sub.period_credits_snapshot
             self.add_granted_lot(
-                sub.user_id, "plan", sub.period_credits_snapshot,
+                sub.user_id, "plan", amount,
                 f"plan:{sub.id}:{k}", expires_at=ends, subscription_id=sub.id)
 
     def breakdown(self, user_id: str) -> dict:

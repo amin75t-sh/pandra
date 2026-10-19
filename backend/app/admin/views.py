@@ -567,7 +567,8 @@ class SubscriptionView(BaseView):
     @staticmethod
     def _grant_periods(request: Request, sub) -> None:
         """The plan-period bamboo a real purchase would have granted. Needs
-        the committed row (`sub.id`), hence an after-hook and its own commit."""
+        the row's `sub.id`, which is assigned at flush, hence an after-hook
+        (and its own commit)."""
         session = request.state.session
         plan = session.get(billing.Plan, sub.plan_id)
         CreditService(session).ensure_plan_periods(

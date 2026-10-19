@@ -130,8 +130,8 @@ def test_subscription_snapshot_fields_are_excluded_from_edit():
     the panel is indistinguishable, to `entitlement_service`, from having
     actually paid for those caps."""
     view = _view_for(Subscription)
-    assert {"plan_key_snapshot", "price_rials_snapshot", "limits_snapshot"} \
-        <= set(view.exclude_fields_from_edit)
+    assert {"plan_key_snapshot", "price_rials_snapshot", "limits_snapshot",
+            "period_credits_snapshot"} <= set(view.exclude_fields_from_edit)
 
 
 def test_the_raw_gateway_response_never_leaves_the_panel():
@@ -387,6 +387,60 @@ def test_creating_a_subscription_through_the_panel_snapshots_the_plans_limits(pa
     assert created.limits_snapshot == {"tutor.message": {"daily": 20, "monthly": 400}}
     assert created.plan_key_snapshot == "pro"
     assert created.price_rials_snapshot == 990000
+    db.close()
+
+
+def _grant_bamboo_subscription(panel):
+    _login(panel)
+    db = _TestSession()
+    pro = Plan(key="bamboo", title_fa="بامبو", is_free=False, is_archived=False,
+               price_rials=990000, duration_days=30, sort_order=1, limits={},
+               gateway_skus={}, period_credits=150)
+    db.add(pro)
+    learner = db.query(User).filter_by(phone=LEARNER_PHONE).first()
+    db.commit()
+    plan_id, user_id = pro.id, learner.id
+    db.close()
+    token = re.search(r'name="csrftoken"\s+value="([^"]+)"',
+                      panel.get("/admin/subscription/create").text).group(1)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    response = panel.post("/admin/subscription/create", data={
+        "csrftoken": token, "user_id": user_id, "plan_id": plan_id,
+        "status": "active", "starts_at": now.isoformat(),
+        "ends_at": (now + timedelta(days=30)).isoformat(), "source": "grant",
+    }, follow_redirects=False)
+    assert response.status_code in (200, 302, 303), response.text
+    return user_id, plan_id, now
+
+
+def test_admin_created_subscription_gets_lot(panel):
+    from backend.app.models.billing import CreditLot
+    user_id, plan_id, _ = _grant_bamboo_subscription(panel)
+    db = _TestSession()
+    sub = db.query(Subscription).filter_by(user_id=user_id, plan_id=plan_id).one()
+    assert sub.period_credits_snapshot == 150
+    [lot] = db.query(CreditLot).filter_by(source="plan").all()
+    assert (lot.amount, lot.subscription_id, lot.ref) == (150, sub.id, f"plan:{sub.id}:1")
+    db.close()
+
+
+def test_admin_extending_a_subscription_adds_the_new_period_lot(panel):
+    from backend.app.models.billing import CreditLot
+    user_id, plan_id, now = _grant_bamboo_subscription(panel)
+    db = _TestSession()
+    sub_id = db.query(Subscription).filter_by(user_id=user_id, plan_id=plan_id).one().id
+    db.close()
+    token = re.search(r'name="csrftoken"\s+value="([^"]+)"',
+                      panel.get("/admin/subscription/edit", params={"pk": sub_id}).text).group(1)
+    response = panel.post("/admin/subscription/edit", params={"pk": sub_id}, data={
+        "csrftoken": token, "user_id": user_id, "plan_id": plan_id,
+        "status": "active", "starts_at": now.isoformat(),
+        "ends_at": (now + timedelta(days=60)).isoformat(), "source": "grant",
+    }, follow_redirects=False)
+    assert response.status_code in (200, 302, 303), response.text
+    db = _TestSession()
+    refs = sorted(l.ref for l in db.query(CreditLot).filter_by(source="plan"))
+    assert refs == [f"plan:{sub_id}:1", f"plan:{sub_id}:2"]
     db.close()
 
 

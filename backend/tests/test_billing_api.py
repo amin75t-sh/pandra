@@ -14,7 +14,7 @@ from backend.app.config import settings
 from backend.app.database import Base, get_db
 import backend.app.models.auth  # noqa: F401
 import backend.app.models.billing  # noqa: F401
-from backend.app.models.billing import Payment, Plan, Subscription
+from backend.app.models.billing import CreditLot, Payment, Plan, Subscription
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
@@ -49,6 +49,10 @@ def _reset():
                 limits={"tutor.message": {"daily": 2, "monthly": 10}}))
     db.add(Plan(id="pro1", key="pro-1m", title_fa="حرفه‌ای یک‌ماهه", is_free=False,
                 price_rials=500_000, duration_days=30, limits=dict(PRO_LIMITS)))
+    db.add(Plan(id="bam1", key="bamboo-1m", title_fa="بامبو ماهانه", is_free=False,
+                price_rials=700_000, duration_days=30, limits={}, period_credits=150))
+    db.add(Plan(id="bam6", key="bamboo-6m", title_fa="بامبو شش‌ماهه", is_free=False,
+                price_rials=3_000_000, duration_days=180, limits={}, period_credits=2400))
     db.add(Plan(id="old1", key="retired", title_fa="بازنشسته", is_free=False,
                 is_archived=True, price_rials=1, duration_days=30, limits={}))
     db.commit()
@@ -64,10 +68,10 @@ def _auth(phone="09123456789") -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _buy(auth) -> str:
+def _buy(auth, plan_id="pro1") -> str:
     """Checkout then confirm; returns the gateway ref."""
     res = client.post("/api/app/billing/checkout",
-                      json={"plan_id": "pro1", "channel": "web"}, headers=auth)
+                      json={"plan_id": plan_id, "channel": "web"}, headers=auth)
     assert res.status_code == 200, res.text
     db = _Session()
     # `.one()` would blow up the second time this helper runs — the renewal
@@ -441,3 +445,93 @@ def test_startup_is_quiet_when_payment_gateway_is_not_mock(caplog):
         assert not any("PAYMENT_GATEWAY=mock" in r.message for r in caplog.records)
     finally:
         settings.PAYMENT_GATEWAY = original
+
+
+def _plan_lots(db):
+    return db.query(CreditLot).filter_by(source="plan").order_by(CreditLot.ref).all()
+
+
+def test_new_subscription_gets_one_plan_lot():
+    _buy(_auth(), "bam1")
+    db = _Session()
+    sub = db.query(Subscription).one()
+    assert sub.period_credits_snapshot == 150
+    [lot] = _plan_lots(db)
+    assert (lot.amount, lot.remaining, lot.expires_at, lot.subscription_id) == \
+        (150, 150, sub.ends_at, sub.id)
+    assert lot.ref == f"plan:{sub.id}:1"
+    db.close()
+
+
+def test_six_month_plan_gets_all_bamboo_upfront():
+    _buy(_auth(), "bam6")
+    db = _Session()
+    [lot] = _plan_lots(db)
+    assert lot.amount == 2400
+    db.close()
+
+
+def test_early_web_renewal_adds_second_lot_old_keeps_its_expiry():
+    auth = _auth()
+    _buy(auth, "bam1")
+    db = _Session()
+    sub = db.query(Subscription).one()
+    sub.starts_at -= timedelta(days=5)
+    sub.ends_at -= timedelta(days=5)
+    old_end = sub.ends_at
+    for lot in _plan_lots(db):
+        lot.expires_at = old_end
+    db.commit()
+    db.close()
+    _buy(auth, "bam1")
+    db = _Session()
+    sub = db.query(Subscription).one()
+    lots = _plan_lots(db)
+    assert [l.ref for l in lots] == [f"plan:{sub.id}:1", f"plan:{sub.id}:2"]
+    assert lots[0].expires_at == old_end
+    assert lots[1].expires_at == sub.ends_at > old_end
+    db.close()
+
+
+def test_plan_switch_keeps_old_lot_until_its_expiry():
+    auth = _auth()
+    _buy(auth, "bam1")
+    _buy(auth, "bam6")
+    db = _Session()
+    old = db.query(Subscription).filter_by(plan_key_snapshot="bamboo-1m").one()
+    new = db.query(Subscription).filter_by(plan_key_snapshot="bamboo-6m").one()
+    assert (old.status, new.status) == ("expired", "active")
+    lots = {l.subscription_id: l for l in _plan_lots(db)}
+    assert lots[old.id].remaining == 150 and lots[old.id].expires_at == old.ends_at
+    assert lots[new.id].amount == 2400
+    db.close()
+
+
+def test_legacy_plan_creates_no_lot():
+    _buy(_auth())
+    db = _Session()
+    assert db.query(Subscription).one().period_credits_snapshot is None
+    assert db.query(CreditLot).count() == 0
+    db.close()
+
+
+def test_legacy_sub_converted_on_renewal_gets_one_period_of_bamboo():
+    auth = _auth()
+    _buy(auth, "pro1")
+    db = _Session()
+    sub = db.query(Subscription).one()
+    sub.plan_key_snapshot = "bamboo-1m"       # same plan key as the renewal
+    sub.plan_id = "bam1"
+    sub.starts_at -= timedelta(days=50)
+    sub.ends_at -= timedelta(days=20)
+    db.commit()
+    db.close()
+    _buy(auth, "bam1")
+    db = _Session()
+    sub = db.query(Subscription).one()
+    assert sub.period_credits_snapshot == 150
+    lots = _plan_lots(db)
+    assert len(lots) == 3
+    assert [l.amount for l in lots if l.amount] == [150]
+    assert sum(l.remaining for l in lots) == 150
+    db.close()

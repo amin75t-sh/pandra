@@ -21,7 +21,7 @@ from backend.app.main import app
 from backend.app.config import settings
 from backend.app.database import Base, get_db
 import backend.app.models.auth  # noqa: F401
-from backend.app.models.billing import Payment, Plan, Subscription
+from backend.app.models.billing import CreditLot, Payment, Plan, Subscription
 from backend.app.services.billing import gateways
 from backend.app.services.billing.gateways import BazaarGateway, Verdict
 
@@ -41,6 +41,7 @@ def _override_db():
 
 client = TestClient(app)
 SKU = "1month"
+BAMBOO_SKU = "pandra_1m"
 
 
 def _now() -> datetime:
@@ -206,6 +207,45 @@ def test_a_renewal_bazaar_reports_moves_the_end_date_forward(store):
     _verify(order)
     [sub] = _subscriptions()
     assert sub.ends_at == later
+
+
+def _plan_lots():
+    db = _Session()
+    try:
+        return db.query(CreditLot).filter_by(source="plan").order_by(CreditLot.ref).all()
+    finally:
+        db.close()
+
+
+def _bamboo_verify(store, days=30):
+    db = _Session()
+    db.add(Plan(id="bam1", key="bamboo-1m", title_fa="بامبو", price_rials=700_000,
+                duration_days=30, limits={}, gateway_skus={"bazaar": BAMBOO_SKU},
+                period_credits=150))
+    db.commit()
+    db.close()
+    order = _checkout(_auth(), "bam1")
+    until = store.active("tok-b", days=days)
+    return order, until, _verify(order, token="tok-b", product_id=BAMBOO_SKU)
+
+
+def test_store_repeat_report_with_drift_grants_once(store):
+    order, until, res = _bamboo_verify(store)
+    assert res.status_code == 200, res.text
+    store.verdicts["tok-b"].valid_until = until + timedelta(seconds=40)
+    assert _verify(order, token="tok-b", product_id=BAMBOO_SKU).status_code == 200
+    [lot] = _plan_lots()
+    assert lot.amount == 150
+
+
+def test_store_renewal_grants_next_period(store):
+    order, first, _ = _bamboo_verify(store)
+    later = store.active("tok-b", days=60)
+    _verify(order, token="tok-b", product_id=BAMBOO_SKU)
+    [sub] = _subscriptions()
+    lots = _plan_lots()
+    assert [l.ref for l in lots] == [f"plan:{sub.id}:1", f"plan:{sub.id}:2"]
+    assert [l.expires_at for l in lots] == [first, later]
 
 
 def test_buying_again_while_subscribed_is_answered_without_a_second_credit(store):
