@@ -197,6 +197,9 @@ services:
         # Empty => the UTC build time. Override only with the timestamp first,
         # e.g. APP_VERSION=$(date -u +%Y%m%d%H%M%S)-$(git rev-parse --short HEAD)
         APP_VERSION: ${APP_VERSION:-}
+        # "true" (from the shell or ./.env) shows the final exam bank; pair it
+        # with FINAL_EXAM_ENABLED=true in ai/.env for the backend.
+        VITE_FINAL_EXAM_ENABLED: ${VITE_FINAL_EXAM_ENABLED:-}
     image: sample-book-front
     restart: unless-stopped
     environment:

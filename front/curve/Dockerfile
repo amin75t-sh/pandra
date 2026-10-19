@@ -26,9 +26,13 @@ ARG VITE_API_BASE=""
 # time. An override must keep that timestamp first (e.g. 20261004120000-<sha>):
 # the backend orders releases by plain string comparison.
 ARG APP_VERSION=""
+# "true" shows the final exam bank (Home card and /app/final-exams); anything
+# else hides it. The backend has its own FINAL_EXAM_ENABLED: turn on both.
+ARG VITE_FINAL_EXAM_ENABLED=""
 COPY . .
 RUN printf 'VITE_API_BASE=%s\n' "$VITE_API_BASE" > .env.production \
  && if [ -n "$APP_VERSION" ]; then printf 'VITE_APP_VERSION=%s\n' "$APP_VERSION" >> .env.production; fi \
+ && printf 'VITE_FINAL_EXAM_ENABLED=%s\n' "$VITE_FINAL_EXAM_ENABLED" >> .env.production \
  && pnpm build
 
 FROM nginx:alpine AS runtime
