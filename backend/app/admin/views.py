@@ -39,6 +39,7 @@ from backend.app.models import account, adaptive_learning, auth, billing, daily_
 from backend.app.models import admin_audit, notification, progress, push, roadmaps, tutor
 from backend.app.models import app_release, tutor_attachment
 from backend.app.services.billing import gateways
+from backend.app.services.billing.credit_service import CreditService
 
 # Column name -> Persian label, applied to every view by `BaseView`. Column names
 # repeat across the schema (`id`, `user_id`, `created_at`, `status`, ...), so one
@@ -514,11 +515,13 @@ class SubscriptionView(BaseView):
     selected plan instead, the same as a real purchase would."""
     fields = ["id", "user_id", "plan_id", "status", "starts_at", "ends_at",
               "source", "plan_key_snapshot", "price_rials_snapshot",
-              "limits_snapshot", "created_at"]
+              "limits_snapshot", "period_credits_snapshot", "created_at"]
     exclude_fields_from_create = ["id", "created_at", "plan_key_snapshot",
-                                  "price_rials_snapshot", "limits_snapshot"]
+                                  "price_rials_snapshot", "limits_snapshot",
+                                  "period_credits_snapshot"]
     exclude_fields_from_edit = ["id", "created_at", "plan_key_snapshot",
-                                "price_rials_snapshot", "limits_snapshot"]
+                                "price_rials_snapshot", "limits_snapshot",
+                                "period_credits_snapshot"]
     searchable_fields = ["user_id", "plan_key_snapshot"]
     sortable_fields = ["ends_at", "created_at"]
     fields_default_sort = [("created_at", True)]
@@ -552,6 +555,24 @@ class SubscriptionView(BaseView):
         obj.plan_key_snapshot = plan.key
         obj.price_rials_snapshot = plan.price_rials
         obj.limits_snapshot = dict(plan.limits or {})
+        obj.period_credits_snapshot = plan.period_credits
+
+    async def after_create(self, request: Request, obj) -> None:
+        self._grant_periods(request, obj)
+
+    async def after_edit(self, request: Request, obj) -> None:
+        """Staff stretching `ends_at` adds the periods it now covers."""
+        self._grant_periods(request, obj)
+
+    @staticmethod
+    def _grant_periods(request: Request, sub) -> None:
+        """The plan-period bamboo a real purchase would have granted. Needs
+        the committed row (`sub.id`), hence an after-hook and its own commit."""
+        session = request.state.session
+        plan = session.get(billing.Plan, sub.plan_id)
+        CreditService(session).ensure_plan_periods(
+            sub, plan.duration_days if plan is not None else 30)
+        session.commit()
 
 
 class PaymentView(ReadOnlyView):

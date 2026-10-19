@@ -12,7 +12,7 @@ charge). Which source a charge comes from is EntitlementService's decision,
 not this module's.
 """
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import select
@@ -20,7 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.errors import conflict
-from backend.app.models.billing import CreditBalance, CreditLedgerEntry, CreditLot, Payment, Plan
+from backend.app.models.billing import CreditBalance, CreditLedgerEntry, CreditLot, Payment, Plan, Subscription
 from backend.app.services.billing.windows import jalali_year_month
 from backend.app.repositories.credit_repository import FREE_SOURCES, CreditRepository, _now
 
@@ -198,6 +198,24 @@ class CreditService:
                     user_id, "free_monthly", max(0, free_plan.period_credits - have), ref)
         if wrote:
             self.db.commit()
+
+    def ensure_plan_periods(self, sub: Subscription, duration_days: int) -> None:
+        """One `plan` lot per paid period of `sub`, each of the snapshotted
+        `period_credits`, all expiring at `sub.ends_at`. A six-month plan
+        therefore hands over all its bamboo up front, and a store period
+        reported late never arrives already burnt. Idempotent by the ref
+        `plan:{sub.id}:{k}`; `round` absorbs the few seconds a store's
+        `valid_until` drifts between reports. No-op for a legacy (quota)
+        subscription. Does NOT commit."""
+        if sub.period_credits_snapshot is None:
+            return
+        starts, ends = (d.astimezone(timezone.utc).replace(tzinfo=None)
+                        if d.tzinfo else d for d in (sub.starts_at, sub.ends_at))
+        periods = max(1, round((ends - starts) / timedelta(days=duration_days)))
+        for k in range(1, periods + 1):
+            self.add_granted_lot(
+                sub.user_id, "plan", sub.period_credits_snapshot,
+                f"plan:{sub.id}:{k}", expires_at=ends, subscription_id=sub.id)
 
     def breakdown(self, user_id: str) -> dict:
         now = _now()
