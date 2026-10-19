@@ -45,7 +45,9 @@ def list_plans(channel: str = Query(default="web"),
     return PlansResponse(
         plans=[PlanOut(id=p.id, key=p.key, title_fa=p.title_fa,
                        price_rials=p.price_rials, duration_days=p.duration_days,
-                       limits=p.limits or {}) for p in plans],
+                       limits=p.limits or {}, period_credits=p.period_credits,
+                       is_featured=p.is_featured if p.is_featured is not None else False)
+               for p in plans],
         credit_packs=[CreditPackOut(id=k.id, key=k.key, title_fa=k.title_fa,
                                     credits=k.credits, price_rials=k.price_rials)
                       for k in packs],

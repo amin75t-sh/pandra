@@ -535,3 +535,39 @@ def test_legacy_sub_converted_on_renewal_gets_one_period_of_bamboo():
     assert [l.amount for l in lots if l.amount] == [150]
     assert sum(l.remaining for l in lots) == 150
     db.close()
+
+
+def test_plans_expose_period_credits_and_featured():
+    # Create a plan with period_credits and is_featured set
+    db = _Session()
+    db.add(Plan(id="featured1", key="featured-test", title_fa="تست فیچر",
+                is_free=False, price_rials=1_000_000, duration_days=30,
+                limits={}, period_credits=400, is_featured=True))
+    db.commit()
+    db.close()
+
+    # Verify the plan is exposed in /plans with both fields
+    body = client.get("/api/app/billing/plans", params={"channel": "web"},
+                      headers=_auth()).json()
+    featured_plans = [p for p in body["plans"] if p["key"] == "featured-test"]
+    assert len(featured_plans) == 1
+    plan = featured_plans[0]
+    assert plan["period_credits"] == 400
+    assert plan["is_featured"] is True
+
+
+def test_plans_expose_is_featured_false_for_null():
+    # Plans without is_featured set should expose False
+    db = _Session()
+    db.add(Plan(id="nullfeat1", key="null-featured-test", title_fa="نال",
+                is_free=False, price_rials=500_000, duration_days=30,
+                limits={}, period_credits=100, is_featured=None))
+    db.commit()
+    db.close()
+
+    body = client.get("/api/app/billing/plans", params={"channel": "web"},
+                      headers=_auth()).json()
+    null_featured_plans = [p for p in body["plans"] if p["key"] == "null-featured-test"]
+    assert len(null_featured_plans) == 1
+    plan = null_featured_plans[0]
+    assert plan["is_featured"] is False
