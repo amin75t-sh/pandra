@@ -27,6 +27,7 @@ from backend.app.models.auth import User
 from backend.app.models.billing import (
     CreditBalance, CreditLedgerEntry, CreditPack, FeatureCreditPrice,
     Plan, Payment, Subscription, UsageCounter)
+from backend.app.services.billing.credit_service import CreditService
 import backend.app.models.tutor  # noqa: F401  register the rest of the metadata
 import backend.app.models.progress  # noqa: F401
 import backend.app.models.roadmaps  # noqa: F401
@@ -471,7 +472,7 @@ def test_a_bamboo_grant_through_the_panel_lands_in_the_ledger_and_the_balance(pa
     db = _TestSession()
     entry = db.query(CreditLedgerEntry).filter_by(user_id=user_id).one()
     assert (entry.kind, entry.delta, entry.note) == ("grant", 7, "جبران خطا")
-    assert db.get(CreditBalance, user_id).balance == 7
+    assert CreditService(db).balance(user_id) == 7
     db.close()
 
 
