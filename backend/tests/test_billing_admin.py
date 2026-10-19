@@ -573,3 +573,90 @@ def test_sku_and_limits_errors_are_reported_together():
         asyncio.run(view.validate(_request(), {
             "limits": {"nope.key": {"daily": 1}}, "gateway_skus": {"myket": "bamboo20"}}))
     assert set(exc.value.errors) >= {"gateway_skus", "limits"}
+
+
+# --- bamboo plans -----------------------------------------------------------
+
+def _plan_errors(data, *, prices=("tutor.message",)):
+    """Run `PlanView.validate` against a fresh DB holding bamboo prices for
+    `prices`, returning the field errors it raised (or {})."""
+    from starlette_admin.exceptions import FormValidationError
+
+    Base.metadata.drop_all(_engine)
+    Base.metadata.create_all(_engine)
+    db = _TestSession()
+    for key in prices:
+        db.add(FeatureCreditPrice(feature_key=key, credits=1))
+    db.commit()
+    req = _request()
+    req.state.session = db
+    try:
+        asyncio.run(_view_for(Plan).validate(req, data))
+        return {}
+    except FormValidationError as exc:
+        return exc.errors
+    finally:
+        db.close()
+
+
+def test_welcome_credits_only_on_free_plan():
+    base = {"limits": {}, "welcome_credits": 5}
+    errors = _plan_errors({**base, "is_free": False})
+    assert errors["welcome_credits"] == "اعتبار خوش‌آمد فقط برای پلن رایگان است."
+    assert _plan_errors({**base, "is_free": True}) == {}
+    assert _plan_errors({**base, "is_free": False, "welcome_credits": ""}) == {}
+    assert _plan_errors({**base, "is_free": False, "welcome_credits": "0"}) == {}
+    assert "welcome_credits" in _plan_errors({**base, "is_free": True, "welcome_credits": -1})
+    assert "period_credits" in _plan_errors(
+        {"limits": {}, "is_free": True, "period_credits": "-3"})
+    assert "period_credits" in _plan_errors(
+        {"limits": {}, "is_free": True, "period_credits": "abc"})
+
+
+def test_bamboo_plan_with_unpriced_open_gate_is_refused():
+    errors = _plan_errors({
+        "limits": '{"tutor.message": {"daily": 5}, "tutor.image_read": {}}',
+        "period_credits": "50"})
+    assert errors["limits"] == (
+        "«خواندن تصویر» در این پلن باز است ولی قیمت بامبویی ندارد؛ "
+        "اول قیمتش را تعیین کنید.")
+
+
+def test_bamboo_plan_with_priced_gates_saves():
+    # priced gates, plus the daily challenge, which is free when unpriced
+    assert _plan_errors({
+        "limits": {"tutor.message": {}, "daily_challenge": {"daily": 1}},
+        "period_credits": 50}) == {}
+    # a legacy plan (no period_credits) is not asked for prices
+    assert _plan_errors({"limits": {"tutor.image_read": {}}, "period_credits": ""}) == {}
+    assert _plan_errors({"limits": {"tutor.image_read": {}}}) == {}
+
+
+def test_staff_grant_creates_grant_lot(panel):
+    from backend.app.models.billing import CreditLot
+
+    _login(panel)
+    db = _TestSession()
+    user_id = db.query(User).filter_by(phone=LEARNER_PHONE).first().id
+    db.close()
+    page = panel.get("/admin/credit-ledger-entry/create")
+    token = re.search(r'name="csrftoken"\s+value="([^"]+)"', page.text).group(1)
+    panel.post("/admin/credit-ledger-entry/create", data={
+        "csrftoken": token, "user_id": user_id, "delta": "7", "note": "هدیه",
+    }, follow_redirects=False)
+    db = _TestSession()
+    lot = db.query(CreditLot).filter_by(user_id=user_id).one()
+    assert (lot.source, lot.amount, lot.remaining, lot.expires_at) == ("grant", 7, 7, None)
+    db.close()
+
+
+def test_lots_are_the_source_of_truth_and_balances_the_legacy_snapshot():
+    from backend.app.models.billing import CreditLot
+
+    lots = _view_for(CreditLot)
+    assert lots.can_create(_request()) is False and lots.can_edit(_request()) is False
+    assert lots.can_delete(_request()) is False
+    assert set(lots.searchable_fields) == {"user_id", "ref"}
+    assert lots.fields_default_sort == [("created_at", True)]
+    assert "قدیمی" in _view_for(CreditBalance).menu_label
+    assert "lot" in lots.menu_label
