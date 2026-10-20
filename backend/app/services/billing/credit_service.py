@@ -26,7 +26,7 @@ from backend.app.repositories.credit_repository import FREE_SOURCES, CreditRepos
 
 log = logging.getLogger("billing")
 
-PURCHASED_SOURCES = ("purchase", "legacy", "grant", "refund")
+PURCHASED_SOURCES = ("purchase", "legacy", "grant", "refund", "referral")
 
 
 class _Short(Exception):

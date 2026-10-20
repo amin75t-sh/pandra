@@ -81,6 +81,9 @@ import {
   scoreSteps, formatScore, attemptProgress, canReveal, examBadge, parseServerTime,
   remainingSeconds, formatClock, refLabel, isTrack, REPORT_REASON_LABELS,
 } from '../src/shared/api/finalExamMappers.ts'
+import {
+  parseReferralParam, isReferralFresh, referralStatusLabel, referralShareText,
+} from '../src/shared/referral/referral.ts'
 
 let passed = 0
 function check(name: string, fn: () => void) {
@@ -964,6 +967,22 @@ check('the plans page restates bamboo in prices, lessons and tiers', () => {
 
   assert.equal(planPeriodLabel({ duration_days: 30 }), 'ماهانه')
   assert.equal(planPeriodLabel({ duration_days: 180 }), '۶ ماهه')
+})
+
+check('referral: ?ref= parsing, freshness window, labels and share text', () => {
+  const DAY = 86_400_000
+  assert.equal(parseReferralParam('?ref=ali7k2'), 'ALI7K2')
+  assert.equal(parseReferralParam('?ref=<x>'), null)
+  assert.equal(parseReferralParam(''), null)
+  assert.equal(isReferralFresh(0, 29 * DAY), true)
+  assert.equal(isReferralFresh(0, 31 * DAY), false)
+  assert.equal(referralStatusLabel('pending', 0), 'هنوز سطح ۱')
+  assert.equal(referralStatusLabel('activated', 30), 'سطح ۲ · +۳۰')
+  assert.equal(referralStatusLabel('subscribed', 50), 'اشتراک خرید · +۵۰')
+  assert.equal(referralStatusLabel('activated', 0), 'سطح ۲')
+  assert.equal(referralStatusLabel('subscribed', 0), 'اشتراک خرید')
+  const l = 'https://app.pandrabot.ir/?ref=ALI7K2'
+  assert.equal(referralShareText(l).endsWith(l), true)
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)

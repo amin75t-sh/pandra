@@ -21,7 +21,7 @@ from backend.app.database import SessionLocal, init_db
 from backend.app.errors import APIError, api_error_handler, api_error_response
 from backend.app.api.routes import (
     roadmaps, auth, tutor, progress, account, adaptive_learning, catalog, daily_challenge,
-    billing, devices, app_release, final_exam)
+    billing, devices, app_release, final_exam, referral)
 from backend.app.services.generation_queue import GenerationQueue, build_rq_queue
 from ai.config.paths import OUTPUT_DIR
 
@@ -185,6 +185,7 @@ app.include_router(devices.router)
 app.include_router(app_release.router)
 app.include_router(app_release.internal_router)
 app.include_router(final_exam.router)
+app.include_router(referral.router)
 
 # Textbook figures cropped by ai/cli/extract_figures.py, referenced from answer
 # markdown as ![...](/media/figures/<book_id>/<name>.png). Read-only, served

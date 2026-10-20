@@ -11,7 +11,7 @@ from typing import Optional, List
 from sqlalchemy import select, func, delete
 from sqlalchemy.orm import Session
 
-from backend.app.models.account import UserSettings, FocusSession, QuizResult
+from backend.app.models.account import UserSettings, FocusSession, QuizResult, FOCUS_TERMINAL_STATUSES
 from backend.app.models.notification import Notification
 from backend.app.models.progress import UserBadge, XpEvent, QuizAnswerAttempt
 
@@ -46,6 +46,14 @@ class AccountRepository:
                 FocusSession.id == session_id,
                 FocusSession.user_id == user_id)
         ).scalar_one_or_none()
+
+    def open_focus_sessions(self, user_id: str) -> List[FocusSession]:
+        """Every non-terminal session (running or paused) of the user."""
+        return list(self.db.execute(
+            select(FocusSession).where(
+                FocusSession.user_id == user_id,
+                FocusSession.status.not_in(FOCUS_TERMINAL_STATUSES))
+        ).scalars().all())
 
     def list_focus_sessions(self, user_id: str, limit: int = 20) -> List[FocusSession]:
         return list(self.db.execute(

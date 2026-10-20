@@ -236,7 +236,7 @@ class FeatureCreditPrice(Base):
 
 
 LOT_SOURCES = ("welcome", "free_monthly", "plan", "purchase", "grant",
-               "legacy", "refund")
+               "legacy", "refund", "referral")
 
 
 class CreditLot(Base):

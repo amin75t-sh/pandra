@@ -2,19 +2,9 @@
 # -*- coding: utf-8 -*-
 """Pydantic schemas for the Level & XP API (spec §9). Field names are camelCase to
 match the documented contract exactly; the client never sends an XP amount."""
-from typing import Optional, List, Dict, Any
+from typing import Optional, List
 from datetime import datetime
 from pydantic import BaseModel, Field
-
-
-class XpEventRequest(BaseModel):
-    eventType: str
-    idempotencyKey: str = Field(..., min_length=1, max_length=128)
-    lessonId: Optional[str] = None
-    attemptId: Optional[str] = None
-    sourceEntityType: Optional[str] = None
-    sourceEntityId: Optional[str] = None
-    metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
 class XpEventResponse(BaseModel):

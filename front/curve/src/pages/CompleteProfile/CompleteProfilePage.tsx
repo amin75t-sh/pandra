@@ -1,15 +1,18 @@
-import { useState } from 'react'
-import { Alert, Typography, CircularProgress } from '@mui/material'
+import { useEffect, useRef, useState } from 'react'
+import { Alert, Button, Typography, CircularProgress } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { BlendIcon, BookmarkCheck02Icon, Chart03Icon } from '@hugeicons/core-free-icons'
 import { GRADE_OPTIONS, FIELD_OPTIONS } from './profileOptions'
 import { NameField } from './components/NameField'
 import { SelectField } from './components/SelectField'
+import { ReferralField, type ReferralStatus } from './components/ReferralField'
 import { PrimaryButton } from '../../shared/components/PrimaryButton'
 import { AuthMascotCard } from '../../shared/components/AuthMascotCard'
 import { tokens } from '../../theme/tokens'
 import { updateMe } from '../../shared/api/authApi'
 import { errorMessage } from '../../shared/api/client'
+import { checkReferral, claimReferral } from '../../shared/api/referralApi'
+import { pendingReferralCode, clearReferralCode } from '../../shared/referral/referral'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 
@@ -21,6 +24,9 @@ const LEVEL_OPTIONS = [
   { value: 'very_strong', label: 'خیلی قوی', description: 'تقریباً تو همه درس‌ها مسلطم' },
 ]
 
+const MIN_CODE_LENGTH = 4
+const CHECK_DEBOUNCE_MS = 500
+
 /** Required one-time profile setup shown immediately after OTP verification. */
 export function CompleteProfilePage() {
   const nav = useNavigate()
@@ -31,8 +37,47 @@ export function CompleteProfilePage() {
   const [level, setLevel] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // A code saved from a ?ref= link opens the field prefilled.
+  const [pendingCode] = useState(() => pendingReferralCode())
+  const [refOpen, setRefOpen] = useState(pendingCode != null)
+  const [refCode, setRefCode] = useState(pendingCode ?? '')
+  const [refStatus, setRefStatus] = useState<ReferralStatus>('idle')
+  const checkSeq = useRef(0)
 
   useDocumentTitle('تکمیل پروفایل')
+
+  /** Checks the trimmed code; stale answers (the user kept typing) are dropped. */
+  async function runCheck(code: string): Promise<boolean> {
+    const seq = ++checkSeq.current
+    setRefStatus('checking')
+    try {
+      await checkReferral(code)
+      if (seq === checkSeq.current) setRefStatus('valid')
+      return true
+    } catch (cause) {
+      if (seq === checkSeq.current) setRefStatus({ error: errorMessage(cause) })
+      return false
+    }
+  }
+
+  function changeRefCode(value: string) {
+    checkSeq.current++
+    setRefCode(value)
+    setRefStatus('idle')
+  }
+
+  // Debounced check while typing (and for the prefilled code).
+  useEffect(() => {
+    const code = refCode.trim()
+    if (!refOpen || code.length < MIN_CODE_LENGTH) return
+    const timer = setTimeout(() => { void runCheck(code) }, CHECK_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [refOpen, refCode])
+
+  function blurRefCode() {
+    const code = refCode.trim()
+    if (code.length >= MIN_CODE_LENGTH && refStatus === 'idle') void runCheck(code)
+  }
 
   const canSubmit = [displayName, grade, field].every((value) => value.trim()) && !loading
 
@@ -41,12 +86,23 @@ export function CompleteProfilePage() {
     setLoading(true)
     setError('')
     try {
+      // A typed code must be valid; an empty field never blocks.
+      const code = refOpen ? refCode.trim() : ''
+      if (code) {
+        const ok = refStatus === 'valid' || (code.length >= MIN_CODE_LENGTH && await runCheck(code))
+        if (!ok) {
+          if (code.length < MIN_CODE_LENGTH) setRefStatus({ error: 'کد معرف معتبر نیست' })
+          return
+        }
+        await claimReferral(code)
+      }
       const updated = await updateMe({
         display_name: displayName.trim(),
         grade: grade.trim(),
         field: field.trim(),
       })
       setUser(updated)
+      if (code) clearReferralCode()
       nav('/app/home', { replace: true })
     } catch (cause) {
       setError(errorMessage(cause))
@@ -107,6 +163,24 @@ export function CompleteProfilePage() {
         options={LEVEL_OPTIONS}
         placeholder="مثال: قوی "
       />
+
+      {refOpen ? (
+        <ReferralField
+          value={refCode}
+          onChange={changeRefCode}
+          status={refStatus}
+          onBlur={blurRefCode}
+          onEnter={submit}
+        />
+      ) : (
+        <Button
+          variant="text"
+          onClick={() => setRefOpen(true)}
+          sx={{ mt: 1, px: 0, fontSize: 14, color: tokens.accentStrong, alignSelf: 'flex-start' }}
+        >
+          🎁 کد معرف دارم
+        </Button>
+      )}
     </AuthMascotCard>
   )
 }

@@ -8,6 +8,8 @@ are the ones a mock could never get wrong: user scoping, server-derived values
 (score, accuracy, badge unlocks), and the focus timer's state machine.
 No network — nothing here touches the AI/RAG boundary.
 """
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -21,6 +23,8 @@ import backend.app.models.progress  # noqa: F401  user_progress / xp_events / ba
 import backend.app.models.account   # noqa: F401  settings / focus / quiz results
 from backend.app.models.notification import Notification
 from backend.app import xp_config
+from backend.app.repositories.progress_repository import ProgressRepository
+from backend.app.services.progress_service import ProgressService
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
@@ -54,6 +58,17 @@ def _login(phone="09123456789") -> str:
     code = client.post("/api/auth/request-otp", json={"phone": phone}).json()["dev_code"]
     return client.post("/api/auth/verify-otp",
                        json={"phone": phone, "code": code}).json()["token"]
+
+
+def _award_lesson(headers):
+    """Server-side XP award (the client-facing xp-events route no longer exists)."""
+    uid = client.get("/api/auth/me", headers=headers).json()["id"]
+    db = _TestSession()
+    try:
+        ProgressService(ProgressRepository(db)).award(
+            uid, event_type="lesson_completed", idempotency_key="l:1")
+    finally:
+        db.close()
 
 
 def _auth(t):
@@ -121,9 +136,59 @@ def _start_focus(h, planned=1500):
                              "plannedSeconds": planned}, headers=h).json()
 
 
+def _backdate(session_id, seconds):
+    """Pretend the session started `seconds` ago (started_at is naive UTC)."""
+    from backend.app.models.account import FocusSession
+    d = _TestSession()
+    try:
+        row = d.get(FocusSession, session_id)
+        row.started_at = (datetime.now(timezone.utc).replace(tzinfo=None)
+                          - timedelta(seconds=seconds))
+        d.commit()
+    finally:
+        d.close()
+
+
+def _complete_focus(h, s, elapsed=None):
+    return client.patch(f"/api/app/focus/sessions/{s['id']}",
+                        json={"status": "completed",
+                              "elapsedSeconds": elapsed or s["plannedSeconds"]},
+                        headers=h)
+
+
+def test_focus_completed_too_early_earns_no_xp():
+    h = _auth(_login()); s = _start_focus(h, planned=1500)
+    r = _complete_focus(h, s)
+    assert r.json()["status"] == "completed"
+    assert r.json()["awards"] == []
+    assert client.get("/api/progress", headers=h).json()["totalXp"] == 0
+
+
+def test_focus_completed_after_real_time_earns_xp():
+    h = _auth(_login()); s = _start_focus(h, planned=1500)
+    _backdate(s["id"], seconds=1500 - 30)
+    r = _complete_focus(h, s)
+    assert r.json()["awards"][0]["awardedXp"] == xp_config.XP_VALUES["focus_session_completed"]
+
+
+def test_focus_under_ten_minutes_never_earns_xp():
+    h = _auth(_login()); s = _start_focus(h, planned=540)
+    _backdate(s["id"], seconds=600)
+    assert _complete_focus(h, s).json()["awards"] == []
+
+
+def test_starting_a_session_abandons_the_running_one():
+    h = _auth(_login())
+    a = _start_focus(h); b = _start_focus(h)
+    sessions = client.get("/api/app/focus/sessions", headers=h).json()["sessions"]
+    assert {x["id"]: x["status"] for x in sessions} == {a["id"]: "abandoned", b["id"]: "running"}
+    assert client.get("/api/progress", headers=h).json()["totalXp"] == 0
+
+
 def test_focus_session_completes_and_awards_xp_once():
     h = _auth(_login())
     s = _start_focus(h)
+    _backdate(s["id"], seconds=1500)
     assert s["status"] == "running" and s["elapsedSeconds"] == 0
 
     r = client.patch(f"/api/app/focus/sessions/{s['id']}",
@@ -263,8 +328,7 @@ def test_achievements_start_locked_and_unlock_from_real_activity():
     assert body["earnedCount"] == 0
 
     # one completed lesson unlocks "first_lesson"
-    client.post("/api/progress/xp-events",
-                json={"eventType": "lesson_completed", "idempotencyKey": "l:1"}, headers=h)
+    _award_lesson(h)
     body = client.get("/api/app/achievements", headers=h).json()
     earned = {a["code"] for a in body["achievements"] if a["earned"]}
     assert "first_lesson" in earned
@@ -293,11 +357,11 @@ def test_accuracy_badge_needs_a_meaningful_sample():
 # ---- profile aggregate ------------------------------------------------------
 def test_profile_reflects_real_activity():
     h = _auth(_login())
-    client.post("/api/progress/xp-events",
-                json={"eventType": "lesson_completed", "idempotencyKey": "l:1"}, headers=h)
+    _award_lesson(h)
     client.post("/api/app/quiz-results",
                 json={"totalQuestions": 10, "correctCount": 8}, headers=h)
     s = _start_focus(h, planned=3600)
+    _backdate(s["id"], seconds=3600)
     client.patch(f"/api/app/focus/sessions/{s['id']}",
                  json={"status": "completed", "elapsedSeconds": 3600}, headers=h)
 
@@ -321,3 +385,36 @@ def test_profile_of_a_fresh_account_is_all_zeroes():
     assert p["activities"] == []
     assert p["earnedAchievementCount"] == 0
     assert {s["label"]: s["value"] for s in p["stats"]}["دقت آزمون"] == "0٪"
+
+
+def test_starting_a_session_abandons_a_paused_one():
+    h = _auth(_login())
+    old = _start_focus(h)
+    r = client.patch(f"/api/app/focus/sessions/{old['id']}",
+                     json={"status": "paused"}, headers=h)
+    assert r.status_code == 200, r.text
+    _start_focus(h)
+    sessions = {s["id"]: s["status"] for s in
+                client.get("/api/app/focus/sessions", headers=h).json()["sessions"]}
+    assert sessions[old["id"]] == "abandoned"
+
+
+def test_paused_sessions_cannot_stack_xp_awards():
+    h = _auth(_login())
+    ids = []
+    for _ in range(4):
+        s = _start_focus(h, planned=600)
+        r = client.patch(f"/api/app/focus/sessions/{s['id']}",
+                         json={"status": "paused"}, headers=h)
+        assert r.status_code == 200, r.text
+        ids.append(s["id"])
+    for sid in ids:
+        _backdate(sid, seconds=600)
+    total = 0
+    for sid in ids:
+        r = client.patch(f"/api/app/focus/sessions/{sid}",
+                         json={"status": "completed", "elapsedSeconds": 600}, headers=h)
+        if r.status_code == 200:
+            total += sum(a["awardedXp"] for a in r.json()["awards"])
+    assert total <= xp_config.XP_VALUES["focus_session_completed"]
+    assert client.get("/api/progress", headers=h).json()["totalXp"] == total

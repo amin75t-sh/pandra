@@ -27,8 +27,21 @@ log = logging.getLogger("account")
 DEFAULT_AVATAR_ID = "pansa-default"
 
 
+# Focus XP is only paid for a real session: at least 10 planned minutes, and
+# the server's own clock must show (almost) that much time has passed.
+FOCUS_XP_MIN_PLANNED_SECONDS = 600
+FOCUS_XP_GRACE_SECONDS = 30
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _as_naive(dt: datetime) -> datetime:
+    # started_at round-trips naive-UTC through SQLite.
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
 
 
 class AccountService:
@@ -71,6 +84,12 @@ class AccountService:
     # ---- focus sessions -----------------------------------------------------
     def start_focus_session(self, user_id: str, *, topic: str, goal: Optional[str],
                             planned_seconds: int) -> Dict[str, Any]:
+        # One open (running or paused) session per user: a new start (e.g.
+        # after the app was killed) retires the old ones, with no XP.
+        now = _now()
+        for old in self.repo.open_focus_sessions(user_id):
+            old.status = "abandoned"
+            old.ended_at = now
         row = self.repo.add_focus_session(FocusSession(
             user_id=user_id, topic=topic, goal=goal,
             planned_seconds=planned_seconds, status="running"))
@@ -99,13 +118,23 @@ class AccountService:
             if status in FOCUS_TERMINAL_STATUSES:
                 row.ended_at = _now()
             if status == "completed":
-                # Keyed on the session id, so a retried request never pays twice.
-                awards.append(self.progress.award(
-                    user_id, event_type="focus_session_completed",
-                    idempotency_key=f"focus:{row.id}:completed",
-                    source_entity_type="focus_session", source_entity_id=row.id,
-                    metadata={"plannedSeconds": row.planned_seconds,
-                              "elapsedSeconds": row.elapsed_seconds}))
+                reason = None
+                if row.planned_seconds < FOCUS_XP_MIN_PLANNED_SECONDS:
+                    reason = "short"
+                elif (_as_naive(_now()) - _as_naive(row.started_at)).total_seconds() \
+                        < row.planned_seconds - FOCUS_XP_GRACE_SECONDS:
+                    reason = "early"
+                if reason:
+                    log.info("focus_completed_no_xp user=%s session=%s reason=%s",
+                             user_id, row.id, reason)
+                else:
+                    # Keyed on the session id, so a retried request never pays twice.
+                    awards.append(self.progress.award(
+                        user_id, event_type="focus_session_completed",
+                        idempotency_key=f"focus:{row.id}:completed",
+                        source_entity_type="focus_session", source_entity_id=row.id,
+                        metadata={"plannedSeconds": row.planned_seconds,
+                                  "elapsedSeconds": row.elapsed_seconds}))
 
         self.repo.commit()
         return self._focus_payload(row, awards=awards)

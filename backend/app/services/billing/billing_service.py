@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from backend.app.config import settings
 from backend.app.errors import APIError, bad_request, conflict, not_found
 from backend.app.models.billing import Payment, Plan, Subscription
+import backend.app.models.referral  # noqa: F401  table the referral hook reads
 from backend.app.repositories.billing_repository import BillingRepository
 from backend.app.services.billing import gateways
 from backend.app.services.billing.credit_service import CreditService
@@ -568,6 +569,11 @@ class BillingService:
         else:
             sub = self.activate(payment, ends_at=ends_at)
             payment.subscription_id = sub.id
+            # The inviter's first-plan reward; once ever per invitee, so a
+            # renewal or a store re-verify settling again pays nothing. Local
+            # import, as in ProgressService.award: no cycle through billing.
+            from backend.app.services.referral_service import ReferralService
+            ReferralService(self.db).on_plan_paid(payment)
         payment.status = "paid"
 
     def activate(self, payment: Payment,
