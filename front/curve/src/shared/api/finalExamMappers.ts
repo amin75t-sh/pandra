@@ -9,6 +9,19 @@ export const TRACK_LABELS: Record<Track, string> = { riazi: 'ریاضی', tajrob
 
 export const isTrack = (v: unknown): v is Track => v === 'riazi' || v === 'tajrobi' || v === 'ensani'
 
+const FIELD_TRACKS: Record<string, Track> = { 'ریاضی و فیزیک': 'riazi', 'علوم تجربی': 'tajrobi', 'علوم انسانی': 'ensani' }
+
+/** The profile's رشته (FIELD_OPTIONS) as an exam track; null when unknown. */
+export const trackOfField = (field: string | null | undefined): Track | null => (field && FIELD_TRACKS[field]) || null
+
+/** Tells apart two exams of one subject and one session (e.g. فیزیک ۱ ریاضی / تجربی):
+ * the رشته label, or '' when the session label is already unique in the list. */
+export function trackSuffix(e: Pick<CatalogExam, 'id' | 'sessionLabel' | 'tracks'>, all: Pick<CatalogExam, 'id' | 'sessionLabel'>[]): string {
+  if (!all.some((x) => x.id !== e.id && x.sessionLabel === e.sessionLabel)) return ''
+  const labels = e.tracks.filter(isTrack).map((t) => TRACK_LABELS[t])
+  return labels.length ? labels.join(' و ') : ''
+}
+
 /** Every self-score a question allows: 0, 0.25, … up to its بارم. */
 export function scoreSteps(max: number): number[] {
   const n = Math.round(max / SCORE_STEP)

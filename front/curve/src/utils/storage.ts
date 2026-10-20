@@ -184,9 +184,11 @@ export const clearGenerationKey = (sessionId: string, kind: string): void =>
 
 const FINAL_EXAM_TRACK_KEY = 'ta.finalExam.track'
 
-/** The رشته chip last picked on the final exam page — a per-device convenience only. */
-export const getFinalExamTrack = (): 'riazi' | 'tajrobi' | 'ensani' | null => {
+/** The رشته chip last picked on the final exam page — a per-device convenience only.
+ * `undefined` when the learner never picked one; `null` when they picked «همه». */
+export const getFinalExamTrack = (): 'riazi' | 'tajrobi' | 'ensani' | null | undefined => {
   const v = safeGet(localStorage, FINAL_EXAM_TRACK_KEY)
+  if (v === null) return undefined
   return v === 'riazi' || v === 'tajrobi' || v === 'ensani' ? v : null
 }
 export const saveFinalExamTrack = (t: 'riazi' | 'tajrobi' | 'ensani' | null): void =>

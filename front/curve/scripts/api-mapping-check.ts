@@ -62,7 +62,7 @@ import {
 } from '../src/shared/api/billingMappers.ts'
 import {
   scoreSteps, formatScore, attemptProgress, canReveal, examBadge, parseServerTime,
-  remainingSeconds, formatClock, refLabel, isTrack, REPORT_REASON_LABELS,
+  remainingSeconds, formatClock, refLabel, isTrack, REPORT_REASON_LABELS, trackOfField, trackSuffix,
 } from '../src/shared/api/finalExamMappers.ts'
 
 let passed = 0
@@ -721,6 +721,23 @@ check('final exam: card badge', () => {
   assert.equal(examBadge(e), 'locked')
   assert.equal(examBadge({ ...e, locked: false }), 'open')
   assert.equal(examBadge({ ...e, isFree: true, locked: false }), 'free')
+})
+
+check('final exam: the page starts on the learner\'s own رشته', () => {
+  assert.equal(trackOfField('ریاضی و فیزیک'), 'riazi')
+  assert.equal(trackOfField('علوم تجربی'), 'tajrobi')
+  assert.equal(trackOfField('علوم انسانی'), 'ensani')
+  assert.equal(trackOfField(null), null)
+  assert.equal(trackOfField('هنر'), null)
+})
+
+check('final exam: two exams of one session are told apart by رشته', () => {
+  const a = { id: 'a', sessionLabel: 'خرداد ۱۴۰۳', tracks: ['riazi'] }
+  const b = { id: 'b', sessionLabel: 'خرداد ۱۴۰۳', tracks: ['riazi', 'tajrobi'] }
+  const c = { id: 'c', sessionLabel: 'خرداد ۱۴۰۲', tracks: ['riazi'] }
+  assert.equal(trackSuffix(a, [a, b, c]), 'ریاضی')
+  assert.equal(trackSuffix(b, [a, b, c]), 'ریاضی و تجربی')
+  assert.equal(trackSuffix(c, [a, b, c]), '')
 })
 
 // Review Focus 2: SQLite returns naive UTC; reading it as local time would put
