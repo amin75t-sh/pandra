@@ -24,6 +24,9 @@ import json
 import sys
 
 FIELDS = ("body_md", "official_answer_md")
+# Prompt v1 «corrected» a deliberate misspelling in a spelling question
+# (احتزاز → اهتزاز), giving the answer away. Its proposals are never applied.
+MIN_PROMPT_VERSION = 2
 
 
 def plan(proposals: dict, current: dict) -> list:
@@ -36,7 +39,9 @@ def plan(proposals: dict, current: dict) -> list:
             for field, p in fields.items():
                 if field not in FIELDS:
                     continue
-                if p.get("refused"):
+                if p.get("prompt_version", 1) < MIN_PROMPT_VERSION:
+                    verdict = "refused: made by an old prompt"
+                elif p.get("refused"):
                     verdict = "refused: " + ", ".join(p["refused"])
                 elif qid not in current:
                     verdict = "question gone"

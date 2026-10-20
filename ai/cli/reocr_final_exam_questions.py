@@ -23,6 +23,8 @@ from ai.rag.clients import post_chat
 from ai.rag.vision import _extract, _latex_safe_json, _parse
 
 MODEL = os.environ.get("REOCR_MODEL", "cx/gpt-6-sol")
+PROMPT_VERSION = 2  # 2: never correct deliberate misspellings (v1 «fixed» احتزاز → اهتزاز)
+SPELLING = re.compile(r"املا|غلط\s*املایی|نادرستی\s*املایی")
 MAX_PAGES = 6
 FIELDS = (("body_md", "source_questions_pdf"), ("official_answer_md", "source_key_pdf"))
 
@@ -32,7 +34,8 @@ The text layer of this PDF is partly broken. Typical errors:
 - a reversed lam-alef: «سواالت» → «سؤالات», «باال» → «بالا», «األفعال» → «الأفعال»
 - a wrong letter or digit.
 
-For EACH item below, find it on the pages by its label and return its text with ONLY those OCR errors fixed, by reading the image.
+For EACH item below, find it on the pages by its label and return its text with ONLY those text-layer errors fixed, by reading the image.
+Reproduce what is PRINTED on the page, letter for letter. Exam questions deliberately contain errors: a spelling question («املای … نادرست است», «غلط املایی») prints a misspelled word on purpose, and a true/false item prints a false statement. Never correct the exam's content; a word that is misspelled on the paper stays misspelled in your text.
 Keep everything else exactly as it is: Markdown, LaTeX between $ signs (keep backslashes), <u>…</u> tags, line breaks, numbering, Persian or Latin digits, punctuation, and Arabic diacritics.
 Do not translate, summarize, reword, reorder, add or drop anything. If an item is already correct, return it unchanged.
 
@@ -106,6 +109,10 @@ def check(old: str, new: str) -> list:
             why.append(f"{token!r} {old.count(token)}→{new.count(token)}")
     if garble_count(new) > garble_count(old):
         why.append("more garble than before")
+    if SPELLING.search(old):
+        # The page prints a misspelling on purpose; a proofreader that «fixes» it
+        # gives the answer away. Only a person can tell the two apart.
+        why.append("spelling question: review by hand")
     return why
 
 
@@ -152,6 +159,7 @@ def run_exam(db_path: str, exam_id: str, qids) -> dict:
             result["fields"].setdefault(it["id"], {})[field] = {
                 "label": it["label"], "old": it["text"], "new": new,
                 "garble_before": garble_count(it["text"]), "garble_after": garble_count(new),
+                "prompt_version": PROMPT_VERSION,
                 "refused": check(it["text"], new)}
     return result
 
