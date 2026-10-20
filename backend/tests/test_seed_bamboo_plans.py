@@ -65,10 +65,10 @@ def test_apply_creates_six_archived_plans_with_spec_values(db):
         assert p.is_archived is True
         assert p.is_free is False
         assert p.gateway_skus == {}
-        # final_exam.open is not in FEATURE_KEYS on this branch, so every
-        # tier (starter, pro, max) gets exactly the six base gates.
-        assert "final_exam.open" not in F.FEATURE_KEYS
-        assert set(p.limits) == set(BASE_GATES)
+        # «شروع» has no final exam bank; «پیگیر» and «قهرمان» do.
+        expected = set(BASE_GATES) if key.startswith("starter") \
+            else set(BASE_GATES) | {F.FINAL_EXAM_OPEN}
+        assert set(p.limits) == expected
         assert all(v == {} for v in p.limits.values())
     prices = {r.feature_key: r.credits
               for r in db.execute(select(FeatureCreditPrice)).scalars()}

@@ -39,9 +39,6 @@ PLANS = [
 BASE_GATES = (F.TUTOR_MESSAGE, F.TUTOR_IMAGE_READ, F.ROADMAP_GENERATE,
               F.ROADMAP_NODE, F.ADAPTIVE_GENERATE, F.DAILY_CHALLENGE)
 
-# Not a constant in features.py until feat/final-exam-bank merges.
-FINAL_EXAM_OPEN = "final_exam.open"
-
 REMINDER = """\
 Reminder (not done by this script): when Zarinpal is live, edit the free plan —
 set welcome_credits=70 and period_credits=20, clear its quota caps — and
@@ -50,8 +47,8 @@ unarchive the six new plans. Until then they stay archived."""
 
 def _gates(plan_key: str) -> dict:
     keys = list(BASE_GATES)
-    if not plan_key.startswith("starter") and FINAL_EXAM_OPEN in F.FEATURE_KEYS:
-        keys.append(FINAL_EXAM_OPEN)
+    if not plan_key.startswith("starter"):
+        keys.append(F.FINAL_EXAM_OPEN)
     return {k: {} for k in keys}
 
 

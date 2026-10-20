@@ -22,8 +22,8 @@ from backend.app.services.billing import windows
 from backend.app.services.billing.credit_service import CreditService
 from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.services.billing.features import (
-    ADAPTIVE_GENERATE, DAILY_CHALLENGE, ROADMAP_GENERATE, ROADMAP_NODE,
-    TUTOR_IMAGE_READ, TUTOR_MESSAGE)
+    ADAPTIVE_GENERATE, DAILY_CHALLENGE, FINAL_EXAM_OPEN, ROADMAP_GENERATE,
+    ROADMAP_NODE, TUTOR_IMAGE_READ, TUTOR_MESSAGE)
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
@@ -135,6 +135,25 @@ def test_unpriced_daily_challenge_is_free(db):
     svc.check("u1", DAILY_CHALLENGE)        # must not raise
     svc.consume("u1", DAILY_CHALLENGE)      # nor this
     assert _daily(db, DAILY_CHALLENGE) == 1
+
+
+def test_unpriced_final_exam_open_is_free_for_a_plan_that_gates_it(db):
+    """«پیگیر» / «قهرمان» open exams without a bamboo price; «شروع» lacks the gate."""
+    _no_free_bamboo(db)
+    _subscribe(db, {**_GATES, FINAL_EXAM_OPEN: {}}, period_credits=400)
+    svc = EntitlementService(db)
+    assert _balance(db) == 0
+    svc.check("u1", FINAL_EXAM_OPEN)        # must not raise
+    svc.consume("u1", FINAL_EXAM_OPEN)      # nor this, and nothing is spent
+    assert _balance(db) == 0
+
+
+def test_plan_without_final_exam_gate_is_refused(db):
+    _no_free_bamboo(db)
+    _subscribe(db, dict(_GATES), period_credits=150)
+    with pytest.raises(APIError) as exc:
+        EntitlementService(db).check("u1", FINAL_EXAM_OPEN)
+    assert exc.value.code == "PLAN_REQUIRED"
 
 
 def test_out_of_bamboo_is_quota_exceeded_scope_credits(db):
