@@ -29,10 +29,10 @@ KINDS = frozenset({"chart", "problem", "textbook_page", "other", "unreadable"})
 # may drop the image entirely and fabricate a fluent reading with
 # finish_reason="stop". Changing the chat model must never silently change the
 # vision route. Task 1's probe decides this value.
-VISION_MODEL = os.environ.get("VISION_MODEL", "ag/gemini-3.8-flash-high")
+VISION_MODEL = os.environ.get("VISION_MODEL", "cx/gpt-6-sol")
 # Final exam ingest reads pages with its own model. The tutor route above is
 # pinned separately, so changing the ingest model must never move the tutor.
-INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "ag/gemini-3.8-flash-high")
+INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "cx/gpt-6-sol")
 INGEST_PAGE_ATTEMPTS = 3
 VISION_MAX_TOKENS = int(os.environ.get("VISION_MAX_TOKENS", "1500"))
 VISION_TIMEOUT_S = int(os.environ.get("VISION_TIMEOUT_S", "180"))
