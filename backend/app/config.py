@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     # resolve against the PAGE's origin, not this server's.
     PUBLIC_BASE_URL: str = "http://127.0.0.1:8680"
 
+    # origin of the shareable referral link (?ref=CODE) -- the web app, not the API
+    REFERRAL_LINK_BASE: str = "https://app.pandrabot.ir"
+
     # phone/OTP auth
     OTP_LENGTH: int = 5                      # digits in the verification code
     OTP_TTL_SECONDS: int = 300              # code lifetime (5 min)

@@ -17,9 +17,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.app.config import settings
 from backend.app.errors import APIError
 from backend.app.models.auth import User
-from backend.app.models.billing import Payment
+from backend.app.models.billing import CreditLot, Payment
 from backend.app.models.notification import Notification
 from backend.app.models.referral import Referral, ReferralCode
 from backend.app.services.auth_service import _as_naive, profile_complete
@@ -151,7 +152,7 @@ class ReferralService:
                                  payload={"kind": kind, "bamboo": amount}))
         return True
 
-    def _rewarded_this_month(self, inviter_id: str) -> int:
+    def rewarded_this_month(self, inviter_id: str) -> int:
         """Inviter activation rewards paid in the current Jalali month (Tehran
         calendar). `activated_at` is naive UTC, so the bounds are too."""
         start, end = jalali_month_bounds(tehran_today())
@@ -161,6 +162,58 @@ class ReferralService:
                 Referral.inviter_id == inviter_id,
                 Referral.inviter_activation_rewarded.is_(True),
                 Referral.activated_at >= lo, Referral.activated_at < hi)) or 0
+
+    # ---- summary ------------------------------------------------------------
+    @staticmethod
+    def _label(user: User) -> str:
+        """Display name once the profile is complete, else a masked phone
+        (+98912XXXXX45 -> 0912•••45) so a full number never leaves the server."""
+        if profile_complete(user):
+            return user.display_name.strip()
+        national = (user.phone or "").removeprefix("+98")
+        if len(national) < 5:
+            return "•••"
+        return f"0{national[:3]}•••{national[-2:]}"
+
+    def summary(self, user_id: str) -> dict:
+        """The inviter's referral dashboard. Creates the code if missing (flush
+        only: the caller commits). Per-invitee bamboo is read from the actual
+        lots, not the flags: `subscribed_at` can be set without the 50 being
+        paid (an earlier plan existed) and `activated_at` without the 30 (cap)."""
+        code = self.code_for(user_id)
+        rows = self.db.execute(
+            select(Referral, User).join(User, User.id == Referral.invitee_id)
+            .where(Referral.inviter_id == user_id)
+            .order_by(Referral.created_at.desc(), Referral.id)).all()
+        refs = {}
+        for ref, _ in rows:
+            refs[f"referral:activate:inviter:{ref.invitee_id}"] = (ref.invitee_id, ACTIVATION_REWARD)
+            refs[f"referral:subscribe:inviter:{ref.invitee_id}"] = (ref.invitee_id, SUBSCRIBE_REWARD)
+        earned: dict[str, int] = {}
+        if refs:
+            lots = self.db.execute(
+                select(CreditLot.ref, CreditLot.amount).where(
+                    CreditLot.user_id == user_id, CreditLot.ref.in_(list(refs)))).all()
+            for lot_ref, amount in lots:
+                invitee_id = refs[lot_ref][0]
+                earned[invitee_id] = earned.get(invitee_id, 0) + amount
+        invitees = []
+        for ref, invitee in rows[:50]:
+            status = ("subscribed" if ref.subscribed_at is not None
+                      else "activated" if ref.activated_at is not None else "pending")
+            invitees.append({"label": self._label(invitee), "status": status,
+                             "bamboo": earned.get(ref.invitee_id, 0),
+                             "created_at": ref.created_at})
+        return {
+            "code": code,
+            "link": f"{settings.REFERRAL_LINK_BASE.rstrip('/')}/?ref={code}",
+            "invited": len(rows),
+            "activated": sum(1 for ref, _ in rows if ref.activated_at is not None),
+            "bamboo_earned": sum(earned.values()),
+            "monthly_cap": MONTHLY_ACTIVATION_CAP,
+            "monthly_used": self.rewarded_this_month(user_id),
+            "invitees": invitees,
+        }
 
     def on_level_reached(self, user_id: str, prev_level: int, new_level: int) -> None:
         """Activation: the invitee crossed level 2 (a jump 1 -> 3 counts too).
@@ -173,7 +226,7 @@ class ReferralService:
         if ref is None or ref.activated_at is not None:
             return
         # counted before this row changes, so it never counts itself
-        under_cap = self._rewarded_this_month(ref.inviter_id) < MONTHLY_ACTIVATION_CAP
+        under_cap = self.rewarded_this_month(ref.inviter_id) < MONTHLY_ACTIVATION_CAP
         ref.activated_at = _utcnow()
         self._grant(user_id, ACTIVATION_REWARD, f"referral:activate:invitee:{user_id}",
                     _INVITEE_ACTIVATED, "activation")

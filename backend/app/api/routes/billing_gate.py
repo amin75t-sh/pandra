@@ -150,6 +150,11 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/app/quiz-results"),
     ("GET", "/api/app/profile"),
 
+    # -- referral: codes and claim, no LLM --
+    ("GET", "/api/referral"),
+    ("GET", "/api/referral/check"),
+    ("POST", "/api/referral/claim"),
+
     # -- progress: XP ledger, not a generative feature -----------------------
     ("GET", "/api/progress"),
     ("GET", "/api/progress/events"),
