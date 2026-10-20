@@ -207,6 +207,7 @@ def init_db() -> None:
     import backend.app.models.push  # noqa: F401  devices / push messages
     import backend.app.models.app_release  # noqa: F401  frontend releases
     import backend.app.models.final_exam  # noqa: F401  final exam bank
+    import backend.app.models.referral  # noqa: F401  referral codes / referrals
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
     _relax_payment_plan_id(engine)

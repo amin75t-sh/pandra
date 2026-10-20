@@ -40,11 +40,16 @@ def _hash_token(token: str) -> str:
     return sha256(token.encode("utf-8")).hexdigest()
 
 
-def _user_public(user: User) -> UserPublic:
-    is_complete = all(
+def profile_complete(user: User) -> bool:
+    """Name, grade and field are all filled in (the onboarding-finished rule)."""
+    return all(
         isinstance(value, str) and bool(value.strip())
         for value in (user.display_name, user.grade, user.field)
     )
+
+
+def _user_public(user: User) -> UserPublic:
+    is_complete = profile_complete(user)
     return UserPublic(id=user.id, phone=user.phone, display_name=user.display_name,
                       grade=user.grade, field=user.field, is_complete=is_complete,
                       created_at=user.created_at)
