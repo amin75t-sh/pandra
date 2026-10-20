@@ -3,43 +3,44 @@ import type { ReactNode } from 'react'
 import { Box, Dialog, Typography } from '@mui/material'
 import { tokens } from '../../theme/tokens'
 import { DangerButton, PrimaryButton, SecondaryButton } from './Buttons'
-import { AppIcon } from '../icons/AppIcon'
 import { isStoreChannel } from '../api/billingApi'
 import type { BillingMe, CreditPack, FeatureState, Plan } from '../api/billingApi'
-import bambooIcon from '../../assets/bamboo.svg'
 import { toFa } from '../../utils/faDigits'
 import {
-  TUTOR_MESSAGE_FEATURE_KEY,
   bambooPerMonth,
-  bambooUseLines,
+  bambooWorthLabel,
   bestValuePackId,
-  currentCapLabel,
+  crossSellPlan,
   formatBamboo,
   formatToman,
   honestDiscount,
-  monthlyRials,
   packUnitPriceLabel,
   planDurationLabel,
+  planExtraLabels,
   planFeatureLines,
   planMonthlyPriceLabel,
+  planPeriodLabel,
   planSavingLabel,
   planTier,
+  planUnitPriceLabel,
+  planUnlockLabels,
   replacesPaidPlan,
   splitByPeriod,
   storePaymentCopy,
+  tomanAmount,
 } from '../api/billingMappers'
 import { usePlanPurchase } from '../hooks/usePlanPurchase'
 
 export interface PaywallProps {
   plans: Plan[]
-  /** Bamboo packs on offer, under the plans. Empty or absent: none shown. */
+  /** Bamboo packs on offer. Empty or absent: none shown. */
   packs?: CreditPack[]
-  /** The learner's bamboo balance, shown above the packs. */
+  /** The learner's bamboo balance: the footer states it after the purchase. */
   balance?: number
   /** Feature key -> Persian label, from `GET /billing/me`. */
   labels: Record<string, string>
-  /** The learner's current standing per feature (`GET /billing/me`): each
-   *  plan row is set against it, and the packs say what a bamboo buys. */
+  /** The learner's current standing per feature (`GET /billing/me`): what a
+   *  plan unlocks, and what its bamboo buys, are read from it. */
   current?: Record<string, FeatureState>
   channel: string
   /** The learner's current plan (`GET /billing/me`'s `plan`): buying a
@@ -47,9 +48,9 @@ export interface PaywallProps {
   currentPlan?: { key: string | null; ends_at: string | null } | null
   /** False when this channel has no working gateway: plans are shown, not sold. */
   canPay: boolean
-  /** The feature the learner just ran into; it leads the checklist. */
+  /** The feature the learner just ran into; it leads a plan's extras. */
   highlight?: string
-  /** Rendered above the checklist, inside the scrolling part. */
+  /** Rendered above the choice, inside the scrolling part. */
   header?: ReactNode
   onCredited: (plan: BillingMe['plan']) => void
   /** A bamboo pack bought in the store app landed; the new balance. */
@@ -57,14 +58,19 @@ export interface PaywallProps {
   onLegal: () => void
 }
 
+type Mode = 'plans' | 'packs'
+type Period = 'monthly' | 'six'
+
 /**
- * The paywall body, modelled on RevenueCat's default template: what the plan
- * includes as a checklist, the plans as a single-choice list of cards, and one
- * call to action under them. Shared by the upgrade sheet and the plans screen
- * so the two can never offer the same plans differently.
+ * The paywall body: subscriptions and bamboo packs as two tabs of one
+ * single-choice list, and a footer that sums up the choice — what it is, the
+ * balance after it, the price — over one call to action. Shared by the
+ * upgrade sheet and the plans screen so the two can never offer the same
+ * plans differently.
  *
- * Everything shown comes from the backend — titles, prices, durations, caps
- * and feature labels; the badge and the monthly price are arithmetic on those.
+ * Everything shown comes from the backend — titles, prices, durations,
+ * bamboo and feature labels; per-bamboo prices, lesson counts and discounts
+ * are arithmetic on those.
  *
  * Laid out as a column whose top part scrolls, so inside a height-capped
  * sheet the call to action stays in reach; on a page it simply flows.
@@ -72,174 +78,217 @@ export interface PaywallProps {
 export function Paywall({
   plans, packs = [], balance, labels, current, channel, currentPlan = null, canPay, highlight, header, onCredited, onBambooCredited, onLegal,
 }: PaywallProps) {
-  const bestPackId = bestValuePackId(packs)
-  const bambooUses = current ? bambooUseLines(current) : []
   const { monthly, sixMonth } = splitByPeriod(plans)
-  // Tabs only when a six-month plan exists; legacy plans lists show as before.
-  const hasTabs = sixMonth.length > 0
-  const [tab, setTab] = useState<'monthly' | 'six'>('monthly')
-  const visiblePlans = hasTabs && tab === 'six' ? sixMonth : hasTabs ? monthly : plans
-  const [selectedId, setSelectedId] = useState(
-    (monthly.find((p) => p.is_featured) ?? plans[0])?.id ?? packs[0]?.id,
-  )
+  // Period tabs only when both lengths are on offer; else every plan shows.
+  const hasPeriods = monthly.length > 0 && sixMonth.length > 0
+  const hasModes = plans.length > 0 && packs.length > 0
+  const bestPackId = bestValuePackId(packs)
+
+  const [mode, setMode] = useState<Mode>(plans.length ? 'plans' : 'packs')
+  const [period, setPeriod] = useState<Period>('monthly')
+  const visiblePlans = !hasPeriods ? plans : period === 'six' ? sixMonth : monthly
+  // One selection per tab, so a pack picked and then hidden by the tabs can
+  // never be what the call to action buys.
+  const [planId, setPlanId] = useState(() => {
+    const list = hasPeriods ? monthly : plans
+    return (list.find((p) => p.is_featured) ?? list[0])?.id
+  })
+  const [packId, setPackId] = useState(() => bestPackId ?? packs[0]?.id)
   const [confirmReplace, setConfirmReplace] = useState(false)
   const purchase = usePlanPurchase(channel, onCredited, onBambooCredited)
-  const selected = visiblePlans.find((p) => p.id === selectedId) ?? (packs.length ? undefined : visiblePlans[0])
-  const selectedPack = packs.find((k) => k.id === selectedId)
+
+  const selectedPlan = mode === 'plans' ? visiblePlans.find((p) => p.id === planId) ?? visiblePlans[0] : undefined
+  const selectedPack = mode === 'packs' ? packs.find((k) => k.id === packId) ?? packs[0] : undefined
+  const selectedId = selectedPack?.id ?? selectedPlan?.id
   const store = isStoreChannel(channel)
   const paymentCopy = storePaymentCopy(channel)
+  const busy = purchase.buyingId !== null
 
-  function select(id: string) {
-    if (purchase.buyingId) return
-    setSelectedId(id)
-    if (purchase.pending && purchase.pending.itemId !== id) purchase.reset()
+  /** A store purchase waiting on another item is dropped once it is no
+   *  longer the choice. */
+  function settle(nextId: string | undefined) {
+    if (purchase.pending && purchase.pending.itemId !== nextId) purchase.reset()
   }
 
-  // Bamboo-era cards carry their own feature lines; the checklist above the
-  // list is for legacy plans, which state no bamboo.
-  const features = selected && bambooPerMonth(selected) == null ? planFeatureLines(selected.limits, labels, highlight) : []
-  const messageBamboo = current?.[TUTOR_MESSAGE_FEATURE_KEY]?.credit_price
-  const bambooPlans = visiblePlans.filter((p) => bambooPerMonth(p) != null)
+  function pickPlan(id: string) {
+    if (busy) return
+    setPlanId(id)
+    settle(id)
+  }
 
-  function switchTab(next: 'monthly' | 'six') {
-    if (next === tab || purchase.buyingId) return
-    setTab(next)
-    const tier = selected ? planTier(selected) : null
-    const target = (next === 'six' ? sixMonth : monthly).find((p) => planTier(p) === tier) ?? (next === 'six' ? sixMonth : monthly)[0]
-    if (target && !selectedPack) select(target.id)
+  function pickPack(id: string) {
+    if (busy) return
+    setPackId(id)
+    settle(id)
+  }
+
+  function switchMode(next: Mode) {
+    if (next === mode || busy) return
+    setMode(next)
+    settle(next === 'packs'
+      ? (packs.find((k) => k.id === packId) ?? packs[0])?.id
+      : (visiblePlans.find((p) => p.id === planId) ?? visiblePlans[0])?.id)
+  }
+
+  function switchPeriod(next: Period) {
+    if (next === period || busy) return
+    setPeriod(next)
+    // Keep the tier: «پیگیر» monthly becomes «پیگیر» six-month.
+    const list = next === 'six' ? sixMonth : monthly
+    const tier = selectedPlan ? planTier(selectedPlan) : null
+    const target = list.find((p) => planTier(p) === tier) ?? list.find((p) => p.is_featured) ?? list[0]
+    if (target) pickPlan(target.id)
   }
 
   function onContinue() {
     if (selectedPack) void purchase.buyPack(selectedPack)
-    else if (selected) {
-      if (currentPlan && replacesPaidPlan(selected, currentPlan)) setConfirmReplace(true)
-      else void purchase.buy(selected)
+    else if (selectedPlan) {
+      if (currentPlan && replacesPaidPlan(selectedPlan, currentPlan)) setConfirmReplace(true)
+      else void purchase.buy(selectedPlan)
     }
   }
-  const busy = purchase.buyingId !== null
+
+  const unlocks = planUnlockLabels(plans, current)
+  const crossSell = mode === 'packs' ? crossSellPlan(hasPeriods ? monthly : plans, packs) : null
+
+  // The footer's summary of the choice.
+  const gained = selectedPack ? selectedPack.credits : selectedPlan?.period_credits ?? null
+  const summaryName = selectedPack
+    ? selectedPack.title_fa
+    : selectedPlan && `اشتراک ${selectedPlan.title_fa}${hasPeriods ? ` · ${planPeriodLabel(selectedPlan)}` : ''}`
+  const summaryAfter = gained == null || gained <= 0 ? null
+    : balance != null ? `موجودی بعد از خرید: ${formatBamboo(balance + gained)}`
+    : `+${formatBamboo(gained)}`
+  const ctaLabel = selectedPack ? `خرید ${selectedPack.title_fa}` : selectedPlan ? `خرید اشتراک ${selectedPlan.title_fa}` : 'ادامه'
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: '2px' }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: '2px', pb: '4px' }}>
         {header}
 
-        {features.length > 0 && (
-          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, mb: '18px', display: 'grid', gap: '10px' }}>
-            {features.map((f) => (
-              <Box component="li" key={f.key} sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Box
-                  sx={{
-                    width: 24, height: 24, flexShrink: 0, borderRadius: '99px',
-                    display: 'grid', placeItems: 'center',
-                    bgcolor: tokens.accentSoft, color: tokens.accentStrong,
-                    '& svg': { width: 14, height: 14 },
-                  }}
-                >
-                  <AppIcon name="check" />
-                </Box>
-                <Typography sx={{ flex: 1, fontSize: 13.5, fontWeight: f.key === highlight ? 800 : 700, color: tokens.fg }}>
-                  {f.label}
-                </Typography>
-                {/* The plan's cap, set against what the learner has now. */}
-                <Box sx={{ textAlign: 'end', flexShrink: 0 }}>
-                  <Typography sx={{ fontSize: 12, fontWeight: 700, color: tokens.accentStrong, whiteSpace: 'nowrap' }}>{f.detail}</Typography>
-                  {current && currentCapLabel(current[f.key]) && (
-                    <Typography sx={{ fontSize: 10.5, color: tokens.faint, whiteSpace: 'nowrap' }}>
-                      {currentCapLabel(current[f.key])}
-                    </Typography>
+        {hasModes && (
+          <Segmented
+            label="نوع خرید"
+            value={mode}
+            options={[['plans', 'اشتراک'], ['packs', 'فقط بامبو']]}
+            onChange={switchMode}
+            sx={{ mb: '16px' }}
+          />
+        )}
+
+        {mode === 'plans' && plans.length > 0 && (
+          <Box component="section" aria-label="اشتراک‌ها" sx={{ display: 'grid', gap: '10px' }}>
+            {(hasPeriods || bambooPerMonth(plans[0]) != null) && (
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <Typography sx={{ fontSize: 12, color: tokens.muted, lineHeight: 1.7 }}>
+                  {period === 'six' && hasPeriods ? 'بامبوی کل دوره یک‌جا شارژ می‌شه' : 'هر ماه بامبو شارژ می‌شه'}
+                  {unlocks.length > 0 && (
+                    <>
+                      {' و '}
+                      <Box component="b" sx={{ color: tokens.fg }}>{unlocks.join('، ')}</Box>
+                      {' هم باز می‌شه'}
+                    </>
                   )}
-                </Box>
+                  .
+                </Typography>
+                {hasPeriods && (
+                  <Segmented
+                    small
+                    label="دورهٔ پرداخت"
+                    value={period}
+                    options={[['monthly', 'ماهانه'], ['six', '۶ ماهه']]}
+                    onChange={switchPeriod}
+                  />
+                )}
               </Box>
-            ))}
-          </Box>
-        )}
-
-        {hasTabs && (
-          <Box
-            role="tablist"
-            aria-label="دورهٔ پلن"
-            sx={{ display: 'flex', gap: '4px', p: '4px', mb: '10px', borderRadius: '14px', bgcolor: tokens.surfaceSunk }}
-          >
-            {([['monthly', 'ماهانه'], ['six', '۶ ماهه']] as const).map(([id, text]) => (
-              <Box
-                key={id}
-                component="button"
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                onClick={() => switchTab(id)}
-                sx={{
-                  flex: 1, height: 36, border: 0, borderRadius: '11px', cursor: 'pointer',
-                  fontFamily: 'inherit', fontSize: 13, fontWeight: 800,
-                  bgcolor: tab === id ? tokens.surface : 'transparent',
-                  color: tab === id ? tokens.fg : tokens.muted,
-                  '&:focus-visible': { outline: `2px solid ${tokens.accent}`, outlineOffset: '2px' },
-                }}
-              >
-                {text}
-              </Box>
-            ))}
-          </Box>
-        )}
-
-        {visiblePlans.length > 0 && (
-          <Box role="radiogroup" aria-label="انتخاب پلن" sx={{ display: 'grid', gap: '12px', pt: '6px', pb: '4px' }}>
-            {visiblePlans.map((plan) => (
-              <PlanOption
-                key={plan.id}
-                plan={plan}
-                saving={plans.length > 1 ? planSavingLabel(plan, plans) : null}
-                discount={honestDiscount(plan, monthly)}
-                labels={labels}
-                highlight={highlight}
-                messageBamboo={messageBamboo}
-                selected={plan.id === selected?.id}
-                onSelect={() => select(plan.id)}
-              />
-            ))}
-          </Box>
-        )}
-
-        {bambooPlans.length > 1 && <PlanComparison plans={bambooPlans} labels={labels} />}
-
-        {packs.length > 0 && (
-          <Box sx={{ pt: plans.length ? '18px' : '6px' }}>
-            <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', mb: '10px' }}>
-              <Typography component="h3" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.fg }}>
-                شارژ
-              </Typography>
-              {balance != null && (
-                <Typography sx={{ fontSize: 12, color: tokens.muted }}>موجودی شما: {formatBamboo(balance)}</Typography>
-              )}
-            </Box>
-            {bambooUses.length > 0 && (
-              <Typography sx={{ m: '0 0 10px', fontSize: 11.5, color: tokens.muted, lineHeight: 1.9 }}>
-                بامبو هیچ‌وقت منقضی نمی‌شود. {bambooUses.map((u) => u.text).join('، ')}.
-              </Typography>
             )}
-            <Box role="radiogroup" aria-label="انتخاب بستهٔ بامبو" sx={{ display: 'grid', gap: '12px', pt: '6px', pb: '4px' }}>
-              {packs.map((pack) => (
-                <PackOption
-                  key={pack.id}
-                  pack={pack}
-                  best={pack.id === bestPackId}
-                  selected={pack.id === selectedPack?.id}
-                  onSelect={() => select(pack.id)}
+
+            <Box role="radiogroup" aria-label="انتخاب اشتراک" sx={{ display: 'grid', gap: '10px' }}>
+              {visiblePlans.map((plan) => (
+                <PlanOption
+                  key={plan.id}
+                  plan={plan}
+                  plans={plans}
+                  monthly={monthly}
+                  labels={labels}
+                  current={current}
+                  highlight={highlight}
+                  selected={plan.id === selectedPlan?.id}
+                  onSelect={() => pickPlan(plan.id)}
                 />
               ))}
             </Box>
           </Box>
         )}
+
+        {mode === 'packs' && packs.length > 0 && (
+          <Box component="section" aria-label="خرید بامبو" sx={{ display: 'grid', gap: '10px' }}>
+            <Typography sx={{ fontSize: 12, color: tokens.muted, lineHeight: 1.7 }}>
+              یه بار می‌خری، هر وقت خواستی خرجش می‌کنی. منقضی نمی‌شه و تمدید خودکار هم نداره.
+            </Typography>
+            <Box role="radiogroup" aria-label="انتخاب بستهٔ بامبو" sx={{ display: 'grid', gap: '10px' }}>
+              {packs.map((pack) => (
+                <OptionCard
+                  key={pack.id}
+                  selected={pack.id === selectedPack?.id}
+                  onSelect={() => pickPack(pack.id)}
+                  title={pack.title_fa}
+                  badge={pack.id === bestPackId ? { text: 'به‌صرفه‌تر', tone: 'warning' } : null}
+                  lines={[bambooWorthLabel(pack.credits, current, { messages: true }), packUnitPriceLabel(pack)]}
+                  price={tomanAmount(pack.price_rials)}
+                  priceNote="تومان"
+                />
+              ))}
+            </Box>
+            {crossSell && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', bgcolor: tokens.accentPale, borderRadius: '14px', p: '10px 12px' }}>
+                <Typography sx={{ flex: 1, fontSize: 12, lineHeight: 1.7, color: tokens.fg }}>
+                  زیاد بامبو خرج می‌کنی؟ با اشتراک «{crossSell.title_fa}» {planUnitPriceLabel(crossSell)} درمیاد.
+                </Typography>
+                <SecondaryButton
+                  fullWidth={false}
+                  onClick={() => {
+                    switchMode('plans')
+                    if (hasPeriods) setPeriod('monthly')
+                    pickPlan(crossSell.id)
+                  }}
+                  sx={{ flexShrink: 0, minHeight: 44, py: 0, px: '12px', fontSize: 12 }}
+                >
+                  دیدن اشتراک‌ها
+                </SecondaryButton>
+              </Box>
+            )}
+          </Box>
+        )}
       </Box>
 
-      <Box sx={{ pt: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      {/* Sticky so on a long page the choice and its button stay in reach;
+          in the sheet it already sits below the scrolling part. */}
+      <Box
+        sx={{
+          position: 'sticky', bottom: 0, zIndex: 1, bgcolor: tokens.bg,
+          pt: '12px', pb: '4px', mt: '4px', borderTop: `1px solid ${tokens.border}`,
+          display: 'flex', flexDirection: 'column', gap: '8px',
+        }}
+      >
+        {summaryName && (
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px' }}>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{summaryName}</Typography>
+              {summaryAfter && <Typography sx={{ fontSize: 12, color: tokens.muted }}>{summaryAfter}</Typography>}
+            </Box>
+            <Typography sx={{ fontSize: 15, fontWeight: 800, color: tokens.fg, whiteSpace: 'nowrap' }}>
+              {formatToman((selectedPack ?? selectedPlan)?.price_rials ?? 0)}
+            </Typography>
+          </Box>
+        )}
         {!canPay ? (
           <Typography sx={{ color: tokens.warningText, fontSize: 12, textAlign: 'center' }}>
             {channel === 'web'
               ? 'خرید از سایت به‌زودی فعال می‌شود. فعلاً از اپ پاندرابات در کافه‌بازار خرید کن.'
               : 'پرداخت از این نسخه در دسترس نیست.'}
           </Typography>
-        ) : purchase.pending && purchase.pending.itemId === (selectedPack?.id ?? selected?.id) ? (
+        ) : purchase.pending && purchase.pending.itemId === selectedId ? (
           <>
             <PrimaryButton href={purchase.pending.link}>{paymentCopy.button}</PrimaryButton>
             <Typography sx={{ fontSize: 11.5, color: tokens.muted, textAlign: 'center', lineHeight: 1.8 }}>
@@ -247,11 +296,8 @@ export function Paywall({
             </Typography>
           </>
         ) : (
-          <PrimaryButton
-            disabled={busy || (!selected && !selectedPack)}
-            onClick={onContinue}
-          >
-            {busy ? (store ? 'در حال آماده‌سازی خرید…' : 'در حال انتقال به درگاه…') : 'ادامه'}
+          <PrimaryButton disabled={busy || !selectedId} onClick={onContinue}>
+            {busy ? (store ? 'در حال آماده‌سازی خرید…' : 'در حال انتقال به درگاه…') : ctaLabel}
           </PrimaryButton>
         )}
         <Box
@@ -280,7 +326,7 @@ export function Paywall({
           <DangerButton
             onClick={() => {
               setConfirmReplace(false)
-              if (selected) void purchase.buy(selected)
+              if (selectedPlan) void purchase.buy(selectedPlan)
             }}
           >
             ادامهٔ خرید
@@ -292,25 +338,125 @@ export function Paywall({
   )
 }
 
+/** A tab strip: the whole-width one between plans and packs, or the small
+ *  one between billing periods. */
+function Segmented<T extends string>({
+  label, value, options, onChange, small = false, sx,
+}: {
+  label: string
+  value: T
+  options: readonly (readonly [T, string])[]
+  onChange: (next: T) => void
+  small?: boolean
+  sx?: object
+}) {
+  return (
+    <Box
+      role="tablist"
+      aria-label={label}
+      sx={{
+        display: 'flex', gap: small ? '2px' : '4px', p: small ? '2px' : '4px', flexShrink: 0,
+        borderRadius: small ? '10px' : '14px', bgcolor: tokens.surfaceSunk, ...sx,
+      }}
+    >
+      {options.map(([id, text]) => (
+        <Box
+          key={id}
+          component="button"
+          type="button"
+          role="tab"
+          aria-selected={value === id}
+          onClick={() => onChange(id)}
+          sx={{
+            flex: small ? 'none' : 1, minHeight: small ? 32 : 44, px: small ? '10px' : '12px',
+            border: 0, borderRadius: small ? '8px' : '10px', cursor: 'pointer',
+            fontFamily: 'inherit', fontSize: small ? 12 : 14, fontWeight: value === id ? 800 : 500,
+            bgcolor: value === id ? tokens.surface : 'transparent',
+            color: value === id ? tokens.fg : tokens.muted,
+            boxShadow: value === id ? `0 1px 2px ${tokens.border}` : 'none',
+            '&:focus-visible': { outline: `2px solid ${tokens.accent}`, outlineOffset: '2px' },
+          }}
+        >
+          {text}
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
 function PlanOption({
-  plan, saving, discount, labels, highlight, messageBamboo, selected, onSelect,
+  plan, plans, monthly, labels, current, highlight, selected, onSelect,
 }: {
   plan: Plan
-  saving: string | null
-  discount: { percent: number; strikeRials: number } | null
+  plans: Plan[]
+  monthly: Plan[]
   labels: Record<string, string>
+  current?: Record<string, FeatureState>
   highlight?: string
-  messageBamboo?: number | null
   selected: boolean
   onSelect: () => void
 }) {
   const bamboo = bambooPerMonth(plan)
-  const legacy = bamboo == null
-  const monthly = legacy ? planMonthlyPriceLabel(plan) : null
-  const messages = bamboo != null && messageBamboo ? Math.round(bamboo / messageBamboo) : null
-  const lines = legacy ? [] : planFeatureLines(plan.limits, labels, highlight, { bamboo: true })
-  // The badge: the featured plan, else (legacy lists) a per-day saving.
-  const badge = plan.is_featured ? 'پیشنهاد ما' : legacy ? saving : null
+  const badge = plan.is_featured ? { text: 'پیشنهاد ما', tone: 'accent' as const } : null
+
+  if (bamboo == null) {
+    // A legacy quota plan: its length, what it includes, its full price.
+    const saving = plans.length > 1 ? planSavingLabel(plan, plans) : null
+    const features = planFeatureLines(plan.limits, labels, highlight).map((f) => f.label).join('، ')
+    return (
+      <OptionCard
+        selected={selected}
+        onSelect={onSelect}
+        title={plan.title_fa}
+        badge={badge ?? (saving ? { text: saving, tone: 'accent' } : null)}
+        lines={[
+          [plan.duration_days > 0 ? planDurationLabel(plan.duration_days) : null, planMonthlyPriceLabel(plan)].filter(Boolean).join(' · ') || null,
+          features || null,
+        ]}
+        price={tomanAmount(plan.price_rials)}
+        priceNote="تومان"
+      />
+    )
+  }
+
+  const worth = bambooWorthLabel(bamboo, current)
+  const extras = planExtraLabels(plan, plans, labels, highlight)
+  const discount = honestDiscount(plan, monthly)
+  const long = plan.duration_days > 31
+  return (
+    <OptionCard
+      selected={selected}
+      onSelect={onSelect}
+      title={plan.title_fa}
+      badge={badge}
+      lines={[
+        [`ماهی ${formatBamboo(bamboo)}`, worth].filter(Boolean).join(' · '),
+        [
+          extras.length ? `+ ${extras.join('، ')}` : null,
+          planUnitPriceLabel(plan),
+          discount ? `٪${toFa(discount.percent)} تخفیف` : null,
+        ].filter(Boolean).join(' · ') || null,
+      ]}
+      price={tomanAmount(plan.price_rials)}
+      priceNote={long ? `تومان · ${toFa(Math.round(plan.duration_days / 30))} ماه` : 'تومان در ماه'}
+    />
+  )
+}
+
+/** One choice in a radio group: marker, title with an optional badge, up to
+ *  two lines under it, and the price at the end. */
+function OptionCard({
+  selected, onSelect, title, badge, lines, price, priceNote,
+}: {
+  selected: boolean
+  onSelect: () => void
+  title: string
+  badge: { text: string; tone: 'accent' | 'warning' } | null
+  lines: (string | null)[]
+  price: string
+  priceNote: string
+}) {
+  const [primary, secondary] = lines
   return (
     <Box
       component="button"
@@ -319,9 +465,8 @@ function PlanOption({
       aria-checked={selected}
       onClick={onSelect}
       sx={{
-        position: 'relative',
         display: 'flex', alignItems: 'center', gap: '12px',
-        width: '100%', minHeight: 64, p: '14px 14px', textAlign: 'start',
+        width: '100%', minHeight: 64, p: '14px', textAlign: 'start',
         fontFamily: 'inherit', cursor: 'pointer',
         borderRadius: '18px',
         border: `2px solid ${selected ? tokens.accent : tokens.border}`,
@@ -331,174 +476,40 @@ function PlanOption({
         '&:focus-visible': { outline: `2px solid ${tokens.accent}`, outlineOffset: '2px' },
       }}
     >
-      {badge && (
-        <Box
-          component="span"
-          sx={{
-            position: 'absolute', top: -10, insetInlineEnd: 14,
-            px: '8px', py: '2px', borderRadius: '99px',
-            fontSize: 10.5, fontWeight: 800, lineHeight: 1.6,
-            bgcolor: tokens.accentStrong, color: tokens.accentOn,
-          }}
-        >
-          {badge}
-        </Box>
-      )}
       <Box
         aria-hidden="true"
         sx={{
-          width: 22, height: 22, flexShrink: 0, borderRadius: '99px',
+          width: 22, height: 22, flexShrink: 0, borderRadius: '99px', boxSizing: 'border-box',
           display: 'grid', placeItems: 'center',
           border: `2px solid ${selected ? tokens.accent : tokens.borderStrong}`,
-          bgcolor: selected ? tokens.accent : 'transparent',
-          color: tokens.accentOn,
-          '& svg': { width: 12, height: 12 },
         }}
       >
-        {selected && <AppIcon name="check" />}
+        <Box sx={{ width: 10, height: 10, borderRadius: '99px', bgcolor: selected ? tokens.accent : 'transparent' }} />
       </Box>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography sx={{ fontSize: 14.5, fontWeight: 800, color: tokens.fg }}>{plan.title_fa}</Typography>
-        {legacy && plan.duration_days > 0 && (
-          <Typography sx={{ fontSize: 12, color: tokens.muted }}>{planDurationLabel(plan.duration_days)}</Typography>
-        )}
-        {bamboo != null && (
-          <Typography sx={{ fontSize: 12, color: tokens.muted }}>
-            {toFa(bamboo.toLocaleString('en-US'))} بامبو در ماه
-            {messages != null && messages > 0 ? ` · حدود ${toFa(messages.toLocaleString('en-US'))} پیام` : ''}
-          </Typography>
-        )}
-        {lines.map((f) => (
-          <Box key={f.key} sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <AppIcon name="check" sx={{ color: tokens.accentStrong, '& svg': { width: 12, height: 12 } }} />
-            <Typography sx={{ fontSize: 11.5, color: tokens.muted }}>
-              {f.label}{f.detail ? `: ${f.detail}` : ''}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
-      <Box sx={{ textAlign: 'end', flexShrink: 0 }}>
-        {legacy ? (
-          <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{formatToman(plan.price_rials)}</Typography>
-        ) : (
-          <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{formatToman(monthlyRials(plan))} در ماه</Typography>
-        )}
-        {monthly && <Typography sx={{ fontSize: 11, color: tokens.muted }}>{monthly}</Typography>}
-        {discount && (
-          <>
-            <Typography sx={{ fontSize: 11, color: tokens.faint, textDecoration: 'line-through' }}>
-              {formatToman(discount.strikeRials)}
-            </Typography>
-            <Typography sx={{ fontSize: 11, fontWeight: 800, color: tokens.accentStrong }}>
-              ٪{toFa(discount.percent)} تخفیف
-            </Typography>
-          </>
-        )}
-        {!legacy && plan.duration_days > 31 && (
-          <Typography sx={{ fontSize: 11, color: tokens.muted }}>جمع پرداخت {formatToman(plan.price_rials)}</Typography>
-        )}
-      </Box>
-    </Box>
-  )
-}
-
-/** Plans as columns, bamboo and each gated feature as rows. */
-function PlanComparison({ plans, labels }: { plans: Plan[]; labels: Record<string, string> }) {
-  const keys = Array.from(new Set(plans.flatMap((p) => Object.keys(p.limits)))).filter((k) => labels[k])
-  const cell = { p: '8px 6px', textAlign: 'center', fontSize: 12, borderBottom: `1px solid ${tokens.border}` } as const
-  return (
-    <Box sx={{ mt: '18px', overflowX: 'auto' }}>
-      <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', color: tokens.fg }}>
-        <Box component="thead">
-          <Box component="tr">
-            <Box component="th" sx={cell} />
-            {plans.map((p) => (
-              <Box component="th" key={p.id} sx={{ ...cell, fontWeight: 800 }}>{p.title_fa}</Box>
-            ))}
-          </Box>
-        </Box>
-        <Box component="tbody">
-          <Box component="tr">
-            <Box component="th" scope="row" sx={{ ...cell, textAlign: 'start', fontWeight: 700 }}>بامبو در ماه</Box>
-            {plans.map((p) => (
-              <Box component="td" key={p.id} sx={cell}>{toFa((bambooPerMonth(p) ?? 0).toLocaleString('en-US'))}</Box>
-            ))}
-          </Box>
-          {keys.map((k) => (
-            <Box component="tr" key={k}>
-              <Box component="th" scope="row" sx={{ ...cell, textAlign: 'start', fontWeight: 700 }}>{labels[k]}</Box>
-              {plans.map((p) => (
-                <Box component="td" key={p.id} sx={cell} aria-label={k in p.limits ? 'دارد' : 'ندارد'}>
-                  {k in p.limits ? '✓' : '–'}
-                </Box>
-              ))}
+      <Box sx={{ flex: 1, minWidth: 0, display: 'grid', gap: '3px' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <Typography component="span" sx={{ fontSize: 16, fontWeight: 800, color: tokens.fg }}>{title}</Typography>
+          {badge && (
+            <Box
+              component="span"
+              sx={{
+                px: '8px', py: '1px', borderRadius: '8px', fontSize: 11, fontWeight: 700, lineHeight: 1.7,
+                ...(badge.tone === 'accent'
+                  ? { bgcolor: tokens.accentStrong, color: tokens.accentOn }
+                  : { bgcolor: tokens.warningSoft, color: tokens.warningText }),
+              }}
+            >
+              {badge.text}
             </Box>
-          ))}
+          )}
         </Box>
+        {primary && <Typography component="span" sx={{ fontSize: 13, color: tokens.fg }}>{primary}</Typography>}
+        {secondary && <Typography component="span" sx={{ fontSize: 12, color: tokens.muted, lineHeight: 1.6 }}>{secondary}</Typography>}
       </Box>
-    </Box>
-  )
-}
-
-function PackOption({
-  pack, best, selected, onSelect,
-}: { pack: CreditPack; best: boolean; selected: boolean; onSelect: () => void }) {
-  const unit = packUnitPriceLabel(pack)
-  return (
-    <Box
-      component="button"
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      onClick={onSelect}
-      sx={{
-        position: 'relative',
-        display: 'flex', alignItems: 'center', gap: '12px',
-        width: '100%', minHeight: 64, p: '14px 14px', textAlign: 'start',
-        fontFamily: 'inherit', cursor: 'pointer',
-        borderRadius: '18px',
-        border: `2px solid ${selected ? tokens.accent : tokens.border}`,
-        bgcolor: selected ? tokens.accentPale : tokens.surface,
-        color: tokens.fg,
-        transition: 'border-color 120ms, background-color 120ms',
-        '&:focus-visible': { outline: `2px solid ${tokens.accent}`, outlineOffset: '2px' },
-      }}
-    >
-      {best && (
-        <Box
-          component="span"
-          sx={{
-            position: 'absolute', top: -10, insetInlineEnd: 14,
-            px: '8px', py: '2px', borderRadius: '99px',
-            fontSize: 10.5, fontWeight: 800, lineHeight: 1.6,
-            bgcolor: tokens.accentStrong, color: tokens.accentOn,
-          }}
-        >
-          به‌صرفه‌ترین
-        </Box>
-      )}
-      {/* Same single-choice marker as a plan: plans and packs are one choice. */}
-      <Box
-        aria-hidden="true"
-        sx={{
-          width: 22, height: 22, flexShrink: 0, borderRadius: '99px',
-          display: 'grid', placeItems: 'center',
-          border: `2px solid ${selected ? tokens.accent : tokens.borderStrong}`,
-          bgcolor: selected ? tokens.accent : 'transparent',
-          color: tokens.accentOn,
-          '& svg': { width: 12, height: 12 },
-        }}
-      >
-        {selected && <AppIcon name="check" />}
+      <Box sx={{ display: 'grid', justifyItems: 'end', gap: '1px', flexShrink: 0 }}>
+        <Typography component="span" sx={{ fontSize: 16, fontWeight: 800, color: tokens.fg, whiteSpace: 'nowrap' }}>{price}</Typography>
+        <Typography component="span" sx={{ fontSize: 11, color: tokens.muted, whiteSpace: 'nowrap' }}>{priceNote}</Typography>
       </Box>
-      <Box component="img" src={bambooIcon} alt="" sx={{ width: 26, height: 26, flexShrink: 0 }} />
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography sx={{ fontSize: 14.5, fontWeight: 800, color: tokens.fg }}>{pack.title_fa}</Typography>
-        {unit && <Typography sx={{ fontSize: 12, color: tokens.muted }}>{unit}</Typography>}
-      </Box>
-      <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg, flexShrink: 0 }}>
-        {formatToman(pack.price_rials)}
-      </Typography>
     </Box>
   )
 }

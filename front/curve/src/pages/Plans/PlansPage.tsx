@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { Box } from '@mui/material'
+import { Box, Typography } from '@mui/material'
 import { PageSkeleton } from '../../shared/components/Skeletons'
 import { useNavigate } from 'react-router-dom'
 import { BackHeader } from '../../shared/components/AppHeader'
@@ -9,7 +9,10 @@ import { useAsync } from '../../shared/hooks/useAsync'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { useToast } from '../../shared/components/Toast'
 import { billingApi, billingChannel } from '../../shared/api/billingApi'
-import { formatBamboo } from '../../shared/api/billingMappers'
+import type { BillingMe } from '../../shared/api/billingApi'
+import { formatBamboo, planExpiryLabel } from '../../shared/api/billingMappers'
+import { tokens } from '../../theme/tokens'
+import bambooIcon from '../../assets/bamboo.svg'
 import { invalidateBambooBalance } from '../../shared/hooks/useBambooBalance'
 
 /**
@@ -24,7 +27,7 @@ import { invalidateBambooBalance } from '../../shared/hooks/useBambooBalance'
 export function PlansPage() {
   const nav = useNavigate()
   const toast = useToast()
-  useDocumentTitle('پلن‌ها')
+  useDocumentTitle('خرید بامبو و اشتراک')
   // Fixed for the page's life, so the plan list and the checkout agree.
   const [channel] = useState(billingChannel)
   const res = useAsync(
@@ -38,7 +41,7 @@ export function PlansPage() {
 
   return (
     <Box className="ta-plans-page">
-      <BackHeader title="پلن‌ها" onBack={() => nav(-1)} />
+      <BackHeader title="خرید بامبو و اشتراک" onBack={() => nav(-1)} />
 
       {res.error ? (
         <ErrorState message={res.error} onRetry={() => void res.reload()} />
@@ -55,6 +58,7 @@ export function PlansPage() {
             channel={channel}
             currentPlan={res.data.plan}
             canPay={res.data.gateways.length > 0}
+            header={<BalanceCard balance={res.data.balance} plan={res.data.plan} />}
             onCredited={(plan) => {
               toast.show(`اشتراک «${plan.title_fa}» فعال شد.`)
               // The «پلن من» card on the profile shows the new plan.
@@ -71,6 +75,33 @@ export function PlansPage() {
       ) : (
         <Box aria-busy="true"><PageSkeleton cards={5} /></Box>
       )}
+    </Box>
+  )
+}
+
+/** The learner's bamboo and plan: how much they have, and when it changes. */
+function BalanceCard({ balance, plan }: { balance: number; plan: BillingMe['plan'] }) {
+  const topUp = planExpiryLabel(plan.next_top_up_at ?? null)
+  const ends = planExpiryLabel(plan.ends_at)
+  const sub = [plan.title_fa, ends ? `تا ${ends}` : topUp ? `شارژ رایگان بعدی ${topUp}` : null].filter(Boolean).join(' · ')
+  return (
+    <Box
+      component="section"
+      aria-label="موجودی"
+      sx={{
+        mb: '16px', p: '12px 14px',
+        bgcolor: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: '18px',
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <Box sx={{ width: 44, height: 44, borderRadius: '14px', bgcolor: tokens.warningSoft, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+          <Box component="img" src={bambooIcon} alt="" sx={{ width: 26, height: 26 }} />
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography sx={{ fontSize: 16, fontWeight: 800, color: tokens.fg }}>{formatBamboo(balance)} داری</Typography>
+          {sub && <Typography sx={{ fontSize: 12, color: tokens.muted }}>{sub}</Typography>}
+        </Box>
+      </Box>
     </Box>
   )
 }

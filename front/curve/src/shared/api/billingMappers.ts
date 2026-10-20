@@ -19,13 +19,21 @@ import type { BillingMe, FeatureState, Plan } from './billingApi.ts'
  * so it stays a literal here the same way `ApiError` codes do in `client.ts`. */
 export const TUTOR_MESSAGE_FEATURE_KEY = 'tutor.message'
 
+/** The feature one roadmap lesson or quiz is charged as (`ROADMAP_NODE`), the
+ *  unit plans and packs are restated in: «حدود ۸۰ درس». */
+export const ROADMAP_NODE_FEATURE_KEY = 'roadmap.node'
+
 /** Rials per toman. Prices travel in rials; people read and pay in toman. */
 const RIALS_PER_TOMAN = 10
 
+/** A rial amount as a bare toman figure: `12500000` -> «۱,۲۵۰,۰۰۰». */
+export function tomanAmount(rials: number): string {
+  return toFa(Math.round(rials / RIALS_PER_TOMAN).toLocaleString('en-US'))
+}
+
 /** A rial amount shown in toman: `12500000` -> «۱,۲۵۰,۰۰۰ تومان». */
 export function formatToman(rials: number): string {
-  const toman = Math.round(rials / RIALS_PER_TOMAN)
-  return `${toFa(toman.toLocaleString('en-US'))} تومان`
+  return `${tomanAmount(rials)} تومان`
 }
 
 /** A bamboo pack bought in the store app has landed: the balance grew past
@@ -295,19 +303,102 @@ export function currentCapLabel(feature: FeatureState | undefined): string | nul
   return null
 }
 
-/** What one bamboo buys, from the learner's own prices: «سؤال از پاندرابات:
- * ۱ بامبو». Only features sold for bamboo (a subscriber gets none). */
-export function bambooUseLines(features: Record<string, FeatureState>): { key: string; text: string }[] {
+/** The learner's bamboo price list, cheapest first: one row per feature sold
+ *  for bamboo (a legacy quota subscriber gets none). */
+export function bambooPrices(features: Record<string, FeatureState>): { key: string; label: string; price: number }[] {
   return Object.entries(features)
     .filter(([, f]) => typeof f.credit_price === 'number')
     .sort(([, a], [, b]) => (a.credit_price ?? 0) - (b.credit_price ?? 0))
-    .map(([key, f]) => ({ key, text: `${f.label_fa}: ${formatBamboo(f.credit_price ?? 0)}` }))
+    .map(([key, f]) => ({ key, label: f.label_fa, price: f.credit_price ?? 0 }))
+}
+
+/** What one bamboo buys, from the learner's own prices: «سؤال از پاندرابات:
+ * ۱ بامبو». Only features sold for bamboo (a subscriber gets none). */
+export function bambooUseLines(features: Record<string, FeatureState>): { key: string; text: string }[] {
+  return bambooPrices(features).map((p) => ({ key: p.key, text: `${p.label}: ${formatBamboo(p.price)}` }))
+}
+
+/** Rials per bamboo, rounded to a whole toman; `null` with no bamboo. */
+function rialsPerBamboo(priceRials: number, credits: number | null | undefined): number | null {
+  if (!credits || credits <= 0) return null
+  return Math.round(priceRials / credits / RIALS_PER_TOMAN) * RIALS_PER_TOMAN
 }
 
 /** A pack's price per bamboo, rounded to a whole toman: «هر بامبو ۹,۰۰۰ تومان». */
 export function packUnitPriceLabel(pack: { price_rials: number; credits: number }): string | null {
-  if (pack.credits <= 0) return null
-  return `هر بامبو ${formatToman(Math.round(pack.price_rials / pack.credits / 10) * 10)}`
+  const unit = rialsPerBamboo(pack.price_rials, pack.credits)
+  return unit == null ? null : `هر بامبو ${formatToman(unit)}`
+}
+
+/** A bamboo plan's price per bamboo over its whole period (a six-month plan
+ *  grants it all upfront): «هر بامبو ≈ ۱,۱۲۳ تومان»; `null` for a plan that
+ *  grants none. Approximate, because the plan also opens features. */
+export function planUnitPriceLabel(plan: Pick<Plan, 'price_rials' | 'period_credits'>): string | null {
+  const unit = rialsPerBamboo(plan.price_rials, plan.period_credits)
+  return unit == null ? null : `هر بامبو ≈ ${formatToman(unit)}`
+}
+
+/** `bamboo` restated in what it buys, from the learner's own prices:
+ *  «حدود ۸۰ درس», with `messages` also «حدود ۲۰ درس یا ۱۰۰ پیام». Each part
+ *  only when that feature has a bamboo price; `null` when neither does. */
+export function bambooWorthLabel(
+  bamboo: number,
+  features: Record<string, FeatureState> | undefined,
+  { messages = false }: { messages?: boolean } = {},
+): string | null {
+  const count = (key: string, noun: string) => {
+    const price = features?.[key]?.credit_price
+    return typeof price === 'number' && price > 0 && bamboo >= price
+      ? `${toFa(Math.floor(bamboo / price).toLocaleString('en-US'))} ${noun}` : null
+  }
+  const parts = [count(ROADMAP_NODE_FEATURE_KEY, 'درس'), messages ? count(TUTOR_MESSAGE_FEATURE_KEY, 'پیام') : null]
+    .filter((p): p is string => p != null)
+  return parts.length ? `حدود ${parts.join(' یا ')}` : null
+}
+
+/** Labels of the features `plan` has that not every plan in `plans` has —
+ *  what a higher tier adds: «امتحان‌های نهایی». `first` leads. */
+export function planExtraLabels(
+  plan: Pick<Plan, 'limits'>,
+  plans: Pick<Plan, 'limits'>[],
+  labels: Record<string, string>,
+  first?: string,
+): string[] {
+  return Object.keys(plan.limits)
+    .filter((key) => labels[key] && !plans.every((p) => key in p.limits))
+    .sort((a, b) => Number(b === first) - Number(a === first))
+    .map((key) => labels[key])
+}
+
+/** Labels of the features every plan in `plans` opens that are locked for
+ *  the learner now: what subscribing at all unlocks, «چالش روزانه». */
+export function planUnlockLabels(
+  plans: Pick<Plan, 'limits'>[],
+  current: Record<string, FeatureState> | undefined,
+): string[] {
+  if (!plans.length || !current) return []
+  return Object.keys(plans[0].limits)
+    .filter((key) => current[key]?.locked && plans.every((p) => key in p.limits))
+    .map((key) => current[key].label_fa)
+}
+
+/** The plan to point a pack buyer at: the featured (else first) bamboo plan
+ *  among `plans`, and only when its bamboo is cheaper than every pack's. */
+export function crossSellPlan<P extends Pick<Plan, 'price_rials' | 'period_credits' | 'is_featured'>>(
+  plans: P[],
+  packs: { price_rials: number; credits: number }[],
+): P | null {
+  const bamboo = plans.filter((p) => (p.period_credits ?? 0) > 0)
+  const plan = bamboo.find((p) => p.is_featured) ?? bamboo[0]
+  if (!plan || !packs.length) return null
+  const unit = plan.price_rials / (plan.period_credits ?? 1)
+  return packs.every((k) => k.credits > 0 && unit < k.price_rials / k.credits) ? plan : null
+}
+
+/** A plan's length as a period word: «ماهانه», «۶ ماهه». */
+export function planPeriodLabel(p: Pick<Plan, 'duration_days'>): string {
+  const months = Math.round(p.duration_days / MONTH_DAYS)
+  return months <= 1 ? 'ماهانه' : `${toFa(months)} ماهه`
 }
 
 /** The pack with the lowest price per bamboo, when there is a real choice. */
