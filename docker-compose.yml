@@ -151,6 +151,15 @@ services:
     image: sample-book-backend
     restart: unless-stopped
     command: ["rq", "worker", "adaptive-generation", "--url", "redis://redis:6379/0"]
+    # The image's HEALTHCHECK probes uvicorn on :8000, which only the backend
+    # runs, so the worker always showed "unhealthy". Healthy = a worker is
+    # registered in Redis.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,redis; from rq import Worker; sys.exit(0 if Worker.all(connection=redis.Redis.from_url('redis://redis:6379/0')) else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     env_file:
       - ./ai/.env
     environment:
