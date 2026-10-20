@@ -296,6 +296,25 @@ def test_mock_gateway_and_pack_purchase_give_nothing(db):
     assert db.scalars(select(Referral)).one().subscribed_at is None
 
 
+def test_plan_paid_before_claim_makes_later_renewal_pay_nothing(db):
+    # paid a real plan first (raw API, profile still incomplete), claimed later:
+    # the next settle is a renewal, not the first subscription
+    plan = _plan(db)
+    _settle(db, "zarinpal", plan)
+    _claimed(db)
+    _settle(db, "zarinpal", plan)
+    assert _balance(db, "inviter") == 0 and _notes(db, "inviter") == []
+    assert CreditService(db).repo.lot_by_ref("referral:subscribe:inviter:invitee") is None
+
+
+def test_mock_plan_before_claim_does_not_block_first_real_plan(db):
+    plan = _plan(db)
+    _settle(db, "mock", plan)
+    _claimed(db)
+    _settle(db, "bazaar", plan)
+    assert _balance(db, "inviter") == 50
+
+
 def test_paid_plan_without_inviter_gives_nothing(db):
     _settle(db, "zarinpal", _plan(db))
     assert _balance(db, "inviter") == 0

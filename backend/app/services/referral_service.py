@@ -186,7 +186,9 @@ class ReferralService:
 
     def on_plan_paid(self, payment: Payment) -> None:
         """First paid plan: the inviter gets 50, outside the monthly cap. Called
-        on every plan settle (renewals and store re-verifies included); the
+        on every plan settle (renewals and store re-verifies included). Only
+        the invitee's first paid real-gateway plan Payment counts: an earlier
+        one (paid before the code was claimed) makes this a renewal. The
         per-invitee ref makes it pay once ever. Mock payments and bamboo packs
         never count. Does NOT commit: runs inside BillingService.settle, whose
         caller commits."""
@@ -197,6 +199,16 @@ class ReferralService:
             return
         if ref.subscribed_at is None:
             ref.subscribed_at = _utcnow()
+        # `payment` is still pending here (settle marks it paid afterwards), so
+        # any paid match is an earlier purchase
+        earlier = self.db.scalar(
+            select(Payment.id).where(
+                Payment.user_id == payment.user_id, Payment.id != payment.id,
+                Payment.plan_id.is_not(None), Payment.gateway.in_(REAL_GATEWAYS),
+                Payment.status == "paid").limit(1))
+        if earlier is not None:
+            self.db.flush()
+            return
         self._grant(ref.inviter_id, SUBSCRIBE_REWARD,
                     f"referral:subscribe:inviter:{payment.user_id}",
                     _INVITER_SUBSCRIBED, "subscription")
