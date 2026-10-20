@@ -31,13 +31,14 @@ KINDS = frozenset({"chart", "problem", "textbook_page", "other", "unreadable"})
 # vision route. Task 1's probe decides this value.
 VISION_MODEL = os.environ.get("VISION_MODEL", "arv/GPT-4.1-Mini")
 # Second route for the tutor's image reader, so a student's photo survives one
-# route being down. Empty disables it. Neither route is cx/*: those run on
-# personal Codex accounts whose usage limit (429) and model locks are shared
-# with the owner's coding tools.
+# route being down. Empty disables it. The tutor (the product) runs on the arv
+# account, which is reserved for Pandra; offline batch OCR (exam ingest, book
+# OCR, re-reads) runs on the cx/* Codex accounts instead, so a batch job can
+# never drain the account students depend on.
 VISION_FALLBACK_MODEL = os.environ.get("VISION_FALLBACK_MODEL", "arv/GPT-5.4-Mini")
 # Final exam ingest reads pages with its own model. The tutor route above is
 # pinned separately, so changing the ingest model must never move the tutor.
-INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "arv/GPT-5.6-Sol")
+INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "cx/gpt-6-sol")
 INGEST_PAGE_ATTEMPTS = 3
 VISION_MAX_TOKENS = int(os.environ.get("VISION_MAX_TOKENS", "1500"))
 VISION_TIMEOUT_S = int(os.environ.get("VISION_TIMEOUT_S", "180"))

@@ -18,9 +18,15 @@ def test_a_clean_proposal_on_untouched_text_is_applied():
     assert _verdict(_proposals(), {"q1": {"body_md": "حننداقل انننرژی"}}) == ["apply"]
 
 
-def test_a_refused_proposal_is_never_applied():
-    v = _verdict(_proposals(refused=["similarity 0.62"]), {"q1": {"body_md": "حننداقل انننرژی"}})
-    assert v == ["refused: similarity 0.62"]
+def test_a_word_swap_is_refused_even_if_the_file_says_clean():
+    v = _verdict(_proposals(old="رر باار", new="هر عبارت", refused=[]), {"q1": {"body_md": "رر باار"}})
+    assert v[0].startswith("refused: unverified")
+
+
+def test_a_spelling_question_is_refused_even_if_the_file_says_clean():
+    old = "املای یک واژه نادرست است: احتزاز"
+    v = _verdict(_proposals(old=old, new="املای یک واژه نادرست است: اهتزاز"), {"q1": {"body_md": old}})
+    assert "spelling question" in v[0]
 
 
 def test_text_edited_since_the_scan_is_not_overwritten():
@@ -35,8 +41,3 @@ def test_a_deleted_question_is_reported():
 def test_unknown_fields_are_ignored():
     props = {"e": {"fields": {"q1": {"max_score": {"old": "1", "new": "20", "refused": []}}}}}
     assert ax.plan(props, {"q1": {}}) == []
-
-
-def test_a_proposal_from_the_old_prompt_is_never_applied():
-    v = _verdict(_proposals(prompt_version=1), {"q1": {"body_md": "حننداقل انننرژی"}})
-    assert v == ["refused: made by an old prompt"]

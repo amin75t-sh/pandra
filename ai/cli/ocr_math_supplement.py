@@ -36,7 +36,7 @@ from ai.rag.clients import ocr_image
 from ai.cli.ocr_stem_hardpages import DIGIT_RULE, ocr_with_fallback
 
 # 3.8-flash + DIGIT_RULE: see ai/cli/ocr_stem_hardpages.py
-OCR_MODEL = os.environ.get("OCR_MODEL", "arv/GPT-5.6-Sol")
+OCR_MODEL = os.environ.get("OCR_MODEL", "cx/gpt-6-sol")
 BOOKS_OUT = os.path.join(OUTPUT_DIR, "books")
 TARGET_MIN, TARGET_MAX = 400, 1100          # chars per packed prose chunk
 RECORD_TYPE = "math_supplement"

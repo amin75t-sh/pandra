@@ -7,7 +7,9 @@ a proposals file. This script writes those proposals to the DB. Dry run by
 default: it prints every change and writes nothing until --apply.
 
 A proposal is applied only when:
-  - the checks in the re-read tool passed (no `refused` reasons), and
+  - it passes the re-read tool's checks, run again here: every edit is a
+    provable text-layer repair (stretched letters, reversed lam-alef, spacing,
+    letter forms), never a word swap, and never in a spelling question; and
   - the question's text in the DB is still exactly the `old` text. Anything
     edited since the scan (by staff, or by fix_final_exam_data) is skipped,
     never overwritten.
@@ -23,10 +25,9 @@ import argparse
 import json
 import sys
 
+from ai.cli.reocr_final_exam_questions import check
+
 FIELDS = ("body_md", "official_answer_md")
-# Prompt v1 «corrected» a deliberate misspelling in a spelling question
-# (احتزاز → اهتزاز), giving the answer away. Its proposals are never applied.
-MIN_PROMPT_VERSION = 2
 
 
 def plan(proposals: dict, current: dict) -> list:
@@ -39,10 +40,12 @@ def plan(proposals: dict, current: dict) -> list:
             for field, p in fields.items():
                 if field not in FIELDS:
                     continue
-                if p.get("prompt_version", 1) < MIN_PROMPT_VERSION:
-                    verdict = "refused: made by an old prompt"
-                elif p.get("refused"):
-                    verdict = "refused: " + ", ".join(p["refused"])
+                # Re-checked here, not trusted from the file: the rules only ever
+                # get stricter (prompt v1 «corrected» a deliberate misspelling,
+                # احتزاز → اهتزاز, and its file predates the checks that catch it).
+                refused = check(p["old"], p["new"])
+                if refused:
+                    verdict = "refused: " + ", ".join(refused)
                 elif qid not in current:
                     verdict = "question gone"
                 elif current[qid].get(field) != p["old"]:

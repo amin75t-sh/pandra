@@ -22,7 +22,7 @@ import pypdfium2 as pdfium
 from ai.rag.clients import post_chat
 from ai.rag.vision import _extract, _latex_safe_json, _parse
 
-MODEL = os.environ.get("REOCR_MODEL", "arv/GPT-5.6-Sol")
+MODEL = os.environ.get("REOCR_MODEL", "cx/gpt-6-sol")
 PROMPT_VERSION = 2  # 2: never correct deliberate misspellings (v1 «fixed» احتزاز → اهتزاز)
 SPELLING = re.compile(r"املا|غلط\s*املایی|نادرستی\s*املایی")
 MAX_PAGES = 6
@@ -93,17 +93,62 @@ def garble_count(text: str) -> int:
     return n
 
 
+_EQUIV = str.maketrans({"ي": "ی", "ى": "ی", "ئ": "ی", "ك": "ک", "ة": "ه", "ۀ": "ه", "ؤ": "و",
+                        "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "٫": ".", "/": ".", "،": ",", "؛": ";",
+                        **{chr(0x06F0 + i): str(i) for i in range(10)},
+                        **{chr(0x0660 + i): str(i) for i in range(10)}})
+_DROP = re.compile(r"[\s\u200c\u200f\u200e\u0640\u064B-\u065F\u0670]")
+
+
+def _canon(text: str) -> str:
+    """The text with everything a text-layer fix may legitimately change removed:
+    spacing and ZWNJ, tatweel, harakat, Arabic/Persian letter forms, digits,
+    and the order of a lam-alef."""
+    # The broken text layer stores the lam-alef ligature reversed, anywhere in a
+    # word («باال», «سواالت», «پالسما»), so «لا» and «ال» count as the same.
+    return _DROP.sub("", text).translate(_EQUIV).replace("لا", "ال")
+
+
+def unverified_changes(old: str, new: str) -> list:
+    """The edits in old→new that are NOT provably a text-layer repair.
+
+    Provable: anything _canon() ignores, plus deleting a stretched letter: a run
+    of one repeated letter («نن» in «حننداقل»), or a letter next to its own twin
+    («ا» in «خاانواده»). Every other edit, a letter swapped («رر» → «هر») or a
+    single letter dropped, is a reading of the image no rule can check, so it
+    waits for a person."""
+    a, b = _canon(old), _canon(new)
+    bad = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        gone = a[i1:i2]
+        stretched = (op == "delete" and len(set(gone)) == 1 and
+                     (len(gone) >= 2 or a[i1 - 1:i1] == gone[0] or a[i2:i2 + 1] == gone[0]))
+        if not stretched:
+            bad.append(f"{a[max(0, i1 - 3):i2 + 3]}→{b[max(0, j1 - 3):j2 + 3]}")
+    return bad
+
+
 def check(old: str, new: str) -> list:
-    """Reasons to refuse a proposal; empty means it is safe to offer."""
+    """Reasons to refuse a proposal; empty means it is safe to apply unattended.
+
+    An edit is applied only when unverified_changes() proves it is a text-layer
+    repair. The similarity and length figures are reported for the unproven
+    ones, to help the person reviewing them: a provable repair can lose a third
+    of a short heavily-stretched text («حننداقل انننرژی» → «حداقل انرژی»)."""
     why = []
     if not new.strip():
         why.append("empty")
-    a, b = SPACE.sub("", old), SPACE.sub("", new)
-    ratio = difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
-    if ratio < 0.85:
-        why.append(f"similarity {ratio:.2f}")
-    if a and not 0.8 <= len(b) / len(a) <= 1.15:
-        why.append(f"length {len(b) / len(a):.2f}")
+    unproven = unverified_changes(old, new)
+    if unproven:
+        why.append("unverified: " + " ، ".join(unproven[:4]) + (" …" if len(unproven) > 4 else ""))
+        a, b = SPACE.sub("", old), SPACE.sub("", new)
+        ratio = difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+        if ratio < 0.85:
+            why.append(f"similarity {ratio:.2f}")
+        if a and not 0.8 <= len(b) / len(a) <= 1.15:
+            why.append(f"length {len(b) / len(a):.2f}")
     for token in ("$", "<u>", "</u>", "\\"):
         if old.count(token) != new.count(token):
             why.append(f"{token!r} {old.count(token)}→{new.count(token)}")
