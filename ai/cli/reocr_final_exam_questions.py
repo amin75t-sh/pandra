@@ -22,7 +22,7 @@ import pypdfium2 as pdfium
 from ai.rag.clients import post_chat
 from ai.rag.vision import _extract, _latex_safe_json, _parse
 
-MODEL = os.environ.get("REOCR_MODEL", "cx/gpt-6-sol")
+MODEL = os.environ.get("REOCR_MODEL", "arv/GPT-5.6-Sol")
 PROMPT_VERSION = 2  # 2: never correct deliberate misspellings (v1 «fixed» احتزاز → اهتزاز)
 SPELLING = re.compile(r"املا|غلط\s*املایی|نادرستی\s*املایی")
 MAX_PAGES = 6

@@ -35,7 +35,7 @@ from ai.config import OUTPUT_DIR, get_book_meta, book_pdf_path
 from ai.ingest.chunking import _chapter_for
 from ai.rag.clients import ocr_image
 
-OCR_MODEL = os.environ.get("OCR_MODEL", "cx/gpt-6-sol")
+OCR_MODEL = os.environ.get("OCR_MODEL", "arv/GPT-5.6-Sol")
 BOOKS_OUT = os.path.join(OUTPUT_DIR, "books")
 TARGET_MIN, TARGET_MAX = 300, 1100
 RECORD_TYPE = "decorative_font_hardpage_ocr"

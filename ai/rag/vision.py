@@ -29,14 +29,15 @@ KINDS = frozenset({"chart", "problem", "textbook_page", "other", "unreadable"})
 # may drop the image entirely and fabricate a fluent reading with
 # finish_reason="stop". Changing the chat model must never silently change the
 # vision route. Task 1's probe decides this value.
-VISION_MODEL = os.environ.get("VISION_MODEL", "cx/gpt-6-sol")
-# Second route for the tutor's image reader. cx/* runs on personal Codex
-# accounts that 9Router locks for minutes at a time (shared with other tools);
-# a student's photo should not fail while that lock lasts. Empty disables it.
-VISION_FALLBACK_MODEL = os.environ.get("VISION_FALLBACK_MODEL", "arv/GPT-4.1-Mini")
+VISION_MODEL = os.environ.get("VISION_MODEL", "arv/GPT-4.1-Mini")
+# Second route for the tutor's image reader, so a student's photo survives one
+# route being down. Empty disables it. Neither route is cx/*: those run on
+# personal Codex accounts whose usage limit (429) and model locks are shared
+# with the owner's coding tools.
+VISION_FALLBACK_MODEL = os.environ.get("VISION_FALLBACK_MODEL", "arv/GPT-5.4-Mini")
 # Final exam ingest reads pages with its own model. The tutor route above is
 # pinned separately, so changing the ingest model must never move the tutor.
-INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "cx/gpt-6-sol")
+INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "arv/GPT-5.6-Sol")
 INGEST_PAGE_ATTEMPTS = 3
 VISION_MAX_TOKENS = int(os.environ.get("VISION_MAX_TOKENS", "1500"))
 VISION_TIMEOUT_S = int(os.environ.get("VISION_TIMEOUT_S", "180"))

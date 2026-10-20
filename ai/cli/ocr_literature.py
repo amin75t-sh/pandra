@@ -5,7 +5,7 @@ OCR-based ingest for the فارسی (literature) books, which are SCANNED image 
 (no text layer) — the geometry pipeline in run_pipeline.py can't touch them.
 
 Pipeline per book:
-  render page (pypdfium2) -> vision-LLM OCR (cx/gpt-6-sol via the local
+  render page (pypdfium2) -> vision-LLM OCR (arv/GPT-5.6-Sol via the local
   gateway) -> clean Persian markdown -> literature-aware chunking -> records
   written to output/books/<book_id>/chunks_clean.jsonl (same schema the rest of
   the pipeline consumes, so prepare_embeddings + load_vectordb work unchanged).
@@ -29,7 +29,7 @@ import pypdfium2 as pdfium
 from ai.config import OUTPUT_DIR, get_book_meta, book_pdf_path
 from ai.rag.clients import ocr_image
 
-OCR_MODEL = os.environ.get("OCR_MODEL", "cx/gpt-6-sol")
+OCR_MODEL = os.environ.get("OCR_MODEL", "arv/GPT-5.6-Sol")
 BOOKS_OUT = os.path.join(OUTPUT_DIR, "books")
 TARGET_MIN, TARGET_MAX = 400, 1100          # chars per packed prose chunk
 
