@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from backend.app.config import settings
 from backend.app.errors import bad_request
 from backend.app.models.progress import XpEvent
+import backend.app.models.referral  # noqa: F401  table the referral hook reads
 from backend.app.repositories.progress_repository import ProgressRepository
 from backend.app import xp_config
 
@@ -123,6 +124,13 @@ class ProgressService:
         prog.total_xp += awarded
         prog.current_level = xp_config.level_for_xp(prog.total_xp)
         leveled_up = prog.current_level > prev_level
+
+        # 7. Referral activation (level 2), in this same transaction. Local
+        # import: referral_service pulls in auth and billing, which must stay
+        # free to import this module without a cycle.
+        from backend.app.services.referral_service import ReferralService
+        ReferralService(self.repo.db).on_level_reached(
+            user_id, prev_level, prog.current_level)
 
         self.repo.commit()
         return self._event_payload(event, prog.total_xp, prog.current_level,
