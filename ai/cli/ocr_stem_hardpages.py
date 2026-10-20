@@ -34,8 +34,8 @@ from ai.rag.clients import StreamIncomplete, ocr_image
 # 3.8-flash, not 3-flash: on a فیزیک ۳ page 3-flash dropped the zeros of «۲۰ s»
 # and «۴۰ m» and then "fixed" the arithmetic to match; 3.8-flash read every
 # number right (with the digit rule below). ~4x slower per page.
-OCR_MODEL = os.environ.get("OCR_MODEL", "ag/gemini-3.8-flash")
-FALLBACK_OCR_MODEL = os.environ.get("FALLBACK_OCR_MODEL", "ag/gemini-3-flash")
+OCR_MODEL = os.environ.get("OCR_MODEL", "cx/gpt-6-sol")
+FALLBACK_OCR_MODEL = os.environ.get("FALLBACK_OCR_MODEL", "arv/Gemini-3.1-Flash-Lite-Preview")
 BOOKS_OUT = os.path.join(OUTPUT_DIR, "books")
 TARGET_MIN, TARGET_MAX = 400, 1100
 RECORD_TYPE = "stem_hardpage_ocr"
