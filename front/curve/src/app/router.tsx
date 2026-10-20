@@ -30,6 +30,7 @@ const PersonalizationPage = lazy(() => import('../pages/Profile/PersonalizationP
 const AccountPage = lazy(() => import('../pages/Profile/AccountPage').then((m) => ({ default: m.AccountPage })))
 const SettingsPage = lazy(() => import('../pages/Profile/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const AchievementsPage = lazy(() => import('../pages/Profile/AchievementsPage').then((m) => ({ default: m.AchievementsPage })))
+const InvitePage = lazy(() => import('../pages/Profile/InvitePage').then((m) => ({ default: m.InvitePage })))
 const SupportPage = lazy(() => import('../pages/Profile/SupportPage').then((m) => ({ default: m.SupportPage })))
 const LegalPage = lazy(() => import('../pages/Profile/LegalPage').then((m) => ({ default: m.LegalPage })))
 const AboutPage = lazy(() => import('../pages/Profile/AboutPage').then((m) => ({ default: m.AboutPage })))
@@ -147,6 +148,7 @@ export const router = createBrowserRouter([
           { path: '/app/profile/personalize', element: suspended(<PersonalizationPage />) },
           { path: '/app/profile/account', element: suspended(<AccountPage />) },
           { path: '/app/profile/achievements', element: suspended(<AchievementsPage />) },
+          { path: '/app/profile/invite', element: suspended(<InvitePage />) },
           { path: '/app/profile/support', element: suspended(<SupportPage />) },
           { path: '/app/profile/legal', element: suspended(<LegalPage />) },
           { path: '/app/profile/about', element: suspended(<AboutPage />) },
