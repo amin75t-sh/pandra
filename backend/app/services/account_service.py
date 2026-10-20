@@ -84,10 +84,10 @@ class AccountService:
     # ---- focus sessions -----------------------------------------------------
     def start_focus_session(self, user_id: str, *, topic: str, goal: Optional[str],
                             planned_seconds: int) -> Dict[str, Any]:
-        # One running session per user: a new start (e.g. after the app was
-        # killed) retires the old ones, with no XP.
+        # One open (running or paused) session per user: a new start (e.g.
+        # after the app was killed) retires the old ones, with no XP.
         now = _now()
-        for old in self.repo.running_focus_sessions(user_id):
+        for old in self.repo.open_focus_sessions(user_id):
             old.status = "abandoned"
             old.ended_at = now
         row = self.repo.add_focus_session(FocusSession(

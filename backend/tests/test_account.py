@@ -385,3 +385,36 @@ def test_profile_of_a_fresh_account_is_all_zeroes():
     assert p["activities"] == []
     assert p["earnedAchievementCount"] == 0
     assert {s["label"]: s["value"] for s in p["stats"]}["دقت آزمون"] == "0٪"
+
+
+def test_starting_a_session_abandons_a_paused_one():
+    h = _auth(_login())
+    old = _start_focus(h)
+    r = client.patch(f"/api/app/focus/sessions/{old['id']}",
+                     json={"status": "paused"}, headers=h)
+    assert r.status_code == 200, r.text
+    _start_focus(h)
+    sessions = {s["id"]: s["status"] for s in
+                client.get("/api/app/focus/sessions", headers=h).json()["sessions"]}
+    assert sessions[old["id"]] == "abandoned"
+
+
+def test_paused_sessions_cannot_stack_xp_awards():
+    h = _auth(_login())
+    ids = []
+    for _ in range(4):
+        s = _start_focus(h, planned=600)
+        r = client.patch(f"/api/app/focus/sessions/{s['id']}",
+                         json={"status": "paused"}, headers=h)
+        assert r.status_code == 200, r.text
+        ids.append(s["id"])
+    for sid in ids:
+        _backdate(sid, seconds=600)
+    total = 0
+    for sid in ids:
+        r = client.patch(f"/api/app/focus/sessions/{sid}",
+                         json={"status": "completed", "elapsedSeconds": 600}, headers=h)
+        if r.status_code == 200:
+            total += sum(a["awardedXp"] for a in r.json()["awards"])
+    assert total <= xp_config.XP_VALUES["focus_session_completed"]
+    assert client.get("/api/progress", headers=h).json()["totalXp"] == total

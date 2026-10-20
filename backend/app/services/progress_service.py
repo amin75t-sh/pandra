@@ -68,8 +68,8 @@ class ProgressService:
             "dailyXpEarned": daily,
             "dailyXpCap": self.daily_cap,
         }
-
-    # ---- award (POST /api/progress/xp-events) -------------------------------
+    # ---- award (server-side only) -------------------------------------------
+    # ---- award (server-side only; no public route) -------------------------------
     def award(self, user_id: str, *, event_type: str, idempotency_key: str,
               lesson_id: Optional[str] = None, attempt_id: Optional[str] = None,
               source_entity_type: Optional[str] = None,
