@@ -129,7 +129,8 @@ def run_exam(db_path: str, exam_id: str, qids) -> dict:
                  if (r[field] or "").strip() and (whole or garble_count(r[field]))]
         if not items:
             continue
-        pdf = exam[src]
+        # No key PDF means the answers were printed in the question paper itself.
+        pdf = exam[src] or exam["source_questions_pdf"]
         if not pdf or not os.path.exists(pdf):
             result["errors"].append(f"{field}: missing pdf {pdf}")
             continue

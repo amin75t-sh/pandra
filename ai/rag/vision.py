@@ -30,6 +30,10 @@ KINDS = frozenset({"chart", "problem", "textbook_page", "other", "unreadable"})
 # finish_reason="stop". Changing the chat model must never silently change the
 # vision route. Task 1's probe decides this value.
 VISION_MODEL = os.environ.get("VISION_MODEL", "cx/gpt-6-sol")
+# Second route for the tutor's image reader. cx/* runs on personal Codex
+# accounts that 9Router locks for minutes at a time (shared with other tools);
+# a student's photo should not fail while that lock lasts. Empty disables it.
+VISION_FALLBACK_MODEL = os.environ.get("VISION_FALLBACK_MODEL", "arv/GPT-4.1-Mini")
 # Final exam ingest reads pages with its own model. The tutor route above is
 # pinned separately, so changing the ingest model must never move the tutor.
 INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "cx/gpt-6-sol")
@@ -52,8 +56,8 @@ def _post_chat(payload: dict) -> dict:
     return post_chat(payload, timeout=VISION_TIMEOUT_S)
 
 
-def _payload(messages: list) -> dict:
-    return {"model": VISION_MODEL, "messages": messages,
+def _payload(messages: list, model: str = "") -> dict:
+    return {"model": model or VISION_MODEL, "messages": messages,
             "max_tokens": VISION_MAX_TOKENS, "temperature": 0.0,
             "reasoning_effort": "none"}
 
@@ -106,22 +110,33 @@ def _validate(data: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def _attempt(messages: list) -> Dict[str, Any]:
-    return _validate(_parse(_extract(_post_chat(_payload(messages)))))
+def _attempt(messages: list, model: str = "") -> Dict[str, Any]:
+    return _validate(_parse(_extract(_post_chat(_payload(messages, model)))))
 
 
 def _with_one_retry(messages: list, what: str) -> Dict[str, Any]:
-    """One retry, then give up. Transient truncation and the odd malformed reply
-    recover on a second pass; a route that does not forward images never will,
-    so retrying harder only burns the student's time."""
+    """One retry, then the fallback model once, then give up. Transient
+    truncation and the odd malformed reply recover on a second pass; a route
+    that does not forward images never will, so retrying harder only burns the
+    student's time. A gateway error (the route is down or locked) skips the
+    retry and goes straight to VISION_FALLBACK_MODEL."""
+    fallback = VISION_FALLBACK_MODEL if VISION_FALLBACK_MODEL != VISION_MODEL else ""
     try:
-        return _attempt(messages)
-    except VisionError as first:
-        log.warning("%s: first attempt rejected (%s); retrying once", what, first)
         try:
             return _attempt(messages)
-        except VisionError as second:
-            log.error("%s: retry rejected too (%s)", what, second)
+        except VisionError as first:
+            log.warning("%s: first attempt rejected (%s); retrying once", what, first)
+            return _attempt(messages)
+    except Exception as e:  # noqa: BLE001 - VisionError or a gateway error
+        if not fallback:
+            log.error("%s: rejected (%s), no fallback model", what, e)
+            raise
+        log.warning("%s: %s failed (%s: %s); trying %s", what, VISION_MODEL,
+                    type(e).__name__, e, fallback)
+        try:
+            return _attempt(messages, fallback)
+        except Exception as second:  # noqa: BLE001
+            log.error("%s: fallback %s failed too (%s)", what, fallback, second)
             raise
 
 
