@@ -20,6 +20,7 @@ from backend.app.database import Base, get_db
 import backend.app.models.auth       # noqa: F401  users / otp / tokens
 import backend.app.models.progress   # noqa: F401  user_progress / xp_events / badges
 from backend.app import xp_config
+from backend.app.errors import APIError
 from backend.app.repositories.progress_repository import ProgressRepository
 from backend.app.services.progress_service import ProgressService
 
@@ -62,71 +63,81 @@ def _auth(t):
     return {"Authorization": f"Bearer {t}"}
 
 
-def _award(headers, event_type, idem, **extra):
-    body = {"eventType": event_type, "idempotencyKey": idem, **extra}
-    return client.post("/api/progress/xp-events", json=body, headers=headers)
+def _uid(headers) -> str:
+    return client.get("/api/auth/me", headers=headers).json()["id"]
+
+
+def _award(user_id, event_type, idem, **extra):
+    """Award straight through the service: XP is server-side only (no HTTP route)."""
+    db = _TestSession()
+    try:
+        return ProgressService(ProgressRepository(db)).award(
+            user_id, event_type=event_type, idempotency_key=idem, **extra)
+    finally:
+        db.close()
+
+
+def test_xp_events_route_is_gone():
+    h = _auth(_login())
+    r = client.post("/api/progress/xp-events",
+                    json={"eventType": "daily_challenge_completed", "idempotencyKey": "x"},
+                    headers=h)
+    assert r.status_code in (404, 405)
 
 
 # ---- API: award + idempotency (crit. 2) ------------------------------------
 def test_medium_exercise_awards_12_once_and_dedupes():
-    h = _auth(_login())
-    r = _award(h, "exercise_correct_medium", "exercise:att1:correct",
-               metadata={"difficulty": "medium", "usedHint": False})
-    assert r.status_code == 200, r.text
-    body = r.json()
+    uid = _uid(_auth(_login()))
+    body = _award(uid, "exercise_correct_medium", "exercise:att1:correct",
+                  metadata={"difficulty": "medium", "usedHint": False})
     assert body["awardedXp"] == 12
     assert body["totalXp"] == 12
     assert body["capApplied"] is False
 
     # replay with the SAME idempotency key -> no additional XP
-    r2 = _award(h, "exercise_correct_medium", "exercise:att1:correct")
-    assert r2.status_code == 200
-    assert r2.json()["totalXp"] == 12          # unchanged
-    assert r2.json()["eventId"] == body["eventId"]   # original event returned
+    r2 = _award(uid, "exercise_correct_medium", "exercise:att1:correct")
+    assert r2["totalXp"] == 12                   # unchanged
+    assert r2["eventId"] == body["eventId"]      # original event returned
 
 
 def test_unknown_event_type_is_rejected():
-    h = _auth(_login())
-    r = _award(h, "sent_a_chat_message", "chat:1")
-    assert r.status_code == 400
-    assert r.json()["error"]["code"] == "BAD_REQUEST"
-
-
-def test_auth_required():
-    r = _award({}, "exercise_correct_easy", "x:1")
-    assert r.status_code == 401
+    uid = _uid(_auth(_login()))
+    with pytest.raises(APIError) as ei:
+        _award(uid, "sent_a_chat_message", "chat:1")
+    assert ei.value.status_code == 400
 
 
 # ---- API: daily cap (crit. 4) ----------------------------------------------
 def test_daily_cap_partial_then_blocked():
     h = _auth(_login())
-    cap = xp_config.XP_VALUES  # sanity: hard=20
+    uid = _uid(h)
     # 7 hard = 140 (under the 150 cap)
     for i in range(7):
-        r = _award(h, "exercise_correct_hard", f"hard:{i}")
-        assert r.json()["capApplied"] is False
+        r = _award(uid, "exercise_correct_hard", f"hard:{i}")
+        assert r["capApplied"] is False
     assert client.get("/api/progress", headers=h).json()["dailyXpEarned"] == 140
 
     # 8th hard (20) -> only 10 remain -> partial award, cap flagged
-    r8 = _award(h, "exercise_correct_hard", "hard:8")
-    assert r8.json()["awardedXp"] == 10
-    assert r8.json()["capApplied"] is True
-    assert r8.json()["dailyXpEarned"] == 150
+    r8 = _award(uid, "exercise_correct_hard", "hard:8")
+    assert r8["awardedXp"] == 10
+    assert r8["capApplied"] is True
+    assert r8["dailyXpEarned"] == 150
 
     # 9th -> nothing left, recorded with awarded 0 + cap flag
-    r9 = _award(h, "exercise_correct_hard", "hard:9")
-    assert r9.json()["awardedXp"] == 0
-    assert r9.json()["capApplied"] is True
-    assert r9.json()["dailyXpEarned"] == 150
+    r9 = _award(uid, "exercise_correct_hard", "hard:9")
+    assert r9["awardedXp"] == 0
+    assert r9["capApplied"] is True
+    assert r9["dailyXpEarned"] == 150
 
 
 # ---- API: level-up (crit. 5) -----------------------------------------------
 def test_level_up_flag_fires_once_on_threshold():
     h = _auth(_login())
+    uid = _uid(h)
     # level 2 starts at 100 cumulative XP; 5 hard (20 each) = 100
     leveled = []
     for i in range(5):
-        body = _award(h, "exercise_correct_hard", f"lvl:{i}").json()
+        body = _award(uid, "exercise_correct_hard", f"lvl:{i}")
         leveled.append(body["leveledUp"])
     assert leveled == [False, False, False, False, True]   # only the crossing award
     prog = client.get("/api/progress", headers=h).json()
@@ -137,7 +148,7 @@ def test_level_up_flag_fires_once_on_threshold():
 # ---- API: progress + event history (crit. 6/7) -----------------------------
 def test_progress_and_event_history():
     h = _auth(_login())
-    _award(h, "lesson_completed", "lesson:L1:done", lessonId="L1")
+    _award(_uid(h), "lesson_completed", "lesson:L1:done", lesson_id="L1")
     prog = client.get("/api/progress", headers=h).json()
     assert prog["totalXp"] == 30
     assert prog["currentLevel"] == 1

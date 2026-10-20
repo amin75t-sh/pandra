@@ -21,6 +21,8 @@ import backend.app.models.progress  # noqa: F401  user_progress / xp_events / ba
 import backend.app.models.account   # noqa: F401  settings / focus / quiz results
 from backend.app.models.notification import Notification
 from backend.app import xp_config
+from backend.app.repositories.progress_repository import ProgressRepository
+from backend.app.services.progress_service import ProgressService
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
@@ -54,6 +56,17 @@ def _login(phone="09123456789") -> str:
     code = client.post("/api/auth/request-otp", json={"phone": phone}).json()["dev_code"]
     return client.post("/api/auth/verify-otp",
                        json={"phone": phone, "code": code}).json()["token"]
+
+
+def _award_lesson(headers):
+    """Server-side XP award (the client-facing xp-events route no longer exists)."""
+    uid = client.get("/api/auth/me", headers=headers).json()["id"]
+    db = _TestSession()
+    try:
+        ProgressService(ProgressRepository(db)).award(
+            uid, event_type="lesson_completed", idempotency_key="l:1")
+    finally:
+        db.close()
 
 
 def _auth(t):
@@ -263,8 +276,7 @@ def test_achievements_start_locked_and_unlock_from_real_activity():
     assert body["earnedCount"] == 0
 
     # one completed lesson unlocks "first_lesson"
-    client.post("/api/progress/xp-events",
-                json={"eventType": "lesson_completed", "idempotencyKey": "l:1"}, headers=h)
+    _award_lesson(h)
     body = client.get("/api/app/achievements", headers=h).json()
     earned = {a["code"] for a in body["achievements"] if a["earned"]}
     assert "first_lesson" in earned
@@ -293,8 +305,7 @@ def test_accuracy_badge_needs_a_meaningful_sample():
 # ---- profile aggregate ------------------------------------------------------
 def test_profile_reflects_real_activity():
     h = _auth(_login())
-    client.post("/api/progress/xp-events",
-                json={"eventType": "lesson_completed", "idempotencyKey": "l:1"}, headers=h)
+    _award_lesson(h)
     client.post("/api/app/quiz-results",
                 json={"totalQuestions": 10, "correctCount": 8}, headers=h)
     s = _start_focus(h, planned=3600)
