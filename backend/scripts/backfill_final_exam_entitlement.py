@@ -56,6 +56,9 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
 
     from backend.app.database import SessionLocal
+    # Subscription.user_id references users.id; the flush on --apply needs that
+    # table in the metadata, and nothing else here imports the auth models.
+    import backend.app.models.auth  # noqa: F401
     db = SessionLocal()
     try:
         changed = backfill(db, apply=a.apply)

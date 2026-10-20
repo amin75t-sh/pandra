@@ -102,3 +102,27 @@ def test_default_now_is_bound_as_a_naive_datetime(db, monkeypatch):
     monkeypatch.setattr(db, "execute", spy)
     backfill(db, apply=False)
     assert bound and all(v.tzinfo is None for v in bound)
+
+
+def test_the_cli_applies_in_a_fresh_process(tmp_path):
+    """The module run on its own, as the operator runs it: nothing has imported
+    the auth models, and the --apply flush needs users.id for the foreign key."""
+    import os
+    import subprocess
+    import sys
+    from datetime import datetime as dt
+
+    url = f"sqlite:///{tmp_path / 'prod.db'}"
+    engine = create_engine(url)
+    Base.metadata.create_all(engine)
+    s = sessionmaker(bind=engine)()
+    plan = _plan(s, "pro", {KEY: {"monthly": None}})
+    _sub(s, plan, {}, ends=dt.utcnow() + timedelta(days=10))
+    s.close()
+
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    out = subprocess.run([sys.executable, "-m", "backend.scripts.backfill_final_exam_entitlement", "--apply"],
+                         cwd=root, env={**os.environ, "DATABASE_URL": url, "PYTHONPATH": root},
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr[-800:]
+    assert "1 subscription(s) updated." in out.stdout
