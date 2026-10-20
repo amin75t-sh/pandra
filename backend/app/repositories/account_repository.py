@@ -47,6 +47,13 @@ class AccountRepository:
                 FocusSession.user_id == user_id)
         ).scalar_one_or_none()
 
+    def running_focus_sessions(self, user_id: str) -> List[FocusSession]:
+        return list(self.db.execute(
+            select(FocusSession).where(
+                FocusSession.user_id == user_id,
+                FocusSession.status == "running")
+        ).scalars().all())
+
     def list_focus_sessions(self, user_id: str, limit: int = 20) -> List[FocusSession]:
         return list(self.db.execute(
             select(FocusSession).where(FocusSession.user_id == user_id)

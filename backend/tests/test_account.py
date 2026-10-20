@@ -8,6 +8,8 @@ are the ones a mock could never get wrong: user scoping, server-derived values
 (score, accuracy, badge unlocks), and the focus timer's state machine.
 No network — nothing here touches the AI/RAG boundary.
 """
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -134,9 +136,59 @@ def _start_focus(h, planned=1500):
                              "plannedSeconds": planned}, headers=h).json()
 
 
+def _backdate(session_id, seconds):
+    """Pretend the session started `seconds` ago (started_at is naive UTC)."""
+    from backend.app.models.account import FocusSession
+    d = _TestSession()
+    try:
+        row = d.get(FocusSession, session_id)
+        row.started_at = (datetime.now(timezone.utc).replace(tzinfo=None)
+                          - timedelta(seconds=seconds))
+        d.commit()
+    finally:
+        d.close()
+
+
+def _complete_focus(h, s, elapsed=None):
+    return client.patch(f"/api/app/focus/sessions/{s['id']}",
+                        json={"status": "completed",
+                              "elapsedSeconds": elapsed or s["plannedSeconds"]},
+                        headers=h)
+
+
+def test_focus_completed_too_early_earns_no_xp():
+    h = _auth(_login()); s = _start_focus(h, planned=1500)
+    r = _complete_focus(h, s)
+    assert r.json()["status"] == "completed"
+    assert r.json()["awards"] == []
+    assert client.get("/api/progress", headers=h).json()["totalXp"] == 0
+
+
+def test_focus_completed_after_real_time_earns_xp():
+    h = _auth(_login()); s = _start_focus(h, planned=1500)
+    _backdate(s["id"], seconds=1500 - 30)
+    r = _complete_focus(h, s)
+    assert r.json()["awards"][0]["awardedXp"] == xp_config.XP_VALUES["focus_session_completed"]
+
+
+def test_focus_under_ten_minutes_never_earns_xp():
+    h = _auth(_login()); s = _start_focus(h, planned=540)
+    _backdate(s["id"], seconds=600)
+    assert _complete_focus(h, s).json()["awards"] == []
+
+
+def test_starting_a_session_abandons_the_running_one():
+    h = _auth(_login())
+    a = _start_focus(h); b = _start_focus(h)
+    sessions = client.get("/api/app/focus/sessions", headers=h).json()["sessions"]
+    assert {x["id"]: x["status"] for x in sessions} == {a["id"]: "abandoned", b["id"]: "running"}
+    assert client.get("/api/progress", headers=h).json()["totalXp"] == 0
+
+
 def test_focus_session_completes_and_awards_xp_once():
     h = _auth(_login())
     s = _start_focus(h)
+    _backdate(s["id"], seconds=1500)
     assert s["status"] == "running" and s["elapsedSeconds"] == 0
 
     r = client.patch(f"/api/app/focus/sessions/{s['id']}",
@@ -309,6 +361,7 @@ def test_profile_reflects_real_activity():
     client.post("/api/app/quiz-results",
                 json={"totalQuestions": 10, "correctCount": 8}, headers=h)
     s = _start_focus(h, planned=3600)
+    _backdate(s["id"], seconds=3600)
     client.patch(f"/api/app/focus/sessions/{s['id']}",
                  json={"status": "completed", "elapsedSeconds": 3600}, headers=h)
 
