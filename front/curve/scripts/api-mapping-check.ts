@@ -979,6 +979,8 @@ check('referral: ?ref= parsing, freshness window, labels and share text', () => 
   assert.equal(referralStatusLabel('pending', 0), 'هنوز سطح ۱')
   assert.equal(referralStatusLabel('activated', 30), 'سطح ۲ · +۳۰')
   assert.equal(referralStatusLabel('subscribed', 50), 'اشتراک خرید · +۵۰')
+  assert.equal(referralStatusLabel('activated', 0), 'سطح ۲')
+  assert.equal(referralStatusLabel('subscribed', 0), 'اشتراک خرید')
   const l = 'https://app.pandrabot.ir/?ref=ALI7K2'
   assert.equal(referralShareText(l).endsWith(l), true)
 })

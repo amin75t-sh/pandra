@@ -112,9 +112,29 @@ export const clearDeviceId = (): void => safeRemove(localStorage, DEVICE_ID_KEY)
  * it. Stored as JSON `{code, at}` (see shared/referral/referral.ts) in
  * localStorage: the invitee may close the tab between landing and signing up.
  */
-export const saveReferralCode = (raw: string): void => safeSet(localStorage, REFERRAL_CODE_KEY, raw)
-export const getReferralCode = (): string | null => safeGet(localStorage, REFERRAL_CODE_KEY)
-export const clearReferralCodeStorage = (): void => safeRemove(localStorage, REFERRAL_CODE_KEY)
+// `localStorage` itself can throw on access (blocked storage), and these run at
+// boot from main.tsx — so resolve it inside the guard.
+export const saveReferralCode = (raw: string): void => {
+  try {
+    safeSet(localStorage, REFERRAL_CODE_KEY, raw)
+  } catch {
+    /* non-fatal */
+  }
+}
+export const getReferralCode = (): string | null => {
+  try {
+    return safeGet(localStorage, REFERRAL_CODE_KEY)
+  } catch {
+    return null
+  }
+}
+export const clearReferralCodeStorage = (): void => {
+  try {
+    safeRemove(localStorage, REFERRAL_CODE_KEY)
+  } catch {
+    /* non-fatal */
+  }
+}
 
 /**
  * Unsent chat text, kept per tutor session so switching subjects (or leaving

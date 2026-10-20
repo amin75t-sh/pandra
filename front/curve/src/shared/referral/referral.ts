@@ -51,10 +51,11 @@ export function pendingReferralCode(now: number = Date.now()): string | null {
 
 export const clearReferralCode = (): void => clearReferralCodeStorage()
 
+/** Shows the bamboo actually earned (0 past the monthly cap -> no amount). */
 export function referralStatusLabel(status: ReferralStatus, bamboo: number): string {
-  if (status === 'subscribed') return `اشتراک خرید · +${toFa(bamboo)}`
-  if (status === 'activated') return 'سطح ۲ · +۳۰'
-  return 'هنوز سطح ۱'
+  if (status === 'pending') return 'هنوز سطح ۱'
+  const base = status === 'subscribed' ? 'اشتراک خرید' : 'سطح ۲'
+  return bamboo > 0 ? `${base} · +${toFa(bamboo)}` : base
 }
 
 export const referralShareText = (link: string): string =>
