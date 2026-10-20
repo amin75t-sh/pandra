@@ -11,6 +11,12 @@ def test_misread_durations_are_invalid():
     assert not fx.valid_duration(111)
     assert not fx.valid_duration(58)
     assert not fx.valid_duration(200)
+    assert fx.valid_duration(45) and fx.valid_duration(180)   # what ingest accepted stays
+
+
+def test_reversed_digits_are_read_back():
+    assert fx.fixed_duration(58, [90, 90]) == 85      # RTL text layer: «۸۵ دقیقه» stored as 58
+    assert fx.fixed_duration(111, [90, 90, 80]) == 90  # no sensible reading: the siblings' time
 
 
 def test_a_bad_duration_takes_its_siblings_usual_time():

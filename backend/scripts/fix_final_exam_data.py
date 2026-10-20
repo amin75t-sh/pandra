@@ -4,9 +4,11 @@
 (published or draft). Dry run by default: it prints each change and writes
 nothing until --apply.
 
-  1. Duration: a time that is not a multiple of 5 or falls outside 60–150
-     minutes is an OCR misread (فیزیک ۱ «۱۱۱ دقیقه», فارسی ۱ «۵۸ دقیقه»). It
-     becomes the usual duration of the same subject and grade, else 90.
+  1. Duration: a time that is not a multiple of 5 (or outside the 40–180
+     ingest accepted) is an OCR misread. Reversed digits come first: an RTL
+     text layer stores «۸۵ دقیقه» as «58» (فارسی ۱ شهریور ۱۴۰۲). Otherwise it
+     becomes the usual duration of the same subject and grade, else 90
+     (فیزیک ۱ خرداد ۱۴۰۲ «111»: that PDF's digit font reads ۱۴۰۲ as 1011).
   2. Sign-off line: the paper's closing wish («موفق باشید»، «پیروز و سربلند
      باشید»، «نرجو لكم التوفيق و النجاح») read as the tail of the last
      question. Only whole trailing lines are dropped, never words inside a
@@ -27,7 +29,7 @@ import re
 import sys
 from collections import Counter, defaultdict
 
-MIN_DURATION, MAX_DURATION, DEFAULT_DURATION = 60, 150, 90
+MIN_DURATION, MAX_DURATION, DEFAULT_DURATION = 40, 180, 90
 
 _HARAKAT_RE = re.compile("[ً-ْٰ]")
 _STRIP = "«»\"'“”.!()*ـ \t"
@@ -47,6 +49,16 @@ def usual_duration(durations) -> int:
     """The most common valid duration among an exam's siblings; 90 if none."""
     ok = Counter(d for d in durations if valid_duration(d))
     return ok.most_common(1)[0][0] if ok else DEFAULT_DURATION
+
+
+def fixed_duration(minutes, siblings) -> int:
+    """The duration a misread one should have been: its digits reversed if
+    that reads as a real duration, else the siblings' usual time."""
+    if isinstance(minutes, int):
+        reversed_ = int(str(minutes)[::-1])
+        if valid_duration(reversed_):
+            return reversed_
+    return usual_duration(siblings)
 
 
 def is_closing_line(line: str) -> bool:
@@ -74,7 +86,7 @@ def plan(exams):
     for e in exams:
         dur = None
         if not valid_duration(e.duration_minutes):
-            dur = usual_duration(siblings[(e.subject, e.grade)])
+            dur = fixed_duration(e.duration_minutes, siblings[(e.subject, e.grade)])
         edits = []
         for q in e.questions:
             body = strip_closing(q.body_md)
