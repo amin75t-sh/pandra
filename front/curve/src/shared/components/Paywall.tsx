@@ -1,23 +1,31 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { Box, Typography } from '@mui/material'
+import { Box, Dialog, Typography } from '@mui/material'
 import { tokens } from '../../theme/tokens'
-import { PrimaryButton } from './Buttons'
+import { DangerButton, PrimaryButton, SecondaryButton } from './Buttons'
 import { AppIcon } from '../icons/AppIcon'
 import { isStoreChannel } from '../api/billingApi'
 import type { BillingMe, CreditPack, FeatureState, Plan } from '../api/billingApi'
 import bambooIcon from '../../assets/bamboo.svg'
+import { toFa } from '../../utils/faDigits'
 import {
+  TUTOR_MESSAGE_FEATURE_KEY,
+  bambooPerMonth,
   bambooUseLines,
   bestValuePackId,
   currentCapLabel,
   formatBamboo,
   formatToman,
+  honestDiscount,
+  monthlyRials,
   packUnitPriceLabel,
   planDurationLabel,
   planFeatureLines,
   planMonthlyPriceLabel,
   planSavingLabel,
+  planTier,
+  replacesPaidPlan,
+  splitByPeriod,
   storePaymentCopy,
 } from '../api/billingMappers'
 import { usePlanPurchase } from '../hooks/usePlanPurchase'
@@ -34,6 +42,9 @@ export interface PaywallProps {
    *  plan row is set against it, and the packs say what a bamboo buys. */
   current?: Record<string, FeatureState>
   channel: string
+  /** The learner's current plan (`GET /billing/me`'s `plan`): buying a
+   *  different one ends it early, which is confirmed first. */
+  currentPlan?: { key: string | null; ends_at: string | null } | null
   /** False when this channel has no working gateway: plans are shown, not sold. */
   canPay: boolean
   /** The feature the learner just ran into; it leads the checklist. */
@@ -59,13 +70,21 @@ export interface PaywallProps {
  * sheet the call to action stays in reach; on a page it simply flows.
  */
 export function Paywall({
-  plans, packs = [], balance, labels, current, channel, canPay, highlight, header, onCredited, onBambooCredited, onLegal,
+  plans, packs = [], balance, labels, current, channel, currentPlan = null, canPay, highlight, header, onCredited, onBambooCredited, onLegal,
 }: PaywallProps) {
   const bestPackId = bestValuePackId(packs)
   const bambooUses = current ? bambooUseLines(current) : []
-  const [selectedId, setSelectedId] = useState(plans[0]?.id ?? packs[0]?.id)
+  const { monthly, sixMonth } = splitByPeriod(plans)
+  // Tabs only when a six-month plan exists; legacy plans lists show as before.
+  const hasTabs = sixMonth.length > 0
+  const [tab, setTab] = useState<'monthly' | 'six'>('monthly')
+  const visiblePlans = hasTabs && tab === 'six' ? sixMonth : hasTabs ? monthly : plans
+  const [selectedId, setSelectedId] = useState(
+    (monthly.find((p) => p.is_featured) ?? plans[0])?.id ?? packs[0]?.id,
+  )
+  const [confirmReplace, setConfirmReplace] = useState(false)
   const purchase = usePlanPurchase(channel, onCredited, onBambooCredited)
-  const selected = plans.find((p) => p.id === selectedId) ?? (packs.length ? undefined : plans[0])
+  const selected = visiblePlans.find((p) => p.id === selectedId) ?? (packs.length ? undefined : visiblePlans[0])
   const selectedPack = packs.find((k) => k.id === selectedId)
   const store = isStoreChannel(channel)
   const paymentCopy = storePaymentCopy(channel)
@@ -76,7 +95,27 @@ export function Paywall({
     if (purchase.pending && purchase.pending.itemId !== id) purchase.reset()
   }
 
-  const features = selected ? planFeatureLines(selected.limits, labels, highlight) : []
+  // Bamboo-era cards carry their own feature lines; the checklist above the
+  // list is for legacy plans, which state no bamboo.
+  const features = selected && bambooPerMonth(selected) == null ? planFeatureLines(selected.limits, labels, highlight) : []
+  const messageBamboo = current?.[TUTOR_MESSAGE_FEATURE_KEY]?.credit_price
+  const bambooPlans = visiblePlans.filter((p) => bambooPerMonth(p) != null)
+
+  function switchTab(next: 'monthly' | 'six') {
+    if (next === tab || purchase.buyingId) return
+    setTab(next)
+    const tier = selected ? planTier(selected) : null
+    const target = (next === 'six' ? sixMonth : monthly).find((p) => planTier(p) === tier) ?? (next === 'six' ? sixMonth : monthly)[0]
+    if (target && !selectedPack) select(target.id)
+  }
+
+  function onContinue() {
+    if (selectedPack) void purchase.buyPack(selectedPack)
+    else if (selected) {
+      if (currentPlan && replacesPaidPlan(selected, currentPlan)) setConfirmReplace(true)
+      else void purchase.buy(selected)
+    }
+  }
   const busy = purchase.buyingId !== null
 
   return (
@@ -115,13 +154,45 @@ export function Paywall({
           </Box>
         )}
 
-        {plans.length > 0 && (
+        {hasTabs && (
+          <Box
+            role="tablist"
+            aria-label="دورهٔ پلن"
+            sx={{ display: 'flex', gap: '4px', p: '4px', mb: '10px', borderRadius: '14px', bgcolor: tokens.surfaceSunk }}
+          >
+            {([['monthly', 'ماهانه'], ['six', '۶ ماهه']] as const).map(([id, text]) => (
+              <Box
+                key={id}
+                component="button"
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => switchTab(id)}
+                sx={{
+                  flex: 1, height: 36, border: 0, borderRadius: '11px', cursor: 'pointer',
+                  fontFamily: 'inherit', fontSize: 13, fontWeight: 800,
+                  bgcolor: tab === id ? tokens.surface : 'transparent',
+                  color: tab === id ? tokens.fg : tokens.muted,
+                  '&:focus-visible': { outline: `2px solid ${tokens.accent}`, outlineOffset: '2px' },
+                }}
+              >
+                {text}
+              </Box>
+            ))}
+          </Box>
+        )}
+
+        {visiblePlans.length > 0 && (
           <Box role="radiogroup" aria-label="انتخاب پلن" sx={{ display: 'grid', gap: '12px', pt: '6px', pb: '4px' }}>
-            {plans.map((plan) => (
+            {visiblePlans.map((plan) => (
               <PlanOption
                 key={plan.id}
                 plan={plan}
                 saving={plans.length > 1 ? planSavingLabel(plan, plans) : null}
+                discount={honestDiscount(plan, monthly)}
+                labels={labels}
+                highlight={highlight}
+                messageBamboo={messageBamboo}
                 selected={plan.id === selected?.id}
                 onSelect={() => select(plan.id)}
               />
@@ -129,11 +200,13 @@ export function Paywall({
           </Box>
         )}
 
+        {bambooPlans.length > 1 && <PlanComparison plans={bambooPlans} labels={labels} />}
+
         {packs.length > 0 && (
           <Box sx={{ pt: plans.length ? '18px' : '6px' }}>
             <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', mb: '10px' }}>
               <Typography component="h3" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.fg }}>
-                خرید بامبو
+                شارژ
               </Typography>
               {balance != null && (
                 <Typography sx={{ fontSize: 12, color: tokens.muted }}>موجودی شما: {formatBamboo(balance)}</Typography>
@@ -176,10 +249,7 @@ export function Paywall({
         ) : (
           <PrimaryButton
             disabled={busy || (!selected && !selectedPack)}
-            onClick={() => {
-              if (selectedPack) void purchase.buyPack(selectedPack)
-              else if (selected) void purchase.buy(selected)
-            }}
+            onClick={onContinue}
           >
             {busy ? (store ? 'در حال آماده‌سازی خرید…' : 'در حال انتقال به درگاه…') : 'ادامه'}
           </PrimaryButton>
@@ -197,14 +267,50 @@ export function Paywall({
           شرایط استفاده و حریم خصوصی
         </Box>
       </Box>
+
+      <Dialog
+        open={confirmReplace}
+        onClose={() => setConfirmReplace(false)}
+        slotProps={{ paper: { sx: { borderRadius: '22px', p: '24px 20px', maxWidth: 320, textAlign: 'center', bgcolor: tokens.bg } } }}
+      >
+        <Typography sx={{ mt: 0, mb: '18px', fontSize: 13, color: tokens.fg, lineHeight: 1.9 }}>
+          با خرید این پلن، دسترسی‌های پلن فعلی‌ات از همین حالا تمام می‌شود. بامبوی پلن فعلی تا تاریخ خودش می‌ماند.
+        </Typography>
+        <Box sx={{ display: 'grid', gap: '8px' }}>
+          <DangerButton
+            onClick={() => {
+              setConfirmReplace(false)
+              if (selected) void purchase.buy(selected)
+            }}
+          >
+            ادامهٔ خرید
+          </DangerButton>
+          <SecondaryButton onClick={() => setConfirmReplace(false)}>انصراف</SecondaryButton>
+        </Box>
+      </Dialog>
     </Box>
   )
 }
 
 function PlanOption({
-  plan, saving, selected, onSelect,
-}: { plan: Plan; saving: string | null; selected: boolean; onSelect: () => void }) {
-  const monthly = planMonthlyPriceLabel(plan)
+  plan, saving, discount, labels, highlight, messageBamboo, selected, onSelect,
+}: {
+  plan: Plan
+  saving: string | null
+  discount: { percent: number; strikeRials: number } | null
+  labels: Record<string, string>
+  highlight?: string
+  messageBamboo?: number | null
+  selected: boolean
+  onSelect: () => void
+}) {
+  const bamboo = bambooPerMonth(plan)
+  const legacy = bamboo == null
+  const monthly = legacy ? planMonthlyPriceLabel(plan) : null
+  const messages = bamboo != null && messageBamboo ? Math.round(bamboo / messageBamboo) : null
+  const lines = legacy ? [] : planFeatureLines(plan.limits, labels, highlight, { bamboo: true })
+  // The badge: the featured plan, else (legacy lists) a per-day saving.
+  const badge = plan.is_featured ? 'پیشنهاد ما' : legacy ? saving : null
   return (
     <Box
       component="button"
@@ -225,7 +331,7 @@ function PlanOption({
         '&:focus-visible': { outline: `2px solid ${tokens.accent}`, outlineOffset: '2px' },
       }}
     >
-      {saving && (
+      {badge && (
         <Box
           component="span"
           sx={{
@@ -235,7 +341,7 @@ function PlanOption({
             bgcolor: tokens.accentStrong, color: tokens.accentOn,
           }}
         >
-          {saving}
+          {badge}
         </Box>
       )}
       <Box
@@ -253,13 +359,82 @@ function PlanOption({
       </Box>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography sx={{ fontSize: 14.5, fontWeight: 800, color: tokens.fg }}>{plan.title_fa}</Typography>
-        {plan.duration_days > 0 && (
+        {legacy && plan.duration_days > 0 && (
           <Typography sx={{ fontSize: 12, color: tokens.muted }}>{planDurationLabel(plan.duration_days)}</Typography>
         )}
+        {bamboo != null && (
+          <Typography sx={{ fontSize: 12, color: tokens.muted }}>
+            {toFa(bamboo.toLocaleString('en-US'))} بامبو در ماه
+            {messages != null && messages > 0 ? ` · حدود ${toFa(messages.toLocaleString('en-US'))} پیام` : ''}
+          </Typography>
+        )}
+        {lines.map((f) => (
+          <Box key={f.key} sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <AppIcon name="check" sx={{ color: tokens.accentStrong, '& svg': { width: 12, height: 12 } }} />
+            <Typography sx={{ fontSize: 11.5, color: tokens.muted }}>
+              {f.label}{f.detail ? `: ${f.detail}` : ''}
+            </Typography>
+          </Box>
+        ))}
       </Box>
       <Box sx={{ textAlign: 'end', flexShrink: 0 }}>
-        <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{formatToman(plan.price_rials)}</Typography>
+        {legacy ? (
+          <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{formatToman(plan.price_rials)}</Typography>
+        ) : (
+          <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{formatToman(monthlyRials(plan))} در ماه</Typography>
+        )}
         {monthly && <Typography sx={{ fontSize: 11, color: tokens.muted }}>{monthly}</Typography>}
+        {discount && (
+          <>
+            <Typography sx={{ fontSize: 11, color: tokens.faint, textDecoration: 'line-through' }}>
+              {formatToman(discount.strikeRials)}
+            </Typography>
+            <Typography sx={{ fontSize: 11, fontWeight: 800, color: tokens.accentStrong }}>
+              ٪{toFa(discount.percent)} تخفیف
+            </Typography>
+          </>
+        )}
+        {!legacy && plan.duration_days > 31 && (
+          <Typography sx={{ fontSize: 11, color: tokens.muted }}>جمع پرداخت {formatToman(plan.price_rials)}</Typography>
+        )}
+      </Box>
+    </Box>
+  )
+}
+
+/** Plans as columns, bamboo and each gated feature as rows. */
+function PlanComparison({ plans, labels }: { plans: Plan[]; labels: Record<string, string> }) {
+  const keys = Array.from(new Set(plans.flatMap((p) => Object.keys(p.limits)))).filter((k) => labels[k])
+  const cell = { p: '8px 6px', textAlign: 'center', fontSize: 12, borderBottom: `1px solid ${tokens.border}` } as const
+  return (
+    <Box sx={{ mt: '18px', overflowX: 'auto' }}>
+      <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', color: tokens.fg }}>
+        <Box component="thead">
+          <Box component="tr">
+            <Box component="th" sx={cell} />
+            {plans.map((p) => (
+              <Box component="th" key={p.id} sx={{ ...cell, fontWeight: 800 }}>{p.title_fa}</Box>
+            ))}
+          </Box>
+        </Box>
+        <Box component="tbody">
+          <Box component="tr">
+            <Box component="th" scope="row" sx={{ ...cell, textAlign: 'start', fontWeight: 700 }}>بامبو در ماه</Box>
+            {plans.map((p) => (
+              <Box component="td" key={p.id} sx={cell}>{toFa((bambooPerMonth(p) ?? 0).toLocaleString('en-US'))}</Box>
+            ))}
+          </Box>
+          {keys.map((k) => (
+            <Box component="tr" key={k}>
+              <Box component="th" scope="row" sx={{ ...cell, textAlign: 'start', fontWeight: 700 }}>{labels[k]}</Box>
+              {plans.map((p) => (
+                <Box component="td" key={p.id} sx={cell} aria-label={k in p.limits ? 'دارد' : 'ندارد'}>
+                  {k in p.limits ? '✓' : '–'}
+                </Box>
+              ))}
+            </Box>
+          ))}
+        </Box>
       </Box>
     </Box>
   )

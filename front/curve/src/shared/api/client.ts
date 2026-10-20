@@ -8,7 +8,7 @@ const DEFAULT_TIMEOUT_MS = 30_000
  * alone (PLAN_REQUIRED) — callers narrow on `code` before reading the rest. */
 export interface ApiErrorDetails {
   feature?: string
-  scope?: 'daily' | 'monthly'
+  scope?: 'daily' | 'monthly' | 'credits'
   limit?: number | null
   used?: number
   resets_at?: string | null

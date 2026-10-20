@@ -59,6 +59,15 @@ import {
   bambooOfferLine,
   packsThatHelp,
   bambooArrived,
+  splitByPeriod,
+  planTier,
+  monthlyRials,
+  bambooPerMonth,
+  honestDiscount,
+  creditsWallLine,
+  bambooBreakdownLines,
+  replacesPaidPlan,
+  planCardAllowanceLine,
 } from '../src/shared/api/billingMappers.ts'
 import {
   scoreSteps, formatScore, attemptProgress, canReveal, examBadge, parseServerTime,
@@ -663,6 +672,11 @@ check('upgrade sheet title branches on PLAN_REQUIRED vs QUOTA_EXCEEDED, body is 
     upgradeSheetCopy({ code: 'QUOTA_EXCEEDED', message: 'سهمیهٔ امروز تمام شد.' }),
     { title: 'سهمیه تمام شد', body: 'سهمیهٔ امروز تمام شد.' },
   )
+  // Out of bamboo is the same 402 code with scope `credits`: no quota there.
+  assert.equal(
+    upgradeSheetCopy({ code: 'QUOTA_EXCEEDED', scope: 'credits', message: 'بامبوی شما کافی نیست.' }).title,
+    'بامبو تمام شد',
+  )
 })
 
 check('store payment copy names the store the app was installed from', () => {
@@ -799,6 +813,112 @@ check("the new-chat picker puts the learner's field first, in study order", () =
   assert.deepEqual(mine.map((s) => s.subject_en), ['farsi', 'arabic'])
   assert.deepEqual(rest.map((s) => s.subject_en), ['chemistry', 'defense'])
   assert.deepEqual(splitSubjectsByField(subjects, null).mine, [])
+})
+
+const seedPlan = (key: string, price_rials: number, duration_days: number, period_credits: number, is_featured = false) =>
+  ({ id: key, key, title_fa: key, price_rials, duration_days, limits: {}, period_credits, is_featured })
+const SEED_PLANS = [
+  seedPlan('starter_1m', 2240000, 30, 150),
+  seedPlan('pro_1m', 4490000, 30, 400, true),
+  seedPlan('max_1m', 9080000, 30, 900),
+  seedPlan('starter_6m', 10750000, 180, 900),
+  seedPlan('pro_6m', 20200000, 180, 2400, true),
+  seedPlan('max_6m', 38150000, 180, 5400),
+]
+const [S1, P1, M1, S6, P6, M6] = SEED_PLANS
+
+check('bamboo plans split by period and keep their tier and monthly figures', () => {
+  const { monthly, sixMonth } = splitByPeriod(SEED_PLANS)
+  assert.deepEqual(monthly.map((p) => p.key), ['starter_1m', 'pro_1m', 'max_1m'])
+  assert.deepEqual(sixMonth.map((p) => p.key), ['starter_6m', 'pro_6m', 'max_6m'])
+  assert.equal(planTier(P6), 'pro')
+  assert.equal(planTier(S1), 'starter')
+  assert.equal(planTier({ ...S1, key: 'custom' }), 'custom')
+  assert.equal(monthlyRials(P6), 3366667)
+  assert.equal(monthlyRials(S1), 2240000)
+  assert.equal(bambooPerMonth(M6), 900)
+  assert.equal(bambooPerMonth(S1), 150)
+  assert.equal(bambooPerMonth({ ...S1, period_credits: null }), null)
+  assert.equal(bambooPerMonth({ ...S1, period_credits: undefined }), null)
+})
+
+check('honest discount compares a six-month plan with six months of its own tier', () => {
+  const { monthly } = splitByPeriod(SEED_PLANS)
+  assert.deepEqual(honestDiscount(S6, monthly), { percent: 20, strikeRials: 13440000 })
+  assert.deepEqual(honestDiscount(P6, monthly), { percent: 25, strikeRials: 26940000 })
+  assert.deepEqual(honestDiscount(M6, monthly), { percent: 30, strikeRials: 54480000 })
+  assert.equal(honestDiscount({ ...S6, key: 'other_6m' }, monthly), null)
+  assert.equal(honestDiscount({ ...S6, price_rials: 13440000 }, monthly), null)
+  assert.equal(honestDiscount(S6, []), null)
+})
+
+check('a purchase that ends a current paid plan early asks first', () => {
+  const now = new Date('2026-10-19T12:00:00Z')
+  const paid = (key: string) => ({ key, ends_at: '2026-11-10T00:00:00' })
+  // A different tier or length ends the paid one, whatever its bamboo.
+  assert.equal(replacesPaidPlan(M1, paid('pro_6m'), now), true)
+  assert.equal(replacesPaidPlan(S1, paid('pro_6m'), now), true)
+  // A legacy (quota) plan is paid for too.
+  assert.equal(replacesPaidPlan(P1, paid('pro-1m'), now), true)
+  // The same plan again is a renewal: it adds time, ends nothing.
+  assert.equal(replacesPaidPlan(S1, paid('starter_1m'), now), false)
+  // The free plan never expires, and has nothing paid to lose.
+  assert.equal(replacesPaidPlan(P1, { key: 'free', ends_at: null }, now), false)
+  assert.equal(replacesPaidPlan(P1, { key: null, ends_at: null }, now), false)
+  // A plan that already ran out is not cut short.
+  assert.equal(replacesPaidPlan(P1, { key: 'pro_6m', ends_at: '2026-10-19T11:00:00' }, now), false)
+})
+
+check('bamboo plan cards list their gates without «نامحدود»', () => {
+  // The six gates `seed_bamboo_plans._gates` writes, each an empty caps object.
+  const gates = ['tutor.message', 'tutor.image_read', 'roadmap.generate', 'roadmap.node', 'adaptive.generate', 'daily_challenge']
+  const labels = Object.fromEntries(gates.map((k) => [k, `برچسب ${k}`]))
+  for (const seeded of SEED_PLANS) {
+    const plan = { ...seeded, limits: Object.fromEntries(gates.map((k) => [k, {}])) }
+    const lines = planFeatureLines(plan.limits, labels, 'tutor.message', { bamboo: true })
+    assert.equal(lines.length, gates.length)
+    for (const l of lines) {
+      assert.ok(!`${l.label} ${l.detail}`.includes('نامحدود'), `${plan.key} ${l.key}`)
+      assert.equal(l.detail, '')
+    }
+  }
+  // A cap a bamboo plan does set is still shown.
+  const capped = planFeatureLines({ 'tutor.message': { daily: 5 } }, labels, undefined, { bamboo: true })
+  assert.equal(capped[0].detail, 'روزانه ۵')
+})
+
+check('the plan card states no question allowance on a bamboo plan', () => {
+  const features = { 'tutor.message': { locked: false, label_fa: 'x' } }
+  assert.equal(planCardAllowanceLine({ plan: { key: 'pro_1m', title_fa: 'x', ends_at: '2026-11-10T00:00:00', period_credits: 400 }, features }), null)
+  // The free plan in bamboo mode too.
+  assert.equal(planCardAllowanceLine({ plan: { key: 'free', title_fa: 'x', ends_at: null, period_credits: 20 }, features }), null)
+  // A legacy plan keeps its quota sentence.
+  assert.equal(
+    planCardAllowanceLine({
+      plan: { key: 'pro-1m', title_fa: 'x', ends_at: '2026-11-10T00:00:00', period_credits: null },
+      features: { 'tutor.message': { locked: false, label_fa: 'x', daily: { limit: 10, used: 3 } } },
+    }),
+    'امروز ۷ سؤال دیگر از پاندرابات می‌توانی بپرسی.',
+  )
+})
+
+check('the bamboo wall and breakdown read in learner words', () => {
+  assert.equal(
+    creditsWallLine({ credit_price: 5, credit_balance: 2 }),
+    'این کار ۵ بامبو است؛ موجودی شما ۲ بامبو.',
+  )
+  assert.deepEqual(bambooBreakdownLines({ balance: 20, free: 20 }), ['رایگان: ۲۰ بامبو'])
+  const expires = '2026-10-15T00:00:00'
+  assert.deepEqual(
+    bambooBreakdownLines({ balance: 190, plan: { amount: 120, expires_at: expires }, free: 20, purchased: 50 }),
+    [
+      `بامبوی پلن: ۱۲۰ بامبو (تا ${planExpiryLabel(expires)})`,
+      'رایگان: ۲۰ بامبو',
+      'خریداری‌شده: ۵۰ بامبو',
+    ],
+  )
+  assert.deepEqual(bambooBreakdownLines({ balance: 0, plan: null, free: 0, purchased: 0 }), [])
+  assert.deepEqual(bambooBreakdownLines({ balance: 3 }), [])
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)

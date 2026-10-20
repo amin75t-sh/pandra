@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Bamboo bookkeeping: atomic debit, idempotent refund, ledger == balance."""
+"""Bamboo bookkeeping: atomic debit, idempotent refund, ledger == lots."""
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import create_engine
@@ -38,7 +38,7 @@ def db():
 
 def _in_sync(db, user_id="u1"):
     svc = CreditService(db)
-    assert svc.balance(user_id) == svc.ledger_sum(user_id)
+    assert svc.ledger_sum(user_id) == svc.repo.all_lots_remaining(user_id)
 
 
 def test_no_row_means_zero_balance_and_no_price(db):

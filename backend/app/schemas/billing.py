@@ -12,6 +12,8 @@ class PlanOut(BaseModel):
     price_rials: int
     duration_days: int
     limits: dict
+    period_credits: Optional[int] = None
+    is_featured: bool = False
 
 
 class CreditPackOut(BaseModel):

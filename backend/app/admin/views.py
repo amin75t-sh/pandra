@@ -53,6 +53,7 @@ from backend.app.services.final_exam_publish import (PublishError, archive_exam,
                                                      question_field_errors, restore_exam)
 from backend.app.services.final_exam_service import figures_dir
 from backend.app.services.billing import gateways
+from backend.app.services.billing.credit_service import CreditService
 
 # Column name -> Persian label, applied to every view by `BaseView`. Column names
 # repeat across the schema (`id`, `user_id`, `created_at`, `status`, ...), so one
@@ -165,6 +166,11 @@ COLUMN_LABELS: dict[str, str] = {
     "feature_key": "قابلیت",
     "credits": "بامبو",
     "balance": "موجودی بامبو",
+    "period_credits": "بامبوی هر دوره",
+    "welcome_credits": "بامبوی خوش‌آمد (فقط رایگان)",
+    "is_featured": "پلن پیشنهادی",
+    "remaining": "باقی‌مانده",
+    "source": "منبع",
     "delta": "تغییر",
     "ref": "شناسهٔ کار",
     "note": "دلیل",
@@ -434,6 +440,7 @@ class PlanView(BaseView):
     """
     fields = ["id", "key", "title_fa", "is_free", "is_archived", "price_rials",
               "duration_days", "sort_order", "limits", "gateway_skus",
+              "period_credits", "welcome_credits", "is_featured",
               "created_at", "updated_at"]
     exclude_fields_from_edit = ["id", "created_at", "updated_at"]
     searchable_fields = ["key", "title_fa"]
@@ -483,8 +490,45 @@ class PlanView(BaseView):
                     f"{gateways.BAMBOO_SKU_PREFIX} و غیر از trial_subscription.")}
         return {}
 
+    @staticmethod
+    def _bamboo_amount(value, field: str, errors: dict):
+        """A nullable non-negative integer column; the form may send it as a
+        string, and an empty one means NULL."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        try:
+            amount = int(value) if not isinstance(value, bool) else None
+        except (TypeError, ValueError):
+            amount = None
+        if amount is None or amount < 0:
+            errors[field] = "مقدار باید عدد صحیح نامنفی یا خالی باشد."
+            return None
+        return amount
+
+    @staticmethod
+    def unpriced_gate_error(session, limits: dict) -> str | None:
+        """A plan with `period_credits` charges every open feature in bamboo,
+        so each gated key must have a price (bar the free-when-unpriced ones)
+        or the learner would be refused at the first use."""
+        from backend.app.services.billing.features import (
+            CREDIT_CHARGEABLE_KEYS, FEATURE_LABELS_FA, FREE_WHEN_UNPRICED)
+        gated = (set(limits) & CREDIT_CHARGEABLE_KEYS) - FREE_WHEN_UNPRICED
+        if not gated:
+            return None
+        priced = {row.feature_key for row in session.query(billing.FeatureCreditPrice)
+                  .filter(billing.FeatureCreditPrice.feature_key.in_(gated))}
+        for key in sorted(gated - priced):
+            label = FEATURE_LABELS_FA.get(key, key)
+            return (f"«{label}» در این پلن باز است ولی قیمت بامبویی ندارد؛ "
+                    "اول قیمتش را تعیین کنید.")
+        return None
+
     async def validate(self, request: Request, data: dict) -> None:
         errors = self.sku_errors(data.get("gateway_skus"))
+        period = self._bamboo_amount(data.get("period_credits"), "period_credits", errors)
+        welcome = self._bamboo_amount(data.get("welcome_credits"), "welcome_credits", errors)
+        if welcome is not None and welcome > 0 and not data.get("is_free"):
+            errors["welcome_credits"] = "اعتبار خوش‌آمد فقط برای پلن رایگان است."
         raw = data.get("limits")
         if isinstance(raw, str):
             import json
@@ -496,6 +540,10 @@ class PlanView(BaseView):
             self.validate_limits(raw or {})
         except ValueError as exc:
             errors["limits"] = str(exc)
+        if period is not None and "limits" not in errors:
+            message = self.unpriced_gate_error(request.state.session, raw or {})
+            if message:
+                errors["limits"] = message
         if errors:
             raise FormValidationError(errors)
         # A learner with no subscription reads the live `is_free` row directly
@@ -744,11 +792,13 @@ class SubscriptionView(BaseView):
     selected plan instead, the same as a real purchase would."""
     fields = ["id", "user_id", "plan_id", "status", "starts_at", "ends_at",
               "source", "plan_key_snapshot", "price_rials_snapshot",
-              "limits_snapshot", "created_at"]
+              "limits_snapshot", "period_credits_snapshot", "created_at"]
     exclude_fields_from_create = ["id", "created_at", "plan_key_snapshot",
-                                  "price_rials_snapshot", "limits_snapshot"]
+                                  "price_rials_snapshot", "limits_snapshot",
+                                  "period_credits_snapshot"]
     exclude_fields_from_edit = ["id", "created_at", "plan_key_snapshot",
-                                "price_rials_snapshot", "limits_snapshot"]
+                                "price_rials_snapshot", "limits_snapshot",
+                                "period_credits_snapshot"]
     searchable_fields = ["user_id", "plan_key_snapshot"]
     sortable_fields = ["ends_at", "created_at"]
     fields_default_sort = [("created_at", True)]
@@ -782,6 +832,26 @@ class SubscriptionView(BaseView):
         obj.plan_key_snapshot = plan.key
         obj.price_rials_snapshot = plan.price_rials
         obj.limits_snapshot = dict(plan.limits or {})
+        obj.period_credits_snapshot = plan.period_credits
+
+    async def after_create(self, request: Request, obj) -> None:
+        self._grant_periods(request, obj)
+
+    async def after_edit(self, request: Request, obj) -> None:
+        """Staff stretching `ends_at` by over half a period adds that
+        period's lot (one per edit, as one store renewal would)."""
+        self._grant_periods(request, obj)
+
+    @staticmethod
+    def _grant_periods(request: Request, sub) -> None:
+        """The plan-period bamboo a real purchase would have granted. Needs
+        the row's `sub.id`, which is assigned at flush, hence an after-hook
+        (and its own commit)."""
+        session = request.state.session
+        plan = session.get(billing.Plan, sub.plan_id)
+        CreditService(session).ensure_plan_periods(
+            sub, plan.duration_days if plan is not None else 30)
+        session.commit()
 
 
 class PaymentView(ReadOnlyView):
@@ -903,17 +973,29 @@ class FeatureCreditPriceView(BaseView):
 
 
 class CreditBalanceView(ReadOnlyView):
-    """For answering "my bamboo is wrong". Changed only through the ledger."""
+    """The pre-lots legacy snapshot: bamboo now lives in `credit_lots`, this
+    table was migrated into `legacy` lots and nothing writes it any more. Do
+    not use it to answer "my bamboo is wrong" — see `CreditLotView`."""
     searchable_fields = ["user_id"]
     sortable_fields = ["balance", "updated_at"]
     fields_default_sort = [("updated_at", True)]
+
+
+class CreditLotView(ReadOnlyView):
+    """The source of truth for a learner's bamboo: one row per batch, with its
+    own expiry and what is left of it. For answering "my bamboo is wrong".
+    Changed only through the ledger (`CreditService`)."""
+    searchable_fields = ["user_id", "ref"]
+    sortable_fields = ["created_at", "expires_at", "remaining"]
+    fields_default_sort = [("created_at", True)]
 
 
 class CreditLedgerEntryView(BaseView):
     """The bamboo ledger: read-only history, plus one way in — a staff grant
     (positive) or correction (negative) with a reason. The create form never
     writes a row directly; it goes through `CreditService.grant`, so the
-    balance moves in the same transaction and cannot be overdrawn."""
+    lots move in the same transaction and cannot be overdrawn: a positive delta
+    becomes a `grant` lot, a negative one is taken in spend order."""
     fields = ["id", "user_id", "delta", "kind", "feature_key", "ref",
               "payment_id", "note", "created_at"]
     exclude_fields_from_create = ["id", "kind", "feature_key", "ref",
@@ -1215,8 +1297,11 @@ def build_views() -> list:
                            display_name="بستهٔ بامبو", tier=Tier.OPERATIONAL),
             FeatureCreditPriceView(billing.FeatureCreditPrice, menu_label="قیمت بامبویی",
                                    display_name="قیمت بامبویی", tier=Tier.OPERATIONAL),
-            CreditBalanceView(billing.CreditBalance, menu_label="موجودی بامبو",
-                              display_name="موجودی بامبو", tier=Tier.BILLING),
+            CreditLotView(billing.CreditLot, menu_label="موجودی بامبو (به تفکیک بسته)",
+                          display_name="بستهٔ موجودی بامبو", tier=Tier.BILLING),
+            CreditBalanceView(billing.CreditBalance,
+                              menu_label="موجودی بامبو (قدیمی، قبل از مهاجرت)",
+                              display_name="موجودی بامبو (قدیمی)", tier=Tier.BILLING),
             CreditLedgerEntryView(billing.CreditLedgerEntry, menu_label="دفتر بامبو",
                                   display_name="ردیف دفتر بامبو", tier=Tier.BILLING),
         ]),

@@ -213,6 +213,7 @@ def init_db() -> None:
     _drop_legacy_tutor_session_unique(engine)
     _backfill_admin_roles(engine)
     _seed_free_plan()
+    _migrate_bamboo_lots()
 
 
 def _backfill_admin_roles(bind) -> None:
@@ -248,6 +249,18 @@ def _seed_free_plan() -> None:
         seed_free_plan(db)
     finally:
         db.close()
+
+def _migrate_bamboo_lots() -> None:
+    """Move pre-lots `credit_balances` into `legacy` lots, once per user."""
+    from backend.app.services.billing.credit_service import migrate_legacy_balances
+    db = SessionLocal()
+    try:
+        migrated = migrate_legacy_balances(db)
+        if migrated:
+            log.warning("init_db: migrated %s bamboo balance(s) into legacy lots", migrated)
+    finally:
+        db.close()
+
 
 def get_db() -> Session:
     """FastAPI dependency yielding a session and always closing it."""

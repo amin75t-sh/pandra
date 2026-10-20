@@ -376,6 +376,9 @@ class BillingService:
         sub = self.db.get(Subscription, payment.subscription_id)
         if sub is not None and sub.status == "active" and valid_until > sub.ends_at:
             sub.ends_at = valid_until
+            plan = self.db.get(Plan, sub.plan_id)
+            CreditService(self.db).ensure_plan_periods(
+                sub, plan.duration_days if plan is not None else 30)
 
     def _check_store_binding(self, payment: Payment, payload: Optional[str],
                              package_name: Optional[str]) -> None:
@@ -609,11 +612,13 @@ class BillingService:
             current.plan_key_snapshot = plan.key
             current.price_rials_snapshot = plan.price_rials
             current.limits_snapshot = dict(plan.limits or {})
+            current.period_credits_snapshot = plan.period_credits
             if ends_at is not None:
                 current.ends_at = max(current.ends_at, ends_at)
             else:
                 current.ends_at = max(now, current.ends_at) + timedelta(days=plan.duration_days)
             self.db.flush()
+            CreditService(self.db).ensure_plan_periods(current, plan.duration_days)
             return current
 
         if current is not None:
@@ -633,10 +638,12 @@ class BillingService:
             # before_create` in admin/views.py builds one too, for a
             # manually-granted subscription, and fills these same three
             # fields from the selected plan for the same reason.
-            limits_snapshot=dict(plan.limits or {}))
+            limits_snapshot=dict(plan.limits or {}),
+            period_credits_snapshot=plan.period_credits)
         self.db.add(sub)
         # `flush()`, not `commit()`: this assigns `sub.id` (a Python-side
         # default, populated on flush) and makes the row visible to the rest
         # of THIS transaction without ending it. The caller commits.
         self.db.flush()
+        CreditService(self.db).ensure_plan_periods(sub, plan.duration_days)
         return sub

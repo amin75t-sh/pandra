@@ -11,7 +11,7 @@
  */
 import { toFa } from '../../utils/faDigits.ts'
 import { timeFa, parseUtc } from '../../utils/faDate.ts'
-import type { FeatureState } from './billingApi.ts'
+import type { BillingMe, FeatureState, Plan } from './billingApi.ts'
 
 /** The feature key the profile row surfaces usage for. Mirrors
  * `TUTOR_MESSAGE` in `backend/app/services/billing/features.py` — an
@@ -118,6 +118,14 @@ export function tutorAllowanceLine(feature: FeatureState | undefined): string | 
   return `امروز ${toFa(nowLeft)} سؤال دیگر از پاندرابات می‌توانی بپرسی.`
 }
 
+/** The plan card's allowance line. None on a bamboo plan (free included):
+ *  there the balance is the allowance, and an uncapped gate would otherwise
+ *  read «نامحدود». */
+export function planCardAllowanceLine(me: Pick<BillingMe, 'plan' | 'features'>): string | null {
+  if (me.plan.period_credits != null) return null
+  return tutorAllowanceLine(me.features[TUTOR_MESSAGE_FEATURE_KEY])
+}
+
 /** A subscription's `ends_at` -> a Persian calendar date, or `null` for a
  * plan that never expires (the free plan, or no active subscription). */
 export function planExpiryLabel(endsAt: string | null): string | null {
@@ -222,13 +230,16 @@ export function mockPayReturnUrl(callback: string, ref: string, result: 'ok' | '
  * and only ever reads the backend's own `message` for the body, never
  * reconstructing one from those fields. */
 export function upgradeSheetCopy(
-  detail: { code?: string; message?: string; plan_message?: string },
+  detail: { code?: string; scope?: string; message?: string; plan_message?: string },
   bambooOnSale = false,
 ): {
   title: string
   body: string
 } {
-  const title = detail.code === 'PLAN_REQUIRED' ? 'این قابلیت در پلن شما نیست' : 'سهمیه تمام شد'
+  const title = detail.code === 'PLAN_REQUIRED' ? 'این قابلیت در پلن شما نیست'
+    // Running out of bamboo is a QUOTA_EXCEEDED with scope `credits`.
+    : detail.scope === 'credits' ? 'بامبو تمام شد'
+    : 'سهمیه تمام شد'
   // `message` offers bamboo; unless a pack is actually on the sheet, the
   // plain-plan text (when the backend sent one) is the honest body.
   const body = bambooOnSale ? detail.message : (detail.plan_message ?? detail.message)
@@ -239,7 +250,8 @@ export function upgradeSheetCopy(
 export interface PlanFeatureLine {
   key: string
   label: string
-  /** «نامحدود», or the plan's own caps, e.g. «روزانه ۱۰۰، ماهانه ۲,۰۰۰». */
+  /** The plan's own caps, e.g. «روزانه ۱۰۰، ماهانه ۲,۰۰۰»; with none, «نامحدود»
+   *  on a quota plan and empty on a bamboo plan. */
   detail: string
 }
 
@@ -248,25 +260,28 @@ function capsDetail(caps: { daily?: number | null; monthly?: number | null } | n
   if (caps?.daily != null) parts.push(`روزانه ${toFa(caps.daily.toLocaleString('en-US'))}`)
   if (caps?.monthly != null) parts.push(`ماهانه ${toFa(caps.monthly.toLocaleString('en-US'))}`)
   // «،» rather than «·», which next to Persian digits reads as a zero.
-  return parts.length ? parts.join('، ') : 'نامحدود'
+  return parts.join('، ')
 }
 
 /**
  * What a plan includes, as checklist rows. Only the features the plan lists —
  * an absent key is a hard lock, so it is simply not offered — each with its
- * caps, where a missing or `null` cap reads «نامحدود». Labels come from
- * `GET /billing/me` (`labels`: feature key -> `label_fa`); a key the backend
- * sent no label for is skipped rather than shown raw. `first` — the feature
- * the learner just ran into — leads the list.
+ * caps. A missing or `null` cap reads «نامحدود» on a quota plan; on a bamboo
+ * plan (`bamboo`), where every use is paid in bamboo, it is no cap at all and
+ * the row is the label alone. Labels come from `GET /billing/me` (`labels`:
+ * feature key -> `label_fa`); a key the backend sent no label for is skipped
+ * rather than shown raw. `first` — the feature the learner just ran into —
+ * leads the list.
  */
 export function planFeatureLines(
   limits: Record<string, { daily?: number | null; monthly?: number | null } | null>,
   labels: Record<string, string>,
   first?: string,
+  { bamboo = false }: { bamboo?: boolean } = {},
 ): PlanFeatureLine[] {
   const lines = Object.keys(limits)
     .filter((key) => labels[key])
-    .map((key) => ({ key, label: labels[key], detail: capsDetail(limits[key]) }))
+    .map((key) => ({ key, label: labels[key], detail: capsDetail(limits[key]) || (bamboo ? '' : 'نامحدود') }))
   return lines.sort((a, b) => Number(b.key === first) - Number(a.key === first))
 }
 
@@ -356,14 +371,89 @@ export function planSavingLabel(plan: PricedPlan, plans: PricedPlan[]): string |
  */
 export function plansThatHelp<P extends { limits: Record<string, { daily?: number | null; monthly?: number | null } | null> }>(
   plans: P[],
-  wall: { code?: string; feature?: string; scope?: 'daily' | 'monthly'; limit?: number | null },
+  wall: { code?: string; feature?: string; scope?: 'daily' | 'monthly' | 'credits'; limit?: number | null },
 ): P[] {
   const { feature } = wall
   if (!feature) return plans
   return plans.filter((plan) => {
     if (!(feature in plan.limits)) return false
-    if (wall.code !== 'QUOTA_EXCEEDED' || !wall.scope || wall.limit == null) return true
+    if (wall.code !== 'QUOTA_EXCEEDED' || !wall.scope || wall.scope === 'credits' || wall.limit == null) return true
     const cap = plan.limits[feature]?.[wall.scope]
     return cap == null || cap > wall.limit
   })
+}
+
+/** A six-month plan runs this many days; every other length is "monthly". */
+const SIX_MONTH_DAYS = 180
+
+/** Plans split by billing period, each list in the order given. */
+export function splitByPeriod(plans: Plan[]): { monthly: Plan[]; sixMonth: Plan[] } {
+  return {
+    monthly: plans.filter((p) => p.duration_days !== SIX_MONTH_DAYS),
+    sixMonth: plans.filter((p) => p.duration_days === SIX_MONTH_DAYS),
+  }
+}
+
+/** `pro_6m` -> `pro`: the plan key without its period suffix. */
+export function planTier(p: Plan): string {
+  return p.key.replace(/_(1m|6m)$/, '')
+}
+
+/** What the plan costs per 30 days, in whole rials. */
+export function monthlyRials(p: Plan): number {
+  return Math.round(p.price_rials / (p.duration_days / MONTH_DAYS))
+}
+
+/** Bamboo per 30 days, or `null` for a plan that states no bamboo. */
+export function bambooPerMonth(p: Plan): number | null {
+  if (p.period_credits == null) return null
+  return Math.round(p.period_credits / (p.duration_days / MONTH_DAYS))
+}
+
+/**
+ * The saving of a long plan against paying its own tier month by month:
+ * the strike-through is six monthly prices, the percent is what is shaved off
+ * it. `null` when the tier has no monthly plan or the long plan is no cheaper.
+ */
+export function honestDiscount(six: Plan, monthly: Plan[]): { percent: number; strikeRials: number } | null {
+  const same = monthly.find((m) => planTier(m) === planTier(six))
+  if (!same) return null
+  const strikeRials = (six.duration_days / MONTH_DAYS) * same.price_rials
+  const percent = Math.round((1 - six.price_rials / strikeRials) * 100)
+  return percent > 0 ? { percent, strikeRials } : null
+}
+
+/** The wall's bamboo sentence for the sheet; empty when the 402 has no price. */
+export function creditsWallLine(wall: { credit_price?: number | null; credit_balance?: number }): string {
+  return bambooOfferLine(wall) ?? ''
+}
+
+/** Where the learner's bamboo comes from, one line per non-empty source. */
+export function bambooBreakdownLines(c: BillingMe['credits']): string[] {
+  if (!c) return []
+  const lines: string[] = []
+  if (c.plan && c.plan.amount > 0) {
+    const until = planExpiryLabel(c.plan.expires_at)
+    lines.push(`بامبوی پلن: ${formatBamboo(c.plan.amount)}${until ? ` (تا ${until})` : ''}`)
+  }
+  if (c.free) lines.push(`رایگان: ${formatBamboo(c.free)}`)
+  if (c.purchased) lines.push(`خریداری‌شده: ${formatBamboo(c.purchased)}`)
+  return lines
+}
+
+/**
+ * Buying `target` would end the learner's current paid plan before its date:
+ * the backend expires an active subscription on any purchase of a different
+ * plan key, whatever either plan's bamboo or length. The same key is a
+ * renewal (it adds time), and the free plan (no `ends_at`) has nothing paid
+ * to lose. `current` is `GET /billing/me`'s `plan`, whose `key` is the
+ * subscription's own snapshot — the key the backend compares.
+ */
+export function replacesPaidPlan(
+  target: Plan,
+  current: { key: string | null; ends_at: string | null },
+  now: Date = new Date(),
+): boolean {
+  if (!current.ends_at || parseUtc(current.ends_at) <= now) return false
+  return target.key !== current.key
 }

@@ -31,7 +31,7 @@ export function PlansPage() {
     useCallback(async () => {
       const [plans, me] = await Promise.all([billingApi.getPlans(channel), billingApi.getMe()])
       const labels = Object.fromEntries(Object.entries(me.features).map(([key, f]) => [key, f.label_fa]))
-      return { ...plans, labels, features: me.features, balance: me.credits?.balance ?? 0 }
+      return { ...plans, labels, features: me.features, plan: me.plan, balance: me.credits?.balance ?? 0 }
     }, [channel]),
     { fallbackMessage: 'دریافت پلن‌ها ناموفق بود.' },
   )
@@ -53,6 +53,7 @@ export function PlansPage() {
             labels={res.data.labels}
             current={res.data.features}
             channel={channel}
+            currentPlan={res.data.plan}
             canPay={res.data.gateways.length > 0}
             onCredited={(plan) => {
               toast.show(`اشتراک «${plan.title_fa}» فعال شد.`)

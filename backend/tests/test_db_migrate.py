@@ -14,7 +14,9 @@ from sqlalchemy.pool import StaticPool
 import backend.app.models.roadmaps      # noqa: F401
 import backend.app.models.auth          # noqa: F401
 import backend.app.models.tutor         # noqa: F401
+import backend.app.models.tutor_attachment  # noqa: F401
 import backend.app.models.notification  # noqa: F401
+import backend.app.models.billing       # noqa: F401
 from backend.app.database import _sync_missing_columns
 
 
@@ -41,6 +43,25 @@ def test_sync_adds_columns_missing_from_an_old_table():
     # and it did not disturb the original columns
     assert {"id", "session_id", "author", "text", "grounding_status",
             "created_at"} <= cols
+
+
+def test_sync_adds_bamboo_plan_columns():
+    eng = _mem_engine()
+    with eng.begin() as c:
+        c.execute(text(
+            "CREATE TABLE plans (id VARCHAR PRIMARY KEY, key VARCHAR,"
+            " title_fa VARCHAR, price_rials INTEGER)"))
+        c.execute(text(
+            "CREATE TABLE subscriptions (id VARCHAR PRIMARY KEY,"
+            " user_id VARCHAR, plan_id VARCHAR, ends_at DATETIME)"))
+
+    _sync_missing_columns(eng)
+
+    insp = inspect(eng)
+    plan_cols = {c["name"] for c in insp.get_columns("plans")}
+    sub_cols = {c["name"] for c in insp.get_columns("subscriptions")}
+    assert {"period_credits", "welcome_credits", "is_featured"} <= plan_cols
+    assert "period_credits_snapshot" in sub_cols
 
 
 def test_sync_is_idempotent_and_skips_absent_tables():

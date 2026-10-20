@@ -27,6 +27,7 @@ from backend.app.models.auth import User
 from backend.app.models.billing import (
     CreditBalance, CreditLedgerEntry, CreditPack, FeatureCreditPrice,
     Plan, Payment, Subscription, UsageCounter)
+from backend.app.services.billing.credit_service import CreditService
 import backend.app.models.tutor  # noqa: F401  register the rest of the metadata
 import backend.app.models.progress  # noqa: F401
 import backend.app.models.roadmaps  # noqa: F401
@@ -129,8 +130,8 @@ def test_subscription_snapshot_fields_are_excluded_from_edit():
     the panel is indistinguishable, to `entitlement_service`, from having
     actually paid for those caps."""
     view = _view_for(Subscription)
-    assert {"plan_key_snapshot", "price_rials_snapshot", "limits_snapshot"} \
-        <= set(view.exclude_fields_from_edit)
+    assert {"plan_key_snapshot", "price_rials_snapshot", "limits_snapshot",
+            "period_credits_snapshot"} <= set(view.exclude_fields_from_edit)
 
 
 def test_the_raw_gateway_response_never_leaves_the_panel():
@@ -389,6 +390,60 @@ def test_creating_a_subscription_through_the_panel_snapshots_the_plans_limits(pa
     db.close()
 
 
+def _grant_bamboo_subscription(panel):
+    _login(panel)
+    db = _TestSession()
+    pro = Plan(key="bamboo", title_fa="بامبو", is_free=False, is_archived=False,
+               price_rials=990000, duration_days=30, sort_order=1, limits={},
+               gateway_skus={}, period_credits=150)
+    db.add(pro)
+    learner = db.query(User).filter_by(phone=LEARNER_PHONE).first()
+    db.commit()
+    plan_id, user_id = pro.id, learner.id
+    db.close()
+    token = re.search(r'name="csrftoken"\s+value="([^"]+)"',
+                      panel.get("/admin/subscription/create").text).group(1)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    response = panel.post("/admin/subscription/create", data={
+        "csrftoken": token, "user_id": user_id, "plan_id": plan_id,
+        "status": "active", "starts_at": now.isoformat(),
+        "ends_at": (now + timedelta(days=30)).isoformat(), "source": "grant",
+    }, follow_redirects=False)
+    assert response.status_code in (200, 302, 303), response.text
+    return user_id, plan_id, now
+
+
+def test_admin_created_subscription_gets_lot(panel):
+    from backend.app.models.billing import CreditLot
+    user_id, plan_id, _ = _grant_bamboo_subscription(panel)
+    db = _TestSession()
+    sub = db.query(Subscription).filter_by(user_id=user_id, plan_id=plan_id).one()
+    assert sub.period_credits_snapshot == 150
+    [lot] = db.query(CreditLot).filter_by(source="plan").all()
+    assert (lot.amount, lot.subscription_id, lot.ref) == (150, sub.id, f"plan:{sub.id}:1")
+    db.close()
+
+
+def test_admin_extending_a_subscription_adds_the_new_period_lot(panel):
+    from backend.app.models.billing import CreditLot
+    user_id, plan_id, now = _grant_bamboo_subscription(panel)
+    db = _TestSession()
+    sub_id = db.query(Subscription).filter_by(user_id=user_id, plan_id=plan_id).one().id
+    db.close()
+    token = re.search(r'name="csrftoken"\s+value="([^"]+)"',
+                      panel.get("/admin/subscription/edit", params={"pk": sub_id}).text).group(1)
+    response = panel.post("/admin/subscription/edit", params={"pk": sub_id}, data={
+        "csrftoken": token, "user_id": user_id, "plan_id": plan_id,
+        "status": "active", "starts_at": now.isoformat(),
+        "ends_at": (now + timedelta(days=60)).isoformat(), "source": "grant",
+    }, follow_redirects=False)
+    assert response.status_code in (200, 302, 303), response.text
+    db = _TestSession()
+    refs = sorted(l.ref for l in db.query(CreditLot).filter_by(source="plan"))
+    assert refs == [f"plan:{sub_id}:1", f"plan:{sub_id}:2"]
+    db.close()
+
+
 def test_granting_a_subscription_to_an_unknown_plan_id_is_refused(panel):
     """Without this, an admin who mistypes/loses a plan reference would get a
     Subscription silently hard-locked on every feature instead of an error."""
@@ -471,7 +526,7 @@ def test_a_bamboo_grant_through_the_panel_lands_in_the_ledger_and_the_balance(pa
     db = _TestSession()
     entry = db.query(CreditLedgerEntry).filter_by(user_id=user_id).one()
     assert (entry.kind, entry.delta, entry.note) == ("grant", 7, "جبران خطا")
-    assert db.get(CreditBalance, user_id).balance == 7
+    assert CreditService(db).balance(user_id) == 7
     db.close()
 
 
@@ -518,3 +573,92 @@ def test_sku_and_limits_errors_are_reported_together():
         asyncio.run(view.validate(_request(), {
             "limits": {"nope.key": {"daily": 1}}, "gateway_skus": {"myket": "bamboo20"}}))
     assert set(exc.value.errors) >= {"gateway_skus", "limits"}
+
+
+# --- bamboo plans -----------------------------------------------------------
+
+def _plan_errors(data, *, prices=("tutor.message",)):
+    """Run `PlanView.validate` against a fresh DB holding bamboo prices for
+    `prices`, returning the field errors it raised (or {})."""
+    from starlette_admin.exceptions import FormValidationError
+
+    Base.metadata.drop_all(_engine)
+    Base.metadata.create_all(_engine)
+    db = _TestSession()
+    for key in prices:
+        db.add(FeatureCreditPrice(feature_key=key, credits=1))
+    db.commit()
+    req = _request()
+    req.state.session = db
+    try:
+        asyncio.run(_view_for(Plan).validate(req, data))
+        return {}
+    except FormValidationError as exc:
+        return exc.errors
+    finally:
+        db.close()
+
+
+def test_welcome_credits_only_on_free_plan():
+    base = {"limits": {}, "welcome_credits": 5}
+    errors = _plan_errors({**base, "is_free": False})
+    assert errors["welcome_credits"] == "اعتبار خوش‌آمد فقط برای پلن رایگان است."
+    assert _plan_errors({**base, "is_free": True}) == {}
+    assert _plan_errors({**base, "is_free": False, "welcome_credits": ""}) == {}
+    assert _plan_errors({**base, "is_free": False, "welcome_credits": "0"}) == {}
+    assert "welcome_credits" in _plan_errors({**base, "is_free": True, "welcome_credits": -1})
+    assert "period_credits" in _plan_errors(
+        {"limits": {}, "is_free": True, "period_credits": "-3"})
+    assert "period_credits" in _plan_errors(
+        {"limits": {}, "is_free": True, "period_credits": "abc"})
+
+
+def test_bamboo_plan_with_unpriced_open_gate_is_refused():
+    errors = _plan_errors({
+        "limits": '{"tutor.message": {"daily": 5}, "tutor.image_read": {}}',
+        "period_credits": "50"})
+    assert errors["limits"] == (
+        "«خواندن تصویر» در این پلن باز است ولی قیمت بامبویی ندارد؛ "
+        "اول قیمتش را تعیین کنید.")
+
+
+def test_bamboo_plan_with_priced_gates_saves():
+    # priced gates, plus the daily challenge, which is free when unpriced
+    assert _plan_errors({
+        "limits": {"tutor.message": {}, "daily_challenge": {"daily": 1}},
+        "period_credits": 50}) == {}
+    # a legacy plan (no period_credits) is not asked for prices
+    assert _plan_errors({"limits": {"tutor.image_read": {}}, "period_credits": ""}) == {}
+    assert _plan_errors({"limits": {"tutor.image_read": {}}}) == {}
+
+
+def test_staff_grant_creates_grant_lot(panel):
+    from backend.app.models.billing import CreditLot
+
+    _login(panel)
+    db = _TestSession()
+    user_id = db.query(User).filter_by(phone=LEARNER_PHONE).first().id
+    db.close()
+    page = panel.get("/admin/credit-ledger-entry/create")
+    token = re.search(r'name="csrftoken"\s+value="([^"]+)"', page.text).group(1)
+    panel.post("/admin/credit-ledger-entry/create", data={
+        "csrftoken": token, "user_id": user_id, "delta": "7", "note": "هدیه",
+    }, follow_redirects=False)
+    db = _TestSession()
+    lot = db.query(CreditLot).filter_by(user_id=user_id).one()
+    assert (lot.source, lot.amount, lot.remaining, lot.expires_at) == ("grant", 7, 7, None)
+    db.close()
+
+
+def test_lots_are_the_source_of_truth_and_balances_the_legacy_snapshot():
+    from backend.app.models.billing import CreditLot
+
+    lots = _view_for(CreditLot)
+    assert lots.can_create(_request()) is False and lots.can_edit(_request()) is False
+    assert lots.can_delete(_request()) is False
+    assert set(lots.searchable_fields) == {"user_id", "ref"}
+    assert lots.fields_default_sort == [("created_at", True)]
+    assert "قدیمی" in _view_for(CreditBalance).menu_label
+    assert lots.menu_label == "موجودی بامبو (به تفکیک بسته)"
+    # Never mistaken for the packs that are sold.
+    assert lots.menu_label != _view_for(CreditPack).menu_label

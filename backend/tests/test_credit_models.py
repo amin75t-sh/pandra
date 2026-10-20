@@ -14,7 +14,8 @@ from backend.app.database import Base, _relax_payment_plan_id
 import backend.app.models.auth  # noqa: F401
 from backend.app.models.auth import User
 from backend.app.models.billing import (
-    CreditBalance, CreditLedgerEntry, CreditPack, FeatureCreditPrice, Payment)
+    CreditBalance, CreditLedgerEntry, CreditLot, CreditPack, FeatureCreditPrice,
+    Payment)
 
 
 def _engine():
@@ -152,3 +153,19 @@ def test_migration_is_a_noop_on_a_fresh_database():
 
 def test_migration_is_a_noop_without_a_payments_table():
     _relax_payment_plan_id(_engine())
+
+
+def test_credit_lot_ref_is_unique(db):
+    db.add(CreditLot(user_id="u1", source="welcome", amount=70, remaining=70,
+                     ref="welcome:u1"))
+    db.commit()
+    db.add(CreditLot(user_id="u1", source="welcome", amount=70, remaining=70,
+                     ref="welcome:u1"))
+    with pytest.raises(IntegrityError):
+        db.commit()
+
+
+def test_credit_lot_null_refs_do_not_collide(db):
+    db.add(CreditLot(user_id="u1", source="grant", amount=5, remaining=5))
+    db.add(CreditLot(user_id="u1", source="grant", amount=5, remaining=5))
+    db.commit()

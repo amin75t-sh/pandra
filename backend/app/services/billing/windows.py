@@ -43,6 +43,12 @@ def tehran_today(now: Optional[datetime] = None) -> date:
     return _aware(now).astimezone(_tz()).date()
 
 
+def jalali_year_month(day: date) -> tuple[int, int]:
+    """Jalali (year, month) containing `day`."""
+    j = jdatetime.date.fromgregorian(date=day)
+    return j.year, j.month
+
+
 def jalali_month_bounds(day: date) -> tuple[date, date]:
     """First and last Gregorian day of the Jalali month containing `day`.
 
