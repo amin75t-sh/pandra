@@ -68,6 +68,14 @@ import {
   bambooBreakdownLines,
   replacesPaidPlan,
   planCardAllowanceLine,
+  tomanAmount,
+  bambooPrices,
+  planUnitPriceLabel,
+  bambooWorthLabel,
+  planExtraLabels,
+  planUnlockLabels,
+  crossSellPlan,
+  planPeriodLabel,
 } from '../src/shared/api/billingMappers.ts'
 import {
   scoreSteps, formatScore, attemptProgress, canReveal, examBadge, parseServerTime,
@@ -919,6 +927,43 @@ check('the bamboo wall and breakdown read in learner words', () => {
   )
   assert.deepEqual(bambooBreakdownLines({ balance: 0, plan: null, free: 0, purchased: 0 }), [])
   assert.deepEqual(bambooBreakdownLines({ balance: 3 }), [])
+})
+
+check('the plans page restates bamboo in prices, lessons and tiers', () => {
+  assert.equal(tomanAmount(4490000), '۴۴۹,۰۰۰')
+  const features = {
+    'tutor.message': { locked: false, label_fa: 'گفتگو', credit_price: 1 },
+    'roadmap.node': { locked: false, label_fa: 'درس', credit_price: 5 },
+    'tutor.image_read': { locked: false, label_fa: 'تصویر', credit_price: 2 },
+    daily_challenge: { locked: true, label_fa: 'چالش روزانه', credit_price: null },
+    'final_exam.open': { locked: true, label_fa: 'امتحان‌های نهایی', credit_price: null },
+  }
+  assert.deepEqual(bambooPrices(features).map((p) => [p.label, p.price]), [['گفتگو', 1], ['تصویر', 2], ['درس', 5]])
+  assert.equal(planUnitPriceLabel({ price_rials: 4490000, period_credits: 400 }), 'هر بامبو ≈ ۱,۱۲۳ تومان')
+  assert.equal(planUnitPriceLabel({ price_rials: 4490000, period_credits: null }), null)
+  assert.equal(bambooWorthLabel(400, features), 'حدود ۸۰ درس')
+  assert.equal(bambooWorthLabel(100, features, { messages: true }), 'حدود ۲۰ درس یا ۱۰۰ پیام')
+  assert.equal(bambooWorthLabel(3, features), null)
+  assert.equal(bambooWorthLabel(100, {}), null)
+
+  const base = { 'tutor.message': {}, daily_challenge: {} }
+  const starter = { limits: base }
+  const pro = { limits: { ...base, 'final_exam.open': {} } }
+  const labels = { 'tutor.message': 'گفتگو', daily_challenge: 'چالش روزانه', 'final_exam.open': 'امتحان‌های نهایی' }
+  assert.deepEqual(planExtraLabels(pro, [starter, pro], labels), ['امتحان‌های نهایی'])
+  assert.deepEqual(planExtraLabels(starter, [starter, pro], labels), [])
+  assert.deepEqual(planUnlockLabels([starter, pro], features as never), ['چالش روزانه'])
+  assert.deepEqual(planUnlockLabels([], features as never), [])
+
+  const S = { price_rials: 2240000, period_credits: 150, is_featured: false }
+  const P = { price_rials: 4490000, period_credits: 400, is_featured: true }
+  assert.equal(crossSellPlan([S, P], [{ price_rials: 1700000, credits: 100 }]), P)
+  assert.equal(crossSellPlan([S, P], [{ price_rials: 400000, credits: 100 }]), null)
+  assert.equal(crossSellPlan([S, P], []), null)
+  assert.equal(crossSellPlan([{ ...P, period_credits: null }], [{ price_rials: 1700000, credits: 100 }]), null)
+
+  assert.equal(planPeriodLabel({ duration_days: 30 }), 'ماهانه')
+  assert.equal(planPeriodLabel({ duration_days: 180 }), '۶ ماهه')
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)
