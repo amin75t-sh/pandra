@@ -6,7 +6,8 @@ import {
   getFinalExamCatalog, pickFreeExam, startChapterAttempt, startExamAttempt,
   type CatalogSubject, type FinalExamAttempt, type FinalExamCatalog, type Track,
 } from '../../shared/api/finalExamApi'
-import { TRACK_LABELS, examBadge, formatScore } from '../../shared/api/finalExamMappers'
+import { TRACK_LABELS, examBadge, formatScore, trackOfField, trackSuffix } from '../../shared/api/finalExamMappers'
+import { useAuth } from '../../shared/hooks/useAuth'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { tokens, radii } from '../../theme/tokens'
 import { toFa } from '../../utils/faDigits'
@@ -29,7 +30,17 @@ const chip = (on: boolean) => ({
 
 export function FinalExamsPage() {
   const nav = useNavigate()
-  const [track, setTrack] = useState<Track | null>(() => getFinalExamTrack())
+  const { user } = useAuth()
+  // No chip picked on this device yet → start on the learner's own رشته, not «همه».
+  const [track, setTrack] = useState<Track | null>(() => {
+    const saved = getFinalExamTrack()
+    return saved !== undefined ? saved : trackOfField(user?.field)
+  })
+  const field = user?.field
+  useEffect(() => {
+    // the profile can arrive after the first render
+    if (getFinalExamTrack() === undefined && field) setTrack(trackOfField(field))
+  }, [field])
   const [catalog, setCatalog] = useState<FinalExamCatalog | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -138,7 +149,12 @@ export function FinalExamsPage() {
                     <AppIcon name={badge === 'locked' ? 'lock' : 'book'} sx={{ '& svg': { width: 18, height: 18 } }} />
                   </Box>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography sx={{ fontSize: 14, fontWeight: 700, color: tokens.fg }}>{e.sessionLabel}</Typography>
+                    <Typography sx={{ fontSize: 14, fontWeight: 700, color: tokens.fg }}>
+                      {e.sessionLabel}
+                      {trackSuffix(e, s.exams) && (
+                        <Box component="span" sx={{ fontSize: 12, fontWeight: 600, color: tokens.muted }}> · {trackSuffix(e, s.exams)}</Box>
+                      )}
+                    </Typography>
                     <Typography sx={{ fontSize: 11.5, color: tokens.muted }}>
                       {toFa(e.questionCount)} سؤال · {toFa(e.durationMinutes)} دقیقه
                       {e.lastAttempt?.gradedAt ? ` · آخرین نمره ${toFa(formatScore(e.lastAttempt.totalScore))}` : ''}

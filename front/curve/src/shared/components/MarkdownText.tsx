@@ -6,6 +6,7 @@ import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { remarkCitations } from '../markdown/remarkCitations'
+import { remarkUnderline } from '../markdown/remarkUnderline'
 // The stylesheet must come from the same KaTeX that rehype-katex renders with
 // (it depends on katex ^0.16). 0.18 renamed `.sizing` to `.katex-sizing`, so a
 // mismatched pair drops every sub/superscript and fraction size and the parts
@@ -250,7 +251,7 @@ export function MarkdownText({
       ]}
     >
       <ReactMarkdown
-        remarkPlugins={citations ? [remarkGfm, remarkMath, remarkCitations] : [remarkGfm, remarkMath]}
+        remarkPlugins={citations ? [remarkGfm, remarkMath, remarkUnderline, remarkCitations] : [remarkGfm, remarkMath, remarkUnderline]}
         rehypePlugins={[[rehypeKatex, KATEX_OPTIONS]]}
         disallowedElements={inline ? BLOCK_ELEMENTS : undefined}
         unwrapDisallowed={inline}
