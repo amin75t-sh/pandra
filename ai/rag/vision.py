@@ -33,9 +33,10 @@ VISION_MODEL = os.environ.get("VISION_MODEL", "arv/GPT-4.1-Mini")
 # Second route for the tutor's image reader, so a student's photo survives one
 # route being down. Empty disables it. The tutor (the product) runs on the arv
 # account, which is reserved for Pandra; offline batch OCR (exam ingest, book
-# OCR, re-reads) runs on the cx/* Codex accounts instead, so a batch job can
-# never drain the account students depend on.
-VISION_FALLBACK_MODEL = os.environ.get("VISION_FALLBACK_MODEL", "arv/GPT-5.4-Mini")
+# OCR, re-reads) runs on the cx/* Codex accounts. The fallback is deliberately
+# on the OTHER account: when arv is out of credit every paid arv model answers
+# 404 at once (2026-10-20), so a second arv model is no fallback at all.
+VISION_FALLBACK_MODEL = os.environ.get("VISION_FALLBACK_MODEL", "cx/gpt-6-sol")
 # Final exam ingest reads pages with its own model. The tutor route above is
 # pinned separately, so changing the ingest model must never move the tutor.
 INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "cx/gpt-6-sol")
