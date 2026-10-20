@@ -2,6 +2,7 @@ const TOKEN_KEY = 'auth.token'
 const PENDING_PHONE_KEY = 'auth.pendingPhone'
 const BOTTOM_NAV_HIDDEN_KEY = 'ta.bottomNavHidden'
 const IN_APP_HOST_KEY = 'ta.inAppHost'
+const REFERRAL_CODE_KEY = 'ta.referralCode'
 const DEVICE_CLAIM_KEY = 'ta.push.deviceClaim'
 const DEVICE_ID_KEY = 'ta.push.deviceId'
 const CHAT_DRAFT_PREFIX = 'tutor.draft.'
@@ -105,6 +106,15 @@ export const clearDeviceClaim = (): void => safeRemove(localStorage, DEVICE_CLAI
 export const saveDeviceId = (id: string): void => safeSet(localStorage, DEVICE_ID_KEY, id)
 export const getDeviceId = (): string | null => safeGet(localStorage, DEVICE_ID_KEY)
 export const clearDeviceId = (): void => safeRemove(localStorage, DEVICE_ID_KEY)
+
+/**
+ * A referral code captured from `?ref=`, waiting for the new account to claim
+ * it. Stored as JSON `{code, at}` (see shared/referral/referral.ts) in
+ * localStorage: the invitee may close the tab between landing and signing up.
+ */
+export const saveReferralCode = (raw: string): void => safeSet(localStorage, REFERRAL_CODE_KEY, raw)
+export const getReferralCode = (): string | null => safeGet(localStorage, REFERRAL_CODE_KEY)
+export const clearReferralCodeStorage = (): void => safeRemove(localStorage, REFERRAL_CODE_KEY)
 
 /**
  * Unsent chat text, kept per tutor session so switching subjects (or leaving
