@@ -48,13 +48,21 @@ def test_sentences_that_only_mention_success_are_kept():
         assert fx.strip_closing(body) == body
 
 
+def test_reversed_lam_alef_is_fixed_only_into_known_words():
+    vocab = fx.vocabulary(["به سؤالات بالا پاسخ دهید", "الأفعال", "انا"])
+    assert fx.fix_lam_alef("به سؤاالت باال پاسخ دهید", vocab) == "به سؤالات بالا پاسخ دهید"
+    assert fx.fix_lam_alef("األَفعالِ", vocab) == "الأَفعالِ"          # harakat kept
+    assert fx.fix_lam_alef("اناالحق", vocab) == "اناالحق"              # «انا الحق», not a known word
+    assert fx.fix_lam_alef("صلی االلهُ علیه", vocab) == "صلی اللهُ علیه"  # always الله
+
+
 def test_plan_only_lists_exams_that_change():
-    q_ok = SimpleNamespace(label="1", body_md="سؤال سالم")
-    q_tail = SimpleNamespace(label="2", body_md="سؤال آخر\nموفق باشید")
+    q_ok = SimpleNamespace(label="1", body_md="سؤال سالم", official_answer_md="جواب")
+    q_tail = SimpleNamespace(label="2", body_md="سؤال آخر\nموفق باشید", official_answer_md="جواب")
     good = SimpleNamespace(subject="physics", grade=10, duration_minutes=90, questions=[q_ok])
     bad = SimpleNamespace(subject="physics", grade=10, duration_minutes=111, questions=[q_tail])
     out = fx.plan([good, bad])
     assert len(out) == 1
     exam, dur, edits = out[0]
-    assert exam is bad and dur == 90 and edits == [(q_tail, "سؤال آخر")]
+    assert exam is bad and dur == 90 and edits == [(q_tail, "body_md", "سؤال آخر")]
     assert bad.duration_minutes == 111   # plan never mutates
