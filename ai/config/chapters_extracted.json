@@ -693,22 +693,30 @@
     "chapters": [
       {
         "chapter": "1",
-        "title": "Saving Nature"
+        "title": "Saving Nature",
+        "page_start": 15,
+        "page_end": 42
       },
       {
         "chapter": "2",
-        "title": "Wonders of Creation"
+        "title": "Wonders of Creation",
+        "page_start": 43,
+        "page_end": 70
       },
       {
         "chapter": "3",
-        "title": "TheValue of Knowledge"
+        "title": "TheValue of Knowledge",
+        "page_start": 71,
+        "page_end": 96
       },
       {
         "chapter": "4",
-        "title": "Traveling the World"
+        "title": "Traveling the World",
+        "page_start": 97,
+        "page_end": 119
       }
     ],
-    "note": "[body-sweep] 4 chapters (no printed فهرست)",
+    "note": "[body-sweep] 4 chapters; page ranges from the lesson title pages (Lesson n: … (a-b)), 2026-10-27",
     "source": "printed فهرست"
   },
   "english_10_workbook": {
