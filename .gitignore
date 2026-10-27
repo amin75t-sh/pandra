@@ -27,3 +27,6 @@ front/curve/.env
 
 # Credentials mounted into the backend container (docker-compose.yml).
 /secrets/
+
+# local backups of env files hold secrets
+**/.env.bak*

@@ -1,0 +1,12 @@
+level	exam_id	question_id	title	session	label	stretched_words	sample
+exam	c0e3a49e-57f4-47b9-9dc7-16128750fb83		فارسی ۲	تیر ۱۴۰۵		38	9 of 46 questions
+exam	adddfbcb-15a0-423d-95e7-835ee6c452de		دین و زندگی ۳	تیر ۱۴۰۵		25	6 of 29 questions
+exam	3403229a-5477-4ed2-b09f-85bfe18c1501		تاریخ ۱	خرداد ۱۴۰۳		28	5 of 20 questions
+exam	11c4a5b2-5a8e-404d-bb41-ed0e6ded2a4f		جغرافیا ۲	خرداد ۱۴۰۳		16	3 of 23 questions
+exam	65ed651c-4a35-4516-a808-c64da88dce46		جغرافیا ۳	خرداد ۱۴۰۴		15	3 of 21 questions
+question	de3f3286-eedf-4a2d-8692-f8526e6cf1aa	808871e1-65f9-448a-b0b3-2b017fd43f2a	فیزیک ۳	دی ۱۴۰۱	15	14	حننداقل انننرژي بننراي جنندا
+question	de3f3286-eedf-4a2d-8692-f8526e6cf1aa	694b5d65-d98d-4872-ad85-8428cea79437	فیزیک ۳	دی ۱۴۰۱	18	4	واپاشنني هسننتهاي عنصننر سننرب
+question	9ee81736-3303-45b0-b124-2a1aa9697e94	a8cfb0c4-30d5-4519-b1b4-9b65629f2ac5	فارسی ۳	خرداد ۱۴۰۳	24	14	شاااعر پنهااان شاادن دماونااد
+question	252284d6-d53c-4570-9585-2b9dbfd13261	46f0f6c9-c07f-488b-98e4-7d19411a0aa0	ریاضیات گسسته	تیر ۱۴۰۵	17	13	اگررر یکسرران باشررند، تعررداد
+question	a67635f2-cf75-49c3-bd2d-a540a9dcacee	603255a4-5f2c-424a-b634-ded7c46023bd	حسابان ۲	تیر ۱۴۰۵	14	12	بااال پرتااب ارتفااع بهدساات
+question	c802c36e-ff89-4dd9-becb-f7c227322684	bab3f804-d5f4-420a-925d-1fb505a731f2	فیزیک ۲	تیر ۱۴۰۵	17	7	جریاان ساایملولاه، مغنااطیسااي ایجااد
