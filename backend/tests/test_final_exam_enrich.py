@@ -118,6 +118,8 @@ def test_a_page_falls_in_its_chapter_by_the_books_table():
     assert refs.chapter_for_page(book, 1) is None      # not a numbered chapter
     assert refs.chapter_for_page(book, 40) is None
     assert refs.chapter_for_page({"chapters": []}, 5) is None
+    # some extracted tables carry a chapter with no page range (english_10)
+    assert refs.chapter_for_page({"chapters": [{"chapter": "1", "title": "x"}]}, 5) is None
 
 
 def test_refs_with_no_chapter_take_it_from_the_page(db, monkeypatch):

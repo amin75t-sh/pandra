@@ -72,7 +72,9 @@ def chapter_for_page(book: Optional[dict], printed_page) -> Optional[int]:
     if not book or not isinstance(printed_page, int):
         return None
     for ch in book.get("chapters") or []:
-        if str(ch.get("chapter", "")).isdigit() and ch["page_start"] <= printed_page <= ch["page_end"]:
+        lo, hi = ch.get("page_start"), ch.get("page_end")
+        if (str(ch.get("chapter", "")).isdigit() and isinstance(lo, int) and isinstance(hi, int)
+                and lo <= printed_page <= hi):
             return int(ch["chapter"])
     return None
 
