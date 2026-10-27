@@ -19,7 +19,7 @@ from typing import Any, Dict
 
 from ai.common.logging import get_logger
 from ai.config.prompts import render_prompt
-from ai.rag.clients import post_chat
+from ai.rag.clients import MODEL_NAME, post_chat
 
 log = get_logger("ai.rag.vision")
 
@@ -29,15 +29,14 @@ KINDS = frozenset({"chart", "problem", "textbook_page", "other", "unreadable"})
 # may drop the image entirely and fabricate a fluent reading with
 # finish_reason="stop". Changing the chat model must never silently change the
 # vision route. Task 1's probe decides this value.
-# 2026-10-27: Pandra runs on Gemma only. arv/GPT-4.1-Mini answered 404, and the
-# cx/* fallback shares a 9Router pool with a ChatGPT account that rejects
-# gpt-6-sol and locks the route. Gemma 31B read a watermarked physics page
-# (graph values, table, wording) correctly; 26B was faster but garbled words.
-VISION_MODEL = os.environ.get("VISION_MODEL", "arv/Gemma-4-31B-IT")
-# Second route for the tutor's image reader, so a student's photo survives one
-# route being down. Empty disables it. Same arv account as the primary: Google's
-# own Gemma (gemini/gemma-4-31b-it) answers 403 from the server.
-VISION_FALLBACK_MODEL = os.environ.get("VISION_FALLBACK_MODEL", "arv/Gemma-4-26B-A4B-IT")
+# 2026-10-27: everything Pandra does for a learner (chat, roadmap, details,
+# photos in chat) runs on ONE model, the product's chat model. arv/GPT-4.1-Mini
+# answered 404 and the cx/* pool shares a ChatGPT account that rejects
+# gpt-6-sol. Override with VISION_MODEL only for a deliberate experiment.
+VISION_MODEL = os.environ.get("VISION_MODEL") or MODEL_NAME
+# Second route for a student's photo. Empty (the default) disables it: the
+# product uses a single model. When set to the same model it is skipped too.
+VISION_FALLBACK_MODEL = os.environ.get("VISION_FALLBACK_MODEL", "")
 # Final exam ingest reads pages with its own model. The tutor route above is
 # pinned separately, so changing the ingest model must never move the tutor.
 INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "cx/gpt-6-sol")
