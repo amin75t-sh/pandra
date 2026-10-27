@@ -54,9 +54,8 @@ def main() -> int:
     ap.add_argument("--report", default=None)
     ap.add_argument("--write", action="store_true")
     args = ap.parse_args()
-    if args.model:
-        clients.MODEL_NAME = args.model
-    model = clients.MODEL_NAME or "default"
+    clients.MODEL_NAME = args.model or clients.OFFLINE_MODEL   # offline tool: never the product's model
+    model = clients.MODEL_NAME
 
     def chat_fn(messages, max_tokens, temperature):
         # clients.chat defaults to a 120s timeout; a ~7k-token window on a thinking

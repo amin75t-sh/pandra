@@ -47,7 +47,11 @@ import pypdfium2 as pdfium
 
 from ai.config.books import get_books_meta, book_pdf_path
 from ai.config.paths import AI_DIR
-from ai.rag.clients import chat
+from functools import partial
+
+from ai.rag.clients import OFFLINE_MODEL, chat as _chat
+
+chat = partial(_chat, model=OFFLINE_MODEL)   # offline tool: never the product's model
 
 OUT_PATH = os.path.join(AI_DIR, "config", "chapters_extracted.json")
 

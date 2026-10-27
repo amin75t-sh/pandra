@@ -9,7 +9,9 @@ from ai.config.prompts import get_prompt
 
 def write_explanation(q, chunks: list[dict], chat_fn: Optional[Callable] = None) -> Optional[str]:
     if chat_fn is None:
-        from ai.rag.clients import chat as chat_fn
+        from functools import partial
+        from ai.rag.clients import OFFLINE_MODEL, chat
+        chat_fn = partial(chat, model=OFFLINE_MODEL)   # offline batch, not the product's model
     book_text = "\n\n---\n\n".join(
         (c.get("normalized_text") or c.get("text") or "").strip() for c in chunks[:8])
     user = (f"## سؤال\n{q.body_md}\n\n## پاسخ رسمی (راهنمای تصحیح)\n{q.answer_md}\n\n"

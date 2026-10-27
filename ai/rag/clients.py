@@ -115,7 +115,11 @@ JEV_MODEL = os.environ.get("JEV_MODEL", "jev-latest")
 CHAT_URL, CHAT_API_KEY = CHAT.url, CHAT.api_key
 EMBED_URL, EMBED_API_KEY = EMBED.url, EMBED.api_key
 RERANK_URL = RERANK.url
-MODEL_NAME = os.environ.get("MODEL_NAME")
+# Routing (2026-10-27): everything Pandra does for a learner runs on Gemma (arv
+# account); offline tools (exam ingest, explanations, book OCR, chapter tables)
+# run on OFFLINE_MODEL so batch work never spends the product's account.
+MODEL_NAME = os.environ.get("MODEL_NAME") or "arv/Gemma-4-26B-A4B-IT"
+OFFLINE_MODEL = os.environ.get("OFFLINE_MODEL") or "cx/gpt-6-sol"
 # Embedding provider shape. Default "raw" = the self-hosted BGE-M3 service
 # ({"embedding_type","sentences_1"} -> {"embeddings_1"}). Set EMBED_FORMAT=openai
 # to talk to an OpenAI-compatible /v1/embeddings gateway (e.g. ArvanCloud):

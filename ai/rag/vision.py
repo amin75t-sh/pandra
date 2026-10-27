@@ -29,14 +29,15 @@ KINDS = frozenset({"chart", "problem", "textbook_page", "other", "unreadable"})
 # may drop the image entirely and fabricate a fluent reading with
 # finish_reason="stop". Changing the chat model must never silently change the
 # vision route. Task 1's probe decides this value.
-VISION_MODEL = os.environ.get("VISION_MODEL", "arv/GPT-4.1-Mini")
+# 2026-10-27: Pandra runs on Gemma only. arv/GPT-4.1-Mini answered 404, and the
+# cx/* fallback shares a 9Router pool with a ChatGPT account that rejects
+# gpt-6-sol and locks the route. Gemma 31B read a watermarked physics page
+# (graph values, table, wording) correctly; 26B was faster but garbled words.
+VISION_MODEL = os.environ.get("VISION_MODEL", "arv/Gemma-4-31B-IT")
 # Second route for the tutor's image reader, so a student's photo survives one
-# route being down. Empty disables it. The tutor (the product) runs on the arv
-# account, which is reserved for Pandra; offline batch OCR (exam ingest, book
-# OCR, re-reads) runs on the cx/* Codex accounts. The fallback is deliberately
-# on the OTHER account: when arv is out of credit every paid arv model answers
-# 404 at once (2026-10-20), so a second arv model is no fallback at all.
-VISION_FALLBACK_MODEL = os.environ.get("VISION_FALLBACK_MODEL", "cx/gpt-6-sol")
+# route being down. Empty disables it. Same arv account as the primary: Google's
+# own Gemma (gemini/gemma-4-31b-it) answers 403 from the server.
+VISION_FALLBACK_MODEL = os.environ.get("VISION_FALLBACK_MODEL", "arv/Gemma-4-26B-A4B-IT")
 # Final exam ingest reads pages with its own model. The tutor route above is
 # pinned separately, so changing the ingest model must never move the tutor.
 INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "cx/gpt-6-sol")
