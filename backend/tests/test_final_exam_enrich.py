@@ -92,3 +92,19 @@ def test_dry_run_calls_nothing(db, monkeypatch):
     monkeypatch.setattr(refs, "enrich", lambda *a, **k: pytest.fail("enrich called on a dry run"))
     _exam(db)
     assert enrich_final_exam.main(["--all-drafts", "--dry-run"]) == 0
+
+
+def test_published_flag_fills_published_exams_of_one_grade(db, monkeypatch):
+    monkeypatch.setattr(refs, "enrich", lambda q, **kw: Enrichment(2, REF, "توضیح", []))
+    pub = _exam(db, status="published")
+    draft = _exam(db)
+    assert enrich_final_exam.main(["--published", "--grade", "12"]) == 0
+    assert _question(db, pub).chapter == 2
+    assert _question(db, draft).chapter is None
+
+
+def test_a_missing_chapter_comes_from_the_refs_without_a_call(db, monkeypatch):
+    monkeypatch.setattr(refs, "enrich", lambda *a, **k: pytest.fail("enrich called"))
+    exam_id = _exam(db, status="published", subject="farsi", textbook_refs=REF)
+    enrich_final_exam.main(["--published"])
+    assert _question(db, exam_id).chapter == 1

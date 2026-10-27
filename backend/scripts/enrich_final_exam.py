@@ -4,15 +4,22 @@
 ingest without them: the textbook was not in the corpus yet, the exam's subject
 code did not match the corpus, or the chat gateway was down.
 
-Only empty fields are written — a staff edit is never overwritten — and only
-drafts are touched; a published exam changes through the admin review.
+Only empty fields are written — a staff edit is never overwritten. Drafts by
+default; --published takes published exams instead (filling an empty chapter,
+ref or explanation changes no text a learner already saw).
 
     python -m backend.scripts.enrich_final_exam --all-drafts --dry-run
     python -m backend.scripts.enrich_final_exam --exam-id <uuid> [--exam-id ...]
+    python -m backend.scripts.enrich_final_exam --published --grade 10 --dry-run
 """
 import argparse
 import sys
 from types import SimpleNamespace
+
+
+def _chapter_of_refs(refs) -> "int | None":
+    chapters = [r["chapter"] for r in (refs or []) if isinstance(r.get("chapter"), int)]
+    return max(set(chapters), key=chapters.count) if chapters else None
 
 
 def main(argv=None) -> int:
@@ -20,6 +27,9 @@ def main(argv=None) -> int:
     which = p.add_mutually_exclusive_group(required=True)
     which.add_argument("--exam-id", action="append", help="draft exam id (repeatable)")
     which.add_argument("--all-drafts", action="store_true")
+    which.add_argument("--published", action="store_true", help="published exams instead of drafts")
+    p.add_argument("--grade", type=int, help="only this grade")
+    p.add_argument("--subject", action="append", help="only this subject code (repeatable)")
     p.add_argument("--dry-run", action="store_true", help="count what would be filled, call nothing")
     a = p.parse_args(argv)
 
@@ -32,14 +42,29 @@ def main(argv=None) -> int:
     init_db()
     db = SessionLocal()
     try:
-        q = db.query(FinalExam).filter(FinalExam.status == "draft")
+        status = "published" if a.published else "draft"
+        q = db.query(FinalExam).filter(FinalExam.status == status)
         if a.exam_id:
             q = q.filter(FinalExam.id.in_(a.exam_id))
+        if a.grade:
+            q = q.filter(FinalExam.grade == a.grade)
+        if a.subject:
+            q = q.filter(FinalExam.subject.in_(a.subject))
         exams = q.order_by(FinalExam.session_label, FinalExam.subject).all()
         total_refs = total_expl = 0
         for exam in exams:
             book = book_for(exam.subject, exam.grade)
             wants_expl = exam.subject not in NO_EXPLANATION_SUBJECTS
+            # A question with refs but no chapter takes its refs' chapter: no call needed.
+            from_refs = [(qq, _chapter_of_refs(qq.textbook_refs)) for qq in exam.questions if qq.chapter is None]
+            from_refs = [(qq, ch) for qq, ch in from_refs if ch is not None]
+            if from_refs:
+                print(f"{'~' if a.dry_run else '✓'} {exam.title_fa} · {exam.session_label}: "
+                      f"chapter from refs on {len(from_refs)} question(s)")
+                if not a.dry_run:
+                    for qq, ch in from_refs:
+                        qq.chapter = ch
+                    db.commit()
             todo = [qq for qq in exam.questions
                     if not qq.textbook_refs or (wants_expl and not qq.explanation_md)]
             label = f"{exam.title_fa} · {exam.session_label} ({exam.id[:8]})"
@@ -72,7 +97,7 @@ def main(argv=None) -> int:
             total_refs += refs
             total_expl += expl
             print(f"✓ {label}: +{refs} refs, +{expl} explanations ({len(todo)} tried)")
-        print(f"done: +{total_refs} refs, +{total_expl} explanations across {len(exams)} draft(s)")
+        print(f"done: +{total_refs} refs, +{total_expl} explanations across {len(exams)} {status} exam(s)")
     finally:
         db.close()
     return 0
