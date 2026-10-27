@@ -9,6 +9,11 @@
 #
 FROM python:3.11-slim AS base
 
+# pip's index. The server is in Iran, where pypi.org downloads stall mid-file
+# (ReadTimeoutError), so the default is Liara's PyPI mirror. Override for a
+# build elsewhere: --build-arg PIP_INDEX_URL=https://pypi.org/simple
+ARG PIP_INDEX_URL=https://package-mirror.liara.ir/repository/pypi/simple
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -20,7 +25,7 @@ WORKDIR /app
 # backend/requirements.txt pulls in ../ai/requirements.txt, hence both files.
 COPY backend/requirements.txt backend/requirements.txt
 COPY ai/requirements.txt ai/requirements.txt
-RUN pip install -r backend/requirements.txt \
+RUN pip install --index-url "$PIP_INDEX_URL" --timeout 60 --retries 10 -r backend/requirements.txt \
  && apt-get update \
  && apt-get install -y --no-install-recommends gosu \
  && rm -rf /var/lib/apt/lists/*
