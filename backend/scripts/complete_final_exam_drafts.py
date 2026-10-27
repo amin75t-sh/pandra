@@ -31,6 +31,15 @@ import shutil
 import sys
 
 
+def figure_list(value) -> list:
+    """`figures` as a list of file names. A re-read may hold it as the JSON text
+    the DB column dumps to ('["q3-1.png"]'); list() of that string would store
+    one entry per character."""
+    if isinstance(value, str):
+        value = json.loads(value or "[]")
+    return [str(f) for f in (value or [])]
+
+
 def check(exam_total: float, status: str, draft_qids: set, entry: dict, figures_src: str,
           short_id: str) -> list:
     """Reasons this exam must not be completed; empty means go."""
@@ -54,7 +63,7 @@ def check(exam_total: float, status: str, draft_qids: set, entry: dict, figures_
     for r in rows:
         if r.get("qid"):
             continue
-        for f in r.get("figures") or []:
+        for f in figure_list(r.get("figures")):
             if not os.path.exists(os.path.join(figures_src or "", short_id, f)):
                 errs.append(f"figure missing for new row {r['label']}: {f}")
     return errs
@@ -106,7 +115,7 @@ def main(argv=None) -> int:
                 q.position, q.label = pos, str(r["label"])
                 q.body_md, q.official_answer_md = r["body_md"], r["official_answer_md"]
                 q.max_score = float(r["max_score"])
-                q.figures = list(r.get("figures") or [])
+                q.figures = figure_list(r.get("figures"))
                 q.review_status = "approved"
                 if not r.get("qid"):
                     db.add(q)
@@ -114,7 +123,7 @@ def main(argv=None) -> int:
                 exam.questions.remove(existing[qid])
             dest = os.path.join(figures_dir(), eid)
             for r in new:
-                for f in r.get("figures") or []:
+                for f in figure_list(r.get("figures")):
                     os.makedirs(dest, exist_ok=True)
                     shutil.copyfile(os.path.join(a.figures_src, eid[:8], f), os.path.join(dest, f))
             db.commit()

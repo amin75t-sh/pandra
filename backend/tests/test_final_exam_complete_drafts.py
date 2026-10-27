@@ -76,3 +76,9 @@ def test_apply_rewrites_inserts_orders_and_publishes(tmp_path, monkeypatch):
     assert [(q.label, q.body_md) for q in live] == [("1", "نو"), ("2", "درست")]
     assert s2.get(FinalExamQuestion, junk) is None
     assert (tmp_path / "out" / exam.id / "q1-1.png").exists()
+
+
+def test_figures_held_as_json_text_stay_file_names():
+    assert cd.figure_list('["q3-1.png", "q3-2.png"]') == ["q3-1.png", "q3-2.png"]
+    assert cd.figure_list("[]") == [] and cd.figure_list(None) == []
+    assert cd.figure_list(["q1-1.png"]) == ["q1-1.png"]
