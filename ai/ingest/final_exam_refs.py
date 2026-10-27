@@ -65,6 +65,23 @@ def _chapter_of(chunks: list[dict]) -> Optional[int]:
     return Counter(chapters).most_common(1)[0][0] if chapters else None
 
 
+def chapter_for_page(book: Optional[dict], printed_page) -> Optional[int]:
+    """The chapter a printed page falls in, from the book's own فهرست. For books
+    whose chunks were embedded before their chapter table existed: those chunks
+    all say «unknown», so the chunk vote finds nothing."""
+    if not book or not isinstance(printed_page, int):
+        return None
+    for ch in book.get("chapters") or []:
+        if str(ch.get("chapter", "")).isdigit() and ch["page_start"] <= printed_page <= ch["page_end"]:
+            return int(ch["chapter"])
+    return None
+
+
+def _page_vote(book: Optional[dict], pages) -> Optional[int]:
+    found = [c for c in (chapter_for_page(book, p) for p in pages) if c is not None]
+    return Counter(found).most_common(1)[0][0] if found else None
+
+
 def enrich(q, *, subject: str, grade: int, store, explain: Callable,
            book: Optional[dict] = None) -> Enrichment:
     book = book or book_for(subject, grade)
@@ -97,13 +114,13 @@ def enrich(q, *, subject: str, grade: int, store, explain: Callable,
             else:
                 pages = sorted({int(c["page_start"]) - offset for c in chunks
                                 if c.get("page_start") and int(c["page_start"]) - offset > 0})
-    chapter = _chapter_of(chunks)
+    chapter = _chapter_of(chunks) or _page_vote(book, pages)
     by_page: dict = {}              # printed page -> the chunks printed on it
     for c in chunks:
         if offset is not None and c.get("page_start"):
             by_page.setdefault(int(c["page_start"]) - offset, []).append(c)
     refs = [{"book": book["book"], "grade": int(book["grade"]),
-             "chapter": _chapter_of(by_page.get(p, [])), "page": p}
+             "chapter": _chapter_of(by_page.get(p, [])) or chapter_for_page(book, p), "page": p}
             for p in pages]
     explanation = None
     if subject in NO_EXPLANATION_SUBJECTS:

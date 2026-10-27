@@ -108,3 +108,24 @@ def test_a_missing_chapter_comes_from_the_refs_without_a_call(db, monkeypatch):
     exam_id = _exam(db, status="published", subject="farsi", textbook_refs=REF)
     enrich_final_exam.main(["--published"])
     assert _question(db, exam_id).chapter == 1
+
+
+def test_a_page_falls_in_its_chapter_by_the_books_table():
+    book = {"chapters": [{"chapter": "1", "page_start": 3, "page_end": 12},
+                         {"chapter": "2", "page_start": 13, "page_end": 19},
+                         {"chapter": "front_matter", "page_start": 1, "page_end": 2}]}
+    assert refs.chapter_for_page(book, 13) == 2
+    assert refs.chapter_for_page(book, 1) is None      # not a numbered chapter
+    assert refs.chapter_for_page(book, 40) is None
+    assert refs.chapter_for_page({"chapters": []}, 5) is None
+
+
+def test_refs_with_no_chapter_take_it_from_the_page(db, monkeypatch):
+    monkeypatch.setattr(refs, "book_for", lambda subject, grade: {
+        "book": "منطق", "chapters": [{"chapter": "4", "page_start": 29, "page_end": 40}]})
+    monkeypatch.setattr(refs, "enrich", lambda *a, **k: pytest.fail("enrich called"))
+    exam_id = _exam(db, status="published", subject="logic",
+                    textbook_refs=[{"book": "منطق", "grade": 10, "chapter": None, "page": 31}],
+                    explanation_md="توضیح")
+    enrich_final_exam.main(["--published"])
+    assert _question(db, exam_id).chapter == 4

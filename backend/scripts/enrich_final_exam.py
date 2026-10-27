@@ -17,6 +17,10 @@ import sys
 from types import SimpleNamespace
 
 
+def _pages(q) -> list:
+    return [r["page"] for r in (q.textbook_refs or []) if isinstance(r.get("page"), int)]
+
+
 def _chapter_of_refs(refs) -> "int | None":
     chapters = [r["chapter"] for r in (refs or []) if isinstance(r.get("chapter"), int)]
     return max(set(chapters), key=chapters.count) if chapters else None
@@ -35,7 +39,7 @@ def main(argv=None) -> int:
 
     from ai.index.vector_store import get_store
     from ai.ingest.final_exam_explain import write_explanation
-    from ai.ingest.final_exam_refs import NO_EXPLANATION_SUBJECTS, book_for, collection_for, enrich
+    from ai.ingest.final_exam_refs import NO_EXPLANATION_SUBJECTS, _page_vote, book_for, collection_for, enrich
     from backend.app.database import SessionLocal, init_db
     from backend.app.models.final_exam import FinalExam
 
@@ -55,8 +59,10 @@ def main(argv=None) -> int:
         for exam in exams:
             book = book_for(exam.subject, exam.grade)
             wants_expl = exam.subject not in NO_EXPLANATION_SUBJECTS
-            # A question with refs but no chapter takes its refs' chapter: no call needed.
-            from_refs = [(qq, _chapter_of_refs(qq.textbook_refs)) for qq in exam.questions if qq.chapter is None]
+            # A question with refs but no chapter takes its refs' chapter, or else
+            # the chapter its cited pages fall in by the book's فهرست: no call needed.
+            from_refs = [(qq, _chapter_of_refs(qq.textbook_refs) or _page_vote(book, _pages(qq)))
+                         for qq in exam.questions if qq.chapter is None]
             from_refs = [(qq, ch) for qq, ch in from_refs if ch is not None]
             if from_refs:
                 print(f"{'~' if a.dry_run else '✓'} {exam.title_fa} · {exam.session_label}: "
