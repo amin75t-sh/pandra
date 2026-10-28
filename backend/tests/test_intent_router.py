@@ -167,6 +167,39 @@ def test_unrelated_detected(monkeypatch):
     assert r["intent"] == UNRELATED
 
 
+@pytest.mark.parametrize("message", [
+    "این درسه چیه",
+    "همین درس که می گی چیه",
+    "بابا سواد رسانه چیه",
+    "درس سواد رسانه در مورد چیه",
+])
+def test_question_about_the_subject_itself_is_never_unrelated(monkeypatch, message):
+    """A real chat: four turns asking what «سواد رسانه‌ای» is, three refused as
+    unrelated. Asking about the selected subject itself is a question for that
+    subject's book, whatever the model says."""
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", True)
+    monkeypatch.setattr(IR, "chat", _fake_chat(
+        {"intent": "unrelated", "reason": "پرسش درسی نیست"}))
+    r = classify(message, history=[], subject="سواد رسانه‌ای")
+    assert r["intent"] == RAG_QUESTION
+    assert "سواد رسانه‌ای" in r["standalone_query"]
+
+
+def test_unrelated_still_refused_without_a_subject_reference(monkeypatch):
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", True)
+    monkeypatch.setattr(IR, "chat", _fake_chat({"intent": "unrelated"}))
+    r = classify("یک جوک بگو", history=[], subject="سواد رسانه‌ای")
+    assert r["intent"] == UNRELATED
+
+
+def test_planner_prompt_lists_every_subject():
+    """The planner used to name six subjects, so «سواد رسانه» read as no school
+    subject at all. The list comes from the registry now."""
+    from ai.config.subjects import SUBJECTS
+    for s in SUBJECTS:
+        assert s["subject"] in IR.SYS
+
+
 def test_guard_disabled_collapses_verdicts_to_rag(monkeypatch):
     """With the guard OFF, an off_subject/unrelated verdict from the model must
     collapse to rag_question so retrieval's «not found» stays the only backstop."""

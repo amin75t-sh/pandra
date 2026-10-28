@@ -41,7 +41,7 @@ from ai.rag.clients import chat
 from ai.rag.conversation_notes import format_notes
 from ai.rag.page_range import detect_page_range
 from ai.common.logging import get_logger, step
-from ai.config import get_prompt
+from ai.config import SUBJECTS, get_prompt, render_prompt
 
 log = get_logger("ai.rag.intent_router")
 
@@ -200,7 +200,10 @@ def _extract_json(s: str) -> dict:
 # ---------- LLM prompt ------------------------------------------------------
 # Prompt text lives in ai/config/prompts.yaml (intent_router.system /
 # intent_router.schema_hint) so it can be edited without touching this file.
-SYS = get_prompt("intent_router.system")
+# The subject list comes from the registry: a hand-written list once named six
+# subjects, and the model then read «سواد رسانه چیه» as no school subject at all.
+SYS = render_prompt("intent_router.system",
+                    subjects="، ".join(s["subject"] for s in SUBJECTS))
 SCHEMA_HINT = get_prompt("intent_router.schema_hint")
 
 
@@ -306,6 +309,25 @@ def speaks_casually(message, history=None):
     return register == "casual"
 
 
+# «این درس», «همین درسه»: the learner pointing at the selected subject itself.
+_THIS_SUBJECT = re.compile(r"(?:^|\s)(?:این|همین)\s+درس")
+# Words a subject name can drop when typed: «سواد رسانه» for «سواد رسانه‌ای».
+_NAME_SUFFIXES = {"ای", "و"}
+
+
+def _asks_about_subject(message, subject):
+    """Whether `message` points at the selected subject itself — «این درسه چیه»,
+    «سواد رسانه چیه». That is a question for the subject's own book, never
+    `unrelated`, whatever the planner thought."""
+    text = _fold_marker(message)
+    if _THIS_SUBJECT.search(text):
+        return True
+    words = [w for w in _fold_marker(subject or "").split()
+             if w not in _NAME_SUFFIXES]
+    tokens = set(text.split())
+    return bool(words) and all(w in tokens for w in words)
+
+
 class PlannerUnavailable(RuntimeError):
     """The turn planner could not classify a message that has conversation history.
 
@@ -357,7 +379,7 @@ def _fallback_plan(message, reason="planner_fallback"):
     }
 
 
-def _ground(data, message):
+def _ground(data, message, subject=None):
     """Re-ground the model's decision against a known-good shape. An unknown or
     missing intent falls back to ``rag_question`` with the original message, so a
     malformed LLM output never breaks the tutor — worst case is today's
@@ -372,6 +394,11 @@ def _ground(data, message):
         return _fallback_plan(message, "guard_disabled")
     standalone = (str(data.get("standalone_query") or "")).strip() or message
     reason = (str(data.get("reason") or "")).strip()
+    if intent == UNRELATED and subject and _asks_about_subject(message, subject):
+        plan = _fallback_plan(f"درس {subject} دربارهٔ چیست و چه مباحثی دارد؟",
+                              "asks_about_selected_subject")
+        plan["answer_depth"] = "brief" if _looks_casual(message) else "standard"
+        return plan
     question_type = str(data.get("question_type") or "").strip()
     if question_type not in QUESTION_TYPES:
         question_type = "followup" if intent == FOLLOWUP else "conceptual"
@@ -527,7 +554,7 @@ def classify(message: str, history: Optional[List[Dict]] = None,
         if history:
             raise PlannerUnavailable("no usable planner output after 2 attempts")
         return _fallback_plan(message, "planner_output_unavailable")
-    return _ground(data, message)
+    return _ground(data, message, subject)
 
 
 if __name__ == "__main__":
