@@ -204,11 +204,11 @@ export function ExamChatPage() {
           </Box>
           {ctxOpen && (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '40dvh', overflowY: 'auto' }}>
-              <Box sx={{ overflowX: 'auto' }}><MarkdownText>{q.bodyMd}</MarkdownText></Box>
+              <Box sx={{ overflowX: 'auto' }}><MarkdownText sx={{ fontSize: 16, lineHeight: 2 }}>{q.bodyMd}</MarkdownText></Box>
               {q.answer && (
-                <Box sx={{ bgcolor: tokens.accentPale, borderRadius: '12px', p: '8px 10px', overflowX: 'auto' }}>
-                  <Typography sx={{ fontSize: 12, fontWeight: 800, color: tokens.accentStrong }}>پاسخ رسمی</Typography>
-                  <MarkdownText variant="compact">{q.answer.officialAnswerMd}</MarkdownText>
+                <Box sx={{ bgcolor: tokens.accentPale, borderRadius: '12px', p: '8px 10px', overflowX: 'auto', fontSize: 13 }}>
+                  <Box component="b" sx={{ color: tokens.accentStrong }}>پاسخ رسمی:</Box>
+                  <MarkdownText sx={{ fontSize: 13, lineHeight: 1.9 }}>{q.answer.officialAnswerMd}</MarkdownText>
                 </Box>
               )}
             </Box>
@@ -240,10 +240,10 @@ export function ExamChatPage() {
                     }} />
                 </Box>
               )
-              : <Box key={m.id ?? `a${i}`} sx={aiBubble}><MarkdownText variant="compact">{m.text}</MarkdownText></Box>
+              : <Box key={m.id ?? `a${i}`} sx={aiBubble}><MarkdownText sx={{ fontSize: 14, lineHeight: 1.9 }}>{m.text}</MarkdownText></Box>
         ))}
         {streaming !== null && (
-          <Box sx={aiBubble}>{streaming ? <MarkdownText variant="compact">{streaming}</MarkdownText> : <Typography sx={{ fontSize: 13, color: tokens.muted }}>پاندا داره فکر می‌کنه…</Typography>}</Box>
+          <Box sx={aiBubble}>{streaming ? <MarkdownText sx={{ fontSize: 14, lineHeight: 1.9 }}>{streaming}</MarkdownText> : <Typography sx={{ fontSize: 13, color: tokens.muted }}>پاندا داره فکر می‌کنه…</Typography>}</Box>
         )}
 
         {askCheck && !learned && !sending && (

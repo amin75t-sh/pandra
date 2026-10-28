@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Box, Typography } from '@mui/material'
 import { ApiError } from '../../../shared/api/client'
+import { billingApi } from '../../../shared/api/billingApi'
 import {
   reportQuestion, saveGrades, type AttemptQuestion, type FinalExamAttempt, type ReportReason, type SelfGrade,
 } from '../../../shared/api/finalExamApi'
@@ -14,7 +15,7 @@ import { toFa } from '../../../utils/faDigits'
 import { AuthedImage } from './AuthedImage'
 import { ReportSheet } from './ReportSheet'
 import { TONES, iconBtnSx, type Tone } from './tones'
-import { FootBar, Icon, OutlineButton, PandaFace, ScreenBar, SolidButton } from './ui'
+import { FootBar, Icon, OutlineButton, PandaFace, ScreenBar, Sheet, SheetHead, SolidButton } from './ui'
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'خطایی رخ داد. دوباره تلاش کن.')
 
@@ -30,6 +31,12 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
   const index = raw === null ? null : Math.min(Math.max(0, Number(raw) || 0), attempt.questions.length - 1)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [exitOpen, setExitOpen] = useState(false)
+  // «یادم بده · هر پیام N بامبو»: the tutor's own price, when the plan pays in bamboo
+  const [msgPrice, setMsgPrice] = useState<number | null>(null)
+  useEffect(() => {
+    billingApi.getMe().then((me) => setMsgPrice(me.features['tutor.message']?.credit_price ?? null)).catch(() => {})
+  }, [])
 
   const show = (i: number | null) => {
     setError(null)
@@ -52,12 +59,23 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
   const mistakes = mistakesOf(attempt)
   const firstUnreviewed = mistakes.find((m) => !attempt.reviewed.includes(m.id))
 
+
+  const exitSheet = (
+    <Sheet open={exitOpen} onClose={() => setExitOpen(false)} label="خروج">
+      <SheetHead title="تصحیح رو نیمه‌کاره می‌ذاری؟" sub="نمره‌هایی که زدی ذخیره می‌شه و بعداً می‌تونی بقیه رو تصحیح کنی." />
+      <Box sx={{ display: 'flex', gap: '10px' }}>
+        <OutlineButton onClick={() => setExitOpen(false)} sx={{ flex: 1, fontSize: 14 }}>بمون</OutlineButton>
+        <SolidButton onClick={() => nav('/app/final-exams')} sx={{ flex: 1, fontSize: 14 }}>خروج</SolidButton>
+      </Box>
+    </Sheet>
+  )
+
   if (index === null) {
     return (
       <>
         <ScreenBar>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', p: '6px 8px' }}>
-            <Box component="button" type="button" aria-label="برگشت به امتحان‌ها" onClick={() => nav('/app/final-exams')} sx={iconBtnSx}><Icon name="back" size={22} /></Box>
+            <Box component="button" type="button" aria-label="خروج" onClick={() => setExitOpen(true)} sx={iconBtnSx}><Icon name="close" size={22} /></Box>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography component="h1" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.fg }}>{attempt.titleFa} — {attempt.sessionLabel}</Typography>
               <Typography sx={{ fontSize: 12, color: tokens.muted }}>نتیجه و تصحیح</Typography>
@@ -86,7 +104,7 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
               <Typography component="span" sx={{ fontSize: 12, color: tokens.muted }}>{attempt.titleFa} — {attempt.sessionLabel} · زمانش به تمرکز امروزت اضافه شد</Typography>
             </Step>
 
-            <Step n={ungraded >= 0 ? '۲' : 'done'} line strong={ungraded >= 0}>
+            <Step n="۲" line strong={ungraded >= 0}>
               <Typography component="span" sx={{ fontSize: 17, fontWeight: 900, color: tokens.fg }}>جواب‌هات رو تصحیح کن</Typography>
               <Typography component="span" sx={{ fontSize: 13, color: tokens.muted, lineHeight: 1.7 }}>با پاسخ رسمی مقایسه کن و بگو درست بود، نصفه یا غلط.</Typography>
               <Box role="list" aria-label={`${toFa(graded)} از ${toFa(visible.length)} سؤال تصحیح شده`} sx={{ display: 'flex', flexWrap: 'wrap', gap: '5px', mt: '8px' }}>
@@ -96,11 +114,11 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
                 ))}
               </Box>
               <Typography component="span" sx={{ fontSize: 12, color: tokens.muted, mt: '6px' }}>{toFa(graded)} از {toFa(visible.length)} سؤال تصحیح شده</Typography>
-              <Box sx={{ mt: '10px' }}>
-                {ungraded >= 0
-                  ? <SolidButton onClick={() => show(ungraded)} sx={{ width: '100%' }}>{graded ? `ادامه‌ی تصحیح از سؤال ${toFa(attempt.questions[ungraded].label)}` : 'شروع تصحیح'}</SolidButton>
-                  : <OutlineButton onClick={() => show(0)} sx={{ width: '100%', minHeight: 48, fontSize: 14 }}>دیدن جواب‌ها</OutlineButton>}
-              </Box>
+              {ungraded >= 0 && (
+                <Box sx={{ mt: '10px' }}>
+                  <SolidButton onClick={() => show(ungraded)} sx={{ width: '100%' }}>{graded ? `ادامه‌ی تصحیح از سؤال ${toFa(attempt.questions[ungraded].label)}` : 'شروع تصحیح'}</SolidButton>
+                </Box>
+              )}
             </Step>
 
             <Step n="۳" accent>
@@ -125,7 +143,7 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
                     })}
                   </Box>
                   {firstUnreviewed
-                    ? <SolidButton onClick={() => chat(firstUnreviewed.id)} sx={{ bgcolor: tokens.warning, color: '#1F2A26', fontWeight: 900 }}>بریم با پاندا مرورشون کنیم</SolidButton>
+                    ? <SolidButton onClick={() => chat(firstUnreviewed.id)} sx={{ bgcolor: tokens.warningLight, color: '#1F2A26', fontWeight: 900 }}>بریم با پاندا مرورشون کنیم</SolidButton>
                     : <Typography sx={{ fontSize: 13, color: tokens.accentStrong, fontWeight: 700 }}>همه‌ی اشتباه‌ها رو مرور کردی.</Typography>}
                 </Box>
               )}
@@ -136,6 +154,7 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
         <FootBar>
           <OutlineButton onClick={() => nav('/app/final-exams')} sx={{ width: '100%' }}>برگشت به امتحان‌ها</OutlineButton>
         </FootBar>
+        {exitSheet}
       </>
     )
   }
@@ -147,7 +166,7 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
     <>
       <ScreenBar>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', p: '6px 8px' }}>
-          <Box component="button" type="button" aria-label="نتیجه" onClick={() => show(null)} sx={iconBtnSx}><Icon name="back" size={22} /></Box>
+          <Box component="button" type="button" aria-label="خروج" onClick={() => setExitOpen(true)} sx={iconBtnSx}><Icon name="close" size={22} /></Box>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography component="h1" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.fg }}>{attempt.titleFa} — {attempt.sessionLabel}</Typography>
             <Typography sx={{ fontSize: 12, color: tokens.muted }}>تصحیح · سؤال {toFa(index + 1)} از {toFa(attempt.questions.length)}</Typography>
@@ -189,7 +208,7 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
             ? <Typography sx={{ fontSize: 13, color: tokens.muted }}>این سؤال به خاطر گزارش اشتباه در حال بررسی است؛ از نمره‌ات حذف شده.</Typography>
             : (
               <>
-                <Box sx={{ overflowX: 'auto', maxWidth: '100%', fontSize: 17 }}><MarkdownText>{q.bodyMd}</MarkdownText></Box>
+                <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}><MarkdownText sx={{ fontSize: 19, lineHeight: 2.1 }}>{q.bodyMd}</MarkdownText></Box>
                 {q.figures.map((f, k) => <AuthedImage key={f} path={f} alt={`شکل ${toFa(k + 1)} سؤال ${toFa(q.label)}`} />)}
               </>
             )}
@@ -230,8 +249,9 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
                     <Typography sx={{ fontSize: 12, color: tokens.warningText }}>پاندا همین سؤال و جواب رسمی رو می‌دونه.</Typography>
                   </Box>
                 </Box>
-                <SolidButton onClick={() => chat(q.id)} sx={{ minHeight: 50, borderRadius: '14px', fontWeight: 800 }}>
+                <SolidButton onClick={() => chat(q.id)} sx={{ minHeight: 50, borderRadius: '14px', fontWeight: 800, gap: '8px' }}>
                   یادم بده
+                  {msgPrice !== null && <Box component="span" sx={{ fontSize: 11, fontWeight: 500, opacity: 0.8 }}>· هر پیام {toFa(msgPrice)} بامبو</Box>}
                 </SolidButton>
               </Box>
             ) : (
@@ -251,6 +271,7 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
           <SolidButton disabled={busy && last} onClick={() => show(last ? null : index + 1)}>{last ? 'دیدن نتیجه' : 'بعدی'}</SolidButton>
         </Box>
       </FootBar>
+      {exitSheet}
     </>
   )
 }
@@ -301,7 +322,7 @@ function AnswerSection({ q }: { q: AttemptQuestion }) {
     <Box component="section" aria-label="پاسخ رسمی" sx={{ bgcolor: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: '20px', p: '14px', display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}>
       <StepLabel n="۱">جوابت رو با پاسخ رسمی مقایسه کن</StepLabel>
       <Box sx={{ bgcolor: tokens.accentPale, borderRadius: '14px', p: '12px', overflowX: 'auto', minWidth: 0 }}>
-        <MarkdownText variant="compact">{q.answer.officialAnswerMd}</MarkdownText>
+        <MarkdownText sx={{ fontSize: 15, lineHeight: 1.9 }}>{q.answer.officialAnswerMd}</MarkdownText>
       </Box>
       {q.answer.explanationMd && (
         <>
@@ -310,11 +331,15 @@ function AnswerSection({ q }: { q: AttemptQuestion }) {
             {open ? 'بستن توضیح' : 'توضیح قدم‌به‌قدم'}
             <Box sx={{ display: 'flex', transform: open ? 'rotate(180deg)' : 'none' }}><Icon name="chevron" size={14} /></Box>
           </Box>
-          {open && <Box sx={{ overflowX: 'auto', minWidth: 0, color: tokens.muted }}><MarkdownText variant="compact">{q.answer.explanationMd}</MarkdownText></Box>}
+          {open && (
+            <Box sx={{ overflowX: 'auto', minWidth: 0 }}>
+              <MarkdownText color={tokens.muted} sx={{ fontSize: 13, lineHeight: 1.9 }}>{q.answer.explanationMd}</MarkdownText>
+              {q.answer.textbookRefs.length > 0 && (
+                <Typography sx={{ fontSize: 12, color: tokens.muted, mt: '6px' }}>کتاب درسی: {q.answer.textbookRefs.map(refLabel).join(' · ')}</Typography>
+              )}
+            </Box>
+          )}
         </>
-      )}
-      {q.answer.textbookRefs.length > 0 && (
-        <Typography sx={{ fontSize: 12, color: tokens.muted }}>کتاب درسی: {q.answer.textbookRefs.map(refLabel).join(' · ')}</Typography>
       )}
     </Box>
   )

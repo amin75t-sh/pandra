@@ -321,6 +321,7 @@ class FinalExamService:
             "subject": attempt.subject or (exam.subject if exam else ""),
             "titleFa": exam.title_fa if exam else "",
             "sessionLabel": exam.session_label if exam else None,
+            "durationMinutes": exam.duration_minutes if exam else None,
             "status": status, "startedAt": attempt.started_at,
             "finishedAt": attempt.finished_at, "gradedAt": attempt.graded_at,
             "remainingSeconds": remaining_seconds(attempt, exam.duration_minutes if exam else None, now),

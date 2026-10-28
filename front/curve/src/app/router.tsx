@@ -170,7 +170,7 @@ export const router = createBrowserRouter([
       },
       // Final exam bank: its own destination, like the daily challenge.
       {
-        element: <AppLayout subtle pb="120px" />,
+        element: <AppLayout noNav pb="32px" />,
         children: [{ path: '/app/final-exams', element: suspended(<FinalExamsPage />) }],
       },
       // Sitting, grading and going over an exam: full screen, each with its

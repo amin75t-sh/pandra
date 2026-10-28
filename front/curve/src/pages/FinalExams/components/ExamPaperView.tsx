@@ -72,7 +72,6 @@ export function ExamPaperView({ attempt, onChange }: { attempt: FinalExamAttempt
   }
 
   const progress = duration > 0 ? Math.round((left / duration) * 100) : 0
-  const lowTime = left < 10 * 60
 
   return (
     <>
@@ -97,15 +96,15 @@ export function ExamPaperView({ attempt, onChange }: { attempt: FinalExamAttempt
               </Typography>
             </Box>
             <Box sx={{ height: 6, borderRadius: '3px', bgcolor: tokens.surfaceSunk, overflow: 'hidden' }}>
-              <Box sx={{ width: `${progress}%`, height: '100%', borderRadius: '3px', bgcolor: lowTime ? tokens.error : tokens.warning, transition: 'width 1s linear' }} />
+              <Box sx={{ width: `${progress}%`, height: '100%', borderRadius: '3px', bgcolor: tokens.warning, transition: 'width 1s linear' }} />
             </Box>
           </Box>
         )}
       </ScreenBar>
 
       <Box component="main" sx={{ flex: 1, p: '14px 16px 24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <Box sx={{ display: 'flex', gap: '10px', alignItems: 'center', bgcolor: tokens.accentPale, borderRadius: '14px', p: '10px 12px', fontSize: 12, lineHeight: 1.7, color: tokens.accentStrong }}>
-          <Icon name="paper" size={18} />
+        <Box sx={{ display: 'flex', gap: '10px', alignItems: 'center', bgcolor: tokens.infoPale, borderRadius: '14px', p: '10px 12px', fontSize: 12, lineHeight: 1.7, color: tokens.infoText }}>
+          <Box sx={{ display: 'flex', color: tokens.info, flexShrink: 0 }}><Icon name="paper" size={18} /></Box>
           <Box component="span" sx={{ flex: 1 }}>مثل جلسه‌ی واقعی، جواب‌ها رو روی کاغذ بنویس. همه‌ی سؤال‌ها همین‌جا پشت سر هم هستن. زمان امتحان جزو تمرکز امروزت حساب می‌شه.</Box>
         </Box>
         {error && <Typography role="alert" sx={{ color: tokens.error, fontSize: 13 }}>{error}</Typography>}
@@ -139,7 +138,7 @@ export function ExamPaperView({ attempt, onChange }: { attempt: FinalExamAttempt
                 ? <Typography sx={{ fontSize: 13, color: tokens.muted }}>این سؤال به خاطر گزارش اشتباه در حال بررسی است؛ از نمره‌ات حذف شده.</Typography>
                 : (
                   <>
-                    <Box sx={{ overflowX: 'auto', maxWidth: '100%', fontSize: 17 }}><MarkdownText>{q.bodyMd}</MarkdownText></Box>
+                    <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}><MarkdownText sx={{ fontSize: 18, lineHeight: 2.1 }}>{q.bodyMd}</MarkdownText></Box>
                     {q.figures.map((f, k) => <AuthedImage key={f} path={f} alt={`شکل ${toFa(k + 1)} سؤال ${toFa(q.label)}`} />)}
                   </>
                 )}
@@ -165,13 +164,13 @@ export function ExamPaperView({ attempt, onChange }: { attempt: FinalExamAttempt
           position: 'fixed', inset: 0, zIndex: 1300, bgcolor: tokens.accentStrong, color: tokens.accentOn,
           display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '14px', p: '32px', textAlign: 'center',
         }}>
-          <Box sx={{ color: tokens.warning }}><Icon name="pause" size={48} /></Box>
+          <Box sx={{ color: tokens.warningLight }}><Icon name="pause" size={48} /></Box>
           <Typography component="h2" sx={{ m: 0, fontSize: 20, fontWeight: 800 }}>امتحان متوقف شد</Typography>
           <Typography sx={{ fontSize: 14, lineHeight: 1.8, opacity: 0.85 }}>
             تایمر روی {toFa(formatClock(left))} نگه داشته شده. سؤال‌ها تا وقتی برگردی پنهان می‌مونن.
           </Typography>
           <Box component="button" type="button" onClick={resume} disabled={busy} sx={{
-            minHeight: 52, minWidth: 200, border: 'none', borderRadius: '16px', bgcolor: tokens.warning, color: '#1F2A26',
+            minHeight: 52, minWidth: 200, border: 'none', borderRadius: '16px', bgcolor: tokens.warningLight, color: '#1F2A26',
             fontFamily: 'inherit', fontSize: 15, fontWeight: 800, cursor: 'pointer',
           }}>
             {busy ? <CircularProgress size={18} sx={{ color: 'inherit' }} /> : 'ادامه‌ی امتحان'}

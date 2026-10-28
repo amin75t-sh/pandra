@@ -44,6 +44,10 @@ export const ROLES = {
   warningBorder: 'rgba(219, 177, 5, 0.32)', // FIGMA-derived / DERIVED
   // Readable gold for text sitting on warningSoft/warningPale.
   warningText: '#635002', // DERIVED / FIGMA (color/orange/67)
+  // Neutral information (the final exam's «write on paper» tips).
+  info: '#2D5B8A',
+  infoPale: '#EEF4FB',
+  infoText: '#1C3D5E',
 
   success: '#31B13A',
   successLight: '#5ED562',

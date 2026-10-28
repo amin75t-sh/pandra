@@ -67,6 +67,7 @@ export interface AttemptSummary {
   subject: string
   titleFa: string
   sessionLabel: string | null
+  durationMinutes: number | null
   status: AttemptStatus
   startedAt: string
   finishedAt: string | null

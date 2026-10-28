@@ -78,6 +78,7 @@ class AttemptSummaryOut(BaseModel):
     subject: str
     titleFa: str
     sessionLabel: Optional[str] = None
+    durationMinutes: Optional[int] = None
     status: AttemptStatus
     startedAt: datetime
     finishedAt: Optional[datetime] = None

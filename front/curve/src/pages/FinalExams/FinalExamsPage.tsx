@@ -36,6 +36,7 @@ interface AttemptInfo {
   examId: string | null
   title: string
   status: AttemptStatus
+  durationMinutes: number | null
   remainingSeconds: number | null
   flagCount: number
   totalScore: number
@@ -54,6 +55,7 @@ const examTitle = (s: Pick<CatalogSubject, 'titleFa'>, e: Pick<CatalogExam, 'ses
 
 const fromSummary = (a: AttemptSummary): AttemptInfo => ({
   id: a.id, examId: a.examId, title: `${a.titleFa} — ${a.sessionLabel ?? ''}`, status: a.status,
+  durationMinutes: a.durationMinutes,
   remainingSeconds: a.remainingSeconds, flagCount: a.flagCount, totalScore: a.totalScore,
   maxTotal: a.maxTotal, unreviewedMistakes: a.unreviewedMistakes,
 })
@@ -137,7 +139,7 @@ export function FinalExamsPage() {
     const last = e.lastAttempt
     if (last) {
       const info: AttemptInfo = {
-        id: last.id, examId: e.id, title: examTitle(s, e), status: last.status,
+        id: last.id, examId: e.id, title: examTitle(s, e), status: last.status, durationMinutes: e.durationMinutes,
         remainingSeconds: last.remainingSeconds, flagCount: last.flagCount, totalScore: last.totalScore,
         maxTotal: last.maxTotal || e.totalScore, unreviewedMistakes: last.unreviewedMistakes,
       }
@@ -213,7 +215,7 @@ export function FinalExamsPage() {
                 </Box>
               )
             })}
-            {mine.length > 1 && <Typography sx={{ fontSize: 12, color: tokens.muted, textAlign: 'center', p: '4px' }}>جدیدترین‌ها بالا هستن</Typography>}
+            {mine.length > 0 && <Typography sx={{ fontSize: 12, color: tokens.muted, textAlign: 'center', p: '4px' }}>جدیدترین‌ها بالا هستن</Typography>}
           </Box>
         )}
 
@@ -288,7 +290,7 @@ function SubjectCard({ s, open, tab, busy, onToggle, onTab, onExam, onChapter }:
           <Typography component="h2" sx={{ m: 0, fontSize: 15, fontWeight: 800, color: tokens.fg }}>{s.titleFa}</Typography>
           <Typography sx={{ fontSize: 12, color: tokens.muted }}>{meta}</Typography>
         </Box>
-        {chip && <Tag tone={s.canPickFree ? 'success' : 'neutral'}>{chip}</Tag>}
+        {chip && <Tag tone={s.canPickFree ? 'pale' : 'neutral'}>{chip}</Tag>}
         <Box sx={{ display: 'flex', color: tokens.muted, transition: 'transform .15s', transform: open ? 'rotate(180deg)' : 'none' }}><Icon name="chevron" size={18} /></Box>
       </Box>
 
@@ -361,7 +363,7 @@ function ExamSheets({ sheet, busy, track, onClose, onSheet, onStart, onResume, o
         <>
           <SheetHead title={sheet.title} sub={sheet.meta} />
           <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: '10px', fontSize: 13, color: tokens.muted, lineHeight: 1.7 }}>
-            <Box component="li" sx={{ display: 'flex', gap: '10px' }}><Box sx={{ color: tokens.accent, mt: '3px' }}><Icon name="clock" size={18} /></Box>با زدن «شروع»، تایمر بلافاصله راه می‌افته. هر وقت خواستی می‌تونی مکث کنی.</Box>
+            <Box component="li" sx={{ display: 'flex', gap: '10px' }}><Box sx={{ color: tokens.accent, mt: '3px' }}><Icon name="clock" size={18} /></Box>با زدن «شروع»، تایمر بلافاصله راه می‌افته.</Box>
             <Box component="li" sx={{ display: 'flex', gap: '10px' }}><Box sx={{ color: tokens.accent, mt: '3px' }}><Icon name="paper" size={18} /></Box>جواب‌ها رو روی کاغذ بنویس؛ بعد از «پایان امتحان» پاسخ رسمی و توضیح هر سؤال باز می‌شه.</Box>
           </Box>
           {sheet.claim && <Note>این امتحان، <b>امتحان رایگانِ {sheet.subject}</b> تو می‌شه و بعداً نمی‌تونی عوضش کنی.</Note>}
@@ -384,7 +386,7 @@ function ExamSheets({ sheet, busy, track, onClose, onSheet, onStart, onResume, o
             </Box>
           ) : (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <Note>علامت‌ها پاک می‌شه و تایمر دوباره از اول شروع می‌شه. امتحان رایگان دیگه‌ای مصرف نمی‌شه.</Note>
+              <Note>علامت‌ها پاک می‌شه و تایمر دوباره از {sheet.attempt.durationMinutes ? `${toFa(sheet.attempt.durationMinutes)} دقیقه` : 'اول'} شروع می‌شه. امتحان رایگان دیگه‌ای مصرف نمی‌شه.</Note>
               <Box sx={{ display: 'flex', gap: '10px' }}>
                 <OutlineButton onClick={() => onSheet({ ...sheet, restart: false })} sx={{ flex: 1, fontSize: 14 }}>نه، ادامه می‌دم</OutlineButton>
                 <SolidButton disabled={busy} onClick={() => onRestart(sheet.attempt)} sx={{ flex: 1, fontSize: 14 }}>از اول شروع کن</SolidButton>

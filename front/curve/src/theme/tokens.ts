@@ -64,6 +64,10 @@ export const tokens = {
   warningBorder: v('warningBorder'),
   warningText: v('warningText'),
 
+  info: v('info'),
+  infoPale: v('infoPale'),
+  infoText: v('infoText'),
+
   success: v('success'),
   successLight: v('successLight'),
   successSoft: v('successSoft'),
