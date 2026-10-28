@@ -195,15 +195,17 @@ class TutorService:
         return chat_opener(self.repo.db, s.final_exam_attempt_id, s.final_exam_question_id)
 
     # Intents an exam chat answers from the question itself, not the books.
-    _EXAM_DIRECT_INTENTS = ("off_subject", "unrelated", "rag_question")
+    # quiz_request too: the quiz builder needs the last answer's book sources,
+    # which a direct answer never has.
+    _EXAM_DIRECT_INTENTS = ("off_subject", "unrelated", "rag_question", "quiz_request")
 
     @staticmethod
     def _exam_intent(s: TutorSession, decision: dict) -> dict:
         """In an exam chat, «چرا جوابم غلط بود؟» is about the question in the
         note. Searching the books for it finds nothing and answers «not found»;
         the note (question, official answer, explanation) is what to answer
-        from, so these turns take the direct path. Roadmap and quiz requests
-        keep their own routes."""
+        from, so these turns take the direct path. A roadmap request keeps
+        its own route."""
         if s.final_exam_question_id and decision.get("intent") in TutorService._EXAM_DIRECT_INTENTS:
             return {**decision, "intent": "followup"}
         return decision
@@ -573,11 +575,17 @@ class TutorService:
         """
         question = self._effective_question(reading, user_row.text if user_row else "")
         history, notes = self._context_for(s.id, question)
-        query = self._retrieval_query(reading) or question
-        result = self.rag.generate_reply(s.subject, query, history=history,
-                                         plan=None, original_text=question,
-                                         grade=user.grade, field=user.field,
-                                         **self._notes_kw(notes))
+        if s.final_exam_question_id:
+            # a photo of the learner's own answer: judged against the official
+            # answer in the note — an empty book search would say «not found»
+            result = self.rag.direct_reply(s.subject, question, history=history,
+                                           plan=None, **self._notes_kw(notes))
+        else:
+            query = self._retrieval_query(reading) or question
+            result = self.rag.generate_reply(s.subject, query, history=history,
+                                             plan=None, original_text=question,
+                                             grade=user.grade, field=user.field,
+                                             **self._notes_kw(notes))
         result = self._decorate_result(result, {})
         ai_row = self.repo.add_message(
             session_id=s.id, author="ai", text=result["text"],

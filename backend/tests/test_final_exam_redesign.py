@@ -214,8 +214,39 @@ def test_tutor_sees_the_exam_note_and_keeps_exam_questions_on_topic(db):
     _, notes = tutor._context_for(sid, "چرا غلط شد؟")
     assert notes[0].startswith("این گفتگو دربارهٔ یک سؤال امتحان نهایی") and notes[1] == "یادداشت قبلی"
     s = db.get(TutorSession, sid)
-    for intent in ("unrelated", "off_subject", "rag_question"):
+    for intent in ("unrelated", "off_subject", "rag_question", "quiz_request"):
         assert TutorService._exam_intent(s, {"intent": intent})["intent"] == "followup"
-    assert TutorService._exam_intent(s, {"intent": "quiz_request"})["intent"] == "quiz_request"
+    assert TutorService._exam_intent(s, {"intent": "roadmap_request"})["intent"] == "roadmap_request"
     plain = TutorSession(user_id="u1", subject="شیمی")
     assert TutorService._exam_intent(plain, {"intent": "unrelated"})["intent"] == "unrelated"
+
+
+def test_a_photo_in_an_exam_chat_is_judged_against_the_official_answer(db):
+    svc, a, ids = _started(db)
+    svc.finish("u1", a.id)
+    sid = svc.chat_session("u1", a.id, ids[0])["sessionId"]
+    calls = {}
+
+    class _Rag:
+        def direct_reply(self, subject, text, history=None, plan=None, notes=None):
+            calls["direct"] = notes
+            return {"text": "جوابت رو با پاسخ رسمی مقایسه کردم", "grounding_status": "direct",
+                    "evidence": {"sources": []}}
+
+        def generate_reply(self, *a, **k):
+            raise AssertionError("an exam chat must not search the books for a photo")
+
+    class _Memory:
+        def recent(self, *_): return []
+        def recall(self, *_): return []
+        def remember(self, *_): pass
+        def extract(self, *_): pass
+
+    tutor = TutorService(TutorRepository(db), rag=_Rag(), memory=_Memory())
+    s = db.get(TutorSession, sid)
+    user = type("U", (), {"grade": "دوازدهم", "field": "علوم تجربی"})()
+    reading = {"kind": "problem", "reading": "x = 3t - 5", "query": "معادله مکان زمان", "verbatim": []}
+    user_row = TutorRepository(db).add_message(session_id=sid, author="user", text="این جواب منه")
+    _, ai = tutor._answer_from_reading(user, s, reading, user_row, None)
+    assert ai.text == "جوابت رو با پاسخ رسمی مقایسه کردم"
+    assert calls["direct"][0].startswith("این گفتگو دربارهٔ یک سؤال امتحان نهایی")
