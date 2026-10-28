@@ -41,6 +41,7 @@ const QuizPage = lazy(() => import('../pages/Quiz/QuizPage').then((m) => ({ defa
 const DailyChallengePage = lazy(() => import('../pages/DailyChallenge/DailyChallengePage').then((m) => ({ default: m.DailyChallengePage })))
 const FinalExamsPage = lazy(() => import('../pages/FinalExams/FinalExamsPage').then((m) => ({ default: m.FinalExamsPage })))
 const FinalExamAttemptPage = lazy(() => import('../pages/FinalExams/FinalExamAttemptPage').then((m) => ({ default: m.FinalExamAttemptPage })))
+const ExamChatPage = lazy(() => import('../pages/FinalExams/ExamChatPage').then((m) => ({ default: m.ExamChatPage })))
 const ResultPage = lazy(() => import('../pages/Result/ResultPage').then((m) => ({ default: m.ResultPage })))
 const ProgressPage = lazy(() => import('../pages/Progress/ProgressPage').then((m) => ({ default: m.ProgressPage })))
 const NotificationsPage = lazy(() => import('../pages/Notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })))
@@ -170,9 +171,16 @@ export const router = createBrowserRouter([
       // Final exam bank: its own destination, like the daily challenge.
       {
         element: <AppLayout subtle pb="120px" />,
+        children: [{ path: '/app/final-exams', element: suspended(<FinalExamsPage />) }],
+      },
+      // Sitting, grading and going over an exam: full screen, each with its
+      // own sticky header and footer, so no bottom nav and no extra padding.
+      {
+        element: <AppLayout noNav pb="0" />,
         children: [
-          { path: '/app/final-exams', element: suspended(<FinalExamsPage />) },
           { path: '/app/final-exams/attempts/:id', element: suspended(<FinalExamAttemptPage />) },
+          { path: '/app/final-exams/attempts/:id/chat', element: suspended(<ExamChatPage />) },
+          { path: '/app/final-exams/attempts/:id/chat/:questionId', element: suspended(<ExamChatPage />) },
         ],
       },
       // Result hides the bottom nav entirely.

@@ -80,6 +80,8 @@ import {
 import {
   scoreSteps, formatScore, attemptProgress, canReveal, examBadge, parseServerTime,
   remainingSeconds, formatClock, refLabel, isTrack, REPORT_REASON_LABELS, trackOfField, trackSuffix,
+  faScore, gradeScore, mistakesOf, firstUngraded, clockNow, minutesFa, examTag, examTagLabel, freeChip,
+  attemptLine, questionPreview,
 } from '../src/shared/api/finalExamMappers.ts'
 import {
   parseReferralParam, isReferralFresh, referralStatusLabel, referralShareText,
@@ -772,6 +774,54 @@ check('final exam: a server time without a zone is UTC', () => {
   assert.equal(parseServerTime('2026-10-06T08:00:00.123456'), Date.UTC(2026, 9, 6, 8, 0, 0, 123))
   assert.equal(parseServerTime('2026-10-06T08:00:00Z'), Date.UTC(2026, 9, 6, 8, 0, 0))
   assert.equal(parseServerTime('2026-10-06T11:30:00+03:30'), Date.UTC(2026, 9, 6, 8, 0, 0))
+})
+
+check('final exam: three-way grades and exact half scores', () => {
+  assert.equal(gradeScore('half', 1.25), 0.625)
+  assert.equal(gradeScore('full', 1.25), 1.25)
+  assert.equal(gradeScore('zero', 1.25), 0)
+  assert.equal(faScore(0.625), '۰٫۶۲۵')
+  assert.equal(faScore(14.5), '۱۴٫۵')
+  assert.equal(formatScore(1.875), '1.875')
+})
+
+check('final exam: mistakes and the first ungraded question', () => {
+  const a = feAttempt({
+    questions: [
+      { id: 'q1', label: '1', bodyMd: 'x', figures: [], maxScore: 1, revealed: true, selfScore: 1, selfGrade: 'full', answer: null, underReview: false },
+      { id: 'q2', label: '2', bodyMd: 'y', figures: [], maxScore: 1, revealed: true, selfScore: 0, selfGrade: 'zero', answer: null, underReview: false },
+      { id: 'q3', label: '3', bodyMd: '', figures: [], maxScore: 1, revealed: false, selfScore: null, selfGrade: null, answer: null, underReview: true },
+      { id: 'q4', label: '4', bodyMd: 'z', figures: [], maxScore: 1, revealed: true, selfScore: null, selfGrade: null, answer: null, underReview: false },
+    ],
+  })
+  assert.deepEqual(mistakesOf(a).map((q) => q.id), ['q2'])
+  assert.equal(firstUngraded(a), 3)   // the hidden q3 is never «ungraded»
+})
+
+check('final exam: the clock ticks from the server figure and stops when paused', () => {
+  assert.equal(clockNow(600, 1_000, 31_000, false), 570)
+  assert.equal(clockNow(600, 1_000, 31_000, true), 600)
+  assert.equal(clockNow(10, 0, 60_000, false), 0)
+  assert.equal(minutesFa(61), '۲ دقیقه')
+})
+
+check('final exam: catalog tags and the free chip', () => {
+  const e = { id: 'e1', sessionLabel: 'خرداد ۱۴۰۳', year: 1403, durationMinutes: 90, totalScore: 20, questionCount: 18, isFree: false, isFreePick: false, locked: true, tracks: [], lastAttempt: null } as unknown as Parameters<typeof examTag>[0]
+  assert.equal(examTag(e, { canPickFree: true }), 'claim')
+  assert.equal(examTag(e, { canPickFree: false }), 'locked')
+  const progress = { ...e, lastAttempt: { id: 'a', totalScore: 0, gradedAt: null, finishedAt: null, status: 'in_progress', remainingSeconds: 60, flagCount: 0, maxTotal: 20, unreviewedMistakes: 0 } } as typeof e
+  assert.equal(examTag(progress, { canPickFree: false }), 'progress')
+  const graded = { ...e, lastAttempt: { ...progress.lastAttempt!, status: 'graded', gradedAt: '2026-10-28T08:00:00', totalScore: 14.5 } } as typeof e
+  assert.equal(examTagLabel(examTag(graded, { canPickFree: false }), graded), '۱۴٫۵ از ۲۰')
+  assert.equal(freeChip({ canPickFree: true, freePickExamId: null, chaptersLocked: true }), '۱ رایگان داری')
+  assert.equal(freeChip({ canPickFree: false, freePickExamId: 'e1', chaptersLocked: true }), 'رایگانت استفاده شد')
+  assert.equal(freeChip({ canPickFree: false, freePickExamId: null, chaptersLocked: false }), null)
+})
+
+check('final exam: attempt lines', () => {
+  assert.equal(attemptLine({ status: 'in_progress', remainingSeconds: 42 * 60, flagCount: 2, unreviewedMistakes: 0 }), '۴۲ دقیقه وقت مونده · ۲ سؤال علامت‌دار')
+  assert.equal(attemptLine({ status: 'graded', remainingSeconds: 0, flagCount: 0, unreviewedMistakes: 3 }), '۳ اشتباه مرورنشده')
+  assert.equal(questionPreview('**عَيِّنِ** <u>الكلمة</u>  $x$', 80), 'عَيِّنِ الكلمة x')
 })
 
 check('final exam: countdown and clock', () => {

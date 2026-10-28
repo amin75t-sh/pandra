@@ -16,6 +16,11 @@ export interface FinalExamAnswer {
   textbookRefs: TextbookRef[]
 }
 
+/** The learner's درست / نصفه / غلط; the score follows from it. */
+export type SelfGrade = 'full' | 'half' | 'zero'
+
+export type AttemptStatus = 'in_progress' | 'finished' | 'graded'
+
 export interface AttemptQuestion {
   id: string
   label: string
@@ -25,6 +30,7 @@ export interface AttemptQuestion {
   maxScore: number
   revealed: boolean
   selfScore: number | null
+  selfGrade: SelfGrade | null
   answer: FinalExamAnswer | null
   /** Hidden after reports: bodyMd is "" and figures is []. */
   underReview: boolean
@@ -45,6 +51,35 @@ export interface FinalExamAttempt {
   totalScore: number
   maxTotal: number
   questions: AttemptQuestion[]
+  /** Server-computed; null for a chapter drill. Frozen while `pausedAt` is set. */
+  remainingSeconds: number | null
+  pausedAt: string | null
+  /** Question ids marked «علامت برای بعد». */
+  flags: string[]
+  /** Mistakes the learner went over with the tutor and marked «فهمیدم». */
+  reviewed: string[]
+}
+
+/** One row of «امتحان‌هایی که دادی»: the latest attempt of one exam. */
+export interface AttemptSummary {
+  id: string
+  examId: string | null
+  subject: string
+  titleFa: string
+  sessionLabel: string | null
+  status: AttemptStatus
+  startedAt: string
+  finishedAt: string | null
+  gradedAt: string | null
+  remainingSeconds: number | null
+  paused: boolean
+  flagCount: number
+  totalScore: number
+  maxTotal: number
+  questionCount: number
+  gradedCount: number
+  mistakes: number
+  unreviewedMistakes: number
 }
 
 export interface CatalogExam {
@@ -58,7 +93,17 @@ export interface CatalogExam {
   isFreePick: boolean
   locked: boolean
   tracks: string[]
-  lastAttempt: { id: string; totalScore: number; gradedAt: string | null } | null
+  lastAttempt: {
+    id: string
+    totalScore: number
+    gradedAt: string | null
+    finishedAt: string | null
+    status: AttemptStatus
+    remainingSeconds: number | null
+    flagCount: number
+    maxTotal: number
+    unreviewedMistakes: number
+  } | null
 }
 
 export interface CatalogSubject {
@@ -124,3 +169,37 @@ export const reportQuestion = (attemptId: string, questionId: string, reason: Re
     `${P}/attempts/${attemptId}/questions/${questionId}/report`, {
       method: 'POST', body: JSON.stringify({ reason, note }), headers: authHeader(),
     })
+
+/** «امتحان‌هایی که دادی», newest first. */
+export const getMyAttempts = () =>
+  apiFetch<{ attempts: AttemptSummary[] }>(`${P}/attempts`, { headers: authHeader() })
+
+/** Stops the exam clock (the «مکث» button, or leaving to continue later). Idempotent. */
+export const pauseAttempt = (id: string) =>
+  apiFetch<FinalExamAttempt>(`${P}/attempts/${id}/pause`, { method: 'POST', headers: authHeader() })
+
+export const resumeAttempt = (id: string) =>
+  apiFetch<FinalExamAttempt>(`${P}/attempts/${id}/resume`, { method: 'POST', headers: authHeader() })
+
+/** Replaces the whole flag set. */
+export const saveFlags = (id: string, questionIds: string[]) =>
+  apiFetch<FinalExamAttempt>(`${P}/attempts/${id}/flags`, {
+    method: 'PUT', body: JSON.stringify({ questionIds }), headers: authHeader(),
+  })
+
+export const saveGrades = (id: string, grades: Record<string, SelfGrade>) =>
+  apiFetch<FinalExamAttempt>(`${P}/attempts/${id}/grades`, {
+    method: 'PUT', body: JSON.stringify({ grades }), headers: authHeader(),
+  })
+
+export const markReviewed = (id: string, questionId: string) =>
+  apiFetch<FinalExamAttempt>(`${P}/attempts/${id}/questions/${questionId}/reviewed`, {
+    method: 'POST', headers: authHeader(),
+  })
+
+/** The tutor chat bound to one question (opened once, then reused). Its messages
+ * go through tutorApi and are charged there, like any chat. */
+export const openQuestionChat = (id: string, questionId: string) =>
+  apiFetch<{ sessionId: string }>(`${P}/attempts/${id}/questions/${questionId}/chat`, {
+    method: 'POST', headers: authHeader(),
+  })
