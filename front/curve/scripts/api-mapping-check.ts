@@ -83,6 +83,8 @@ import {
   faScore, gradeScore, mistakesOf, firstUngraded, clockNow, minutesFa, examTag, examTagLabel, freeChip,
   attemptLine, questionPreview,
 } from '../src/shared/api/finalExamMappers.ts'
+import { subjectGlyph } from '../src/shared/icons/subjectGlyph.ts'
+import { SUBJECT_GLYPHS } from '../src/shared/icons/lineGlyphs.ts'
 import {
   parseReferralParam, isReferralFresh, referralStatusLabel, referralShareText,
 } from '../src/shared/referral/referral.ts'
@@ -822,6 +824,21 @@ check('final exam: attempt lines', () => {
   assert.equal(attemptLine({ status: 'in_progress', remainingSeconds: 42 * 60, flagCount: 2, unreviewedMistakes: 0 }), '۴۲ دقیقه وقت مونده · ۲ سؤال علامت‌دار')
   assert.equal(attemptLine({ status: 'graded', remainingSeconds: 0, flagCount: 0, unreviewedMistakes: 3 }), '۳ اشتباه مرورنشده')
   assert.equal(questionPreview('**عَيِّنِ** <u>الكلمة</u>  $x$', 80), 'عَيِّنِ الكلمة x')
+})
+
+check('subject glyphs: code, label and titled label all find the same icon', () => {
+  assert.equal(subjectGlyph('physics'), 'physics')
+  assert.equal(subjectGlyph('فیزیک'), 'physics')
+  assert.equal(subjectGlyph('فیزیک ۳'), 'physics')
+  assert.equal(subjectGlyph('زیست‌شناسی ۲'), 'biology')
+  assert.equal(subjectGlyph('دین و زندگی ۱'), 'religion')
+  assert.equal(subjectGlyph('تاریخ'), 'humanities_history')
+  assert.equal(subjectGlyph('نامعلوم'), 'subject_default')
+  assert.equal(subjectGlyph(null), 'subject_default')
+  // every subject in ai/config/subjects.py has a drawn glyph
+  for (const code of ['arabic', 'art', 'biology', 'calculus', 'chemistry', 'cultural_analysis', 'defense', 'discrete_math', 'economics', 'english', 'entrepreneurship', 'family_life', 'farsi', 'geography', 'geology', 'geometry', 'health', 'history', 'human_environment', 'humanities_history', 'lab', 'literary_sciences', 'logic', 'math', 'math_statistics', 'media_literacy', 'philosophy', 'physics', 'psychology', 'religion', 'social_identity', 'sociology', 'statistics_probability', 'writing']) {
+    assert.ok(code in SUBJECT_GLYPHS, code)
+  }
 })
 
 check('final exam: countdown and clock', () => {

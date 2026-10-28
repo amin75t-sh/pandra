@@ -1,5 +1,6 @@
 import { Box } from '@mui/material'
 import { tokens } from '../../../theme/tokens'
+import { SubjectIcon } from '../../../shared/icons/LineIcon'
 import type { SubjectInfo } from '../../../shared/api/tutorApi'
 import { splitSubjectsByField } from '../../../shared/subjectFields'
 
@@ -36,9 +37,14 @@ export function SubjectGrid({ subjects, field, onPick }: SubjectGridProps) {
           type="button"
           onClick={() => onPick(s.subject)}
           sx={{
-            minHeight: 56,
+            minHeight: 84,
             px: '8px',
             py: '12px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px',
             border: `1px solid ${tokens.primaryLow}`,
             borderRadius: '14px',
             backgroundColor: tokens.surface,
@@ -54,6 +60,7 @@ export function SubjectGrid({ subjects, field, onPick }: SubjectGridProps) {
             '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
           }}
         >
+          <Box component="span" sx={{ color: tokens.accent, display: 'flex' }}><SubjectIcon subject={s.subject_en || s.subject} size={26} /></Box>
           {s.subject}
         </Box>
       ))}

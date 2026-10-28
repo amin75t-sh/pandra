@@ -20,7 +20,7 @@ import { toFa } from '../../utils/faDigits'
 import { ImageReadingCard } from '../Tutor/ImageReadingCard'
 import { FullScreen } from './FinalExamAttemptPage'
 import { TONES, iconBtnSx } from './components/tones'
-import { Icon, ScreenBar } from './components/ui'
+import { Icon, Panda, ScreenBar, type IconName } from './components/ui'
 
 interface Prices { message: number | null; image: number | null; balance: number | null }
 
@@ -162,12 +162,12 @@ export function ExamChatPage() {
   }
 
   const gradeTone = q.selfGrade ? TONES[q.selfGrade === 'zero' ? 'error' : q.selfGrade === 'half' ? 'warning' : 'success'] : TONES.neutral
-  const chips = [
-    { label: 'قدم‌به‌قدم توضیح بده', run: () => send('قدم‌به‌قدم توضیح بده') },
-    q.selfGrade === 'zero' ? { label: 'چرا جوابم غلط بود؟', run: () => send('چرا جوابم غلط بود؟') }
-      : q.selfGrade === 'half' ? { label: 'کجاش رو جا انداختم؟', run: () => send('کجاش رو جا انداختم؟') }
-        : { label: 'یه سؤال مشابه ازم بپرس', run: () => send('یه سؤال مشابه همین ازم بپرس') },
-    { label: 'عکس جوابم رو بفرستم', cost: prices.image, run: () => fileRef.current?.click() },
+  const chips: { label: string; icon: IconName; cost?: number | null; run: () => void }[] = [
+    { label: 'قدم‌به‌قدم توضیح بده', icon: 'bulb', run: () => send('قدم‌به‌قدم توضیح بده') },
+    q.selfGrade === 'zero' ? { label: 'چرا جوابم غلط بود؟', icon: 'target', run: () => send('چرا جوابم غلط بود؟') }
+      : q.selfGrade === 'half' ? { label: 'کجاش رو جا انداختم؟', icon: 'target', run: () => send('کجاش رو جا انداختم؟') }
+        : { label: 'یه سؤال مشابه ازم بپرس', icon: 'exam', run: () => send('یه سؤال مشابه همین ازم بپرس') },
+    { label: 'عکس جوابم رو بفرستم', icon: 'camera', cost: prices.image, run: () => fileRef.current?.click() },
   ]
   const userBubble = { alignSelf: 'flex-end', maxWidth: '85%', bgcolor: tokens.accentStrong, color: tokens.accentOn, borderRadius: '18px 18px 6px 18px', p: '10px 12px', fontSize: 14, lineHeight: 1.9, whiteSpace: 'pre-wrap' } as const
   const aiBubble = { alignSelf: 'flex-start', maxWidth: '85%', minWidth: 0, bgcolor: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: '18px 18px 18px 6px', p: '10px 12px', color: tokens.fg, overflowX: 'auto' } as const
@@ -177,6 +177,7 @@ export function ExamChatPage() {
       <ScreenBar>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', p: '6px 8px' }}>
           <Box component="button" type="button" aria-label="برگشت به نتیجه" onClick={back} sx={iconBtnSx}><Icon name="back" size={22} /></Box>
+          <Panda size={40} />
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography component="h1" sx={{ m: 0, fontSize: 15, fontWeight: 800 }}>مرور اشتباه‌ها با پاندا</Typography>
             <Typography sx={{ fontSize: 12, color: tokens.muted }}>{attempt.titleFa} · {attempt.sessionLabel}</Typography>
@@ -275,8 +276,8 @@ export function ExamChatPage() {
             {chips.map((c) => (
               <Box key={c.label} component="button" type="button" onClick={c.run}
                 sx={{ width: '100%', minHeight: 44, px: '14px', borderRadius: '14px', border: `1px solid ${tokens.accentSoft}`, bgcolor: tokens.surface, color: tokens.accentStrong, fontFamily: 'inherit', fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', textAlign: 'start' }}>
-                {c.label}
-                {'cost' in c && c.cost ? <Box component="span" sx={{ fontSize: 11, fontWeight: 500, color: tokens.muted }}>{toFa(c.cost)} بامبو</Box> : null}
+                <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Icon name={c.icon} size={18} />{c.label}</Box>
+                {c.cost ? <Box component="span" sx={{ fontSize: 11, fontWeight: 500, color: tokens.muted }}>{toFa(c.cost)} بامبو</Box> : null}
               </Box>
             ))}
           </Box>

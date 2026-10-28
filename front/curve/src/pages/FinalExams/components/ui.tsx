@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react'
 import { Box, Drawer, Typography, type SxProps, type Theme } from '@mui/material'
 import { tokens } from '../../../theme/tokens'
+import { LineIcon } from '../../../shared/icons/LineIcon'
+import type { UiGlyph } from '../../../shared/icons/lineGlyphs'
+import pandaAvatar from '../../../assets/mascot/panda-avatar.webp'
+import pandaQuiz from '../../../assets/mascot/panda-quiz.webp'
 import { TONES, type Tone } from './tones'
 
 /** Shared pieces of the final-exam screens: the bottom sheet, the two button
@@ -96,39 +100,38 @@ export function Note({ tone = 'warning', children }: { tone?: 'warning' | 'info'
   )
 }
 
-/** Outline icons drawn for these screens (stroke follows currentColor). */
-export function Icon({ name, size = 20 }: { name: 'close' | 'back' | 'pause' | 'flag' | 'chevron' | 'clock' | 'paper' | 'check' | 'chat' | 'camera' | 'send' | 'lock'; size?: number }) {
-  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
-  switch (name) {
-    case 'close': return <svg {...common}><path d="M6 6l12 12M18 6 6 18" /></svg>
-    case 'back': return <svg {...common}><path d="M9.5 6l6 6-6 6" /></svg>
-    case 'pause': return <svg {...common} fill="currentColor" stroke="none"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
-    case 'flag': return <svg {...common}><path d="M5 21V4h11l-2 4 2 4H5" /></svg>
-    case 'chevron': return <svg {...common}><path d="m6 9 6 6 6-6" /></svg>
-    case 'clock': return <svg {...common} strokeWidth={1.9}><circle cx="12" cy="13" r="7.5" /><path d="M12 9.5V13l2.5 2" /></svg>
-    case 'paper': return <svg {...common} strokeWidth={1.9}><path d="M5 4h10l4 4v12H5z" /><path d="M8 12h8M8 16h5" /></svg>
-    case 'check': return <svg {...common} strokeWidth={2.6}><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
-    case 'chat': return <svg {...common} strokeWidth={1.9}><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z" /></svg>
-    case 'camera': return <svg {...common} strokeWidth={1.8}><path d="M4 8h3l2-2.5h6L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
-    case 'send': return <svg {...common} style={{ transform: 'scaleX(-1)' }}><path d="M4 12h15M13 6l6 6-6 6" /></svg>
-    case 'lock': return <svg {...common} strokeWidth={1.9}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
-  }
+/** A rounded square holding a glyph — the leading mark of a row or card. */
+export function IconTile({ tone = 'pale', size = 40, children }: { tone?: Tone; size?: number; children: ReactNode }) {
+  const t = TONES[tone]
+  return (
+    <Box component="span" aria-hidden="true" sx={{
+      width: size, height: size, borderRadius: `${Math.round(size * 0.32)}px`, flexShrink: 0,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: t.bg, color: t.fg,
+    }}>
+      {children}
+    </Box>
+  )
 }
 
-/** The panda of the result screen. */
-export function PandaFace({ size = 96 }: { size?: number }) {
+/** The app's line glyphs under the names these screens use. */
+const ICON_GLYPH = {
+  close: 'close', back: 'back', pause: 'pause', play: 'play', restart: 'restart', flag: 'flag', chevron: 'chevron',
+  clock: 'timer', paper: 'paper', check: 'check', chat: 'chat', camera: 'camera', send: 'send', lock: 'lock',
+  exam: 'exam', list: 'list', gift: 'gift', layers: 'layers', compass: 'compass', bulb: 'bulb', target: 'target',
+  trophy: 'trophy', report: 'report', book: 'book',
+} as const satisfies Record<string, UiGlyph>
+
+export type IconName = keyof typeof ICON_GLYPH
+
+export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+  return <LineIcon name={ICON_GLYPH[name]} size={size} />
+}
+
+/** The app's panda mascot: `hero` writes an exam (result screen), `face` is the round avatar. */
+export function Panda({ kind = 'face', size = 40 }: { kind?: 'hero' | 'face'; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 120 120" role="img" aria-label="پاندا" style={{ flexShrink: 0 }}>
-      <circle cx="28" cy="30" r="17" fill="#1F2A26" /><circle cx="92" cy="30" r="17" fill="#1F2A26" />
-      <ellipse cx="60" cy="66" rx="46" ry="42" fill="#FFFFFF" />
-      <ellipse cx="41" cy="62" rx="12" ry="15" fill="#1F2A26" transform="rotate(-18 41 62)" />
-      <ellipse cx="79" cy="62" rx="12" ry="15" fill="#1F2A26" transform="rotate(18 79 62)" />
-      <path d="M37 60q6-6 12 0" fill="none" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
-      <path d="M71 60q6-6 12 0" fill="none" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
-      <ellipse cx="60" cy="78" rx="6" ry="4.5" fill="#1F2A26" />
-      <path d="M50 85c5 7 15 7 20 0" fill="#1F2A26" stroke="#1F2A26" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="30" cy="80" r="6" fill="#F4B6A6" opacity="0.7" /><circle cx="90" cy="80" r="6" fill="#F4B6A6" opacity="0.7" />
-    </svg>
+    <Box component="img" src={kind === 'hero' ? pandaQuiz : pandaAvatar} alt="پاندا" width={size} height={size}
+      sx={{ width: size, height: size, objectFit: 'contain', flexShrink: 0, display: 'block' }} />
   )
 }
 

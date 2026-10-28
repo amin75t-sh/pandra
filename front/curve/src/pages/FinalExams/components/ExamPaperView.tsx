@@ -11,7 +11,7 @@ import { tokens } from '../../../theme/tokens'
 import { toFa } from '../../../utils/faDigits'
 import { AuthedImage } from './AuthedImage'
 import { iconBtnSx } from './tones'
-import { FootBar, Icon, OutlineButton, ScreenBar, Sheet, SheetHead, SolidButton } from './ui'
+import { FootBar, Icon, IconTile, OutlineButton, ScreenBar, Sheet, SheetHead, SolidButton } from './ui'
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'خطایی رخ داد. دوباره تلاش کن.')
 
@@ -89,7 +89,7 @@ export function ExamPaperView({ attempt, onChange }: { attempt: FinalExamAttempt
         {duration > 0 && (
           <Box sx={{ p: '0 16px 12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-              <Typography sx={{ fontSize: 12, color: tokens.muted }}>وقت باقی‌مونده</Typography>
+              <Typography sx={{ fontSize: 12, color: tokens.muted, display: 'flex', alignItems: 'center', gap: '4px' }}><Icon name="clock" size={16} />وقت باقی‌مونده</Typography>
               <Typography role="timer" aria-label={`زمان باقی‌مانده: ${minutesFa(left)}`}
                 sx={{ fontSize: 26, fontWeight: 800, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums', color: left === 0 ? tokens.error : tokens.fg }}>
                 {left === 0 ? 'وقت تموم شد' : toFa(formatClock(left))}
@@ -146,16 +146,16 @@ export function ExamPaperView({ attempt, onChange }: { attempt: FinalExamAttempt
           )
         })}
 
-        <SolidButton onClick={() => setSheet('end')}>همه رو نوشتم، پایان امتحان</SolidButton>
+        <SolidButton onClick={() => setSheet('end')}><Icon name="check" size={18} />همه رو نوشتم، پایان امتحان</SolidButton>
       </Box>
 
       <FootBar>
         <Box sx={{ display: 'flex', gap: '10px' }}>
           <OutlineButton onClick={() => setSheet('jump')} sx={{ flex: 1, fontSize: 14 }}>
-            فهرست سؤال‌ها
+            <Icon name="list" size={18} />فهرست سؤال‌ها
             {flags.length > 0 && <Box component="span" sx={{ fontSize: 11, fontWeight: 800, color: tokens.warningText, bgcolor: tokens.warningSoft, borderRadius: '8px', px: '6px' }}>{toFa(flags.length)} علامت</Box>}
           </OutlineButton>
-          <SolidButton onClick={() => setSheet('end')} sx={{ flex: 1, fontSize: 14 }}>پایان امتحان</SolidButton>
+          <SolidButton onClick={() => setSheet('end')} sx={{ flex: 1, fontSize: 14 }}><Icon name="check" size={18} />پایان امتحان</SolidButton>
         </Box>
       </FootBar>
 
@@ -208,7 +208,10 @@ export function ExamPaperView({ attempt, onChange }: { attempt: FinalExamAttempt
         )}
         {sheet === 'end' && (
           <>
-            <SheetHead title={left === 0 && duration > 0 ? 'وقت امتحان تموم شد' : 'امتحان رو تموم کنی؟'} />
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <IconTile size={44} tone={left === 0 && duration > 0 ? 'warning' : 'pale'}><Icon name="exam" size={22} /></IconTile>
+              <SheetHead title={left === 0 && duration > 0 ? 'وقت امتحان تموم شد' : 'امتحان رو تموم کنی؟'} />
+            </Box>
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
               <Box sx={{ bgcolor: tokens.bg, borderRadius: '14px', p: '10px 12px', display: 'flex', flexDirection: 'column' }}>
                 <Typography component="span" sx={{ fontSize: 18, fontWeight: 800 }}>{duration > 0 ? minutesFa(left) : '—'}</Typography>

@@ -23,7 +23,7 @@ import { completeLessonNode } from '../../shared/api/progressApi'
 import { useUserProgress } from '../../shared/context/ProgressProvider'
 import { ApiError } from '../../shared/api/client'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
-import { subjectIcon } from '../../shared/subjectIcon'
+import { SubjectIcon } from '../../shared/icons/LineIcon'
 import { resolveQuickCheckCorrectIndex } from './quickCheck'
 
 /**
@@ -197,7 +197,7 @@ export function LessonPage() {
       {/* meta chips: subject identity + level + grounded badge */}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px', mb: '14px', m: '0 2px 14px' }}>
         {subject && (
-          <Chip tone="teal" icon={subjectIcon(subject)}>
+          <Chip tone="teal" leading={<SubjectIcon subject={subject} size={14} strokeWidth={2} />}>
             {subject}
           </Chip>
         )}
@@ -434,10 +434,11 @@ function Label({ children }: { children: ReactNode }) {
   )
 }
 
-function Chip({ children, tone, icon }: { children: ReactNode; tone: 'teal' | 'neutral'; icon?: IconName }) {
+function Chip({ children, tone, icon, leading }: { children: ReactNode; tone: 'teal' | 'neutral'; icon?: IconName; leading?: ReactNode }) {
   const teal = tone === 'teal'
   return (
     <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', px: '9px', height: 24, borderRadius: '99px', fontSize: 11.5, fontWeight: 700, backgroundColor: teal ? tokens.aquaSoft : tokens.aquaPale, color: teal ? tokens.accent : tokens.navySoft }}>
+      {leading}
       {icon && <AppIcon name={icon} sx={{ color: 'inherit', '& svg': { width: 12, height: 12 } }} />}
       {children}
     </Box>
