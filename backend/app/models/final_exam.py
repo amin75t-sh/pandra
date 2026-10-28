@@ -21,6 +21,9 @@ EXAM_STATUSES = ("draft", "published", "archived")
 REVIEW_STATUSES = ("draft", "approved")
 TRACKS = ("riazi", "tajrobi", "ensani", "common")
 ATTEMPT_MODES = ("exam", "chapter")
+# The learner's three-way self-grade of one answer; the score follows from it
+# (full = the بارم, half = half of it, zero = 0). See FinalExamService.set_grades.
+SELF_GRADES = ("full", "half", "zero")
 REPORT_REASONS = ("text", "answer", "score", "figure", "other")
 
 
@@ -103,6 +106,18 @@ class FinalExamAttempt(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     graded_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Every column below is nullable so _sync_missing_columns can add it to the
+    # prod table; None reads as empty / never.
+    # Question ids the learner marked «علامت برای بعد» while sitting the exam.
+    flags: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
+    # {question_id: "full" | "half" | "zero"}; self_scores stays the score of record.
+    self_grades: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=dict)
+    # Mistakes the learner went over with the tutor and marked «فهمیدم».
+    reviewed: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
+    # The exam clock stops while paused: paused_at is when the current pause
+    # began, paused_seconds the total of the pauses already over.
+    paused_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    paused_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=0)
 
 
 class FinalExamFreePick(Base):

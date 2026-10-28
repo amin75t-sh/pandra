@@ -31,9 +31,13 @@ class TutorRepository:
 
     def create_session(self, *, user_id: str, subject: str,
                        subject_en: Optional[str] = None,
-                       title: Optional[str] = None) -> TutorSession:
+                       title: Optional[str] = None,
+                       final_exam_attempt_id: Optional[str] = None,
+                       final_exam_question_id: Optional[str] = None) -> TutorSession:
         s = TutorSession(user_id=user_id, subject=subject,
-                         subject_en=subject_en, title=title)
+                         subject_en=subject_en, title=title,
+                         final_exam_attempt_id=final_exam_attempt_id,
+                         final_exam_question_id=final_exam_question_id)
         self.db.add(s)
         self.db.commit()
         self.db.refresh(s)
@@ -86,6 +90,16 @@ class TutorRepository:
             select(ranked.c.sid, ranked.c.text).where(ranked.c.rn == 1)).all()
         return {sid: text for sid, text in rows}
 
+    def final_exam_session(self, user_id: str, attempt_id: str,
+                           question_id: str) -> Optional[TutorSession]:
+        """The chat already opened for this question of this attempt, if any."""
+        stmt = (select(TutorSession)
+                .where(TutorSession.user_id == user_id,
+                       TutorSession.final_exam_attempt_id == attempt_id,
+                       TutorSession.final_exam_question_id == question_id)
+                .order_by(TutorSession.created_at.desc()))
+        return self.db.scalars(stmt).first()
+
     def latest_empty_session(self, user_id: str,
                             subject: str) -> Optional[TutorSession]:
         """The user's newest conversation in this subject that has no *user*
@@ -94,7 +108,8 @@ class TutorRepository:
         "No user message" rather than "no messages at all" on purpose: it stays
         correct if a system/opener turn is ever persisted. Callers use it so a
         student tapping «گفتگوی جدید» three times doesn't pile up three empty
-        chats in their history.
+        chats in their history. A chat bound to a final-exam question is never
+        reused for a plain «گفتگوی جدید»: it would carry that question along.
         """
         no_user_msg = ~exists().where(
             TutorMessage.session_id == TutorSession.id,
@@ -102,6 +117,7 @@ class TutorRepository:
         stmt = (select(TutorSession)
                 .where(TutorSession.user_id == user_id,
                        TutorSession.subject == subject,
+                       TutorSession.final_exam_question_id.is_(None),
                        no_user_msg)
                 .order_by(TutorSession.created_at.desc()))
         return self.db.scalars(stmt).first()

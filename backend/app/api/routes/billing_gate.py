@@ -216,6 +216,15 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/final-exams/attempts/{attempt_id}/finish"),
     ("POST", "/api/final-exams/attempts/{attempt_id}/questions/{question_id}/reveal"),
     ("PUT", "/api/final-exams/attempts/{attempt_id}/scores"),
+    ("GET", "/api/final-exams/attempts"),
+    ("POST", "/api/final-exams/attempts/{attempt_id}/pause"),
+    ("POST", "/api/final-exams/attempts/{attempt_id}/resume"),
+    ("PUT", "/api/final-exams/attempts/{attempt_id}/flags"),
+    ("PUT", "/api/final-exams/attempts/{attempt_id}/grades"),
+    ("POST", "/api/final-exams/attempts/{attempt_id}/questions/{question_id}/reviewed"),
+    # opens (or reuses) a tutor chat; each message is charged by the tutor's
+    # own routes, opening it costs nothing
+    ("POST", "/api/final-exams/attempts/{attempt_id}/questions/{question_id}/chat"),
     # a learner flagging a wrong question — never metered
     ("POST", "/api/final-exams/attempts/{attempt_id}/questions/{question_id}/report"),
     ("GET", "/api/final-exams/figures/{exam_id}/{name}"),

@@ -8,6 +8,10 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
+SelfGrade = Literal["full", "half", "zero"]
+AttemptStatus = Literal["in_progress", "finished", "graded"]
+
+
 class TextbookRef(BaseModel):
     book: str
     grade: int
@@ -29,6 +33,7 @@ class AttemptQuestionOut(BaseModel):
     maxScore: float
     revealed: bool
     selfScore: Optional[float] = None
+    selfGrade: Optional[SelfGrade] = None
     answer: Optional[AnswerOut] = None
     underReview: bool = False
 
@@ -48,12 +53,48 @@ class AttemptOut(BaseModel):
     totalScore: float
     maxTotal: float
     questions: list[AttemptQuestionOut]
+    # None for a chapter drill; counts down only while not paused.
+    remainingSeconds: Optional[int] = None
+    pausedAt: Optional[datetime] = None
+    flags: list[str] = []
+    reviewed: list[str] = []
 
 
 class LastAttemptOut(BaseModel):
     id: str
     totalScore: float
     gradedAt: Optional[datetime] = None
+    finishedAt: Optional[datetime] = None
+    status: AttemptStatus = "in_progress"
+    remainingSeconds: Optional[int] = None
+    flagCount: int = 0
+    maxTotal: float = 0
+    unreviewedMistakes: int = 0
+
+
+class AttemptSummaryOut(BaseModel):
+    id: str
+    examId: Optional[str] = None
+    subject: str
+    titleFa: str
+    sessionLabel: Optional[str] = None
+    status: AttemptStatus
+    startedAt: datetime
+    finishedAt: Optional[datetime] = None
+    gradedAt: Optional[datetime] = None
+    remainingSeconds: Optional[int] = None
+    paused: bool = False
+    flagCount: int
+    totalScore: float
+    maxTotal: float
+    questionCount: int
+    gradedCount: int
+    mistakes: int
+    unreviewedMistakes: int
+
+
+class MyAttemptsOut(BaseModel):
+    attempts: list[AttemptSummaryOut]
 
 
 class CatalogExamOut(BaseModel):
@@ -96,6 +137,18 @@ class ChapterAttemptRequest(BaseModel):
 
 class ScoresRequest(BaseModel):
     scores: dict[str, float] = Field(min_length=1, max_length=60)
+
+
+class GradesRequest(BaseModel):
+    grades: dict[str, SelfGrade] = Field(min_length=1, max_length=60)
+
+
+class FlagsRequest(BaseModel):
+    questionIds: list[str] = Field(max_length=60)
+
+
+class ExamChatOut(BaseModel):
+    sessionId: str
 
 
 class FreePickOut(BaseModel):

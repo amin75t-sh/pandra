@@ -18,8 +18,8 @@ from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.errors import not_found
 from backend.app.schemas.final_exam import (
-    AnswerOut, AttemptOut, CatalogOut, ChapterAttemptRequest, FreePickOut, ReportOut, ReportRequest,
-    ScoresRequest)
+    AnswerOut, AttemptOut, CatalogOut, ChapterAttemptRequest, ExamChatOut, FlagsRequest,
+    FreePickOut, GradesRequest, MyAttemptsOut, ReportOut, ReportRequest, ScoresRequest)
 from backend.app.services.final_exam_service import FinalExamService
 
 
@@ -64,6 +64,12 @@ def start_exam_attempt(exam_id: str, db: Session = Depends(get_db),
     return FinalExamService(db).start_exam(user.id, exam_id)
 
 
+@router.get("/attempts", response_model=MyAttemptsOut)
+def list_my_attempts(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """«امتحان‌هایی که دادی»: the latest attempt of each exam, newest first."""
+    return FinalExamService(db).my_attempts(user.id)
+
+
 @router.get("/attempts/{attempt_id}", response_model=AttemptOut)
 def get_attempt(attempt_id: str, db: Session = Depends(get_db),
                 user=Depends(get_current_user)):
@@ -74,6 +80,43 @@ def get_attempt(attempt_id: str, db: Session = Depends(get_db),
 def finish_attempt(attempt_id: str, db: Session = Depends(get_db),
                    user=Depends(get_current_user)):
     return FinalExamService(db).finish(user.id, attempt_id)
+
+
+@router.post("/attempts/{attempt_id}/pause", response_model=AttemptOut)
+def pause_attempt(attempt_id: str, db: Session = Depends(get_db),
+                  user=Depends(get_current_user)):
+    return FinalExamService(db).pause(user.id, attempt_id)
+
+
+@router.post("/attempts/{attempt_id}/resume", response_model=AttemptOut)
+def resume_attempt(attempt_id: str, db: Session = Depends(get_db),
+                   user=Depends(get_current_user)):
+    return FinalExamService(db).resume(user.id, attempt_id)
+
+
+@router.put("/attempts/{attempt_id}/flags", response_model=AttemptOut)
+def set_flags(attempt_id: str, req: FlagsRequest, db: Session = Depends(get_db),
+              user=Depends(get_current_user)):
+    return FinalExamService(db).set_flags(user.id, attempt_id, req.questionIds)
+
+
+@router.put("/attempts/{attempt_id}/grades", response_model=AttemptOut)
+def set_grades(attempt_id: str, req: GradesRequest, db: Session = Depends(get_db),
+               user=Depends(get_current_user)):
+    return FinalExamService(db).set_grades(user.id, attempt_id, req.grades)
+
+
+@router.post("/attempts/{attempt_id}/questions/{question_id}/reviewed", response_model=AttemptOut)
+def mark_reviewed(attempt_id: str, question_id: str, db: Session = Depends(get_db),
+                  user=Depends(get_current_user)):
+    return FinalExamService(db).mark_reviewed(user.id, attempt_id, question_id)
+
+
+@router.post("/attempts/{attempt_id}/questions/{question_id}/chat", response_model=ExamChatOut)
+def open_question_chat(attempt_id: str, question_id: str, db: Session = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """The tutor chat for one question; messages go through /api/app/tutor (charged there)."""
+    return FinalExamService(db).chat_session(user.id, attempt_id, question_id)
 
 
 @router.post("/attempts/{attempt_id}/questions/{question_id}/reveal", response_model=AnswerOut)

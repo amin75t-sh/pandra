@@ -144,8 +144,8 @@ class TutorService:
         rows = self.repo.list_messages(session_id)
         if not rows:
             # seed an ephemeral, subject-scoped opener when the chat is empty
-            return [ChatMessage(author="ai", text=_opener(s.subject),
-                                session_id=session_id)]
+            opener = self._exam_opener(s) or _opener(s.subject)
+            return [ChatMessage(author="ai", text=opener, session_id=session_id)]
         # batched: one query for every row's attachment, not one per row
         return self.repo.to_chat_messages(rows)
 
@@ -174,7 +174,33 @@ class TutorService:
         `notes` are facts from earlier in the chat than that window reaches."""
         history = self.memory.recent(session_id, MAX_HISTORY_TURNS)
         notes = self.memory.recall(session_id, text, MAX_HISTORY_TURNS) if text else []
+        exam_note = self._exam_note(session_id)
+        if exam_note:
+            # the router, both answer builders and the image path all read notes
+            notes = [exam_note, *notes]
         return history, notes
+
+    # ---- chats bound to a final-exam question ----------------------------------
+    def _exam_note(self, session_id: str) -> Optional[str]:
+        s = self.repo.get_session(session_id)
+        if s is None or not s.final_exam_question_id:
+            return None
+        from backend.app.services.final_exam_service import chat_context
+        return chat_context(self.repo.db, s.final_exam_attempt_id, s.final_exam_question_id)
+
+    def _exam_opener(self, s: TutorSession) -> Optional[str]:
+        if not s.final_exam_question_id:
+            return None
+        from backend.app.services.final_exam_service import chat_opener
+        return chat_opener(self.repo.db, s.final_exam_attempt_id, s.final_exam_question_id)
+
+    @staticmethod
+    def _exam_intent(s: TutorSession, decision: dict) -> dict:
+        """In an exam chat, «چرا جوابم غلط بود؟» is about the question in the
+        note even when the router reads it as unrelated or off-subject."""
+        if s.final_exam_question_id and decision.get("intent") in ("off_subject", "unrelated"):
+            return {**decision, "intent": "followup"}
+        return decision
 
     @staticmethod
     def _notes_kw(notes) -> dict:
@@ -356,7 +382,7 @@ class TutorService:
             return self._apply_reading_correction(user, s, pending_reading, clean,
                                                   background_tasks)
         history, notes = self._context_for(session_id, clean)
-        decision = self._plan_turn(clean, history, s.subject, notes)
+        decision = self._exam_intent(s, self._plan_turn(clean, history, s.subject, notes))
         intent = decision["intent"]
         if intent == "off_subject":
             # right kind of question, wrong subject -> redirect, no retrieval.
@@ -655,7 +681,7 @@ class TutorService:
         # after the status, so a long chat's recall (one embedding) is not a
         # silent pause before the learner sees anything happen
         history, notes = self._context_for(session_id, clean)
-        decision = self._plan_turn(clean, history, s.subject, notes)
+        decision = self._exam_intent(s, self._plan_turn(clean, history, s.subject, notes))
         intent = decision["intent"]
         if intent == "off_subject":
             yield {"event": "status", "phase": "checking"}

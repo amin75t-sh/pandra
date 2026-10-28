@@ -33,6 +33,12 @@ class TutorSession(Base):
     subject: Mapped[str] = mapped_column(String(80))       # Persian label, e.g. "شیمی"
     subject_en: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     title: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # Set on a chat opened from one final-exam question («مرور اشتباه‌ها»): the
+    # tutor then knows that question, its official answer and the learner's
+    # self-grade (FinalExamService.chat_context). Plain strings, no FK: deleting
+    # an attempt must not take the chat with it.
+    final_exam_attempt_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    final_exam_question_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
