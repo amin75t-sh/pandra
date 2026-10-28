@@ -35,6 +35,26 @@ textarea {
   color: inherit;
 }
 
+/* iOS Safari zooms the page in whenever a field under 16px takes focus, and
+   leaves it zoomed after blur. Our fields run 13–15px (composer, history
+   search, phone/name), so on iOS only — `-webkit-touch-callout` is an
+   iOS-only property — they're floored at 16px. `!important` because the
+   sizes come from MUI `sx` classes. Pinch-zoom stays enabled on purpose
+   (no `maximum-scale`/`user-scalable` in the viewport meta). */
+@supports (-webkit-touch-callout: none) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+html {
+  /* Kills double-tap-to-zoom (a quick double tap on a button zoomed the
+     page) while keeping pinch-zoom. */
+  touch-action: manipulation;
+}
+
 body {
   -webkit-text-size-adjust: 100%;
   font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif;
