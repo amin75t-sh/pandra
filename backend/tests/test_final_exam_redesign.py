@@ -214,6 +214,8 @@ def test_tutor_sees_the_exam_note_and_keeps_exam_questions_on_topic(db):
     _, notes = tutor._context_for(sid, "چرا غلط شد؟")
     assert notes[0].startswith("این گفتگو دربارهٔ یک سؤال امتحان نهایی") and notes[1] == "یادداشت قبلی"
     s = db.get(TutorSession, sid)
-    assert TutorService._exam_intent(s, {"intent": "unrelated"})["intent"] == "followup"
+    for intent in ("unrelated", "off_subject", "rag_question"):
+        assert TutorService._exam_intent(s, {"intent": intent})["intent"] == "followup"
+    assert TutorService._exam_intent(s, {"intent": "quiz_request"})["intent"] == "quiz_request"
     plain = TutorSession(user_id="u1", subject="شیمی")
     assert TutorService._exam_intent(plain, {"intent": "unrelated"})["intent"] == "unrelated"

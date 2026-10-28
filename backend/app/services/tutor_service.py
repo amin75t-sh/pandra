@@ -194,11 +194,17 @@ class TutorService:
         from backend.app.services.final_exam_service import chat_opener
         return chat_opener(self.repo.db, s.final_exam_attempt_id, s.final_exam_question_id)
 
+    # Intents an exam chat answers from the question itself, not the books.
+    _EXAM_DIRECT_INTENTS = ("off_subject", "unrelated", "rag_question")
+
     @staticmethod
     def _exam_intent(s: TutorSession, decision: dict) -> dict:
         """In an exam chat, «چرا جوابم غلط بود؟» is about the question in the
-        note even when the router reads it as unrelated or off-subject."""
-        if s.final_exam_question_id and decision.get("intent") in ("off_subject", "unrelated"):
+        note. Searching the books for it finds nothing and answers «not found»;
+        the note (question, official answer, explanation) is what to answer
+        from, so these turns take the direct path. Roadmap and quiz requests
+        keep their own routes."""
+        if s.final_exam_question_id and decision.get("intent") in TutorService._EXAM_DIRECT_INTENTS:
             return {**decision, "intent": "followup"}
         return decision
 
