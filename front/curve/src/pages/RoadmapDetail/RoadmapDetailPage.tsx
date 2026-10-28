@@ -18,7 +18,7 @@ import { currentStepIndex, mapNodesToSteps, roadmapRebuildAction, LEVEL_LABEL } 
 import { useToast } from '../../shared/components/Toast'
 import { errorMessage } from '../../shared/api/client'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
-import { subjectIcon } from '../../shared/subjectIcon'
+import { SubjectIcon } from '../../shared/icons/LineIcon'
 import { RoadStep } from './components/RoadStep'
 import { MarkdownText } from '../../shared/components/MarkdownText'
 
@@ -123,7 +123,7 @@ export function RoadmapDetailPage() {
         <Box sx={{ minWidth: 0 }}>
           {rm.detected_subject && (
             <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: tokens.accent, fontSize: 11, fontWeight: 700, mb: '4px' }}>
-              <AppIcon name={subjectIcon(rm.detected_subject)} sx={{ '& svg': { width: 13, height: 13 } }} />
+              <SubjectIcon subject={rm.detected_subject} size={14} strokeWidth={2} />
               {rm.detected_subject}
             </Box>
           )}

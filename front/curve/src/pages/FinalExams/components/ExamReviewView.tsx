@@ -15,7 +15,8 @@ import { toFa } from '../../../utils/faDigits'
 import { AuthedImage } from './AuthedImage'
 import { ReportSheet } from './ReportSheet'
 import { TONES, iconBtnSx, type Tone } from './tones'
-import { FootBar, Icon, OutlineButton, PandaFace, ScreenBar, Sheet, SheetHead, SolidButton } from './ui'
+import { FootBar, Icon, OutlineButton, Panda, ScreenBar, Sheet, SheetHead, SolidButton } from './ui'
+import { SubjectIcon } from '../../../shared/icons/LineIcon'
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'خطایی رخ داد. دوباره تلاش کن.')
 
@@ -80,12 +81,13 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
               <Typography component="h1" sx={{ m: 0, fontSize: 14, fontWeight: 800, color: tokens.fg }}>{attempt.titleFa} — {attempt.sessionLabel}</Typography>
               <Typography sx={{ fontSize: 12, color: tokens.muted }}>نتیجه و تصحیح</Typography>
             </Box>
+            <Box sx={{ color: tokens.accent, display: 'flex', px: '8px' }}><SubjectIcon subject={attempt.subject} size={24} /></Box>
           </Box>
         </ScreenBar>
 
         <Box component="main" sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
           <Box component="section" sx={{ bgcolor: tokens.primary2, borderRadius: '0 0 32px 32px', p: '16px 20px 22px', display: 'flex', alignItems: 'flex-end', gap: '10px' }}>
-            <PandaFace />
+            <Panda kind="hero" size={116} />
             <Box sx={{ flex: 1, bgcolor: tokens.surface, color: tokens.fg, borderRadius: '20px 20px 20px 6px', p: '12px 14px', mb: '14px' }}>
               <Typography component="h2" sx={{ m: '0 0 2px', fontSize: 17, fontWeight: 900 }}>
                 {ungraded >= 0 ? 'تمومش کردی!' : `نمره‌ت: ${faScore(attempt.totalScore)} از ${faScore(attempt.maxTotal)}`}
@@ -116,7 +118,7 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
               <Typography component="span" sx={{ fontSize: 12, color: tokens.muted, mt: '6px' }}>{toFa(graded)} از {toFa(visible.length)} سؤال تصحیح شده</Typography>
               {ungraded >= 0 && (
                 <Box sx={{ mt: '10px' }}>
-                  <SolidButton onClick={() => show(ungraded)} sx={{ width: '100%' }}>{graded ? `ادامه‌ی تصحیح از سؤال ${toFa(attempt.questions[ungraded].label)}` : 'شروع تصحیح'}</SolidButton>
+                  <SolidButton onClick={() => show(ungraded)} sx={{ width: '100%' }}><Icon name="check" size={18} />{graded ? `ادامه‌ی تصحیح از سؤال ${toFa(attempt.questions[ungraded].label)}` : 'شروع تصحیح'}</SolidButton>
                 </Box>
               )}
             </Step>
@@ -143,7 +145,7 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
                     })}
                   </Box>
                   {firstUnreviewed
-                    ? <SolidButton onClick={() => chat(firstUnreviewed.id)} sx={{ bgcolor: tokens.warningLight, color: '#1F2A26', fontWeight: 900 }}>بریم با پاندا مرورشون کنیم</SolidButton>
+                    ? <SolidButton onClick={() => chat(firstUnreviewed.id)} sx={{ bgcolor: tokens.warningLight, color: '#1F2A26', fontWeight: 900 }}><Icon name="target" size={20} />بریم با پاندا مرورشون کنیم</SolidButton>
                     : <Typography sx={{ fontSize: 13, color: tokens.accentStrong, fontWeight: 700 }}>همه‌ی اشتباه‌ها رو مرور کردی.</Typography>}
                 </Box>
               )}
@@ -243,7 +245,7 @@ export function ExamReviewView({ attempt, onChange }: { attempt: FinalExamAttemp
             {wrong ? (
               <Box component="section" aria-label="یادگیری" sx={{ bgcolor: tokens.warningSoft, border: `1.5px solid ${tokens.warning}`, borderRadius: '20px', p: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <PandaFace size={40} />
+                  <Panda size={44} />
                   <Box sx={{ flex: 1 }}>
                     <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{q.selfGrade === 'zero' ? 'غلط شد؟ بیا با پاندا یادش بگیر' : 'نصفه شد؟ بیا کاملش کنیم'}</Typography>
                     <Typography sx={{ fontSize: 12, color: tokens.warningText }}>پاندا همین سؤال و جواب رسمی رو می‌دونه.</Typography>
@@ -288,7 +290,7 @@ function Step({ n, line, strong, accent, children }: { n: string; line?: boolean
               : accent ? { bgcolor: tokens.warningSoft, color: tokens.warningText }
                 : { bgcolor: tokens.accent, color: tokens.accentOn }),
         }}>
-          {done ? <Icon name="check" size={16} /> : n}
+          {done ? <Icon name="check" size={16} /> : accent ? <Icon name="target" size={17} /> : n}
         </Box>
         {line && <Box component="span" sx={{ width: 2, flex: 1, minHeight: 20, bgcolor: done ? tokens.accent : tokens.borderStrong }} />}
       </Box>
@@ -328,14 +330,14 @@ function AnswerSection({ q }: { q: AttemptQuestion }) {
         <>
           <Box component="button" type="button" onClick={() => setOpen(!open)} aria-expanded={open}
             sx={{ minHeight: 40, border: 'none', bgcolor: 'transparent', p: 0, fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: tokens.accent, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            {open ? 'بستن توضیح' : 'توضیح قدم‌به‌قدم'}
+            <Icon name="bulb" size={16} />{open ? 'بستن توضیح' : 'توضیح قدم‌به‌قدم'}
             <Box sx={{ display: 'flex', transform: open ? 'rotate(180deg)' : 'none' }}><Icon name="chevron" size={14} /></Box>
           </Box>
           {open && (
             <Box sx={{ overflowX: 'auto', minWidth: 0 }}>
               <MarkdownText color={tokens.muted} sx={{ fontSize: 13, lineHeight: 1.9 }}>{q.answer.explanationMd}</MarkdownText>
               {q.answer.textbookRefs.length > 0 && (
-                <Typography sx={{ fontSize: 12, color: tokens.muted, mt: '6px' }}>کتاب درسی: {q.answer.textbookRefs.map(refLabel).join(' · ')}</Typography>
+                <Typography sx={{ fontSize: 12, color: tokens.muted, mt: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}><Icon name="book" size={16} />کتاب درسی: {q.answer.textbookRefs.map(refLabel).join(' · ')}</Typography>
               )}
             </Box>
           )}
@@ -354,7 +356,9 @@ function ReportButton({ attemptId, questionId }: { attemptId: string; questionId
     <>
       <Box component="button" type="button" disabled={sent} onClick={() => { setError(null); setOpen(true) }}
         sx={{ alignSelf: 'center', minHeight: 44, px: '6px', border: 'none', bgcolor: 'transparent', color: tokens.muted, fontFamily: 'inherit', fontSize: 12, cursor: 'pointer' }}>
-        {sent ? 'گزارش ثبت شد؛ ممنون' : 'گزارش اشتباه در سؤال یا پاسخ'}
+        <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <Icon name={sent ? 'check' : 'report'} size={16} />{sent ? 'گزارش ثبت شد؛ ممنون' : 'گزارش اشتباه در سؤال یا پاسخ'}
+        </Box>
       </Box>
       <ReportSheet open={open} busy={sending} error={error} onClose={() => setOpen(false)}
         onSubmit={async (reason: ReportReason, note: string) => {

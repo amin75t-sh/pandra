@@ -17,9 +17,11 @@ import { tokens } from '../../theme/tokens'
 import { toFa } from '../../utils/faDigits'
 import { getFinalExamTrack, saveFinalExamTrack } from '../../utils/storage'
 import type { Tone } from './components/tones'
-import { Icon, Note, OutlineButton, Sheet, SheetHead, SolidButton, Tag, TextButton } from './components/ui'
+import { Icon, IconTile, Note, OutlineButton, Sheet, SheetHead, SolidButton, Tag, TextButton } from './components/ui'
+import { SubjectIcon } from '../../shared/icons/LineIcon'
 
 const FIELD_OF_TRACK: Record<Track, string> = { riazi: 'ریاضی و فیزیک', tajrobi: 'علوم تجربی', ensani: 'علوم انسانی' }
+const TRACK_GLYPH: Record<Track, string> = { riazi: 'math', tajrobi: 'biology', ensani: 'philosophy' }
 
 const TAG_TONE: Record<ExamTag, Tone> = {
   progress: 'warning', done: 'success', free: 'solid', pick: 'solid', claim: 'solid', locked: 'neutral', open: 'neutral',
@@ -201,6 +203,7 @@ export function FinalExamsPage() {
               return (
                 <Box key={a.id} component="button" type="button" sx={cardSx}
                   onClick={() => setSheet(done ? { type: 'done', attempt: info } : { type: 'resume', attempt: info })}>
+                  <IconTile tone={done ? 'pale' : 'warning'}><SubjectIcon subject={a.subject} size={22} /></IconTile>
                   <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '3px' }}>
                     <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{info.title}</Typography>
                     <Typography sx={{ fontSize: 12, color: tokens.muted }}>{attemptLine(a)}</Typography>
@@ -227,11 +230,12 @@ export function FinalExamsPage() {
                 {inProgress.map((a) => (
                   <Box key={a.id} component="button" type="button" onClick={() => setSheet({ type: 'resume', attempt: fromSummary(a) })}
                     sx={{ ...cardSx, minHeight: 64, border: `1.5px solid ${tokens.warning}` }}>
+                    <IconTile tone="warning" size={44}><Icon name="clock" size={22} /></IconTile>
                     <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '1px' }}>
                       <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{fromSummary(a).title}</Typography>
                       <Typography sx={{ fontSize: 12, color: tokens.muted }}>{attemptLine(a)}</Typography>
                     </Box>
-                    <Box component="span" sx={{ minHeight: 36, px: '12px', borderRadius: '10px', fontSize: 12, fontWeight: 800, display: 'flex', alignItems: 'center', bgcolor: tokens.accentStrong, color: tokens.accentOn }}>ادامه</Box>
+                    <Box component="span" sx={{ minHeight: 36, px: '12px', borderRadius: '10px', fontSize: 12, fontWeight: 800, display: 'flex', alignItems: 'center', gap: '4px', bgcolor: tokens.accentStrong, color: tokens.accentOn }}><Icon name="play" size={14} />ادامه</Box>
                   </Box>
                 ))}
               </Box>
@@ -250,8 +254,8 @@ export function FinalExamsPage() {
             </Box>
 
             <Box component="button" type="button" onClick={() => setSheet({ type: 'tracks' })}
-              sx={{ alignSelf: 'center', minHeight: 44, border: 'none', bgcolor: 'transparent', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: tokens.accent, cursor: 'pointer' }}>
-              امتحان‌های رشته‌های دیگه
+              sx={{ alignSelf: 'center', minHeight: 44, border: 'none', bgcolor: 'transparent', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: tokens.accent, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Icon name="compass" size={18} />امتحان‌های رشته‌های دیگه
             </Box>
           </>
         )}
@@ -285,8 +289,9 @@ function SubjectCard({ s, open, tab, busy, onToggle, onTab, onExam, onChapter }:
   return (
     <Box sx={{ bgcolor: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: '18px', overflow: 'hidden' }}>
       <Box component="button" type="button" onClick={onToggle} aria-expanded={open} aria-controls={panelId}
-        sx={{ width: '100%', minHeight: 60, p: '10px 14px', border: 'none', bgcolor: 'transparent', fontFamily: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px', textAlign: 'start' }}>
-        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+        sx={{ width: '100%', minHeight: 60, p: '10px 12px', border: 'none', bgcolor: 'transparent', fontFamily: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '12px', textAlign: 'start' }}>
+        <IconTile size={44}><SubjectIcon subject={s.subject} size={24} /></IconTile>
+        <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
           <Typography component="h2" sx={{ m: 0, fontSize: 15, fontWeight: 800, color: tokens.fg }}>{s.titleFa}</Typography>
           <Typography sx={{ fontSize: 12, color: tokens.muted }}>{meta}</Typography>
         </Box>
@@ -307,7 +312,10 @@ function SubjectCard({ s, open, tab, busy, onToggle, onTab, onExam, onChapter }:
             const suffix = trackSuffix(e, s.exams)
             return (
               <Box key={e.id} component="button" type="button" disabled={busy} onClick={() => onExam(e)}
-                sx={{ ...cardSx, minHeight: 56, p: '8px 12px', borderRadius: '14px' }}>
+                sx={{ ...cardSx, minHeight: 56, p: '8px 10px', borderRadius: '14px' }}>
+                <IconTile size={34} tone={tag === 'locked' ? 'neutral' : tag === 'progress' ? 'warning' : 'pale'}>
+                  <Icon name={tag === 'locked' ? 'lock' : tag === 'done' ? 'trophy' : tag === 'progress' ? 'clock' : 'exam'} size={18} />
+                </IconTile>
                 <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '1px' }}>
                   <Typography sx={{ fontSize: 14, fontWeight: 700, color: tokens.fg }}>
                     {e.sessionLabel}{suffix && <Box component="span" sx={{ fontSize: 12, fontWeight: 600, color: tokens.muted }}> · {suffix}</Box>}
@@ -321,7 +329,7 @@ function SubjectCard({ s, open, tab, busy, onToggle, onTab, onExam, onChapter }:
 
           {tab === 'chapters' && (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <Typography sx={{ fontSize: 12, color: tokens.muted, lineHeight: 1.7 }}>سؤال‌های نهایی همه‌ی سال‌ها، دسته‌بندی‌شده بر اساس فصل.</Typography>
+              <Typography sx={{ fontSize: 12, color: tokens.muted, lineHeight: 1.7, display: 'flex', alignItems: 'center', gap: '6px' }}><Box component="span" sx={{ color: tokens.accent, display: 'flex' }}><Icon name="layers" size={16} /></Box>سؤال‌های نهایی همه‌ی سال‌ها، دسته‌بندی‌شده بر اساس فصل.</Typography>
               {s.chapters.length === 0
                 ? <Typography sx={{ color: tokens.muted, fontSize: 13 }}>فصل‌بندی این درس هنوز آماده نیست.</Typography>
                 : (
@@ -337,8 +345,8 @@ function SubjectCard({ s, open, tab, busy, onToggle, onTab, onExam, onChapter }:
                 )}
               {s.chaptersLocked && (
                 <Box component="button" type="button" onClick={() => onChapter(s.chapters[0]?.chapter ?? 1)}
-                  sx={{ minHeight: 44, border: `1px dashed ${tokens.borderStrong}`, borderRadius: '12px', bgcolor: 'transparent', color: tokens.accentStrong, fontFamily: 'inherit', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
-                  تمرین فصلی با اشتراک باز می‌شه
+                  sx={{ minHeight: 44, border: `1px dashed ${tokens.borderStrong}`, borderRadius: '12px', bgcolor: 'transparent', color: tokens.accentStrong, fontFamily: 'inherit', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                  <Icon name="lock" size={16} />تمرین فصلی با اشتراک باز می‌شه
                 </Box>
               )}
             </Box>
@@ -361,12 +369,22 @@ function ExamSheets({ sheet, busy, track, onClose, onSheet, onStart, onResume, o
     <Sheet open={sheet !== null} onClose={onClose} label={label}>
       {sheet?.type === 'start' && (
         <>
-          <SheetHead title={sheet.title} sub={sheet.meta} />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <IconTile size={48}><SubjectIcon subject={sheet.subject} size={26} /></IconTile>
+            <SheetHead title={sheet.title} sub={sheet.meta} />
+          </Box>
           <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: '10px', fontSize: 13, color: tokens.muted, lineHeight: 1.7 }}>
             <Box component="li" sx={{ display: 'flex', gap: '10px' }}><Box sx={{ color: tokens.accent, mt: '3px' }}><Icon name="clock" size={18} /></Box>با زدن «شروع»، تایمر بلافاصله راه می‌افته.</Box>
             <Box component="li" sx={{ display: 'flex', gap: '10px' }}><Box sx={{ color: tokens.accent, mt: '3px' }}><Icon name="paper" size={18} /></Box>جواب‌ها رو روی کاغذ بنویس؛ بعد از «پایان امتحان» پاسخ رسمی و توضیح هر سؤال باز می‌شه.</Box>
           </Box>
-          {sheet.claim && <Note>این امتحان، <b>امتحان رایگانِ {sheet.subject}</b> تو می‌شه و بعداً نمی‌تونی عوضش کنی.</Note>}
+          {sheet.claim && (
+            <Note>
+              <Box component="span" sx={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+                <Box component="span" sx={{ display: 'flex', mt: '3px' }}><Icon name="gift" size={18} /></Box>
+                <span>این امتحان، <b>امتحان رایگانِ {sheet.subject}</b> تو می‌شه و بعداً نمی‌تونی عوضش کنی.</span>
+              </Box>
+            </Note>
+          )}
           <Box sx={{ display: 'flex', gap: '10px' }}>
             <OutlineButton onClick={onClose} sx={{ flex: 1 }}>بعداً</OutlineButton>
             <SolidButton disabled={busy} onClick={() => onStart(sheet.examId, sheet.claim)} sx={{ flex: 2 }}>
@@ -381,8 +399,8 @@ function ExamSheets({ sheet, busy, track, onClose, onSheet, onStart, onResume, o
           <SheetHead title={sheet.attempt.title} sub={`نیمه‌کاره · ${attemptLine(sheet.attempt)}`} />
           {!sheet.restart ? (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <SolidButton onClick={() => onResume(sheet.attempt)}>ادامه از همین‌جا</SolidButton>
-              <TextButton onClick={() => onSheet({ ...sheet, restart: true })}>از اول شروع کن</TextButton>
+              <SolidButton onClick={() => onResume(sheet.attempt)}><Icon name="play" size={18} />ادامه از همین‌جا</SolidButton>
+              <TextButton onClick={() => onSheet({ ...sheet, restart: true })} sx={{ gap: '6px' }}><Icon name="restart" size={16} />از اول شروع کن</TextButton>
             </Box>
           ) : (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -400,7 +418,8 @@ function ExamSheets({ sheet, busy, track, onClose, onSheet, onStart, onResume, o
         <>
           <SheetHead title={sheet.attempt.title} sub={sheet.attempt.status === 'graded' ? 'تموم‌شده' : 'تموم‌شده · هنوز تصحیح نکردی'} />
           {sheet.attempt.status === 'graded' && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: '14px', bgcolor: tokens.accentPale, borderRadius: '16px', p: '12px 14px' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px', bgcolor: tokens.accentPale, borderRadius: '16px', p: '12px 14px' }}>
+              <Box sx={{ color: tokens.accentStrong, display: 'flex' }}><Icon name="trophy" size={28} /></Box>
               <Box sx={{ display: 'flex', alignItems: 'baseline', gap: '4px' }}>
                 <Typography component="span" sx={{ fontSize: 30, fontWeight: 900, color: tokens.accentStrong }}>{faScore(sheet.attempt.totalScore)}</Typography>
                 <Typography component="span" sx={{ fontSize: 13, color: tokens.muted }}>از {faScore(sheet.attempt.maxTotal)}</Typography>
@@ -412,12 +431,12 @@ function ExamSheets({ sheet, busy, track, onClose, onSheet, onStart, onResume, o
               </Typography>
             </Box>
           )}
-          {sheet.attempt.unreviewedMistakes > 0 && <SolidButton onClick={() => onChat(sheet.attempt)}>مرور اشتباه‌ها با پاندا</SolidButton>}
+          {sheet.attempt.unreviewedMistakes > 0 && <SolidButton onClick={() => onChat(sheet.attempt)}><Icon name="target" size={18} />مرور اشتباه‌ها با پاندا</SolidButton>}
           <Box sx={{ display: 'flex', gap: '10px' }}>
             {sheet.attempt.status === 'graded'
               ? <OutlineButton onClick={() => onResume(sheet.attempt)} sx={{ flex: 1, minHeight: 48, fontSize: 14 }}>نتیجه و جواب‌ها</OutlineButton>
               : <SolidButton onClick={() => onResume(sheet.attempt)} sx={{ flex: 1, minHeight: 48, fontSize: 14 }}>تصحیح جواب‌ها</SolidButton>}
-            <OutlineButton disabled={busy} onClick={() => onRestart(sheet.attempt)} sx={{ flex: 1, minHeight: 48, fontSize: 14 }}>دوباره امتحان بده</OutlineButton>
+            <OutlineButton disabled={busy} onClick={() => onRestart(sheet.attempt)} sx={{ flex: 1, minHeight: 48, fontSize: 14 }}><Icon name="restart" size={16} />دوباره امتحان بده</OutlineButton>
           </Box>
           <Typography sx={{ fontSize: 12, color: tokens.muted, textAlign: 'center' }}>دوباره دادن همین امتحان، امتحان رایگان دیگه‌ای مصرف نمی‌کنه.</Typography>
         </>
@@ -425,6 +444,7 @@ function ExamSheets({ sheet, busy, track, onClose, onSheet, onStart, onResume, o
 
       {sheet?.type === 'lock' && (
         <>
+          <IconTile tone="neutral" size={48}><Icon name="lock" size={24} /></IconTile>
           <SheetHead title="با اشتراک باز می‌شه"
             sub={sheet.chapters
               ? 'تمرین فصلی همه‌ی درس‌ها، به‌علاوه‌ی همه‌ی امتحان‌های نهایی، در اشتراک‌ها هست.'
@@ -438,12 +458,18 @@ function ExamSheets({ sheet, busy, track, onClose, onSheet, onStart, onResume, o
 
       {sheet?.type === 'tracks' && (
         <>
-          <SheetHead title="امتحان‌های کدوم رشته؟" />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <IconTile size={44}><Icon name="compass" size={22} /></IconTile>
+            <SheetHead title="امتحان‌های کدوم رشته؟" />
+          </Box>
           <Box role="radiogroup" aria-label="رشته" sx={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {(['riazi', 'tajrobi', 'ensani', null] as (Track | null)[]).map((t) => (
               <Box key={t ?? 'all'} component="button" type="button" role="radio" aria-checked={track === t} onClick={() => onTrack(t)}
                 sx={{ ...cardSx, minHeight: 52, justifyContent: 'space-between', ...(track === t ? { border: `2px solid ${tokens.accent}`, bgcolor: tokens.accentPale } : {}) }}>
-                <Typography component="span" sx={{ fontSize: 14, fontWeight: 700, color: tokens.fg }}>{t ? FIELD_OF_TRACK[t] : 'همه‌ی رشته‌ها'}</Typography>
+                <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <IconTile size={32}><SubjectIcon subject={t ? TRACK_GLYPH[t] : 'subject_default'} size={18} /></IconTile>
+                  <Typography component="span" sx={{ fontSize: 14, fontWeight: 700, color: tokens.fg }}>{t ? FIELD_OF_TRACK[t] : 'همه‌ی رشته‌ها'}</Typography>
+                </Box>
                 {track === t && <Box sx={{ color: tokens.accent, display: 'flex' }}><Icon name="check" size={18} /></Box>}
               </Box>
             ))}
