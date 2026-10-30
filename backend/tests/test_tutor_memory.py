@@ -47,7 +47,7 @@ def _vec(text):
 
 @pytest.fixture
 def fake_models(monkeypatch):
-    calls = {"embed": 0, "chat": 0}
+    calls = {"embed": 0, "chat": 0, "messages": None}
     facts = {"next": []}
 
     def fake_embed(texts, **_kw):
@@ -56,6 +56,7 @@ def fake_models(monkeypatch):
 
     def fake_chat(messages, **_kw):
         calls["chat"] += 1
+        calls["messages"] = messages
         return json.dumps({"memory": [{"text": t} for t in facts["next"]]},
                           ensure_ascii=False)
 
@@ -68,8 +69,8 @@ def _mem0(repo, tmp_path):
     client = chromadb.EphemeralClient()
     turns = mem0_adapters.make_memory(f"t_{tmp_path.name}", client,
                                       str(tmp_path / "turns.db"))
-    facts = mem0_adapters.make_memory(f"f_{tmp_path.name}", client,
-                                      str(tmp_path / "facts.db"))
+    facts = mem0_store.make_facts_memory(f"f_{tmp_path.name}", client,
+                                         str(tmp_path / "facts.db"))
     # extraction runs inline so the tests can see its effect immediately
     return Mem0Memory(repo, turns=turns, facts=facts, run_async=lambda fn: fn())
 
@@ -251,6 +252,33 @@ def test_extraction_runs_on_the_background_worker(tmp_path, fake_models):
     mem0_store._EXECUTOR.submit(lambda: None).result(timeout=30)   # one worker: FIFO
     got = facts.get_all(filters={"run_id": "bg"}, top_k=10)["results"]
     assert [f["memory"] for f in got] == ["از رشتهٔ پس‌زمینه"]
+
+
+def test_extraction_sends_the_short_tutor_prompt_not_mem0s(mem0_memory):
+    """mem0's own extraction prompt is ~8k tokens of English sent on every
+    message; the facts store must send ours instead."""
+    memory, repo, fake_models = mem0_memory
+    fake_models.facts["next"] = ["دانش‌آموز مسئلهٔ قایق با جرم ۴۰۰kg را پرسید"]
+    _converse(memory, repo, "s", [("قایق ۴۰۰kg ...", "جواب")])
+    system, user = fake_models.calls["messages"]
+    assert system == {"role": "system", "content": mem0_store.FACT_EXTRACTION_PROMPT}
+    assert len(system["content"]) < 2000
+    assert "قایق ۴۰۰kg" in user["content"]
+    got = memory._facts.get_all(filters={"run_id": "s"}, top_k=10)["results"]
+    assert [f["memory"] for f in got] == ["دانش‌آموز مسئلهٔ قایق با جرم ۴۰۰kg را پرسید"]
+
+
+def test_extraction_sees_only_the_tail_of_a_long_answer(mem0_memory):
+    """mem0 sends the new exchange whole, and an answer runs up to 2000 tokens."""
+    memory, repo, fake_models = mem0_memory
+    answer = "شروع‌جواب " + "ب" * 5000 + " نتیجه‌نهایی"
+    _converse(memory, repo, "s", [("سؤال", answer)])
+    new_messages = fake_models.calls["messages"][1]["content"].split("## New Messages")[1]
+    assert "نتیجه‌نهایی" in new_messages
+    assert "شروع‌جواب" not in new_messages
+    assert len(new_messages) < 1200
+    # the chat itself keeps the whole answer for follow-ups
+    assert memory.recent("s", 2)[1]["content"] == answer
 
 
 def test_embedding_calls_fail_fast(monkeypatch):

@@ -33,7 +33,7 @@ PLANS = [
     ("max_1m", "قهرمان", 9080000, 30, 900, False, 30),
     ("starter_6m", "شروع", 10750000, 180, 900, False, 11),
     ("pro_6m", "پیگیر", 20200000, 180, 2400, True, 21),
-    ("max_6m", "قهرمان", 38150000, 180, 5400, False, 31),
+    ("max_6m", "قهرمان", 38150000, 180, 4500, False, 31),
 ]
 
 BASE_GATES = (F.TUTOR_MESSAGE, F.TUTOR_IMAGE_READ, F.ROADMAP_GENERATE,

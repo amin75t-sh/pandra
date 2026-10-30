@@ -40,13 +40,23 @@ _EMBED_TIMEOUT = int(os.environ.get("MEM0_EMBED_TIMEOUT", "8"))
 
 
 class ClientsLLM:
-    """The only method mem0 calls on its llm is `generate_response`."""
+    """The only method mem0 calls on its llm is `generate_response`.
+
+    `system_prompt` replaces mem0's own system message. mem0 2.0.5 sends its
+    ADDITIVE_EXTRACTION_PROMPT (~34k characters, ~8k tokens) with every
+    extraction and has no option to change it; `custom_instructions` only adds
+    a section to the user message."""
+
+    def __init__(self, system_prompt: Optional[str] = None):
+        self.system_prompt = system_prompt
 
     def generate_response(self, messages: List[Dict], response_format=None,
                           tools=None, tool_choice: str = "auto", **_kw) -> str:
+        if self.system_prompt and messages and messages[0].get("role") == "system":
+            messages = [{"role": "system", "content": self.system_prompt}, *messages[1:]]
         # `response_format` is not forwarded: not every model behind the gateway
-        # honours it, and mem0's own prompt already demands JSON and its parser
-        # tolerates code fences around it.
+        # honours it, and the extraction prompt already demands JSON and mem0's
+        # parser tolerates code fences around it.
         return chat(messages, max_tokens=_EXTRACTION_MAX_TOKENS, temperature=0.0)
 
 
@@ -64,7 +74,8 @@ class ClientsEmbedder:
 
 
 def make_memory(collection_name: str, chroma_client, history_db_path: str,
-                custom_instructions: Optional[str] = None) -> Memory:
+                custom_instructions: Optional[str] = None,
+                extraction_prompt: Optional[str] = None) -> Memory:
     """A mem0 Memory on `chroma_client` whose model calls go through clients.py."""
     memory = Memory.from_config({
         "vector_store": {"provider": "chroma",
@@ -77,6 +88,6 @@ def make_memory(collection_name: str, chroma_client, history_db_path: str,
         "history_db_path": history_db_path,
         "custom_instructions": custom_instructions,
     })
-    memory.llm = ClientsLLM()
+    memory.llm = ClientsLLM(system_prompt=extraction_prompt)
     memory.embedding_model = ClientsEmbedder()
     return memory

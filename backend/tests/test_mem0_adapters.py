@@ -43,3 +43,14 @@ def test_embedder_batch_of_nothing_makes_no_call(monkeypatch):
     monkeypatch.setattr(mem0_adapters, "embed_texts",
                         lambda texts, **kw: pytest.fail("no call expected"))
     assert ClientsEmbedder().embed_batch([], "add") == []
+
+
+def test_llm_swaps_in_its_own_system_prompt(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(mem0_adapters, "chat",
+                        lambda messages, **kw: seen.setdefault("m", messages) and "{}")
+    ClientsLLM(system_prompt="کوتاه").generate_response(
+        messages=[{"role": "system", "content": "mem0's long prompt"},
+                  {"role": "user", "content": "u"}])
+    assert seen["m"] == [{"role": "system", "content": "کوتاه"},
+                         {"role": "user", "content": "u"}]
