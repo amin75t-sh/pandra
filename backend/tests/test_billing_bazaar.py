@@ -675,3 +675,22 @@ def test_a_paid_order_keeps_its_raw_when_the_store_is_unreachable_on_a_repeat(st
     res = _verify(order)
     assert res.status_code == 503
     assert _payment(order).status == "paid" and _payment(order).raw == paid_raw
+
+
+def test_the_order_is_locked_only_after_bazaar_has_answered(store, monkeypatch):
+    """A row lock held across the store's HTTP round-trip ties up a pooled
+    connection for every request queued behind it, and the verify route needs
+    no bearer token (audit 2026-10-27, C5)."""
+    from backend.app.repositories.billing_repository import BillingRepository
+    events = []
+    real_lock = BillingRepository.payment_by_id_for_update
+    monkeypatch.setattr(BillingRepository, "payment_by_id_for_update",
+                        lambda self, pid: (events.append("lock"), real_lock(self, pid))[1])
+    real_verify = store.verify_receipt
+    monkeypatch.setattr(store, "verify_receipt",
+                        lambda *a: (events.append("store"), real_verify(*a))[1])
+    auth = _auth()
+    order = _checkout(auth)
+    store.active("tok-1")
+    assert _verify(order).status_code == 200
+    assert events[:2] == ["store", "lock"]

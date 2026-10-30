@@ -226,7 +226,12 @@ class BillingService:
         arriving after the order was paid, is a second purchase and is
         credited on a Payment of its own (`_repeat_order`).
         """
-        payment = self.repo.payment_by_id_for_update(order)
+        # Read without a lock: everything up to and including the store's
+        # answer below needs none, and the store call is an HTTP round-trip
+        # (up to BAZAAR_TIMEOUT_SECONDS). Holding a row lock — and a pooled
+        # connection — across it let a stream of junk receipts against one
+        # order (no bearer token is needed) queue up behind that lock.
+        payment = self.repo.payment_by_id(order)
         if payment is None or payment.gateway != name:
             raise not_found("PAYMENT_NOT_FOUND", "این سفارش پیدا نشد.")
         is_pack = bool(payment.credit_pack_id)
@@ -254,6 +259,9 @@ class BillingService:
                            "تأیید خرید موقتاً امکان‌پذیر نیست. لطفاً بعداً دوباره تلاش کنید.")
 
         verdict = gw.verify_receipt(payment, purchase_token, product_id)
+        # Locked from here to the commit, and re-read: another request for
+        # this order may have settled it while the store was answering.
+        payment = self.repo.payment_by_id_for_update(order)
         if verdict.status == "pending":
             # The store could not answer. The learner may well have paid, so
             # nothing is written off: the row stays pending, and the app's next
@@ -450,16 +458,11 @@ class BillingService:
                or params.get("authority") or params.get("trackId"))
         if not ref:
             raise bad_request("پاسخ درگاه ناقص بود.")
-        # `FOR UPDATE`: `gw.verify()` below is a live HTTP round-trip (up to
-        # Zarinpal's 20s timeout), so two callbacks for the same ref -- a
-        # PSP retry racing a learner's refresh -- can both reach the
-        # `status == "paid"` check below before either has committed a
-        # verdict. This lock makes the second one block on the first's
-        # transaction and then re-read a settled row instead of racing it.
-        # See `payment_by_ref_for_update`'s docstring: this is a no-op on
-        # SQLite, so it is not exercised by this test suite -- only real
-        # concurrency on PostgreSQL proves it.
-        payment = self.repo.payment_by_ref_for_update(gateway, ref)
+        # Read without a lock: `gw.verify()` below is a live HTTP round-trip
+        # (up to Zarinpal's 20s timeout), and a row lock held across it ties
+        # up a pooled connection for every callback queued behind it. The
+        # lock is taken after the verdict instead (see below).
+        payment = self.repo.payment_by_ref(gateway, ref)
         if payment is None:
             raise not_found("PAYMENT_NOT_FOUND", "این پرداخت پیدا نشد.")
         # Already settled on our side: the PSP retries and learners refresh
@@ -486,6 +489,16 @@ class BillingService:
                            "تأیید پرداخت موقتاً امکان‌پذیر نیست. لطفاً دوباره تلاش کنید.")
 
         verdict = gw.verify(payment, params)
+        # `FOR UPDATE`, and re-read: two callbacks for the same ref -- a PSP
+        # retry racing a learner's refresh -- can both have got a verdict
+        # (Zarinpal answers the second with 101, "already verified"). The
+        # second one blocks here until the first commits, then sees "paid"
+        # and returns instead of settling twice. See
+        # `payment_by_ref_for_update`'s docstring: a no-op on SQLite, so only
+        # real concurrency on PostgreSQL proves it.
+        payment = self.repo.payment_by_ref_for_update(gateway, ref)
+        if payment.status == "paid":
+            return payment
         payment.raw = verdict.raw
         payment.verified_at = _now()
 

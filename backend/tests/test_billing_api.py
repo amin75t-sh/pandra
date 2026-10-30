@@ -626,3 +626,74 @@ def test_settle_takes_the_learner_lock_before_reading_the_subscription(monkeypat
     db.close()
     assert calls[:2] == ["lock", "read"]
 
+
+
+def test_a_pending_mock_order_cannot_be_completed_once_the_mock_is_off(monkeypatch):
+    """The mock believes the query string. Switching it off must close the
+    callback too, or an order left pending from before is a free plan for
+    anyone who adds `?result=ok` (audit 2026-10-27, D4)."""
+    auth = _auth()
+    res = client.post("/api/app/billing/checkout",
+                      json={"plan_id": "pro1", "channel": "web"}, headers=auth)
+    assert res.status_code == 200
+    db = _Session()
+    ref = db.query(Payment).one().gateway_ref
+    db.close()
+    monkeypatch.setattr(settings, "PAYMENT_MOCK_ENABLED", False)
+    res = client.get("/api/app/billing/callback/mock",
+                     params={"result": "ok", "ref": ref}, follow_redirects=False)
+    assert res.status_code == 503
+    db = _Session()
+    assert db.query(Payment).one().status == "pending"
+    assert db.query(Subscription).count() == 0
+    db.close()
+
+
+def test_the_payment_is_locked_only_after_the_gateway_has_answered(monkeypatch):
+    """Zarinpal's verify is an HTTP round-trip of up to 20s: the row lock is
+    taken after it, and a callback that lost the race to settle sees "paid"
+    once it holds the lock (audit 2026-10-27, C5)."""
+    from backend.app.repositories.billing_repository import BillingRepository
+    from backend.app.services.billing.gateways import MockGateway
+    events = []
+    real_lock = BillingRepository.payment_by_ref_for_update
+    monkeypatch.setattr(BillingRepository, "payment_by_ref_for_update",
+                        lambda self, g, r: (events.append("lock"), real_lock(self, g, r))[1])
+    real_verify = MockGateway.verify
+    monkeypatch.setattr(MockGateway, "verify",
+                        lambda self, p, params: (events.append("gateway"),
+                                                 real_verify(self, p, params))[1])
+    _buy(_auth())
+    assert events[:2] == ["gateway", "lock"]
+
+
+def test_a_callback_that_settles_second_does_not_buy_a_second_month(monkeypatch):
+    """Both callbacks got a verdict before either held the lock; the second
+    re-reads the settled row under the lock and stops there."""
+    from backend.app.services.billing.billing_service import BillingService
+    from backend.app.services.billing.gateways import MockGateway
+    auth = _auth()
+    res = client.post("/api/app/billing/checkout",
+                      json={"plan_id": "pro1", "channel": "web"}, headers=auth)
+    assert res.status_code == 200
+    db = _Session()
+    ref = db.query(Payment).one().gateway_ref
+    db.close()
+    real_verify = MockGateway.verify
+
+    def _verify_while_the_other_callback_settles(self, payment, params):
+        verdict = real_verify(self, payment, params)
+        monkeypatch.setattr(MockGateway, "verify", real_verify)
+        other = _Session()
+        BillingService(other).handle_callback("mock", {"result": "ok", "ref": ref})
+        other.close()
+        return verdict
+
+    monkeypatch.setattr(MockGateway, "verify", _verify_while_the_other_callback_settles)
+    db = _Session()
+    BillingService(db).handle_callback("mock", {"result": "ok", "ref": ref})
+    db.close()
+    db = _Session()
+    [sub] = db.query(Subscription).all()
+    assert (sub.ends_at - sub.starts_at).days == 30
+    db.close()
