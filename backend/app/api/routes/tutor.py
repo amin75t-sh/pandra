@@ -113,29 +113,29 @@ def post_message(session_id: str, req: PostMessageRequest,
     # static key). Resolve once, reuse for both the check and the charge.
     feature = (billing_features.TUTOR_IMAGE_READ if req.attachment_id
               else billing_features.TUTOR_MESSAGE)
-    billing.check(user.id, feature)
     svc = _service(db)
-    try:
-        user_msg, ai_msg = svc.post_message(
-            user, session_id, req.text, attachment_id=req.attachment_id,
-            background_tasks=background_tasks)
-    except RateLimitError:
-        raise rate_limited(_RATE_LIMIT_MSG)
-    except AnswerIncomplete as e:
-        raise _incomplete(e)
-    except URLError as e:
-        raise retriever_error(f"retriever/LLM provider unreachable: {e}")
-    except ImageUnreadable as e:
-        raise HTTPException(status_code=422,
-                            detail={"code": "IMAGE_UNREADABLE", "message": e.message})
-    except VisionError as e:
-        raise llm_error(f"vision read failed: {e}",
-                        user_message="خواندن تصویر ناموفق بود. لطفاً دوباره تلاش کنید.")
-    except (ValueError, TypeError) as e:
-        raise llm_error(f"tutor answer generation failed: {e}")
-    # Only reached if the service call above did not raise: a provider
-    # failure must not burn the learner's quota.
-    billing.consume(user.id, feature)
+    # Charged before the answer is generated (and saved), refunded if it
+    # fails: checking first and charging after let concurrent requests all
+    # get an answer for one unit.
+    with billing.reserve(user.id, feature):
+        try:
+            user_msg, ai_msg = svc.post_message(
+                user, session_id, req.text, attachment_id=req.attachment_id,
+                background_tasks=background_tasks)
+        except RateLimitError:
+            raise rate_limited(_RATE_LIMIT_MSG)
+        except AnswerIncomplete as e:
+            raise _incomplete(e)
+        except URLError as e:
+            raise retriever_error(f"retriever/LLM provider unreachable: {e}")
+        except ImageUnreadable as e:
+            raise HTTPException(status_code=422,
+                                detail={"code": "IMAGE_UNREADABLE", "message": e.message})
+        except VisionError as e:
+            raise llm_error(f"vision read failed: {e}",
+                            user_message="خواندن تصویر ناموفق بود. لطفاً دوباره تلاش کنید.")
+        except (ValueError, TypeError) as e:
+            raise llm_error(f"tutor answer generation failed: {e}")
     _record_learning_day(db, user.id)
     return PostMessageResponse(user=user_msg, ai=ai_msg)
 
@@ -230,22 +230,23 @@ def accept_roadmap(session_id: str, message_id: str,
     """Accept a roadmap suggestion: flip status to accepted and kick off the
     background two-phase build. Returns 200 immediately."""
     svc = _service(db)
-    title, subject, mid = svc.accept_roadmap_suggestion(user, session_id, message_id)
+    # Charged before the status flips to "accepted", and given back if the
+    # flip is refused (another accept won, or it is no longer acceptable).
+    # Charging after the flip left a refused charge with the message stuck
+    # in "accepted", which can never be accepted again. Per attempt, not per
+    # message: a suggestion whose build failed can be accepted again, and a
+    # message-derived ref would then collide.
+    with billing.reserve(user.id, billing_features.ROADMAP_GENERATE,
+                         ref=f"accept-roadmap:{uuid4()}") as charge:
+        title, subject, mid = svc.accept_roadmap_suggestion(user, session_id, message_id)
     build_svc = RoadmapSuggestionService(TutorRepository(db))
-    # Captured here, at consume time, and closed over by the background task
+    # The charge's own day and ref are closed over by the background task
     # rather than recomputed once it finally runs — see
-    # _build_roadmap_and_refund_on_failure's docstring.
-    charge_day = billing_windows.tehran_today()
-    # Per attempt, not per message: a suggestion whose build failed can be
-    # accepted again, and a message-derived ref would then collide.
-    charge_ref = f"accept-roadmap:{uuid4()}"
+    # _build_roadmap_and_refund_on_failure's docstring. A build that later
+    # fails is refunded there once it's done.
     background_tasks.add_task(
         _build_roadmap_and_refund_on_failure, build_svc, mid, user.id, title, subject,
-        charge_day, charge_ref)
-    # Charged when the build is queued, not when it completes — the build
-    # itself runs in the background task above. A build that later fails is
-    # refunded by _build_roadmap_and_refund_on_failure once it's done.
-    billing.consume(user.id, billing_features.ROADMAP_GENERATE, ref=charge_ref)
+        charge.day, charge.ref)
     return {"status": "accepted"}
 
 
@@ -332,10 +333,11 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
     # frontend's manual reader never sees as a normal error response. A spent
     # quota must come back as a plain JSON 402 here, before generation starts.
     charge_ref = f"tutor-stream:{uuid4()}"
-    billing.consume(user.id, billing_features.TUTOR_MESSAGE, ref=charge_ref)
-    # Captured at charge time: a stream that fails after local midnight must
-    # refund the day it was charged on (see EntitlementService.refund).
+    # Captured once and charged on: a stream that fails after local midnight
+    # must refund the day it was charged on (see EntitlementService.refund).
     charge_day = billing_windows.tehran_today()
+    billing.consume(user.id, billing_features.TUTOR_MESSAGE, ref=charge_ref,
+                    day=charge_day)
     gen = _service(db).post_message_stream(
         user, session_id, req.text, background_tasks=background_tasks)
 

@@ -149,6 +149,10 @@ class GenerationQueue:
             self.ensure_dispatched(job)
         return [job.id for job in stale]
 
+    def find(self, owner_id: str, idempotency_key: str) -> Optional[GenerationJob]:
+        """The owner's job for this key, if one was already created."""
+        return self._find(owner_id, idempotency_key)
+
     def _find(self, owner_id: str, idempotency_key: str) -> Optional[GenerationJob]:
         stmt = select(GenerationJob).where(GenerationJob.owner_id == owner_id,
                                            GenerationJob.idempotency_key == idempotency_key)

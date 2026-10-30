@@ -3,7 +3,7 @@
 """Storage layer for Tutor sessions and messages. Pure persistence, no domain
 logic — constructed per-request with a Session, mirroring the other repos."""
 from typing import Optional, List, NamedTuple
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from backend.app.models.tutor import TutorSession, TutorMessage, _now
@@ -204,6 +204,20 @@ class TutorRepository:
             m.image_reading = reading
         m.image_reading_status = status
         self.db.commit()
+
+    def transition_roadmap_suggestion(self, message_id: str, from_statuses,
+                                      status: str) -> bool:
+        """Move the suggestion to `status` only if it is still in one of
+        `from_statuses`: one conditional UPDATE, so of two concurrent accepts
+        exactly one wins. False when it had already moved on."""
+        result = self.db.execute(
+            update(TutorMessage)
+            .where(TutorMessage.id == message_id,
+                   TutorMessage.roadmap_suggestion_status.in_(tuple(from_statuses)))
+            .values(roadmap_suggestion_status=status)
+            .execution_options(synchronize_session=False))
+        self.db.commit()
+        return result.rowcount == 1
 
     def set_roadmap_suggestion_status(
         self, message_id: str, status: str,

@@ -3,6 +3,7 @@
 """FastAPI router for the Roadmap Module: /api/roadmaps."""
 import json
 import logging
+from contextlib import nullcontext
 from urllib.error import URLError
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
@@ -244,25 +245,25 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
         if not settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION:
             raise unauthorized("برای ساخت نقشهٔ راه باید وارد شوید.")
         # else: the dev/legacy escape hatch, off by default in production
-    else:
-        billing.check(user.id, billing_features.ROADMAP_GENERATE)
     repo = RoadmapRepository(db)
-    try:
-        if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
-            rm = _evidence_service(db).create(req, mode="full")
-        else:
-            planner = roadmap_planner_service.generate(req)
-            rm = repo.create_roadmap(req=req, planner=planner)
-    except APIError:
-        raise
-    except RateLimitError:
-        raise rate_limited(_RATE_LIMIT_MSG)
-    except (ValidationError, ValueError) as e:
-        raise llm_error(f"invalid roadmap from planner: {e}")
-    except URLError as e:
-        raise llm_error(f"planner provider unreachable: {e}")
-    if user is not None:
-        billing.consume(user.id, billing_features.ROADMAP_GENERATE)
+    # Charged before the planner runs and refunded if it fails (see
+    # EntitlementService.reserve): charging after the roadmap was saved let
+    # concurrent requests all get one for a single unit.
+    with _reserve(billing, user, billing_features.ROADMAP_GENERATE):
+        try:
+            if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
+                rm = _evidence_service(db).create(req, mode="full")
+            else:
+                planner = roadmap_planner_service.generate(req)
+                rm = repo.create_roadmap(req=req, planner=planner)
+        except APIError:
+            raise
+        except RateLimitError:
+            raise rate_limited(_RATE_LIMIT_MSG)
+        except (ValidationError, ValueError) as e:
+            raise llm_error(f"invalid roadmap from planner: {e}")
+        except URLError as e:
+            raise llm_error(f"planner provider unreachable: {e}")
     log.info("roadmap_created id=%s nodes=%d", rm.id, len(rm.nodes))
     return _roadmap_resp(rm, repo)
 
@@ -281,6 +282,12 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
 #
 # Persistence happens once at the end (on 'done') so the full roadmap with all
 # nodes is saved atomically, matching what /generate stores.
+def _reserve(billing: EntitlementService, user, feature_key: str):
+    """`billing.reserve` for a signed-in caller; nothing to charge for the
+    flag-gated anonymous dev path (see `generate_roadmap`)."""
+    return billing.reserve(user.id, feature_key) if user is not None else nullcontext()
+
+
 def _sse(event: str, payload: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
@@ -402,32 +409,29 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
         if not settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION:
             raise unauthorized("برای ساخت نقشهٔ راه باید وارد شوید.")
         # else: the dev/legacy escape hatch, off by default in production
-    else:
-        billing.check(user.id, billing_features.ROADMAP_GENERATE)
     repo = RoadmapRepository(db)
-    try:
-        if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
-            rm = _evidence_service(db).create(req, mode="structure")
-        else:
-            structure = plan_roadmap_structure(
-                req.user_request, role=req.role,
-                selected_book=req.selected_book, selected_grade=req.selected_grade)
-            if structure.get("error"):
-                raise llm_error(f"invalid structure from planner: {structure['error']}")
-            rm = repo.create_roadmap_from_structure(req=req, structure=structure)
-    except APIError:
-        raise
-    except PlannerOutputError as e:
-        raise APIError(502, e.error_code,
-                       "The AI provider returned an incomplete response. Please retry.")
-    except RateLimitError:
-        raise rate_limited(_RATE_LIMIT_MSG)
-    except (ValidationError, ValueError) as e:
-        raise llm_error(f"invalid structure from planner: {e}")
-    except URLError as e:
-        raise llm_error(f"planner provider unreachable: {e}")
-    if user is not None:
-        billing.consume(user.id, billing_features.ROADMAP_GENERATE)
+    with _reserve(billing, user, billing_features.ROADMAP_GENERATE):
+        try:
+            if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
+                rm = _evidence_service(db).create(req, mode="structure")
+            else:
+                structure = plan_roadmap_structure(
+                    req.user_request, role=req.role,
+                    selected_book=req.selected_book, selected_grade=req.selected_grade)
+                if structure.get("error"):
+                    raise llm_error(f"invalid structure from planner: {structure['error']}")
+                rm = repo.create_roadmap_from_structure(req=req, structure=structure)
+        except APIError:
+            raise
+        except PlannerOutputError as e:
+            raise APIError(502, e.error_code,
+                           "The AI provider returned an incomplete response. Please retry.")
+        except RateLimitError:
+            raise rate_limited(_RATE_LIMIT_MSG)
+        except (ValidationError, ValueError) as e:
+            raise llm_error(f"invalid structure from planner: {e}")
+        except URLError as e:
+            raise llm_error(f"planner provider unreachable: {e}")
     log.info("roadmap_structure_created id=%s nodes=%d (pending detail)", rm.id, len(rm.nodes))
     return _structure_resp(rm, repo)
 
@@ -453,19 +457,19 @@ def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get
         log.info("node_detail_cache_hit roadmap=%s node=%s", roadmap_id, node_id)
         return _node_resp(node)
     _ensure_step_unlocked(db, rm, node, user.id)
-    try:
-        detail = plan_node_detail(
-            {"header": node.header,
-             "filters": (node.rag_task or {}).get("filters", {})},
-            user_request=rm.user_request)
-    except RateLimitError:
-        raise rate_limited(_RATE_LIMIT_MSG)
-    except (ValidationError, ValueError) as e:
-        raise llm_error(f"invalid detail from planner: {e}")
-    except URLError as e:
-        raise llm_error(f"detail provider unreachable: {e}")
-    saved = repo.hydrate_node_detail(node, detail)
-    billing.consume(user.id, billing_features.ROADMAP_NODE)
+    with billing.reserve(user.id, billing_features.ROADMAP_NODE):
+        try:
+            detail = plan_node_detail(
+                {"header": node.header,
+                 "filters": (node.rag_task or {}).get("filters", {})},
+                user_request=rm.user_request)
+        except RateLimitError:
+            raise rate_limited(_RATE_LIMIT_MSG)
+        except (ValidationError, ValueError) as e:
+            raise llm_error(f"invalid detail from planner: {e}")
+        except URLError as e:
+            raise llm_error(f"detail provider unreachable: {e}")
+        saved = repo.hydrate_node_detail(node, detail)
     log.info("node_detail_hydrated roadmap=%s node=%s", roadmap_id, node_id)
     return _node_resp(saved)
 
@@ -496,38 +500,40 @@ def rebuild_roadmap(roadmap_id: str, db: Session = Depends(get_db),
             409, "ROADMAP_REBUILD_IN_PROGRESS",
             "بازسازی این نقشهٔ راه هم‌اکنون در حال انجام است.")
 
-    replacement, acquired = repo.claim_rebuild(legacy.id)
-    if replacement.status == "completed" and replacement.replacement_roadmap_id:
-        return RoadmapRebuildResponse(
-            legacy_roadmap_id=legacy.id,
-            replacement_roadmap_id=replacement.replacement_roadmap_id,
-        )
-    if not acquired or replacement.status != "pending":
-        raise APIError(409, "ROADMAP_REBUILD_IN_PROGRESS",
-                       "بازسازی این نقشهٔ راه قابل شروع نیست.")
+    # Charged before the claim, so a refused charge never leaves a claimed
+    # rebuild stuck "pending". Only the path that actually calls the planner
+    # keeps the charge: every return or refusal below that does no
+    # generative work gives it back.
+    with billing.reserve(user.id, billing_features.ROADMAP_GENERATE) as charge:
+        replacement, acquired = repo.claim_rebuild(legacy.id)
+        if replacement.status == "completed" and replacement.replacement_roadmap_id:
+            billing.release(user.id, charge)
+            return RoadmapRebuildResponse(
+                legacy_roadmap_id=legacy.id,
+                replacement_roadmap_id=replacement.replacement_roadmap_id,
+            )
+        if not acquired or replacement.status != "pending":
+            raise APIError(409, "ROADMAP_REBUILD_IN_PROGRESS",
+                           "بازسازی این نقشهٔ راه قابل شروع نیست.")
 
-    request = GenerateRoadmapRequest(
-        user_request=legacy.user_request,
-        role=legacy.role,
-        selected_book=legacy.selected_book,
-        selected_grade=legacy.selected_grade,
-        session_id=legacy.session_id,
-        metadata={"subject": legacy.detected_subject} if legacy.detected_subject else {},
-    )
-    request.user_id = user.id
-    try:
-        rebuilt = _evidence_service(db).create(
-            request, mode="structure", replacement=replacement)
-    except APIError as exc:
-        repo.mark_rebuild_failed(legacy.id, exc.code)
-        raise
-    except Exception as exc:
-        repo.mark_rebuild_failed(legacy.id, type(exc).__name__)
-        raise llm_error(f"roadmap rebuild failed: {exc}")
-    # Only the path that actually calls the planner charges. Every early
-    # return above (no rebuild needed, an existing completed replacement, a
-    # rebuild already in flight) does no generative work and must not charge.
-    billing.consume(user.id, billing_features.ROADMAP_GENERATE)
+        request = GenerateRoadmapRequest(
+            user_request=legacy.user_request,
+            role=legacy.role,
+            selected_book=legacy.selected_book,
+            selected_grade=legacy.selected_grade,
+            session_id=legacy.session_id,
+            metadata={"subject": legacy.detected_subject} if legacy.detected_subject else {},
+        )
+        request.user_id = user.id
+        try:
+            rebuilt = _evidence_service(db).create(
+                request, mode="structure", replacement=replacement)
+        except APIError as exc:
+            repo.mark_rebuild_failed(legacy.id, exc.code)
+            raise
+        except Exception as exc:
+            repo.mark_rebuild_failed(legacy.id, type(exc).__name__)
+            raise llm_error(f"roadmap rebuild failed: {exc}")
     return RoadmapRebuildResponse(
         legacy_roadmap_id=legacy.id,
         replacement_roadmap_id=rebuilt.id,
@@ -618,15 +624,15 @@ def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonReque
     _ensure_step_unlocked(db, rm, node, user.id)
 
     svc = RoadmapLessonService(repo)
-    try:
-        result = svc.generate_for_node(rm, node, req.extra_user_instruction)
-    except RateLimitError:
-        raise rate_limited(_RATE_LIMIT_MSG)
-    except URLError as e:
-        raise retriever_error(f"retriever/LLM provider unreachable: {e}")
-    except (ValidationError, ValueError) as e:
-        raise llm_error(f"invalid/ungrounded lesson from LLM: {e}")
-    billing.consume(user.id, billing_features.ROADMAP_NODE)
+    with billing.reserve(user.id, billing_features.ROADMAP_NODE):
+        try:
+            result = svc.generate_for_node(rm, node, req.extra_user_instruction)
+        except RateLimitError:
+            raise rate_limited(_RATE_LIMIT_MSG)
+        except URLError as e:
+            raise retriever_error(f"retriever/LLM provider unreachable: {e}")
+        except (ValidationError, ValueError) as e:
+            raise llm_error(f"invalid/ungrounded lesson from LLM: {e}")
     rc = result["rag_context"]
     log.info("lesson_generated roadmap=%s node=%s status=%s chunks=%d",
              roadmap_id, node.id, rc["retrieval_status"], len(rc["chunks"]))
@@ -673,15 +679,15 @@ def generate_item_quiz(roadmap_id: str, node_id: str, req: GenerateLessonRequest
             log.info("quiz_cache_hit roadmap=%s node=%s", roadmap_id, node.id)
             return _quiz_resp(existing)
 
-    try:
-        result = RoadmapQuizService(repo).generate_for_node(rm, node)
-    except RateLimitError:
-        raise rate_limited(_RATE_LIMIT_MSG)
-    except URLError as e:
-        raise retriever_error(f"retriever/LLM provider unreachable: {e}")
-    except (ValidationError, ValueError) as e:
-        raise llm_error(f"invalid/ungrounded quiz from LLM: {e}")
-    billing.consume(user.id, billing_features.ROADMAP_NODE)
+    with billing.reserve(user.id, billing_features.ROADMAP_NODE):
+        try:
+            result = RoadmapQuizService(repo).generate_for_node(rm, node)
+        except RateLimitError:
+            raise rate_limited(_RATE_LIMIT_MSG)
+        except URLError as e:
+            raise retriever_error(f"retriever/LLM provider unreachable: {e}")
+        except (ValidationError, ValueError) as e:
+            raise llm_error(f"invalid/ungrounded quiz from LLM: {e}")
     rc = result["rag_context"]
     log.info("quiz_generated roadmap=%s node=%s status=%s chunks=%d",
              roadmap_id, node.id, rc["retrieval_status"], len(rc["chunks"]))
