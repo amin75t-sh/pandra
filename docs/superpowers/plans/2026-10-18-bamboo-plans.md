@@ -313,7 +313,7 @@
 | max_1m | قهرمان | 9080000 | 30 | 900 | False | 30 |
 | starter_6m | شروع | 10750000 | 180 | 900 | False | 11 |
 | pro_6m | پیگیر | 20200000 | 180 | 2400 | True | 21 |
-| max_6m | قهرمان | 38150000 | 180 | 5400 | False | 31 |
+| max_6m | قهرمان | 38150000 | 180 | 4500 | False | 31 |
 
 - **Gates:** every plan opens `tutor.message`, `tutor.image_read`, `roadmap.generate`, `roadmap.node`, `adaptive.generate` and `daily_challenge`, each as `{}`. `pro_*` and `max_*` also open `final_exam.open` only if that key is in `FEATURE_KEYS`.
 - It never touches the free plan or the packs. It prints the spec's step 6 as a reminder instead.
