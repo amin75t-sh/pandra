@@ -37,16 +37,32 @@ _RECALL_TOP_K = 5
 # empties (a delete silently failing) cannot spin forever.
 _FORGET_MAX_ROUNDS = 20
 
-FACT_INSTRUCTIONS = """\
-این گفتگو بین یک دانش‌آموز دبیرستانی و معلم خصوصی‌اش (پاندرابات) است.
-فقط چیزهایی را نگه دار که در ادامهٔ همین گفتگو به کار می‌آیند، به فارسی و کوتاه:
+# The facts store's whole system prompt, in place of mem0's own (see
+# ClientsLLM). The output shape is what mem0's parser reads: {"memory": [...]}
+# with `text` and `attributed_to` per item.
+FACT_EXTRACTION_PROMPT = """\
+تو حافظهٔ گفتگوی یک دانش‌آموز دبیرستانی با معلم خصوصی‌اش (پاندرابات) را می‌نویسی.
+در ورودی «Last k Messages» پیش‌زمینه است، «Existing Memories» چیزهایی است که قبلاً
+ثبت شده و «New Messages» تبادل تازه است. فقط از «New Messages» چیزهایی را بیرون بکش
+که در ادامهٔ همین گفتگو به کار می‌آیند؛ هر کدام یک جملهٔ کوتاه و مستقل به فارسی:
 - صورت مسئله‌ای که دانش‌آموز مطرح کرده، با همهٔ عددها و واحدهایش، عیناً.
 - موضوع یا فصل درسی که الان درباره‌اش حرف می‌زنند.
 - اشتباه مفهومی یا بدفهمی‌ای که دانش‌آموز نشان داده.
 - سبک توضیحی که خواسته (مثلاً «ساده‌تر»، «با مثال روزمره»، «مرحله‌به‌مرحله»).
 - جوابی که به آن رسیده‌اند یا قدمی که در حل مسئله تمام شده.
-احوال‌پرسی، تعارف و متن کتاب را که در جواب معلم آمده نگه ندار.
+احوال‌پرسی، تعارف، متن کتاب که در جواب معلم آمده و هر چیزی را که در «Existing Memories»
+هست دوباره ننویس. اگر چیزی ارزش نگه‌داشتن ندارد، {"memory": []} بده.
+
+خروجی فقط یک شیء JSON است، بدون هیچ متن دیگری:
+{"memory": [{"id": "0", "text": "...", "attributed_to": "user"}]}
+attributed_to برای چیزی که دانش‌آموز گفته "user" و برای چیزی که معلم داده "assistant" است.
 """
+
+# How much of a tutor answer extraction sees: its end, where the result or the
+# finished step is. mem0 sends the new exchange whole (an answer runs up to 2000
+# tokens); older turns it cuts to 300 characters itself. `turns` keeps the
+# whole answer for follow-ups.
+_EXTRACT_ANSWER_CHARS = 800
 
 
 class _Seq:
@@ -120,6 +136,9 @@ class Mem0Memory:
             log.exception("tutor memory: remember failed for session %s", session_id)
 
     def extract(self, session_id: str, user_text: str, ai_text: str) -> None:
+        ai_text = ai_text or ""
+        if len(ai_text) > _EXTRACT_ANSWER_CHARS:
+            ai_text = "…" + ai_text[-_EXTRACT_ANSWER_CHARS:]
         messages = [{"role": role, "content": text}
                     for role, text in (("user", user_text), ("assistant", ai_text))
                     if (text or "").strip()]
@@ -254,7 +273,13 @@ def _build_stores():
     client = chromadb.PersistentClient(path=os.path.join(MEM0_HOME, "chroma"))
     turns = make_memory("tutor_turns", client,
                         os.path.join(MEM0_HOME, "turns_history.db"))
-    facts = make_memory("tutor_facts", client,
-                        os.path.join(MEM0_HOME, "facts_history.db"),
-                        custom_instructions=FACT_INSTRUCTIONS)
+    facts = make_facts_memory("tutor_facts", client,
+                              os.path.join(MEM0_HOME, "facts_history.db"))
     return turns, facts
+
+
+def make_facts_memory(collection_name: str, chroma_client, history_db_path: str):
+    from ai.rag.mem0_adapters import make_memory
+
+    return make_memory(collection_name, chroma_client, history_db_path,
+                       extraction_prompt=FACT_EXTRACTION_PROMPT)

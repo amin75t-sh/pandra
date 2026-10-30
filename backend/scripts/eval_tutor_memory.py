@@ -33,7 +33,7 @@ from backend.app.database import SessionLocal, init_db
 from backend.app.models.tutor import TutorMessage, TutorSession
 from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.services.tutor_memory import LegacyMemory, Mem0Memory
-from backend.app.services.tutor_memory.mem0_store import FACT_INSTRUCTIONS
+from backend.app.services.tutor_memory.mem0_store import make_facts_memory
 from backend.app.services.tutor_service import MAX_HISTORY_TURNS
 
 
@@ -54,9 +54,8 @@ def _replay(repo, sid: str, out_dir: str) -> None:
     client = chromadb.PersistentClient(path=os.path.join(out_dir, "chroma"))
     turns = make_memory(f"eval_turns_{sid[:8]}", client,
                         os.path.join(out_dir, f"{sid}_turns.db"))
-    facts = make_memory(f"eval_facts_{sid[:8]}", client,
-                        os.path.join(out_dir, f"{sid}_facts.db"),
-                        custom_instructions=FACT_INSTRUCTIONS)
+    facts = make_facts_memory(f"eval_facts_{sid[:8]}", client,
+                              os.path.join(out_dir, f"{sid}_facts.db"))
     # inline extraction: the facts must be there before they are printed
     memory = Mem0Memory(repo, turns=turns, facts=facts, run_async=lambda fn: fn())
 
