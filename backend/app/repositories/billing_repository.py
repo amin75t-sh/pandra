@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from backend.app.models.auth import User
 from backend.app.models.billing import CreditPack, Plan, Payment, Subscription, UsageCounter
 from backend.app.services.billing import windows
 
@@ -35,18 +36,36 @@ class BillingRepository:
 
     # ---- subscriptions & plans ------------------------------------------
     def active_subscription(self, user_id: str,
-                            now: Optional[datetime] = None) -> Optional[Subscription]:
+                            now: Optional[datetime] = None,
+                            fresh: bool = False) -> Optional[Subscription]:
         """`status` is only a label — nothing sweeps it — so the date is part of
         the predicate. Without it the first learner whose month ran out would
-        keep full access forever."""
+        keep full access forever.
+
+        `fresh` overwrites an already-loaded row with what the database holds
+        now: a caller that has just taken `lock_user` must not extend an
+        `ends_at` this session read before another settle committed."""
         moment = now or _now()
-        return self.db.execute(
-            select(Subscription)
-            .where(Subscription.user_id == user_id,
-                   Subscription.status == "active",
-                   Subscription.ends_at > moment)
-            .order_by(Subscription.ends_at.desc())
-        ).scalars().first()
+        stmt = (select(Subscription)
+                .where(Subscription.user_id == user_id,
+                       Subscription.status == "active",
+                       Subscription.ends_at > moment)
+                .order_by(Subscription.ends_at.desc()))
+        if fresh:
+            stmt = stmt.execution_options(populate_existing=True)
+        return self.db.execute(stmt).scalars().first()
+
+    def lock_user(self, user_id: str) -> None:
+        """`SELECT … FOR UPDATE` on the learner's row, held until the caller
+        commits. Two payments of one learner lock two different Payment rows,
+        so without this they both read the same current subscription: the
+        same plan extended once for two purchases (each writes `ends_at = X +
+        days`), or two active subscriptions. Taken after the Payment row's
+        lock, always in that order, so two settles cannot deadlock.
+
+        A no-op on SQLite, like the Payment locks (see
+        `payment_by_ref_for_update`): only PostgreSQL proves it."""
+        self.db.execute(select(User.id).where(User.id == user_id).with_for_update())
 
     def free_plan(self) -> Optional[Plan]:
         return self.db.execute(

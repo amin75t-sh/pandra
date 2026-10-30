@@ -563,7 +563,12 @@ class BillingService:
         """Turn a verified payment into what it bought: bamboo for a pack, a
         subscription for a plan. Does not commit — the caller commits this
         together with the Payment, for the reason given at the call site in
-        `handle_callback`."""
+        `handle_callback`.
+
+        Serialised per learner (`lock_user`): what a settle writes depends on
+        the learner's current subscription, which another settle may be
+        changing at the same moment."""
+        self.repo.lock_user(payment.user_id)
         if payment.credit_pack_id:
             CreditService(self.db).grant_purchase(payment)
         else:
@@ -598,7 +603,7 @@ class BillingService:
         if plan is None:
             raise not_found("PLAN_NOT_FOUND", "این پلن پیدا نشد.")
         now = _now()
-        current = self.repo.active_subscription(payment.user_id, now)
+        current = self.repo.active_subscription(payment.user_id, now, fresh=True)
 
         if current is not None and current.plan_key_snapshot == plan.key:
             # Same plan while still active: extend from whichever is later, so

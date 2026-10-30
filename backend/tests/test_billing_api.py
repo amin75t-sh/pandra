@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -569,3 +569,60 @@ def test_plans_expose_is_featured_false_for_null():
     assert len(null_featured_plans) == 1
     plan = null_featured_plans[0]
     assert plan["is_featured"] is False
+
+
+# ---- two settles of one learner (audit 2026-10-27, A3) --------------------
+def _pending_payment(db, user_id, plan_id="pro1") -> Payment:
+    payment = Payment(user_id=user_id, plan_id=plan_id, amount_rials=500_000,
+                      gateway="mock", status="pending")
+    db.add(payment)
+    db.commit()
+    return payment
+
+
+def test_a_settle_extends_from_the_end_another_settle_just_committed():
+    """The interleaving the per-learner lock serialises: this session has
+    already read the subscription when a second purchase commits an
+    extension. Extending from the stale end would charge for two months and
+    deliver one."""
+    from backend.app.services.billing.billing_service import BillingService
+    auth = _auth()
+    _buy(auth)
+    setup = _Session()
+    user_id = setup.query(Subscription).one().user_id
+    theirs_id = _pending_payment(setup, user_id).id
+    mine_id = _pending_payment(setup, user_id).id
+    setup.close()
+    a = _Session()
+    mine = a.get(Payment, mine_id)
+    seen = a.query(Subscription).one()                  # A has read end X (and
+    end_x = seen.ends_at                                # holds it, as a racer would)
+    b = _Session()
+    BillingService(b).settle(b.get(Payment, theirs_id))  # B commits X + 30
+    b.commit()
+    end_after_b = b.query(Subscription).one().ends_at
+    b.close()
+    BillingService(a).settle(mine)                      # A must extend X + 30
+    a.commit()
+    assert end_after_b == end_x + timedelta(days=30)
+    assert a.query(Subscription).one().ends_at == end_after_b + timedelta(days=30)
+    a.close()
+
+
+def test_settle_takes_the_learner_lock_before_reading_the_subscription(monkeypatch):
+    from backend.app.repositories.billing_repository import BillingRepository
+    from backend.app.services.billing.billing_service import BillingService
+    calls = []
+    real_lock, real_active = BillingRepository.lock_user, BillingRepository.active_subscription
+    monkeypatch.setattr(BillingRepository, "lock_user",
+                        lambda self, uid: (calls.append("lock"), real_lock(self, uid))[1])
+    monkeypatch.setattr(BillingRepository, "active_subscription",
+                        lambda self, *a, **k: (calls.append("read"), real_active(self, *a, **k))[1])
+    auth = _auth()
+    client.get("/api/auth/me", headers=auth)
+    db = _Session()
+    user_id = db.execute(text("SELECT id FROM users LIMIT 1")).scalar_one()
+    BillingService(db).settle(_pending_payment(db, user_id))
+    db.close()
+    assert calls[:2] == ["lock", "read"]
+
