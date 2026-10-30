@@ -208,7 +208,9 @@ def _enqueue_charged(queue: GenerationQueue, billing: EntitlementService, kind: 
 @router.post("/{session_id}/roadmap/generate", response_model=GenerationJobResponse,
             status_code=202)
 def generate_roadmap(session_id: str, db: Session = Depends(get_db),
-                     user=Depends(gate(billing_features.ADAPTIVE_GENERATE)),
+                     # no gate(): _enqueue_charged's own charge is the check,
+                     # and a same-key retry must reach it with no quota left
+                     user=Depends(get_current_user),
                      queue: GenerationQueue = Depends(_generation_queue),
                      billing: EntitlementService = Depends(entitlements),
                      idempotency_key: Optional[str] = Header(default=None,
@@ -293,7 +295,9 @@ def _lesson_version_resp(repo: AdaptiveLearningRepository, version) -> LessonVer
 @router.post("/{session_id}/nodes/{node_id}/lesson", response_model=GenerationJobResponse,
             status_code=202)
 def generate_node_lesson(session_id: str, node_id: str, db: Session = Depends(get_db),
-                         user=Depends(gate(billing_features.ADAPTIVE_GENERATE)),
+                         # no gate(): _enqueue_charged's own charge is the check,
+                         # and a same-key retry must reach it with no quota left
+                         user=Depends(get_current_user),
                          queue: GenerationQueue = Depends(_generation_queue),
                          billing: EntitlementService = Depends(entitlements),
                          idempotency_key: Optional[str] = Header(default=None,

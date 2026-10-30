@@ -5,6 +5,7 @@ import json
 import logging
 from contextlib import nullcontext
 from urllib.error import URLError
+from uuid import uuid4
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
@@ -13,7 +14,8 @@ from sqlalchemy.orm import Session
 from backend.app.database import get_db
 from backend.app.api.routes.auth import get_optional_user, get_current_user
 from backend.app.api.routes.billing_gate import entitlements, gate
-from backend.app.services.billing.entitlement_service import EntitlementService
+from backend.app.services.billing.entitlement_service import Charge, EntitlementService
+from backend.app.services.billing import windows as billing_windows
 from backend.app.services.billing import features as billing_features
 from backend.app.services.learning_reward_service import LearningRewardService
 from backend.app.schemas.progress import (
@@ -369,6 +371,15 @@ def _stream_roadmap(req: GenerateRoadmapRequest, db: Session):
         yield _error_frame("INTERNAL")
 
 
+def _refund_on_error(frames, refund):
+    """Pass SSE frames through, calling `refund` on the first `error` frame."""
+    for frame in frames:
+        if refund is not None and frame.startswith("event: error"):
+            refund()
+            refund = None
+        yield frame
+
+
 @router.post("/generate/stream")
 def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
                             user=Depends(get_optional_user),
@@ -383,7 +394,17 @@ def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(g
         # _stream_roadmap. That function is a generator: it only starts
         # running once the response body is read, by which point the only
         # error channel left is an SSE `error` event, not a normal 402.
-        billing.consume(user.id, billing_features.ROADMAP_GENERATE)
+        charge = Charge(feature_key=billing_features.ROADMAP_GENERATE,
+                        ref=f"roadmap-stream:{uuid4()}",
+                        day=billing_windows.tehran_today())
+        billing.consume(user.id, charge.feature_key, ref=charge.ref, day=charge.day)
+        # Every `error` frame means no roadmap was saved: give the unit back
+        # (once). An abandoned stream stays charged, as in the tutor stream.
+        frames = _refund_on_error(_stream_roadmap(req, db),
+                                  lambda: billing.release(user.id, charge))
+        return StreamingResponse(frames, media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache",
+                                          "X-Accel-Buffering": "no"})
     return StreamingResponse(_stream_roadmap(req, db),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",

@@ -379,10 +379,15 @@ class BillingService:
     def _sync_store_subscription(self, payment: Payment,
                                  valid_until: Optional[datetime]) -> None:
         """Only ever moves the end date later, and only on the subscription
-        this payment created, while it is still the learner's current one."""
+        this payment created, while it is still the learner's current one.
+
+        Under the learner's lock and re-read, like `settle`: a store re-verify
+        racing a web purchase's settle on the same subscription would
+        otherwise write back an `ends_at` the other has already moved."""
         if valid_until is None or not payment.subscription_id:
             return
-        sub = self.db.get(Subscription, payment.subscription_id)
+        self.repo.lock_user(payment.user_id)
+        sub = self.db.get(Subscription, payment.subscription_id, populate_existing=True)
         if sub is not None and sub.status == "active" and valid_until > sub.ends_at:
             sub.ends_at = valid_until
             plan = self.db.get(Plan, sub.plan_id)

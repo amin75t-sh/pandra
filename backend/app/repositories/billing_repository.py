@@ -141,8 +141,10 @@ class BillingRepository:
         land here (the counter goes to 2); it is `EntitlementService.
         consume()`'s job to compare what this returns against the cap and
         issue a compensating decrement (another call here, with a negative
-        `delta`) when it's over. A refund floors at zero so a double refund
-        cannot mint quota.
+        `delta`) when it's over. A refund floors at zero, which stops the
+        counter going negative but NOT a second refund of the same unit from
+        handing out an extra one: callers refund once per charge (see
+        `EntitlementService.release`).
         """
         stmt = self._insert()(UsageCounter).values(
             user_id=user_id, feature_key=feature_key, day=day,

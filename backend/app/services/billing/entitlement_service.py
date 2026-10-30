@@ -355,8 +355,9 @@ class EntitlementService:
 
     def consume(self, user_id: str, feature_key: str, amount: int = 1,
                 ref: Optional[str] = None, day: Optional[date] = None) -> None:
-        """Charge one use, after the work succeeded: the quota when it has
-        room, else — only without a subscription — bamboo.
+        """Charge one use: the quota when it has room, else — only without
+        a subscription — bamboo. Generating routes call it through `reserve`,
+        before the work.
 
         `ref` names this unit of work so a later `refund(ref=...)` can find
         which source paid. Callers that never refund may omit it. `day` is the

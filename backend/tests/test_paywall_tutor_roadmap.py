@@ -314,3 +314,20 @@ def test_a_refused_accept_leaves_the_suggestion_acceptable():
     db = _Session()
     assert TutorRepository(db).get_message(mid).roadmap_suggestion_status == "pending"
     db.close()
+
+
+def test_a_roadmap_stream_that_ends_in_an_error_gives_its_unit_back(monkeypatch):
+    """No roadmap was saved, so nothing was delivered: the unit charged before
+    the stream opened goes back on its `error` frame."""
+    import backend.app.api.routes.roadmaps as roadmaps_mod
+
+    def _failing_stream(req, db):
+        yield roadmaps_mod._error_frame("PLANNER_FAILED")
+
+    monkeypatch.setattr(roadmaps_mod, "_stream_roadmap", _failing_stream)
+    auth = _login()
+    body = {"user_request": "بنزن را توضیح بده", "role": "student"}
+    for _ in range(2):            # a cap of one: the second would 402 unrefunded
+        res = client.post("/api/roadmaps/generate/stream", json=body, headers=auth)
+        assert res.status_code == 200
+        assert "event: error" in res.text

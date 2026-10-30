@@ -7,8 +7,10 @@ one of three shapes, and the shape is the contract Tasks 6/7 build against —
 do not pattern-match one onto another:
 
 - a plain feature-key string (from `features.py`) — gated AND chargeable.
-  The handler calls `EntitlementService.consume(user.id, key)` itself, after
-  the work succeeds, never from a dependency (see `gate()` below).
+  The handler wraps its billable work in `EntitlementService.reserve(user.id,
+  key)`, which charges BEFORE the work and refunds if it raises. Never charge
+  after the work: N concurrent requests all pass a pre-check, all get the
+  work, and only one pays.
 - `HANDLER_RESOLVED` — gated, but which key applies is a property of the
   REQUEST BODY, not the path, so the map cannot name it. Right now exactly
   one route needs this: POST .../messages is `tutor.message` or
@@ -304,15 +306,13 @@ def entitlements(db: Session = Depends(get_db)) -> EntitlementService:
 def gate(feature_key: str):
     """FastAPI dependency that refuses with 402 — and never charges.
 
-    Charging belongs in the handler, after the work succeeded: a dependency
-    runs *before* the endpoint, so charging here would bill a learner for a
-    request that then died in the provider. This is the ONLY dependency a
-    `CheckOnly(key)` route should use — pass its `feature_key` straight
-    through and never follow it with `EntitlementService.consume`. Routes
-    mapped to a plain feature-key string, or that resolve one via
-    `HANDLER_RESOLVED`, still call `gate()` for the pre-check but ALSO call
-    `EntitlementService.consume` by hand in the handler after the work
-    succeeds.
+    It is a courtesy, not the paywall: a pre-check every concurrent request
+    passes alike. This is the ONLY dependency a `CheckOnly(key)` route should
+    use — pass its `feature_key` straight through and never charge after it.
+    Routes mapped to a plain feature-key string, or that resolve one via
+    `HANDLER_RESOLVED`, charge in the handler with `EntitlementService.
+    reserve` around the work (charge first, refund on failure); `gate()` in
+    front of them only answers earlier.
     """
     def _dep(user=Depends(get_current_user),
              svc: EntitlementService = Depends(entitlements)):

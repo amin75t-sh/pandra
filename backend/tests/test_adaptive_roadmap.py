@@ -386,3 +386,25 @@ def test_falls_back_when_planner_repeatedly_produces_invalid_output(monkeypatch)
     body = _generate_roadmap(headers, session_id)
     node_types = {n["node_type"] for n in body["nodes"]}
     assert node_types == {"learn", "practice", "assessment"}
+
+
+def test_a_same_key_retry_gets_its_job_back_with_no_quota_left():
+    """A client that lost the 202 and retries with its Idempotency-Key is
+    asking for the job it already paid for, not a second one: the retry must
+    not 402 because that payment spent the last unit."""
+    headers = _auth()
+    session_id = _create_session(headers)
+    db = _TestSession()
+    db.query(Plan).filter_by(id="free1").update(
+        {"limits": {"adaptive.generate": {"daily": 1, "monthly": 10}}})
+    db.commit()
+    db.close()
+    keyed = {**headers, "Idempotency-Key": "lost-202"}
+    first = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate", headers=keyed)
+    assert first.status_code == 202, first.text
+    again = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate", headers=keyed)
+    assert again.status_code == 202, again.text
+    assert again.json()["id"] == first.json()["id"]
+    fresh = client.post(f"/api/adaptive-sessions/{session_id}/roadmap/generate",
+                        headers={**headers, "Idempotency-Key": "new"})
+    assert fresh.status_code == 402

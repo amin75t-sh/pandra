@@ -694,3 +694,24 @@ def test_the_order_is_locked_only_after_bazaar_has_answered(store, monkeypatch):
     store.active("tok-1")
     assert _verify(order).status_code == 200
     assert events[:2] == ["store", "lock"]
+
+
+def test_a_store_re_verify_never_writes_back_an_end_another_settle_moved(store):
+    """This session already holds the subscription when another settle
+    commits a later end. Moving the stale end to Bazaar's date would take
+    back the days that settle just sold (audit 2026-10-27, A3)."""
+    from backend.app.services.billing.billing_service import BillingService
+    order = _checkout(_auth())
+    until = store.active("tok-1", days=30)
+    assert _verify(order).status_code == 200
+    a = _Session()
+    payment = a.get(Payment, order)
+    seen = a.get(Subscription, payment.subscription_id)       # A holds end X
+    b = _Session()
+    b.get(Subscription, payment.subscription_id).ends_at = until + timedelta(days=60)
+    b.commit()                                               # B: X + 60
+    b.close()
+    BillingService(a)._sync_store_subscription(payment, until + timedelta(days=15))
+    a.commit()
+    assert seen.ends_at == until + timedelta(days=60)
+    a.close()
