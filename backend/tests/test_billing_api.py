@@ -697,3 +697,12 @@ def test_a_callback_that_settles_second_does_not_buy_a_second_month(monkeypatch)
     [sub] = db.query(Subscription).all()
     assert (sub.ends_at - sub.starts_at).days == 30
     db.close()
+
+
+@pytest.mark.parametrize("channel", ["x" * 17, "web; drop", "WEB"])
+def test_a_malformed_checkout_channel_is_refused_not_a_database_error(channel):
+    """`payments.channel` is String(16); on PostgreSQL a longer value was a
+    500 from the insert (audit 2026-10-27, H3)."""
+    res = client.post("/api/app/billing/checkout",
+                      json={"plan_id": "pro1", "channel": channel}, headers=_auth())
+    assert res.status_code == 400

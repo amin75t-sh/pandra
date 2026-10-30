@@ -225,7 +225,11 @@ class ReferralService:
         ref = self._referral_of(user_id)
         if ref is None or ref.activated_at is not None:
             return
-        # counted before this row changes, so it never counts itself
+        # Count under the inviter's row lock: two invitees reaching level 2 at
+        # once would otherwise both count 9 and both be paid, past the cap.
+        # Counted before this row changes, so it never counts itself.
+        from backend.app.repositories.billing_repository import BillingRepository
+        BillingRepository(self.db).lock_user(ref.inviter_id)
         under_cap = self.rewarded_this_month(ref.inviter_id) < MONTHLY_ACTIVATION_CAP
         ref.activated_at = _utcnow()
         self._grant(user_id, ACTIVATION_REWARD, f"referral:activate:invitee:{user_id}",

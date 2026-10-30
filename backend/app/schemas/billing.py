@@ -34,7 +34,9 @@ class CheckoutRequest(BaseModel):
     """Buys exactly one thing: a plan or a bamboo pack."""
     plan_id: Optional[str] = None
     credit_pack_id: Optional[str] = None
-    channel: str = Field(default="web")
+    # `payments.channel` is String(16): anything longer was a 500 from the
+    # database on PostgreSQL rather than a validation error here.
+    channel: str = Field(default="web", max_length=16, pattern=r"^[a-z0-9_-]+$")
 
     @model_validator(mode="after")
     def _exactly_one(self):
