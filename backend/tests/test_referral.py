@@ -350,3 +350,21 @@ def test_referral_bamboo_counts_as_purchased_in_breakdown(db):
     _activate(db)
     b = CreditService(db).breakdown("invitee")
     assert b["balance"] == 30 and b["purchased"] == 30 and b["free"] == 0
+
+
+def test_the_monthly_cap_is_counted_under_the_inviters_lock(db, monkeypatch):
+    """Two invitees reaching level 2 at once would both count the inviter's
+    month before either wrote, and both be paid past the cap (audit
+    2026-10-27, A15). The lock is PostgreSQL's; this proves it is taken, on
+    the inviter, before the count."""
+    from backend.app.repositories.billing_repository import BillingRepository
+    events = []
+    monkeypatch.setattr(BillingRepository, "lock_user",
+                        lambda self, uid: events.append(("lock", uid)))
+    real_count = ReferralService.rewarded_this_month
+    monkeypatch.setattr(ReferralService, "rewarded_this_month",
+                        lambda self, uid: (events.append(("count", uid)),
+                                           real_count(self, uid))[1])
+    _claimed(db)
+    _activate(db)
+    assert events[:2] == [("lock", "inviter"), ("count", "inviter")]

@@ -6,7 +6,7 @@ anything from the enqueuing request — it opens its own DB session, exactly
 like RoadmapSuggestionService._build_roadmap does today for BackgroundTasks.
 """
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable
 
 from ai.rag.roadmap_planner import PlannerOutputError
@@ -48,12 +48,17 @@ def _refund_reserved_unit(job: GenerationJob, db) -> None:
     under-refund the charged day and, worse, decrement a new day's counter
     the learner may have already earned legitimate usage on.
 
-    The ref is the one the enqueuing route charged with (`job:{id}`), so a
-    unit paid with bamboo returns as bamboo."""
+    The ref and day are the ones the enqueuing route charged with, carried
+    in the job's payload, so a unit paid with bamboo returns as bamboo. A job
+    queued before the payload carried them was charged as `job:{id}` on
+    `job.created_at`'s day."""
     try:
-        charge_day = billing_windows.tehran_today(job.created_at)
+        payload = job.payload or {}
+        charge_ref = payload.get("charge_ref") or f"job:{job.id}"
+        charge_day = (date.fromisoformat(payload["charge_day"]) if payload.get("charge_day")
+                      else billing_windows.tehran_today(job.created_at))
         EntitlementService(db).refund(job.owner_id, billing_features.ADAPTIVE_GENERATE,
-                                      day=charge_day, ref=f"job:{job.id}")
+                                      day=charge_day, ref=charge_ref)
         db.commit()
     except Exception:  # noqa: BLE001
         db.rollback()

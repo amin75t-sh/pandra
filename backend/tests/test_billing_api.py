@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -569,3 +569,140 @@ def test_plans_expose_is_featured_false_for_null():
     assert len(null_featured_plans) == 1
     plan = null_featured_plans[0]
     assert plan["is_featured"] is False
+
+
+# ---- two settles of one learner (audit 2026-10-27, A3) --------------------
+def _pending_payment(db, user_id, plan_id="pro1") -> Payment:
+    payment = Payment(user_id=user_id, plan_id=plan_id, amount_rials=500_000,
+                      gateway="mock", status="pending")
+    db.add(payment)
+    db.commit()
+    return payment
+
+
+def test_a_settle_extends_from_the_end_another_settle_just_committed():
+    """The interleaving the per-learner lock serialises: this session has
+    already read the subscription when a second purchase commits an
+    extension. Extending from the stale end would charge for two months and
+    deliver one."""
+    from backend.app.services.billing.billing_service import BillingService
+    auth = _auth()
+    _buy(auth)
+    setup = _Session()
+    user_id = setup.query(Subscription).one().user_id
+    theirs_id = _pending_payment(setup, user_id).id
+    mine_id = _pending_payment(setup, user_id).id
+    setup.close()
+    a = _Session()
+    mine = a.get(Payment, mine_id)
+    seen = a.query(Subscription).one()                  # A has read end X (and
+    end_x = seen.ends_at                                # holds it, as a racer would)
+    b = _Session()
+    BillingService(b).settle(b.get(Payment, theirs_id))  # B commits X + 30
+    b.commit()
+    end_after_b = b.query(Subscription).one().ends_at
+    b.close()
+    BillingService(a).settle(mine)                      # A must extend X + 30
+    a.commit()
+    assert end_after_b == end_x + timedelta(days=30)
+    assert a.query(Subscription).one().ends_at == end_after_b + timedelta(days=30)
+    a.close()
+
+
+def test_settle_takes_the_learner_lock_before_reading_the_subscription(monkeypatch):
+    from backend.app.repositories.billing_repository import BillingRepository
+    from backend.app.services.billing.billing_service import BillingService
+    calls = []
+    real_lock, real_active = BillingRepository.lock_user, BillingRepository.active_subscription
+    monkeypatch.setattr(BillingRepository, "lock_user",
+                        lambda self, uid: (calls.append("lock"), real_lock(self, uid))[1])
+    monkeypatch.setattr(BillingRepository, "active_subscription",
+                        lambda self, *a, **k: (calls.append("read"), real_active(self, *a, **k))[1])
+    auth = _auth()
+    client.get("/api/auth/me", headers=auth)
+    db = _Session()
+    user_id = db.execute(text("SELECT id FROM users LIMIT 1")).scalar_one()
+    BillingService(db).settle(_pending_payment(db, user_id))
+    db.close()
+    assert calls[:2] == ["lock", "read"]
+
+
+
+def test_a_pending_mock_order_cannot_be_completed_once_the_mock_is_off(monkeypatch):
+    """The mock believes the query string. Switching it off must close the
+    callback too, or an order left pending from before is a free plan for
+    anyone who adds `?result=ok` (audit 2026-10-27, D4)."""
+    auth = _auth()
+    res = client.post("/api/app/billing/checkout",
+                      json={"plan_id": "pro1", "channel": "web"}, headers=auth)
+    assert res.status_code == 200
+    db = _Session()
+    ref = db.query(Payment).one().gateway_ref
+    db.close()
+    monkeypatch.setattr(settings, "PAYMENT_MOCK_ENABLED", False)
+    res = client.get("/api/app/billing/callback/mock",
+                     params={"result": "ok", "ref": ref}, follow_redirects=False)
+    assert res.status_code == 503
+    db = _Session()
+    assert db.query(Payment).one().status == "pending"
+    assert db.query(Subscription).count() == 0
+    db.close()
+
+
+def test_the_payment_is_locked_only_after_the_gateway_has_answered(monkeypatch):
+    """Zarinpal's verify is an HTTP round-trip of up to 20s: the row lock is
+    taken after it, and a callback that lost the race to settle sees "paid"
+    once it holds the lock (audit 2026-10-27, C5)."""
+    from backend.app.repositories.billing_repository import BillingRepository
+    from backend.app.services.billing.gateways import MockGateway
+    events = []
+    real_lock = BillingRepository.payment_by_ref_for_update
+    monkeypatch.setattr(BillingRepository, "payment_by_ref_for_update",
+                        lambda self, g, r: (events.append("lock"), real_lock(self, g, r))[1])
+    real_verify = MockGateway.verify
+    monkeypatch.setattr(MockGateway, "verify",
+                        lambda self, p, params: (events.append("gateway"),
+                                                 real_verify(self, p, params))[1])
+    _buy(_auth())
+    assert events[:2] == ["gateway", "lock"]
+
+
+def test_a_callback_that_settles_second_does_not_buy_a_second_month(monkeypatch):
+    """Both callbacks got a verdict before either held the lock; the second
+    re-reads the settled row under the lock and stops there."""
+    from backend.app.services.billing.billing_service import BillingService
+    from backend.app.services.billing.gateways import MockGateway
+    auth = _auth()
+    res = client.post("/api/app/billing/checkout",
+                      json={"plan_id": "pro1", "channel": "web"}, headers=auth)
+    assert res.status_code == 200
+    db = _Session()
+    ref = db.query(Payment).one().gateway_ref
+    db.close()
+    real_verify = MockGateway.verify
+
+    def _verify_while_the_other_callback_settles(self, payment, params):
+        verdict = real_verify(self, payment, params)
+        monkeypatch.setattr(MockGateway, "verify", real_verify)
+        other = _Session()
+        BillingService(other).handle_callback("mock", {"result": "ok", "ref": ref})
+        other.close()
+        return verdict
+
+    monkeypatch.setattr(MockGateway, "verify", _verify_while_the_other_callback_settles)
+    db = _Session()
+    BillingService(db).handle_callback("mock", {"result": "ok", "ref": ref})
+    db.close()
+    db = _Session()
+    [sub] = db.query(Subscription).all()
+    assert (sub.ends_at - sub.starts_at).days == 30
+    db.close()
+
+
+@pytest.mark.parametrize("channel", ["x" * 17, "web; drop", "WEB"])
+def test_a_malformed_checkout_channel_is_refused_not_a_database_error(channel):
+    """`payments.channel` is String(16); on PostgreSQL a longer value was a
+    500 from the insert (audit 2026-10-27, H3)."""
+    res = client.post("/api/app/billing/checkout",
+                      json={"plan_id": "pro1", "channel": channel}, headers=_auth())
+    assert res.status_code == 400

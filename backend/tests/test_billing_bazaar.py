@@ -675,3 +675,43 @@ def test_a_paid_order_keeps_its_raw_when_the_store_is_unreachable_on_a_repeat(st
     res = _verify(order)
     assert res.status_code == 503
     assert _payment(order).status == "paid" and _payment(order).raw == paid_raw
+
+
+def test_the_order_is_locked_only_after_bazaar_has_answered(store, monkeypatch):
+    """A row lock held across the store's HTTP round-trip ties up a pooled
+    connection for every request queued behind it, and the verify route needs
+    no bearer token (audit 2026-10-27, C5)."""
+    from backend.app.repositories.billing_repository import BillingRepository
+    events = []
+    real_lock = BillingRepository.payment_by_id_for_update
+    monkeypatch.setattr(BillingRepository, "payment_by_id_for_update",
+                        lambda self, pid: (events.append("lock"), real_lock(self, pid))[1])
+    real_verify = store.verify_receipt
+    monkeypatch.setattr(store, "verify_receipt",
+                        lambda *a: (events.append("store"), real_verify(*a))[1])
+    auth = _auth()
+    order = _checkout(auth)
+    store.active("tok-1")
+    assert _verify(order).status_code == 200
+    assert events[:2] == ["store", "lock"]
+
+
+def test_a_store_re_verify_never_writes_back_an_end_another_settle_moved(store):
+    """This session already holds the subscription when another settle
+    commits a later end. Moving the stale end to Bazaar's date would take
+    back the days that settle just sold (audit 2026-10-27, A3)."""
+    from backend.app.services.billing.billing_service import BillingService
+    order = _checkout(_auth())
+    until = store.active("tok-1", days=30)
+    assert _verify(order).status_code == 200
+    a = _Session()
+    payment = a.get(Payment, order)
+    seen = a.get(Subscription, payment.subscription_id)       # A holds end X
+    b = _Session()
+    b.get(Subscription, payment.subscription_id).ends_at = until + timedelta(days=60)
+    b.commit()                                               # B: X + 60
+    b.close()
+    BillingService(a)._sync_store_subscription(payment, until + timedelta(days=15))
+    a.commit()
+    assert seen.ends_at == until + timedelta(days=60)
+    a.close()

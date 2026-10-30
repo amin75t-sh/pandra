@@ -567,6 +567,11 @@ def get_store_gateway(name: str) -> StoreBillingGateway:
 
 def get_redirect_gateway(name: str) -> RedirectGateway:
     if name == "mock":
+        # Closed at the callback too, not only at checkout: the mock believes
+        # whatever the query string says, so a mock order left pending from
+        # before it was switched off must not be completable with `?result=ok`.
+        if not settings.PAYMENT_MOCK_ENABLED:
+            raise RuntimeError("billing: the mock gateway is disabled")
         return MockGateway()
     if name == "zarinpal":
         return ZarinpalGateway(settings.ZARINPAL_MERCHANT_ID,

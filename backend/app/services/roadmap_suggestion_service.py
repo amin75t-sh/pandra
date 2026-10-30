@@ -37,11 +37,14 @@ class RoadmapSuggestionService:
         Caller is responsible for scheduling the background build via
         _build_roadmap(message_id, user_id, title, subject)."""
         m = self._owned_message(message_id, user_id)
-        if m.roadmap_suggestion_status not in _VALID_ACCEPT_FROM:
+        # Conditional, not read-then-write: two concurrent accepts would both
+        # read "pending" and both start (and pay for) a build.
+        if (m.roadmap_suggestion_status not in _VALID_ACCEPT_FROM
+                or not self.repo.transition_roadmap_suggestion(
+                    message_id, _VALID_ACCEPT_FROM, "accepted")):
             raise conflict(
                 "ROADMAP_SUGGESTION_NOT_ACCEPTABLE",
                 "این پیشنهاد دیگر قابل پذیرش نیست.")
-        self.repo.set_roadmap_suggestion_status(message_id, "accepted")
         return {"status": "accepted"}
 
     def decline(self, message_id: str, user_id: str) -> dict:

@@ -23,9 +23,10 @@ every open use is paid in bamboo, except the unpriced `FREE_WHEN_UNPRICED`
 keys. Any other open feature without a price is refused (fail closed).
 """
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
-from typing import Optional
+from typing import Iterator, Optional
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
@@ -53,6 +54,18 @@ class Governance:
     subscribed: bool
     limits: dict
     bamboo: bool
+
+
+@dataclass
+class Charge:
+    """One unit reserved by `EntitlementService.reserve`: the ref it was
+    charged under and the Tehran day its counter was bumped on, which is what
+    a refund needs to undo exactly this charge and no other."""
+    feature_key: str
+    ref: str
+    day: date
+    amount: int = 1
+    released: bool = False
 
 
 class EntitlementService:
@@ -235,14 +248,15 @@ class EntitlementService:
         raise self._credits_wall(feature_key, price, balance)
 
     def _consume_bamboo(self, user_id: str, feature_key: str, limits: dict,
-                        amount: int, ref: Optional[str]) -> None:
+                        amount: int, ref: Optional[str],
+                        day: Optional[date] = None) -> None:
         """`_check_bamboo`'s order, charging as it goes. The usage counter is
         bumped first even without caps (it is the ceiling's record), and is
         restored on every refusal after it."""
         caps = limits.get(feature_key)
         if caps is None:
             raise self._quota_wall(user_id, feature_key, None)
-        day = windows.tehran_today()
+        day = day or windows.tehran_today()
         over = self._charge_quota(user_id, feature_key, caps, amount, day=day)
         if over is not None:
             raise (self._quota_wall(user_id, feature_key, caps)
@@ -340,12 +354,19 @@ class EntitlementService:
         return None
 
     def consume(self, user_id: str, feature_key: str, amount: int = 1,
-                ref: Optional[str] = None) -> None:
-        """Charge one use, after the work succeeded: the quota when it has
-        room, else — only without a subscription — bamboo.
+                ref: Optional[str] = None, day: Optional[date] = None) -> None:
+        """Charge one use: the quota when it has room, else — only without
+        a subscription — bamboo. Generating routes call it through `reserve`,
+        before the work.
 
         `ref` names this unit of work so a later `refund(ref=...)` can find
-        which source paid. Callers that never refund may omit it.
+        which source paid. Callers that never refund may omit it. `day` is the
+        Tehran day to count it on (default today); a caller that will refund
+        later passes the day it captured, so both land on the same counter.
+
+        Charging AFTER the work (`check`, work, `consume`) lets N concurrent
+        requests all pass `check` and all get the work, with only one of them
+        paying. Routes that generate use `reserve` instead.
 
         On a refusal the error is not raised inline: `check()` re-reads both
         scopes fresh and reports the latest reset (see `_quota_wall`), plus
@@ -356,12 +377,12 @@ class EntitlementService:
         self._validate(feature_key)
         gov = self._govern(user_id)
         if gov.bamboo:
-            return self._consume_bamboo(user_id, feature_key, gov.limits, amount, ref)
+            return self._consume_bamboo(user_id, feature_key, gov.limits, amount, ref, day)
         subscribed, limits = gov.subscribed, gov.limits
         caps = limits.get(feature_key)
         over = None
         if caps is not None:
-            over = self._charge_quota(user_id, feature_key, caps, amount)
+            over = self._charge_quota(user_id, feature_key, caps, amount, day=day)
             if over is None:
                 return
         if not subscribed and CreditService(self.db).spend(
@@ -410,6 +431,54 @@ class EntitlementService:
         if ref is not None and CreditService(self.db).refund(user_id, ref):
             return
         self.repo.bump(user_id, feature_key, day or windows.tehran_today(), -amount)
+
+    # ---- reserve before the work ----------------------------------------
+    @contextmanager
+    def reserve(self, user_id: str, feature_key: str, amount: int = 1,
+                ref: Optional[str] = None) -> Iterator[Charge]:
+        """Charge one use BEFORE the work, and give it back if the work raises.
+
+        The paid unit is what makes a concurrent request wait its turn: the
+        charge itself is the atomic step (an UPSERT, or a conditional bamboo
+        UPDATE), so of N concurrent requests for the last unit exactly one
+        gets past this line and the rest are refused before any work starts.
+        Checking first and charging after the work let all N through.
+
+        Always charged under a ref (one is made when the caller has none), so
+        a bamboo-paid unit goes back to bamboo and never onto the counter. The
+        original exception is re-raised unchanged. A body that finishes but
+        did no billable work (a cache hit, an idempotent retry) calls
+        `release` itself.
+        """
+        charge = Charge(feature_key=feature_key,
+                        ref=ref or f"{feature_key}:{uuid4()}",
+                        day=windows.tehran_today(), amount=amount)
+        self.consume(user_id, feature_key, amount=amount, ref=charge.ref, day=charge.day)
+        try:
+            yield charge
+        except Exception:
+            # The failed work may have left the session mid-transaction; the
+            # charge is already committed, so this cannot undo it.
+            try:
+                self.db.rollback()
+            except Exception:  # noqa: BLE001
+                log.exception("billing: rollback before refund failed")
+            self.release(user_id, charge)
+            raise
+
+    def release(self, user_id: str, charge: Charge) -> None:
+        """Give back a reserved unit, at most once per `Charge`. Never raises:
+        a failed refund must not replace the error the learner is about to
+        see, so it is only logged."""
+        if charge.released:
+            return
+        charge.released = True
+        try:
+            self.refund(user_id, charge.feature_key, amount=charge.amount,
+                        day=charge.day, ref=charge.ref)
+        except Exception:  # noqa: BLE001
+            log.exception("billing: refund of %s for user %s did not apply",
+                          charge.ref, user_id)
 
     # ---- reporting -------------------------------------------------------
     def snapshot(self, user_id: str) -> dict:
