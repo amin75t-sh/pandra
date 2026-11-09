@@ -10,6 +10,8 @@ import { useToast } from '../../../shared/components/Toast'
 import { errorMessage } from '../../../shared/api/client'
 import { MarkdownText } from '../../../shared/components/MarkdownText'
 import { tokens } from '../../../theme/tokens'
+import { invalidateBambooBalance } from '../../../shared/hooks/useBambooBalance'
+import { RoadmapCostSheet } from './RoadmapCostSheet'
 
 interface Props {
   sessionId: string
@@ -23,26 +25,44 @@ interface Props {
 }
 
 /** Inline card under an AI answer: lets the user accept or decline turning the
- * topic into a full roadmap. Status-aware: pending/accepted/created/declined/failed. */
+ * topic into a full roadmap. Status-aware: pending/accepted/created/declined/failed.
+ * Accepting (and retrying) first opens `RoadmapCostSheet`, which shows the
+ * price; the build is only requested once the learner confirms there. */
 export function RoadmapSuggestionCard({
   sessionId, messageId, title, subject: _subject, status, roadmapId, onUpdate,
 }: Props) {
   const nav = useNavigate()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
+  const [sheetOpen, setSheetOpen] = useState(false)
 
   if (status === 'declined') return null
 
-  async function onAccept() {
+  async function onConfirm() {
     setBusy(true)
     try {
       await acceptRoadmapSuggestion(sessionId, messageId)
+      invalidateBambooBalance()
+      setSheetOpen(false)
+      setBusy(false)
       onUpdate({ status: 'accepted' })
     } catch (e: unknown) {
+      // A 402 opens the paywall sheet on its own; close ours so it isn't stacked under it.
+      setSheetOpen(false)
       toast.show(errorMessage(e, 'پذیرش پیشنهاد ناموفق بود.'))
       setBusy(false)
     }
   }
+
+  const sheet = (
+    <RoadmapCostSheet
+      open={sheetOpen}
+      title={title}
+      busy={busy}
+      onClose={() => setSheetOpen(false)}
+      onConfirm={onConfirm}
+    />
+  )
 
   async function onDecline() {
     setBusy(true)
@@ -84,8 +104,9 @@ export function RoadmapSuggestionCard({
       <CardShell tone="warn">
         <Typography sx={textStyle}>ساخت نقشهٔ راه ناموفق بود.</Typography>
         <Box sx={{ display: 'flex', gap: '8px' }}>
-          <TealButton onClick={onAccept} disabled={busy}>تلاش دوباره</TealButton>
+          <TealButton onClick={() => setSheetOpen(true)} disabled={busy}>تلاش دوباره</TealButton>
         </Box>
+        {sheet}
       </CardShell>
     )
   }
@@ -97,11 +118,12 @@ export function RoadmapSuggestionCard({
         می‌خوای یک نقشهٔ راه کامل برای «<MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{title}</MarkdownText>» بسازه؟
       </Box>
       <Box sx={{ display: 'flex', gap: '8px' }}>
-        <TealButton onClick={onAccept} disabled={busy}>
+        <TealButton onClick={() => setSheetOpen(true)} disabled={busy}>
           {busy ? 'یک لحظه…' : 'بله، بساز'}
         </TealButton>
         <OutlineButton onClick={onDecline} disabled={busy}>خیر</OutlineButton>
       </Box>
+      {sheet}
     </CardShell>
   )
 }

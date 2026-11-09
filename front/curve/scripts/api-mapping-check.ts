@@ -57,6 +57,8 @@ import {
   storePaymentCopy,
   formatBamboo,
   bambooOfferLine,
+  spendCheck,
+  ROADMAP_GENERATE_FEATURE_KEY,
   packsThatHelp,
   bambooArrived,
   splitByPeriod,
@@ -597,6 +599,40 @@ check('a wall bamboo can pass names its price and the balance; one it cannot is 
   assert.equal(bambooOfferLine({ credit_price: null, credit_balance: 4 }), null)
   // A subscriber's 402 carries no bamboo fields at all.
   assert.equal(bambooOfferLine({}), null)
+})
+
+check('spendCheck says what one use will cost before it is spent', () => {
+  const key = ROADMAP_GENERATE_FEATURE_KEY
+  const f = (state: object) => ({ [key]: { locked: false, label_fa: 'ساخت نقشهٔ راه', ...state } })
+  // Bamboo plan: price and balance, with whether the balance covers it.
+  assert.deepEqual(
+    spendCheck({ features: f({ credit_price: 5 }), credits: { balance: 12 } }, key),
+    { kind: 'bamboo', price: 5, balance: 12, enough: true },
+  )
+  assert.deepEqual(
+    spendCheck({ features: f({ credit_price: 5 }), credits: { balance: 3 } }, key),
+    { kind: 'bamboo', price: 5, balance: 3, enough: false },
+  )
+  // No credits block at all reads as an empty balance, never as «enough».
+  assert.deepEqual(
+    spendCheck({ features: f({ credit_price: 5 }) }, key),
+    { kind: 'bamboo', price: 5, balance: 0, enough: false },
+  )
+  // A locked feature still sold for bamboo is a bamboo spend, not a wall.
+  assert.equal(spendCheck({ features: f({ locked: true, credit_price: 5 }), credits: { balance: 9 } }, key).kind, 'bamboo')
+  // Legacy quota subscription: the plan pays; say how many are left (null = unlimited).
+  assert.deepEqual(
+    spendCheck({ features: f({ credit_price: null, monthly: { limit: 4, used: 1 }, daily: { limit: 2, used: 0 } }) }, key),
+    { kind: 'quota', remaining: 2 },
+  )
+  assert.deepEqual(spendCheck({ features: f({ credit_price: null, monthly: { limit: 3, used: 5 } }) }, key), { kind: 'quota', remaining: 0 })
+  assert.deepEqual(spendCheck({ features: f({ credit_price: null, monthly: { limit: null, used: 9 } }) }, key), { kind: 'quota', remaining: null })
+  assert.deepEqual(spendCheck({ features: f({ credit_price: null }) }, key), { kind: 'quota', remaining: null })
+  // Not in the plan and not sold for bamboo.
+  assert.deepEqual(spendCheck({ features: f({ locked: true, credit_price: null }) }, key), { kind: 'locked' })
+  // The read failed, or the backend does not know the feature.
+  assert.deepEqual(spendCheck(null, key), { kind: 'unknown' })
+  assert.deepEqual(spendCheck({ features: {} }, key), { kind: 'unknown' })
 })
 
 check('only packs that would get the learner past the wall are offered', () => {

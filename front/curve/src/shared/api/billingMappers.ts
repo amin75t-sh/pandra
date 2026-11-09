@@ -55,6 +55,39 @@ export function bambooOfferLine(wall: { credit_price?: number | null; credit_bal
   return `این کار ${formatBamboo(wall.credit_price)} است؛ موجودی شما ${formatBamboo(wall.credit_balance ?? 0)}.`
 }
 
+/** The feature a full roadmap build is charged as (`ROADMAP_GENERATE`) —
+ *  what the tutor's «بله، بساز» spends. */
+export const ROADMAP_GENERATE_FEATURE_KEY = 'roadmap.generate'
+
+/** What one use of a feature will cost, read before it is spent so the
+ *  learner can say yes to the price first:
+ *  - `bamboo`: paid in bamboo (`enough` = the balance covers one use);
+ *  - `quota`: a quota plan pays; `remaining` uses are left (`null` = unlimited);
+ *  - `locked`: not in the plan and not sold for bamboo;
+ *  - `unknown`: `/billing/me` failed or does not list the feature. */
+export type SpendCheck =
+  | { kind: 'bamboo'; price: number; balance: number; enough: boolean }
+  | { kind: 'quota'; remaining: number | null }
+  | { kind: 'locked' }
+  | { kind: 'unknown' }
+
+export function spendCheck(
+  me: Pick<BillingMe, 'features' | 'credits'> | null,
+  key: string,
+): SpendCheck {
+  const feature = me?.features[key]
+  if (!feature) return { kind: 'unknown' }
+  if (typeof feature.credit_price === 'number') {
+    const balance = me?.credits?.balance ?? 0
+    return { kind: 'bamboo', price: feature.credit_price, balance, enough: balance >= feature.credit_price }
+  }
+  if (feature.locked) return { kind: 'locked' }
+  const room = (s?: { limit: number | null; used: number }) =>
+    s && s.limit != null ? Math.max(0, s.limit - s.used) : Infinity
+  const n = Math.min(room(feature.daily), room(feature.monthly))
+  return { kind: 'quota', remaining: Number.isFinite(n) ? n : null }
+}
+
 /** Packs that would actually get the learner past this wall: the feature is
  *  sold for bamboo and the pack plus the current balance covers one use. */
 export function packsThatHelp<P extends { credits: number }>(
