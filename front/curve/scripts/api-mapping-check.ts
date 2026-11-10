@@ -35,6 +35,8 @@ import {
   nodeStatusToBookmarkState,
 } from '../src/shared/api/adaptiveLearningMappers.ts'
 import { toHistoryRow, filterBySubject, plainPreview } from '../src/pages/Tutor/historyMappers.ts'
+import { formulaBoxItems } from '../src/pages/Lesson/formulaBox.ts'
+import { repairLatexEscapes } from '../src/shared/markdown/repairLatexEscapes.ts'
 import { splitSubjectsByField } from '../src/shared/subjectFields.ts'
 import {
   formatToman,
@@ -1103,6 +1105,80 @@ check('referral: ?ref= parsing, freshness window, labels and share text', () => 
   assert.equal(referralStatusLabel('subscribed', 0), 'اشتراک خرید')
   const l = 'https://app.pandrabot.ir/?ref=ALI7K2'
   assert.equal(referralShareText(l).endsWith(l), true)
+})
+
+// ---- lesson formula box -------------------------------------------------------
+check('formula box: Persian text with inline math stays RTL, with no raw «text» label', () => {
+  const items = formulaBoxItems({ text: '1) $A = Z + N$ (A: عدد جرمی)\n2) شرط ناپایداری: $\\frac{N}{Z} \\ge 1.5$' })
+  assert.equal(items.length, 1)
+  const it = items[0]
+  assert.equal(it.kind, 'text')
+  if (it.kind !== 'text') return
+  assert.equal(it.label, null)
+  assert.equal(it.ltr, false)            // Latin «A» first must not flip the block LTR
+  // one line per formula: a single newline becomes a hard break
+  assert.equal(it.markdown, '1) $A = Z + N$ (A: عدد جرمی)  \n2) شرط ناپایداری: $\\frac{N}{Z} \\ge 1.5$')
+})
+
+check('formula box: bare LaTeX becomes display math; its variables are listed', () => {
+  const items = formulaBoxItems({
+    formula: '\\lim_{x \\to x_0^-} f(x) = l',
+    defining_variables: [{ symbol: 'l', meaning: 'مقدار حد چپ تابع' }, { symbol: 'f(x)', meaning: 'ضابطه تابع' }],
+    source_chunk_ids: ['c1'],
+  })
+  assert.deepEqual(items[0], { kind: 'text', label: 'فرمول', markdown: '$$\n\\lim_{x \\to x_0^-} f(x) = l\n$$', ltr: true })
+  assert.deepEqual(items[1], { kind: 'vars', label: 'متغیرها', rows: [
+    { symbol: '$l$', meaning: 'مقدار حد چپ تابع' },
+    { symbol: '$f(x)$', meaning: 'ضابطه تابع' },
+  ] })
+  assert.equal(items.length, 2)          // internal ids never shown
+})
+
+check('formula box: a list of formulas is shown, not dropped', () => {
+  const items = formulaBoxItems({ formulas: ['Moles = Volume / 22.4', 'بازده = عملی / نظری × ۱۰۰'] })
+  assert.deepEqual(items, [
+    { kind: 'text', label: null, markdown: 'Moles = Volume / 22.4', ltr: true },
+    { kind: 'text', label: null, markdown: 'بازده = عملی / نظری × ۱۰۰', ltr: false },
+  ])
+})
+
+check('formula box: a list of {formula, description} objects shows each pair', () => {
+  const items = formulaBoxItems({ formulas: [
+    { formula: '1 mol O₂ = 32 g O₂', description: 'رابطه جرم مولی' },
+    { formula: '1 mol O₂ = 22.4 L O₂ (at STP)' },
+  ] })
+  assert.deepEqual(items, [
+    { kind: 'text', label: null, markdown: '1 mol O₂ = 32 g O₂', ltr: true },
+    { kind: 'text', label: null, markdown: 'رابطه جرم مولی', ltr: false },
+    { kind: 'text', label: null, markdown: '1 mol O₂ = 22.4 L O₂ (at STP)', ltr: true },
+  ])
+})
+
+check('formula box: a doubled backslash before a command is repaired (\\\\frac -> \\frac)', () => {
+  const [it] = formulaBoxItems({ text: 'معکوس: $\\frac{d}{c} = \\\\frac{b}{a}$' })
+  assert.equal(it.kind === 'text' && it.markdown, 'معکوس: $\\frac{d}{c} = \\frac{b}{a}$')
+  // the production shape: `\\\frac` in JSON = backslash + form feed + «rac»
+  const [eaten] = formulaBoxItems({ text: 'معکوس: $= \\' + '\f' + 'rac{b}{a}$' })
+  assert.equal(eaten.kind === 'text' && eaten.markdown, 'معکوس: $= \\frac{b}{a}$')
+})
+
+check('formula box: unknown keys keep their value but never print the English key', () => {
+  const items = formulaBoxItems({ hint: 'یادت باشد واحد را بنویسی', count: 3, extra: { a: 1 } })
+  assert.deepEqual(items, [
+    { kind: 'text', label: null, markdown: 'یادت باشد واحد را بنویسی', ltr: false },
+    { kind: 'text', label: null, markdown: '3', ltr: true },
+  ])
+})
+
+check('LaTeX commands eaten by JSON escapes come back (\\f, \\b, \\t, \\r)', () => {
+  // `\frac` written unescaped in JSON arrives as form feed + «rac»
+  assert.equal(repairLatexEscapes('$\\' + '\f' + 'rac{b}{a}$'), '$\\\\frac{b}{a}$')
+  assert.equal(repairLatexEscapes('$\f' + 'rac{1}{2}$'), '$\\frac{1}{2}$')
+  assert.equal(repairLatexEscapes('$\b' + 'eta$'), '$\\beta$')
+  assert.equal(repairLatexEscapes('$2 \t' + 'imes 3$ و $x \t' + 'o 0$'), '$2 \\times 3$ و $x \\to 0$')
+  assert.equal(repairLatexEscapes('$\r' + 'ho$'), '$\\rho$')
+  // real whitespace is left alone
+  assert.equal(repairLatexEscapes('خط اول\r\nخط دوم\tستون'), 'خط اول\r\nخط دوم\tستون')
 })
 
 console.log(`\napi-mapping check passed (${passed} assertions)`)

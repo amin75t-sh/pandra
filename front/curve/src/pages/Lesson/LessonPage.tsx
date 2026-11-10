@@ -25,6 +25,7 @@ import { ApiError } from '../../shared/api/client'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { SubjectIcon } from '../../shared/icons/LineIcon'
 import { resolveQuickCheckCorrectIndex } from './quickCheck'
+import { FormulaBox } from './components/FormulaBox'
 import { refreshBambooBalance, useBambooPrice } from '../../shared/hooks/useBambooBalance'
 import { ROADMAP_NODE_FEATURE_KEY } from '../../shared/api/billingMappers'
 import { BambooPrice } from '../../shared/components/BambooChip'
@@ -292,7 +293,7 @@ export function LessonPage() {
       {fb && (
         <Section icon="bolt" title="فرمول کلیدی">
           <Card p="14px" sx={{ backgroundColor: tokens.amberPale, borderColor: tokens.amberBorder }}>
-            <KeyValueList data={fb} accent={tokens.amberText} monoValues />
+            <FormulaBox data={fb} accent={tokens.amberText} />
           </Card>
         </Section>
       )}
@@ -565,47 +566,7 @@ function QuickCheck({ data }: { data: Record<string, unknown> }) {
   )
 }
 
-// ---- loosely-typed formula box --------------------------------------------
-/** Renders a formula object's known fields as labelled rows; unknown scalar
- * fields fall through with a humanised label. Non-scalars are skipped (we never
- * dump JSON or internal id arrays at the student). */
-function KeyValueList({ data, accent, monoValues }: { data: Record<string, unknown>; accent: string; monoValues?: boolean }) {
-  const rows = Object.entries(data).filter(
-    ([k, v]) => !HIDDEN_KEYS.has(k) && (typeof v === 'string' || typeof v === 'number') && String(v).trim() !== '',
-  )
-  if (rows.length === 0) return null
-  return (
-    <Box sx={{ display: 'grid', gap: '9px' }}>
-      {rows.map(([k, v]) => (
-        <Box key={k}>
-          <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: accent, mb: '2px' }}>{FIELD_LABEL[k] ?? k}</Typography>
-          <MarkdownText sx={{ fontSize: 13.5, lineHeight: 1.9, fontFamily: monoValues ? 'ui-monospace, monospace' : 'inherit', textAlign: monoValues ? 'end' : 'start' }}>
-            {String(v)}
-          </MarkdownText>
-        </Box>
-      ))}
-    </Box>
-  )
-}
-
 // ---- helpers ---------------------------------------------------------------
-/** Keys that are internal plumbing and must never be shown to a student. */
-const HIDDEN_KEYS = new Set([
-  'source_chunk_ids', 'chunk_ids', 'chunk_id', 'supported_by_chunk_ids',
-  'correct_option', 'correct_answer',
-])
-
-const FIELD_LABEL: Record<string, string> = {
-  title: 'عنوان',
-  formula: 'فرمول',
-  latex: 'فرمول',
-  math: 'فرمول',
-  description: 'توضیح',
-  explanation: 'توضیح',
-  variables: 'متغیرها',
-  note: 'یادداشت',
-}
-
 /** First non-empty string among `keys` on a loosely-typed object. */
 function pick(o: Record<string, unknown>, ...keys: string[]): string {
   for (const k of keys) {
