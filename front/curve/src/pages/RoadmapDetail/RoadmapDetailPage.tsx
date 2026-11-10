@@ -21,6 +21,8 @@ import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { SubjectIcon } from '../../shared/icons/LineIcon'
 import { RoadStep } from './components/RoadStep'
 import { MarkdownText } from '../../shared/components/MarkdownText'
+import { useBambooPrice } from '../../shared/hooks/useBambooBalance'
+import { ROADMAP_NODE_FEATURE_KEY } from '../../shared/api/billingMappers'
 
 /** Roadmap detail — real backend roadmap: hero, AI insight, node timeline. */
 export function RoadmapDetailPage() {
@@ -29,6 +31,8 @@ export function RoadmapDetailPage() {
   const { id } = useParams()
   const [rm, setRm] = useState<Roadmap | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // What opening a not-yet-generated lesson costs, shown on each such step.
+  const lessonPrice = useBambooPrice(ROADMAP_NODE_FEATURE_KEY)
   const rebuildStartedFor = useRef<string | null>(null)
 
   useDocumentTitle(rm ? rm.roadmap_title || rm.user_request : null)
@@ -193,7 +197,8 @@ export function RoadmapDetailPage() {
             }}
             sx={{ cursor: 'pointer', outline: 'none', '&:focus-visible': { borderRadius: '18px', boxShadow: `0 0 0 2px ${tokens.teal}` } }}
           >
-            <RoadStep step={steps[i]} index={i} />
+            <RoadStep step={steps[i]} index={i}
+              price={rm.nodes[i].has_lesson || rm.nodes[i].completed ? null : lessonPrice} />
           </Box>
         ))}
       </Box>
@@ -216,6 +221,8 @@ export function RoadmapDetailPage() {
           onClick={() => nextNode && openNode(nextNode.id)}
         >
           {nextLabel}
+          {nextNode && !nextNode.has_lesson && !nextNode.completed && lessonPrice != null
+            ? ` · ${toFa(lessonPrice)} بامبو` : ''}
         </PrimaryButton>
       </Box>
 

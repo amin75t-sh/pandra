@@ -355,6 +355,13 @@ class RoadmapRepository:
             .where(RoadmapItemLesson.roadmap_id == roadmap_id)).scalars()
         return set(rows)
 
+    def node_ids_with_quizzes(self, roadmap_id: str) -> set:
+        """Nodes of this roadmap whose quiz has been generated."""
+        rows = self.db.execute(
+            select(RoadmapItemQuiz.roadmap_node_id)
+            .where(RoadmapItemQuiz.roadmap_id == roadmap_id)).scalars()
+        return set(rows)
+
     def get_lesson(self, roadmap_id: str, node_id: str) -> Optional[RoadmapItemLesson]:
         stmt = (select(RoadmapItemLesson)
                 .where(RoadmapItemLesson.roadmap_id == roadmap_id,

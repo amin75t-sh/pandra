@@ -16,6 +16,8 @@ import { TutorHistorySheet } from './components/TutorHistorySheet'
 import { StreamStatus } from './components/StreamStatus'
 import { createTypewriter } from './typewriter'
 import { RoadmapSuggestionCard } from './components/RoadmapSuggestionCard'
+import { BambooChip } from '../../shared/components/BambooChip'
+import { refreshBambooBalance } from '../../shared/hooks/useBambooBalance'
 import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
 import { ImageReadingCard } from './ImageReadingCard'
@@ -359,6 +361,8 @@ export function TutorPage() {
                   }
                 : null,
             }))
+            // The answer was just charged: the header shows the new balance.
+            refreshBambooBalance()
             if (ai.id && ai.suggested_roadmap?.reason_code === 'user_request'
               && (ai.suggested_roadmap.status ?? 'pending') === 'pending') {
               setCostSheetFor(ai.id)
@@ -568,7 +572,8 @@ export function TutorPage() {
             </Box>
           </Box>
           <Box />
-          <Box sx={{ display: 'flex', gap: '6px' }}>
+          <Box sx={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+            <BambooChip tone="light" />
             <Tooltip title="گفتگوی جدید" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
               <span>
                 <IconButton

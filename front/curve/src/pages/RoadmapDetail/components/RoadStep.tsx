@@ -8,10 +8,14 @@ import { xp } from '../../../utils/format'
 import { toFa } from '../../../utils/faDigits'
 import type { RoadStep as RoadStepData } from '../../../shared/types/roadmap'
 import { MarkdownText } from '../../../shared/components/MarkdownText'
+import { BambooPrice } from '../../../shared/components/BambooChip'
 
 export interface RoadStepProps {
   step: RoadStepData
   index: number
+  /** Bamboo that opening this step's lesson will cost — only for a lesson
+   *  not generated yet (an opened one reopens free). `null`: show nothing. */
+  price?: number | null
 }
 
 /** Only the current and finished steps carry a badge; a locked step's
@@ -24,7 +28,7 @@ const STATE_LABEL: Record<RoadStepData['state'], string | null> = {
 }
 
 /** A single roadmap journey step — marker, card, progress, chips. */
-export function RoadStep({ step, index }: RoadStepProps) {
+export function RoadStep({ step, index, price }: RoadStepProps) {
   const marker: IconName | number =
     step.state === 'done' ? 'check' : step.state === 'locked' ? 'lock' : step.n
   const locked = step.state === 'locked'
@@ -156,6 +160,7 @@ export function RoadStep({ step, index }: RoadStepProps) {
           )}
           {step.xp ? <Chip variant="xp" icon="bolt">{xp(step.xp)}</Chip> : null}
           {step.reward && <Chip variant="reward" icon="medal">نشان طلایی</Chip>}
+          {price != null && <BambooPrice amount={price} label="درس" />}
         </Box>
       </Box>
     </Box>

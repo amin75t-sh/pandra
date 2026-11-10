@@ -152,6 +152,16 @@ def test_ownership_enforced():
     assert _answer(h, 1).status_code == 404
 
 
+def test_roadmap_reports_steps_without_a_quiz_yet():
+    login = _login(); h = _auth(login)
+    _seed(login["user"]["id"], with_quiz=False)
+    db = _TestSession()
+    db.get(RoadmapNode, "nd1").detail_status = "pending"
+    db.commit(); db.close()
+    node = client.get("/api/roadmaps/rm1", headers=h).json()["nodes"][0]
+    assert node["has_quiz"] is False    # the quiz price is still ahead
+
+
 # ---- lesson completion -----------------------------------------------------
 def test_complete_lesson_awards_once():
     login = _login(); h = _auth(login)
@@ -175,6 +185,7 @@ def test_roadmap_reports_which_steps_the_learner_completed():
     node = client.get("/api/roadmaps/rm1", headers=h).json()["nodes"][0]
     assert node["completed"] is False
     assert node["has_lesson"] is True   # seeded with a generated lesson
+    assert node["has_quiz"] is True     # …and a generated quiz (reopening is free)
 
     client.post("/api/roadmaps/rm1/items/nd1/complete", headers=h)
     node = client.get("/api/roadmaps/rm1", headers=h).json()["nodes"][0]

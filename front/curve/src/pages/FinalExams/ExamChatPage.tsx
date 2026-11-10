@@ -14,7 +14,7 @@ import {
 import { MarkdownText } from '../../shared/components/MarkdownText'
 import { useToast } from '../../shared/components/Toast'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
-import { invalidateBambooBalance } from '../../shared/hooks/useBambooBalance'
+import { refreshBambooBalance } from '../../shared/hooks/useBambooBalance'
 import { tokens } from '../../theme/tokens'
 import { toFa } from '../../utils/faDigits'
 import { ImageReadingCard } from '../Tutor/ImageReadingCard'
@@ -52,7 +52,7 @@ export function ExamChatPage() {
   const endRef = useRef<HTMLDivElement>(null)
 
   const refreshPrices = useCallback(() => {
-    invalidateBambooBalance()
+    refreshBambooBalance()
     billingApi.getMe().then((me) => setPrices({
       message: me.features['tutor.message']?.credit_price ?? null,
       image: me.features['tutor.image_read']?.credit_price ?? null,

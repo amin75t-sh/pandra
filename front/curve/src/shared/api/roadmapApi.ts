@@ -82,6 +82,8 @@ export interface RoadmapNode {
   /** A lesson was already generated for it: it stays open even ahead of the
    * current step, so nothing a learner already reached gets locked. */
   has_lesson?: boolean
+  /** Its quiz was already generated: reopening it costs nothing. */
+  has_quiz?: boolean
 }
 
 export interface Roadmap {

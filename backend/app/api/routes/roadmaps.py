@@ -50,7 +50,8 @@ _RATE_LIMIT_MSG = ("سرویس هوش مصنوعی موقتاً شلوغ است 
                    "دوباره تلاش کنید.")
 
 # ---- serializers ------------------------------------------------------------
-def _node_resp(node, completed: bool = False, has_lesson: bool = False) -> RoadmapNodeResponse:
+def _node_resp(node, completed: bool = False, has_lesson: bool = False,
+               has_quiz: bool = False) -> RoadmapNodeResponse:
     status = getattr(node, "detail_status", "ready") or "ready"
     # pending nodes have no rag_task yet (only a filters stub); expose None so
     # the response validates. Ready nodes expose the full rag_task.
@@ -71,7 +72,7 @@ def _node_resp(node, completed: bool = False, has_lesson: bool = False) -> Roadm
         coverage_score=getattr(node, "coverage_score", 0.0) or 0.0,
         coverage_status=getattr(node, "coverage_status", None),
         coverage_version=getattr(node, "coverage_version", 0) or 0,
-        completed=completed, has_lesson=has_lesson)
+        completed=completed, has_lesson=has_lesson, has_quiz=has_quiz)
 
 
 def _structure_node_resp(node) -> RoadmapStructureNodeOut:
@@ -137,7 +138,8 @@ def _ensure_step_unlocked(db: Session, rm, node, user_id: str) -> None:
 
 
 def _roadmap_resp(rm, repo=None, completed_ids: frozenset = frozenset(),
-                  lesson_ids: frozenset = frozenset()) -> RoadmapResponse:
+                  lesson_ids: frozenset = frozenset(),
+                  quiz_ids: frozenset = frozenset()) -> RoadmapResponse:
     return RoadmapResponse(
         roadmap_id=rm.id, user_request=rm.user_request,
         detected_subject=rm.detected_subject, detected_book=rm.detected_book,
@@ -146,7 +148,8 @@ def _roadmap_resp(rm, repo=None, completed_ids: frozenset = frozenset(),
                                      lesson=rm.detected_lesson, topic=rm.detected_topic),
         roadmap_title=rm.roadmap_title, roadmap_summary=rm.roadmap_summary,
         level=rm.level, next_action_label=rm.next_action_label,
-        nodes=[_node_resp(n, n.id in completed_ids, n.id in lesson_ids) for n in rm.nodes],
+        nodes=[_node_resp(n, n.id in completed_ids, n.id in lesson_ids, n.id in quiz_ids)
+               for n in rm.nodes],
         **_replacement_fields(repo, rm))
 
 
@@ -464,8 +467,7 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
 # node is already ready, returns it as-is (no LLM call).
 @router.post("/{roadmap_id}/items/{node_id}/detail", response_model=RoadmapNodeResponse)
 def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get_db),
-                        user=Depends(gate(billing_features.ROADMAP_NODE)),
-                        billing: EntitlementService = Depends(entitlements)):
+                        user=Depends(gate(billing_features.ROADMAP_NODE))):
     repo = RoadmapRepository(db)
     rm = repo.get_owned_roadmap(roadmap_id, user.id)
     if not rm:
@@ -478,19 +480,22 @@ def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get
         log.info("node_detail_cache_hit roadmap=%s node=%s", roadmap_id, node_id)
         return _node_resp(node)
     _ensure_step_unlocked(db, rm, node, user.id)
-    with billing.reserve(user.id, billing_features.ROADMAP_NODE):
-        try:
-            detail = plan_node_detail(
-                {"header": node.header,
-                 "filters": (node.rag_task or {}).get("filters", {})},
-                user_request=rm.user_request)
-        except RateLimitError:
-            raise rate_limited(_RATE_LIMIT_MSG)
-        except (ValidationError, ValueError) as e:
-            raise llm_error(f"invalid detail from planner: {e}")
-        except URLError as e:
-            raise llm_error(f"detail provider unreachable: {e}")
-        saved = repo.hydrate_node_detail(node, detail)
+    # Not charged: the frontend hydrates a step only on its way to the
+    # lesson, and the lesson's one roadmap.node charge is the price of
+    # opening it (the detail call is ~110 toman of model time, once per step).
+    # The gate above still requires the feature to be open to this learner.
+    try:
+        detail = plan_node_detail(
+            {"header": node.header,
+             "filters": (node.rag_task or {}).get("filters", {})},
+            user_request=rm.user_request)
+    except RateLimitError:
+        raise rate_limited(_RATE_LIMIT_MSG)
+    except (ValidationError, ValueError) as e:
+        raise llm_error(f"invalid detail from planner: {e}")
+    except URLError as e:
+        raise llm_error(f"detail provider unreachable: {e}")
+    saved = repo.hydrate_node_detail(node, detail)
     log.info("node_detail_hydrated roadmap=%s node=%s", roadmap_id, node_id)
     return _node_resp(saved)
 
@@ -575,7 +580,8 @@ def get_roadmap(roadmap_id: str, db: Session = Depends(get_db),
     completed_ids = frozenset(ProgressRepository(db).completed_node_ids(
         user.id, [n.id for n in rm.nodes])) if user is not None else frozenset()
     return _roadmap_resp(rm, repo, completed_ids,
-                         frozenset(repo.node_ids_with_lessons(rm.id)))
+                         frozenset(repo.node_ids_with_lessons(rm.id)),
+                         frozenset(repo.node_ids_with_quizzes(rm.id)))
 
 # ---- 2b. delete roadmap -----------------------------------------------------
 @router.delete("/{roadmap_id}", status_code=204)

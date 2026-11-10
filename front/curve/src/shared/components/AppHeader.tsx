@@ -128,11 +128,10 @@ export function AppHeader({
 
       <Box dir="ltr" sx={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'flex-start' }}>
         <HeaderIconButton icon="bell" label="اعلان‌ها" onClick={() => nav('/notifications')} />
-        {actionIcon ? (
+        {actionIcon && (
           <HeaderIconButton icon={actionIcon} label={actionLabel ?? ''} onClick={onAction} />
-        ) : (
-          <BambooChip />
         )}
+        <BambooChip />
       </Box>
     </Box>
   )
@@ -155,7 +154,9 @@ export function BackHeader({ title, subtitle, onBack }: BackHeaderProps) {
       className="ta-screen-header ta-screen-header--back"
       sx={{
         display: 'grid',
-        gridTemplateColumns: '40px 1fr 40px',
+        // Equal side columns keep the title centred; wide enough for the
+        // bamboo chip on the inline-end (a 3-digit balance is ~64px).
+        gridTemplateColumns: '72px minmax(0, 1fr) 72px',
         alignItems: 'center',
         minHeight: 60,
         py: '8px',
@@ -198,7 +199,9 @@ export function BackHeader({ title, subtitle, onBack }: BackHeaderProps) {
           </Typography>
         )}
       </Box>
-      <Box />
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <BambooChip />
+      </Box>
     </Box>
   )
 }
