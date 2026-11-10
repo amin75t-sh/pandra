@@ -522,17 +522,16 @@ def test_question_about_roadmaps_is_not_a_request():
     assert r["intent"] != IR.ROADMAP_REQUEST
 
 
-def test_service_schedules_build_and_skips_accept_step(monkeypatch):
+def test_roadmap_request_waits_for_price_confirmation(monkeypatch):
     """An explicit roadmap request must: (1) call roadmap_reply, (2) persist the
-    AI message with roadmap_suggestion_status='accepted' (user asked, so skip
-    the pending->accept button), and (3) schedule the background build."""
+    AI message as a 'pending' suggestion tagged «user_request», and (3) NOT
+    start a build — a build costs bamboo, so it waits for the learner to
+    confirm the price through the accept route."""
     import backend.app.services.tutor_service as TS
-    scheduled = {"calls": []}
-
-    class _FakeBg:
-        def add_task(self, fn, *args, **kwargs):
-            scheduled["calls"].append((fn.__name__ if hasattr(fn, "__name__")
-                                        else str(fn), args))
+    from backend.app.services.roadmap_suggestion_service import RoadmapSuggestionService
+    built = []
+    monkeypatch.setattr(RoadmapSuggestionService, "_build_roadmap",
+                        lambda self, *a, **k: built.append(a))
 
     def _roadmap_reply(self, subject, topic):
         return {"text": f"building {topic}", "grounding_status": "roadmap",
@@ -542,30 +541,33 @@ def test_service_schedules_build_and_skips_accept_step(monkeypatch):
                         lambda self, *a, **k: pytest.fail("must not RAG a roadmap request"))
     monkeypatch.setattr(TutorRagService, "direct_reply",
                         lambda self, *a, **k: pytest.fail("must not direct-reply a roadmap request"))
-    # classify_intent returns a roadmap_request deterministically
-    monkeypatch.setattr(TS, "classify_intent",
-                        lambda msg, history=None, subject=None: {
-                            "intent": "roadmap_request", "topic": "استوکیومتری",
-                            "standalone_query": msg, "reason": "t"})
+    # The turn planner (one LLM call in production) decides deterministically:
+    # an explicit request, with the planner's roadmap block that the suggestion
+    # is built from.
+    monkeypatch.setattr(TS.TutorService, "_plan_turn", staticmethod(
+        lambda clean, history, subject, notes=None: {
+            "intent": "roadmap_request", "topic": "استوکیومتری",
+            "standalone_query": clean, "reason": "t",
+            "roadmap": {"needed": True, "title": "استوکیومتری"}}))
 
     h = _auth(_login(phone="09990000010"))   # fresh user -> fresh session
     sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"},
                       headers=h).json()["id"]
-    bg = _FakeBg()
     r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
                     json={"text": "یه رودمپ بده از استوکیومتری بهم"},
-                    headers=h)   # TestClient's FastAPI injects its own BackgroundTasks,
-                                 # but the service uses the one we'd pass; here the
-                                 # route passes the real one. We assert via the DB.
+                    headers=h)   # TestClient runs any BackgroundTasks before returning
     assert r.status_code == 200, r.text
     ai = r.json()["ai"]
     # 1) the reply text is the acknowledgement (not "Not in books")
     assert "استوکیومتری" in ai["text"]
     assert "یافت نشد" not in ai["text"]
-    # 2) a suggestion was created in the 'accepted' state (skipped the button)
+    # 2) a pending suggestion, tagged so the frontend opens the price sheet
     assert ai["suggested_roadmap"] is not None
     assert ai["suggested_roadmap"]["title"] == "استوکیومتری"
-    assert ai["suggested_roadmap"]["status"] == "accepted"
+    assert ai["suggested_roadmap"]["status"] == "pending"
+    assert ai["suggested_roadmap"]["reason_code"] == "user_request"
+    # 3) nothing was built for free behind the learner's back
+    assert built == []
 
 
 def test_non_roadmap_messages_unaffected_by_router_change(monkeypatch):

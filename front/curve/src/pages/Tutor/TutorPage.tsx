@@ -118,6 +118,9 @@ export function TutorPage() {
   const [confirming, setConfirming] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [activeSources, setActiveSources] = useState<EvidenceSource[]>([])
+  // The AI message whose roadmap the learner asked for just now: its card
+  // opens the price sheet by itself (they already said «make one»).
+  const [costSheetFor, setCostSheetFor] = useState<string | null>(null)
   const [sourcesOpen, setSourcesOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyMode, setHistoryMode] = useState<'list' | 'new'>('list')
@@ -356,6 +359,10 @@ export function TutorPage() {
                   }
                 : null,
             }))
+            if (ai.id && ai.suggested_roadmap?.reason_code === 'user_request'
+              && (ai.suggested_roadmap.status ?? 'pending') === 'pending') {
+              setCostSheetFor(ai.id)
+            }
             // Message persisted — the history sheet's ordering/title/preview
             // are now stale; bump so it refetches next time it opens.
             setHistoryKey((k) => k + 1)
@@ -894,6 +901,8 @@ export function TutorPage() {
                     subject={m.suggested_roadmap.subject}
                     status={m.suggested_roadmap.status ?? 'pending'}
                     roadmapId={m.suggested_roadmap.roadmap_id}
+                    openCostSheet={costSheetFor === m.id}
+                    onCostSheetOpened={() => setCostSheetFor(null)}
                     onUpdate={(patch) =>
                       setMessages((prev) => prev.map((mm) =>
                         mm.id === m.id
