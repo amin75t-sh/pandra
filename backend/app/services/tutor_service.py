@@ -363,10 +363,11 @@ class TutorService:
         then persists both messages atomically. On a provider failure nothing is
         stored, which keeps the frontend's optimistic-bubble rollback correct.
 
-        For an explicit roadmap request the AI message is persisted with
-        roadmap_suggestion_status='accepted' (the user asked, so skip the
-        accept step) and the background build is scheduled via `background_tasks`
-        (the FastAPI BackgroundTasks handle)."""
+        An explicit roadmap request is persisted as a 'pending' suggestion,
+        like any other: a build costs bamboo, so it starts only when the learner
+        confirms the price through the accept route (which also charges it).
+        Its `reason_code` is «user_request» so the frontend opens the price
+        sheet straight away instead of asking «do you want one?» again."""
         s = self._owned_session(user, session_id)
         clean = text.strip()
         if attachment_id:
@@ -435,11 +436,7 @@ class TutorService:
         if (suggestion and intent != "roadmap_request" and
                 self._recent_roadmap_suggestion(session_id, suggestion["title"])):
             suggestion = None
-        # roadmap_request: the user explicitly asked, so jump straight to the
-        # 'accepted' state (the frontend polls accepted -> created automatically).
-        suggestion_status = None
-        if suggestion:
-            suggestion_status = "accepted" if intent == "roadmap_request" else "pending"
+        suggestion_status = self._suggestion_status(suggestion, intent)
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
         self._ensure_title(s, clean, background_tasks)
@@ -454,10 +451,6 @@ class TutorService:
             roadmap_suggestion_status=suggestion_status,
             quiz=quiz, quiz_status="asked" if quiz else None)
         self._remember_pair(session_id, clean, ai_row.text)
-        # schedule the background build only for an explicit roadmap request
-        if intent == "roadmap_request" and suggestion and background_tasks is not None:
-            self._schedule_roadmap_build(background_tasks, ai_row.id, user.id,
-                                         suggestion["title"], s.subject)
         return self._msg_out(user_row), self._msg_out(ai_row)
 
     def _post_image_message(self, user: User, s: TutorSession, clean: str,
@@ -751,9 +744,7 @@ class TutorService:
         if (suggestion and intent != "roadmap_request" and
                 self._recent_roadmap_suggestion(session_id, suggestion["title"])):
             suggestion = None
-        suggestion_status = None
-        if suggestion:
-            suggestion_status = "accepted" if intent == "roadmap_request" else "pending"
+        suggestion_status = self._suggestion_status(suggestion, intent)
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
         self._ensure_title(s, clean, background_tasks)
@@ -769,30 +760,22 @@ class TutorService:
             quiz=quiz, quiz_status="asked" if quiz else None)
         # before `done`: a follow-up chip tapped the moment it renders must see this
         self._remember_pair(session_id, clean, ai_row.text)
-        if intent == "roadmap_request" and suggestion and background_tasks is not None:
-            self._schedule_roadmap_build(background_tasks, ai_row.id, user.id,
-                                         suggestion["title"], s.subject)
         yield {"event": "done",
                "user": self._msg_out(user_row).model_dump(),
                "ai": self._msg_out(ai_row).model_dump()}
 
     @staticmethod
-    def _schedule_roadmap_build(background_tasks, message_id, user_id, title, subject):
-        """Schedule the (slow) two-phase roadmap build as a background task —
-        reusing RoadmapSuggestionService._build_roadmap, the same path the
-        accept-button uses. The build opens its own DB session, persists the
-        roadmap, links it to the message, and emits a Notification when ready;
-        the frontend polls the message's suggestion status (accepted -> created)
-        and surfaces the «مشاهده» link.
-
-        `repo=None` is safe: _build_roadmap + _finalize_failure both open their
-        own SessionLocal() and never touch the injected repo (the module itself
-        constructs RoadmapSuggestionService(repo=None) as its singleton)."""
-        from backend.app.services.roadmap_suggestion_service import (
-            RoadmapSuggestionService)
-        build_svc = RoadmapSuggestionService(repo=None)
-        background_tasks.add_task(
-            build_svc._build_roadmap, message_id, user_id, title, subject)
+    def _suggestion_status(suggestion, intent: str):
+        """Every suggestion starts 'pending' — an explicit request included.
+        Building one costs bamboo, so it never starts without the learner
+        confirming the price (POST …/accept-roadmap charges and builds). An
+        explicit request is tagged «user_request» so the frontend opens the
+        price sheet at once rather than asking whether they want one."""
+        if not suggestion:
+            return None
+        if intent == "roadmap_request":
+            suggestion["reason_code"] = "user_request"
+        return "pending"
 
     @staticmethod
     def _suggestion_from(result: dict, subject: str):

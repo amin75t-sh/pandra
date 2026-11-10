@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -20,6 +20,10 @@ interface Props {
   subject: string
   status: RoadmapSuggestionStatus
   roadmapId?: string | null
+  /** Open the price sheet now, unprompted: the learner asked for this
+   *  roadmap themselves, so «do you want one?» would be asking twice. */
+  openCostSheet?: boolean
+  onCostSheetOpened?: () => void
   /** Called after a state change so the parent can patch its messages array. */
   onUpdate: (patch: { status: RoadmapSuggestionStatus; roadmap_id?: string | null }) => void
 }
@@ -30,11 +34,18 @@ interface Props {
  * price; the build is only requested once the learner confirms there. */
 export function RoadmapSuggestionCard({
   sessionId, messageId, title, subject: _subject, status, roadmapId, onUpdate,
+  openCostSheet, onCostSheetOpened,
 }: Props) {
   const nav = useNavigate()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
+
+  useEffect(() => {
+    if (!openCostSheet) return
+    if (status === 'pending') setSheetOpen(true)
+    onCostSheetOpened?.()
+  }, [openCostSheet, status, onCostSheetOpened])
 
   if (status === 'declined') return null
 
