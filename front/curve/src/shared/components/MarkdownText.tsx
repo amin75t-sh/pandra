@@ -5,6 +5,7 @@ import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
+import { repairLatexEscapes } from '../markdown/repairLatexEscapes'
 import { remarkCitations } from '../markdown/remarkCitations'
 import { remarkUnderline } from '../markdown/remarkUnderline'
 // The stylesheet must come from the same KaTeX that rehype-katex renders with
@@ -25,6 +26,10 @@ export interface MarkdownTextProps {
   sx?: SxProps<Theme>
   /** Render the tutor's «[منبع N]» markers as small superscript numbers. */
   citations?: boolean
+  /** Base direction. `auto` (default) follows the first strong letter, which
+   *  flips Persian text LTR when it opens with a Latin symbol («$A = Z+N$
+   *  (A: عدد جرمی)»); pass `rtl` when the text is known to be Persian. */
+  dir?: 'auto' | 'rtl' | 'ltr'
 }
 
 // Block structure an `inline` render flattens away. A denylist rather than an
@@ -90,6 +95,7 @@ export function MarkdownText({
   component,
   sx,
   citations = false,
+  dir = 'auto',
 }: MarkdownTextProps) {
   const inline = variant === 'inline'
   const compact = variant === 'compact'
@@ -138,7 +144,7 @@ export function MarkdownText({
     <Box
       ref={rootRef}
       component={component ?? (inline ? 'span' : 'div')}
-      dir="auto"
+      dir={dir}
       sx={[
         {
           color,
@@ -265,7 +271,7 @@ export function MarkdownText({
           pre: ({ children: preChildren, ...props }) => <pre {...props} dir="ltr">{preChildren}</pre>,
         }}
       >
-        {inline ? children : normalizeDisplayMath(children)}
+        {inline ? repairLatexEscapes(children) : normalizeDisplayMath(repairLatexEscapes(children))}
       </ReactMarkdown>
     </Box>
   )
