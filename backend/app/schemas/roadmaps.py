@@ -172,6 +172,9 @@ class RoadmapNodeResponse(BaseModel):
     # a step stays open even ahead of the current one, so nothing a learner
     # has already reached gets locked away.
     has_lesson: bool = False
+    # Its quiz has already been generated: reopening it is free, so the
+    # frontend shows the quiz's bamboo price only while this is False.
+    has_quiz: bool = False
 
 # Structure-phase node (Phase 3 two-phase planner): lean, detail_status=pending.
 # The detail fields (description/learning_goal/rag_task/completion_check) are

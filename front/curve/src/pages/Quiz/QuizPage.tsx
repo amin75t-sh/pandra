@@ -11,6 +11,7 @@ import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
 import { toFa } from '../../utils/faDigits'
 import { generateNodeQuiz } from '../../shared/api/quizApi'
+import { refreshBambooBalance } from '../../shared/hooks/useBambooBalance'
 import type { Quiz } from '../../shared/api/quizApi'
 import { answerQuizQuestion } from '../../shared/api/progressApi'
 import { recordQuizResult } from '../../shared/api/accountApi'
@@ -62,6 +63,9 @@ export function QuizPage() {
     setCorrectSoFar(0)
     try {
       const q = await generateNodeQuiz(roadmapId, nodeId)
+      // A first generation was just charged (a cached quiz costs nothing,
+      // and refreshing then is one harmless read).
+      refreshBambooBalance()
       setQuiz(q)
       setPhase(q.questions.length === 0 ? 'empty' : 'ready')
     } catch (e) {

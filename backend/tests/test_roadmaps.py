@@ -521,6 +521,29 @@ def test_detail_is_idempotent_when_already_ready(monkeypatch):
     assert calls["detail"] == 1                              # cache hit, no LLM
 
 
+def test_detail_is_not_charged_separately(monkeypatch):
+    """Opening a lesson hydrates the step's detail and then generates the
+    lesson; the learner pays once, for the lesson. The detail call (~110 toman
+    of model time) is part of that price, never a second roadmap.node charge."""
+    from backend.app.services.billing.entitlement_service import EntitlementService
+    monkeypatch.setattr(roadmap_routes, "plan_roadmap_structure", fake_structure)
+    monkeypatch.setattr(roadmap_routes, "plan_node_detail", fake_node_detail)
+    struct = client.post("/api/roadmaps/generate/structure", headers=_h(), json={
+        "user_request": "x", "role": "student",
+        "selected_book": "شیمی ۳", "selected_grade": "12"}).json()
+    rid, nid = struct["roadmap_id"], struct["nodes"][0]["id"]
+    charged = []
+    real_reserve = EntitlementService.reserve
+    def recording_reserve(self, user_id, feature_key, *a, **k):
+        charged.append(feature_key)
+        return real_reserve(self, user_id, feature_key, *a, **k)
+    monkeypatch.setattr(EntitlementService, "reserve", recording_reserve)
+    r = client.post(f"/api/roadmaps/{rid}/items/{nid}/detail", headers=_h())
+    assert r.status_code == 200, r.text
+    assert r.json()["detail_status"] == "ready"
+    assert charged == []
+
+
 def test_detail_404_missing_node(monkeypatch):
     monkeypatch.setattr(roadmap_routes, "plan_roadmap_structure", fake_structure)
     struct = client.post("/api/roadmaps/generate/structure", headers=_h(), json={

@@ -25,6 +25,9 @@ import { ApiError } from '../../shared/api/client'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { SubjectIcon } from '../../shared/icons/LineIcon'
 import { resolveQuickCheckCorrectIndex } from './quickCheck'
+import { refreshBambooBalance, useBambooPrice } from '../../shared/hooks/useBambooBalance'
+import { ROADMAP_NODE_FEATURE_KEY } from '../../shared/api/billingMappers'
+import { BambooPrice } from '../../shared/components/BambooChip'
 
 /**
  * Lesson page — hydrates a pending node if needed, then generates (or fetches a
@@ -73,6 +76,9 @@ export function LessonPage() {
   const [subject, setSubject] = useState<string | null>(null)
   const [err, setErr] = useState<ErrState | null>(null)
   const [completed, setCompleted] = useState(false)
+  // The quiz is charged once, when first generated; show its price until then.
+  const [hasQuiz, setHasQuiz] = useState(true)
+  const quizPrice = useBambooPrice(ROADMAP_NODE_FEATURE_KEY)
 
   useDocumentTitle(lesson?.title ?? null)
 
@@ -105,6 +111,8 @@ export function LessonPage() {
         setSubject(rm.detected_subject)
         const node = rm.nodes.find((n) => n.id === nodeId || n.node_key === nodeId)
         setCompleted(Boolean(node?.completed))
+        setHasQuiz(Boolean(node?.has_quiz))
+        const charged = !node?.has_lesson || regenerate
         if (node && node.detail_status === 'pending') {
           await hydrateNodeDetail(id, node.id)
         }
@@ -116,6 +124,7 @@ export function LessonPage() {
         }
         setLesson(data)
         setPhase('ready')
+        if (charged) refreshBambooBalance()
       } catch (e: unknown) {
         setErr(classifyError(e))
         setPhase('error')
@@ -399,6 +408,9 @@ export function LessonPage() {
           onClick={() => nav(`/app/quiz?roadmap=${id}&node=${nodeId}`)}
         >
           آزمون این مرحله
+          {!hasQuiz && quizPrice != null && (
+            <Box component="span" sx={{ ms: '6px', display: 'inline-flex' }}><BambooPrice amount={quizPrice} /></Box>
+          )}
         </SecondaryButton>
         <SecondaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />} onClick={() => nav('/app/tutor')}>
           پرسش از پاندرابات

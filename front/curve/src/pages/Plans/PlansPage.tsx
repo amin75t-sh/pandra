@@ -13,7 +13,7 @@ import type { BillingMe } from '../../shared/api/billingApi'
 import { formatBamboo, planExpiryLabel } from '../../shared/api/billingMappers'
 import { tokens } from '../../theme/tokens'
 import bambooIcon from '../../assets/bamboo.svg'
-import { invalidateBambooBalance } from '../../shared/hooks/useBambooBalance'
+import { refreshBambooBalance } from '../../shared/hooks/useBambooBalance'
 
 /**
  * The plans screen — entirely backend-driven. `billingApi.getPlans()` is the
@@ -65,7 +65,7 @@ export function PlansPage() {
               nav('/app/profile', { replace: true })
             }}
             onBambooCredited={(balance) => {
-              invalidateBambooBalance()
+              refreshBambooBalance()
               toast.show(`موجودی بامبوی شما ${formatBamboo(balance)} شد.`)
               void res.reload()
             }}

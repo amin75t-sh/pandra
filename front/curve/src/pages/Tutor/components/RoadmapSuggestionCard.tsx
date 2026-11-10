@@ -10,7 +10,7 @@ import { useToast } from '../../../shared/components/Toast'
 import { errorMessage } from '../../../shared/api/client'
 import { MarkdownText } from '../../../shared/components/MarkdownText'
 import { tokens } from '../../../theme/tokens'
-import { invalidateBambooBalance } from '../../../shared/hooks/useBambooBalance'
+import { refreshBambooBalance } from '../../../shared/hooks/useBambooBalance'
 import { RoadmapCostSheet } from './RoadmapCostSheet'
 
 interface Props {
@@ -53,7 +53,7 @@ export function RoadmapSuggestionCard({
     setBusy(true)
     try {
       await acceptRoadmapSuggestion(sessionId, messageId)
-      invalidateBambooBalance()
+      refreshBambooBalance()
       setSheetOpen(false)
       setBusy(false)
       onUpdate({ status: 'accepted' })
