@@ -145,6 +145,7 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/app/focus/summary"),
     ("GET", "/api/app/notifications"),
     ("POST", "/api/app/notifications/read-all"),
+    ("POST", "/api/app/notifications/seen"),
     ("DELETE", "/api/app/notifications/{notification_id}"),
     ("POST", "/api/app/notifications/{notification_id}/read"),
     ("GET", "/api/app/achievements"),

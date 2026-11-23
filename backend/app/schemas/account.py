@@ -86,6 +86,20 @@ class NotificationListResponse(BaseModel):
     unreadCount: int
 
 
+class GenerationSeenRequest(BaseModel):
+    """The client reporting that it displayed a finished roadmap or lesson.
+
+    The server cannot infer this from its own response being sent: the app may
+    have been closed before it rendered. This ping is what stops the delayed
+    push for something the learner is already looking at."""
+    roadmap_id: str
+    node_id: Optional[str] = None
+
+
+class GenerationSeenResponse(BaseModel):
+    read: int
+
+
 # ---- achievements -----------------------------------------------------------
 class AchievementItem(BaseModel):
     """A badge definition joined with whether this learner has earned it. The

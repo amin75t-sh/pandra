@@ -6,7 +6,7 @@ import logging
 from contextlib import nullcontext
 from urllib.error import URLError
 from uuid import uuid4
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -30,6 +30,7 @@ from backend.app.services.roadmap_lesson_service import RoadmapLessonService
 from backend.app.services.quiz_service import RoadmapQuizService
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
 from backend.app.services.evidence_first_roadmap_service import EvidenceFirstRoadmapService
+from backend.app.services import notification_dispatch
 from backend.app.config import settings
 from backend.app.schemas.roadmaps import (
     GenerateRoadmapRequest, GenerateLessonRequest, RagContextPreviewRequest,
@@ -43,6 +44,12 @@ from ai.rag.roadmap_planner import (
 
 log = logging.getLogger("roadmaps")
 router = APIRouter(prefix="/api/roadmaps", tags=["roadmaps"])
+
+
+def _notification_queue(request: Request):
+    """The delayed-push queue, or None when Redis was not wired (tests/dev).
+    `notify_ready` treats None as "in-app row only"."""
+    return getattr(request.app.state, "notification_queue", None)
 
 # shown in the UI when the LLM provider rate-limits us (HTTP 429) — a service
 # problem, distinct from "not enough book context"
@@ -422,9 +429,11 @@ def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(g
 # Per-node detail is hydrated on click via /items/{node_id}/detail (1d below).
 @router.post("/generate/structure", response_model=RoadmapStructureResponse)
 def generate_roadmap_structure(req: GenerateRoadmapRequest,
+                               request: Request,
                                db: Session = Depends(get_db),
                                user=Depends(get_optional_user),
-                               billing: EntitlementService = Depends(entitlements)):
+                               billing: EntitlementService = Depends(entitlements),
+                               notification_queue=Depends(_notification_queue)):
     if user is not None:
         req.user_id = user.id
     # Same optional-auth shape as /generate: an anonymous caller is only
@@ -457,7 +466,18 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
         except URLError as e:
             raise llm_error(f"planner provider unreachable: {e}")
     log.info("roadmap_structure_created id=%s nodes=%d (pending detail)", rm.id, len(rm.nodes))
-    return _structure_resp(rm, repo)
+    resp = _structure_resp(rm, repo)
+    if user is not None:
+        # Serialize before the notification commit — the response owns `rm` and
+        # its nodes, and committing expires them.
+        label = (req.user_request or "").strip()
+        if len(label) > 60:
+            label = label[:60] + "…"
+        notification_dispatch.notify_ready(
+            db, notification_queue, user_id=user.id, kind="roadmap_ready",
+            title=(f"نقشهٔ راهِ «{label}» آماده شد." if label else "نقشهٔ راهت آماده شد."),
+            payload={"roadmap_id": rm.id, "body": "برای دیدن برنامهٔ مطالعه بازش کن."})
+    return resp
 
 
 # ---- 1d. two-phase: hydrate one node's detail on click ----------------------
@@ -579,9 +599,14 @@ def get_roadmap(roadmap_id: str, db: Session = Depends(get_db),
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
     completed_ids = frozenset(ProgressRepository(db).completed_node_ids(
         user.id, [n.id for n in rm.nodes])) if user is not None else frozenset()
-    return _roadmap_resp(rm, repo, completed_ids,
+    resp = _roadmap_resp(rm, repo, completed_ids,
                          frozenset(repo.node_ids_with_lessons(rm.id)),
                          frozenset(repo.node_ids_with_quizzes(rm.id)))
+    if user is not None:
+        # Opening the roadmap is the "seen" signal for its ready notification.
+        notification_dispatch.mark_opened(db, user.id, kind="roadmap_ready",
+                                          roadmap_id=rm.id)
+    return resp
 
 # ---- 2b. delete roadmap -----------------------------------------------------
 @router.delete("/{roadmap_id}", status_code=204)
@@ -631,9 +656,11 @@ def list_roadmaps(session_id: str | None = None, user_id: str | None = None,
 # ---- 4. generate lesson for clicked item -----------------------------------
 @router.post("/{roadmap_id}/items/{node_id}/lesson", response_model=LessonResponse)
 def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonRequest,
+                         request: Request,
                          db: Session = Depends(get_db),
                          user=Depends(gate(billing_features.ROADMAP_NODE)),
-                         billing: EntitlementService = Depends(entitlements)):
+                         billing: EntitlementService = Depends(entitlements),
+                         notification_queue=Depends(_notification_queue)):
     repo = RoadmapRepository(db)
     rm = repo.get_owned_roadmap(roadmap_id, user.id)
     if not rm:
@@ -663,7 +690,15 @@ def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonReque
     rc = result["rag_context"]
     log.info("lesson_generated roadmap=%s node=%s status=%s chunks=%d",
              roadmap_id, node.id, rc["retrieval_status"], len(rc["chunks"]))
-    return _lesson_resp(result["saved"])
+    resp = _lesson_resp(result["saved"])
+    # The learner may have closed the app while this ran; the row is what earns
+    # the delayed push if they do not open it within the delay window.
+    notification_dispatch.notify_ready(
+        db, notification_queue, user_id=user.id, kind="lesson_ready",
+        title=f"درس «{node.header}» آماده شد.",
+        payload={"roadmap_id": roadmap_id, "node_id": node.id,
+                 "body": "برای مطالعه بازش کن."})
+    return resp
 
 # ---- 5. get saved lesson ----------------------------------------------------
 @router.get("/{roadmap_id}/items/{node_id}/lesson", response_model=LessonResponse)
@@ -676,7 +711,10 @@ def get_item_lesson(roadmap_id: str, node_id: str, db: Session = Depends(get_db)
     lesson = repo.get_lesson(roadmap_id, node.id)
     if not lesson:
         raise not_found("LESSON_NOT_FOUND", "No lesson generated for this item yet.")
-    return _lesson_resp(lesson)
+    resp = _lesson_resp(lesson)
+    notification_dispatch.mark_opened(db, user.id, kind="lesson_ready",
+                                      roadmap_id=roadmap_id, node_id=node.id)
+    return resp
 
 # ---- 5b. per-node quiz ------------------------------------------------------
 def _quiz_resp(saved) -> QuizOutput:

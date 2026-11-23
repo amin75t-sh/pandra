@@ -21,6 +21,7 @@ from backend.app.schemas.roadmaps import GenerateRoadmapRequest
 from backend.app.repositories.roadmap_repository import RoadmapRepository
 from backend.app.database import SessionLocal
 from backend.app.services.evidence_first_roadmap_service import EvidenceFirstRoadmapService
+from backend.app.services.notification_dispatch import schedule_push
 
 log = logging.getLogger("roadmap_suggestion")
 
@@ -28,8 +29,11 @@ _VALID_ACCEPT_FROM = {"pending", "failed"}     # failed is retryable
 
 
 class RoadmapSuggestionService:
-    def __init__(self, repo: TutorRepository):
+    def __init__(self, repo: TutorRepository, rq_queue=None):
         self.repo = repo
+        # The delayed-push queue, passed by the accept route (None in unit
+        # tests and any call path that never schedules a push).
+        self.rq_queue = rq_queue
 
     # ---- public API --------------------------------------------------------
     def accept(self, message_id: str, user_id: str) -> dict:
@@ -74,11 +78,16 @@ class RoadmapSuggestionService:
             repo = TutorRepository(db)
             repo.set_roadmap_suggestion_status(
                 message_id, "created", linked_roadmap_id=rm.id)
-            db.add(Notification(
+            note = Notification(
                 user_id=user_id, type="roadmap_ready",
                 title=f"نقشهٔ راهِ «{title}» آماده شد.",
-                payload={"roadmap_id": rm.id, "message_id": message_id}))
+                payload={"roadmap_id": rm.id, "message_id": message_id,
+                         "body": "برای دیدن برنامهٔ مطالعه بازش کن."})
+            db.add(note)
             db.commit()
+            # Same delayed nudge as a sync lesson/structure generation: only if
+            # the learner has not opened it within the delay window.
+            schedule_push(self.rq_queue, note.id)
             log.info("roadmap_suggestion: created roadmap %s for message %s",
                      rm.id, message_id)
         except Exception:  # noqa: BLE001

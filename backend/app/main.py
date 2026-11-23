@@ -36,6 +36,11 @@ async def lifespan(app: FastAPI):
     # Real RQ/Redis wiring only when the feature is explicitly enabled — a
     # default local/test run never attempts a live Redis connection.
     app.state.rq_queue = build_rq_queue() if settings.ADAPTIVE_LEARNING_ENABLED else None
+    # Its own queue, always wired: the delayed "your lesson is ready" push is
+    # not part of adaptive learning and must work with that flag off. Building
+    # a Queue does not contact Redis — only enqueueing does, and that call is
+    # best-effort (services/notification_dispatch.py).
+    app.state.notification_queue = build_rq_queue(settings.NOTIFICATION_QUEUE_NAME)
     _recover_generation_jobs(app.state.rq_queue)
     yield
 

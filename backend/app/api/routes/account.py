@@ -17,11 +17,13 @@ from backend.app.repositories.account_repository import AccountRepository
 from backend.app.repositories.progress_repository import ProgressRepository
 from backend.app.services.account_service import AccountService
 from backend.app.services.progress_service import ProgressService
+from backend.app.services import notification_dispatch
 from backend.app.schemas.account import (
     SettingsResponse, SettingsUpdateRequest,
     FocusSessionCreateRequest, FocusSessionUpdateRequest, FocusSessionResponse,
     FocusSessionListResponse, FocusSummaryResponse,
     NotificationListResponse, NotificationItem,
+    GenerationSeenRequest, GenerationSeenResponse,
     AchievementListResponse,
     QuizResultCreateRequest, QuizResultResponse, QuizResultListResponse,
     ProfileResponse)
@@ -98,6 +100,17 @@ def mark_all_notifications_read(user=Depends(get_current_user),
 def mark_notification_read(notification_id: str, user=Depends(get_current_user),
                            db: Session = Depends(get_db)):
     return _service(db).mark_notification_read(user.id, notification_id)
+
+
+@router.post("/notifications/seen", response_model=GenerationSeenResponse)
+def mark_generation_seen(req: GenerationSeenRequest, user=Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    """Mark the notification for a roadmap/lesson the app has just rendered as
+    read. A `node_id` means a lesson; without one it is the roadmap itself."""
+    kind = "lesson_ready" if req.node_id else "roadmap_ready"
+    read = notification_dispatch.mark_opened(
+        db, user.id, kind=kind, roadmap_id=req.roadmap_id, node_id=req.node_id)
+    return GenerationSeenResponse(read=read)
 
 
 @router.delete("/notifications/{notification_id}", status_code=204)

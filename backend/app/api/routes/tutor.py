@@ -15,7 +15,7 @@ from uuid import uuid4
 from urllib.error import URLError
 
 from fastapi import (APIRouter, BackgroundTasks, Depends, File, HTTPException,
-                     Query, Response, UploadFile)
+                     Query, Request, Response, UploadFile)
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -223,7 +223,7 @@ def _build_roadmap_and_refund_on_failure(build_svc: RoadmapSuggestionService,
 
 @router.post("/sessions/{session_id}/messages/{message_id}/accept-roadmap")
 def accept_roadmap(session_id: str, message_id: str,
-                   background_tasks: BackgroundTasks,
+                   background_tasks: BackgroundTasks, request: Request,
                    user=Depends(gate(billing_features.ROADMAP_GENERATE)),
                    db: Session = Depends(get_db),
                    billing: EntitlementService = Depends(entitlements)):
@@ -239,7 +239,11 @@ def accept_roadmap(session_id: str, message_id: str,
     with billing.reserve(user.id, billing_features.ROADMAP_GENERATE,
                          ref=f"accept-roadmap:{uuid4()}") as charge:
         title, subject, mid = svc.accept_roadmap_suggestion(user, session_id, message_id)
-    build_svc = RoadmapSuggestionService(TutorRepository(db))
+    # The delayed-push queue rides into the background build so it can arm the
+    # "roadmap ready" nudge once the notification row is committed.
+    build_svc = RoadmapSuggestionService(
+        TutorRepository(db),
+        rq_queue=getattr(request.app.state, "notification_queue", None))
     # The charge's own day and ref are closed over by the background task
     # rather than recomputed once it finally runs — see
     # _build_roadmap_and_refund_on_failure's docstring. A build that later

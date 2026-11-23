@@ -150,7 +150,12 @@ services:
       dockerfile: backend/Dockerfile
     image: sample-book-backend
     restart: unless-stopped
-    command: ["rq", "worker", "adaptive-generation", "--url", "redis://redis:6379/0"]
+    # `notifications` is polled first: its jobs are one row lookup plus one FCM
+    # call, and they fire on a ten-minute timer that a long generation job must
+    # not delay. `--with-scheduler` is what moves those `enqueue_in` timers onto
+    # the queue when they are due — without it they sit in Redis forever.
+    command: ["rq", "worker", "notifications", "adaptive-generation",
+              "--url", "redis://redis:6379/0", "--with-scheduler"]
     # The image's HEALTHCHECK probes uvicorn on :8000, which only the backend
     # runs, so the worker always showed "unhealthy". Healthy = a worker is
     # registered in Redis.
@@ -175,6 +180,10 @@ services:
       - ./output:/app/output
       - ./ai/output:/app/ai/output
       - ./ai/books:/app/ai/books:ro
+      # The Firebase service account lives here, and the delayed "it's ready"
+      # push is sent FROM this process — without the mount every push job would
+      # log "FCM not configured" and send nothing.
+      - ./secrets:/app/secrets:ro
 
   # Calls POST /internal/daily-challenge/generate once a day so every active
   # user has a challenge waiting (docs/superpowers/specs/2026-09-17-daily-challenge-design.md).

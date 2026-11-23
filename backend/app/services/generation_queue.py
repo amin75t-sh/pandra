@@ -33,16 +33,16 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def build_rq_queue() -> Optional[Any]:
-    """Construct the real RQ queue for production wiring. Only called from
-    main.py's lifespan, and only when ADAPTIVE_LEARNING_ENABLED is set — so
-    importing/using this module never attempts a live Redis connection
-    during tests or an un-configured local run. Never call this directly
-    from a request handler; go through app.state.rq_queue instead."""
+def build_rq_queue(name: Optional[str] = None) -> Optional[Any]:
+    """Construct a real RQ queue for production wiring. Called from main.py's
+    lifespan (never from a request handler; handlers go through
+    app.state.rq_queue / app.state.notification_queue). Building is lazy —
+    Redis is only contacted when a job is enqueued — so a local run without
+    Redis still boots; the enqueue is what fails (and is caught upstream)."""
     from redis import Redis
     from rq import Queue
     connection = Redis.from_url(settings.REDIS_URL)
-    return Queue(settings.ADAPTIVE_QUEUE_NAME, connection=connection)
+    return Queue(name or settings.ADAPTIVE_QUEUE_NAME, connection=connection)
 
 
 class GenerationQueue:

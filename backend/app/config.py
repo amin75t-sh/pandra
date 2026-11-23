@@ -198,6 +198,13 @@ class Settings(BaseSettings):
     # about a student who opens the app logged out and signs in days later.
     DEVICE_CLAIM_MAX_AGE_SECONDS: int = 60 * 60 * 24 * 7
     FCM_TIMEOUT_SECONDS: int = 15
+    # A roadmap or lesson that finished while the learner was away earns a push
+    # only if they have not opened it after this many minutes. 0 disables the
+    # delayed push (the in-app notification row is still written).
+    NOTIFICATION_PUSH_DELAY_MINUTES: int = 10
+    # Its own RQ queue, listened to before the generation queue, so a two-minute
+    # lesson job never delays a ten-minute timer that is ready to fire.
+    NOTIFICATION_QUEUE_NAME: str = "notifications"
 
     @model_validator(mode="after")
     def _bazaar_aliases(self):

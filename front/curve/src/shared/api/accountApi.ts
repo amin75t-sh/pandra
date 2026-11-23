@@ -190,6 +190,18 @@ export const markNotificationRead = (id: string) =>
     headers: authHeader(),
   })
 
+/**
+ * Tell the backend a finished roadmap/lesson is actually on screen. This is
+ * what stops the delayed "it's ready" push for something the learner already
+ * opened — the server cannot tell a rendered response from a closed app.
+ */
+export const markGenerationSeen = (body: { roadmapId: string; nodeId?: string }) =>
+  apiFetch<{ read: number }>('/api/app/notifications/seen', {
+    method: 'POST',
+    body: JSON.stringify({ roadmap_id: body.roadmapId, node_id: body.nodeId }),
+    headers: authHeader(),
+  })
+
 export const markAllNotificationsRead = () =>
   apiFetch<NotificationList>('/api/app/notifications/read-all', {
     method: 'POST',

@@ -33,4 +33,8 @@ class Notification(Base):
     title: Mapped[str] = mapped_column(Text)
     payload: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     read: Mapped[bool] = mapped_column(Boolean, default=False)
+    # When the delayed push for this row went out (or was attempted). Null means
+    # the one-shot timer has not run yet; the job also skips rows already read,
+    # so a learner who opens the thing never gets the push.
+    pushed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)

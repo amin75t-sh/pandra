@@ -13,6 +13,7 @@ import { SectionTitle } from '../../shared/components/SectionTitle'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import { toFa } from '../../utils/faDigits'
 import { getRoadmap, rebuildRoadmap } from '../../shared/api/roadmapApi'
+import { markGenerationSeen } from '../../shared/api/accountApi'
 import type { Roadmap } from '../../shared/api/roadmapApi'
 import { currentStepIndex, mapNodesToSteps, roadmapRebuildAction, LEVEL_LABEL } from '../../shared/api/roadmapMappers'
 import { useToast } from '../../shared/components/Toast'
@@ -56,6 +57,8 @@ export function RoadmapDetailPage() {
         return
       }
       setRm(loaded)
+      // The roadmap is on screen: cancel any pending "roadmap ready" push.
+      void markGenerationSeen({ roadmapId: id }).catch(() => undefined)
     } catch (e: unknown) {
       rebuildStartedFor.current = null
       setError(errorMessage(e, 'بارگذاری نقشه ناموفق بود.'))

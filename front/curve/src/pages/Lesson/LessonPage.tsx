@@ -17,6 +17,7 @@ import {
   hydrateNodeDetail,
   generateLesson,
 } from '../../shared/api/roadmapApi'
+import { markGenerationSeen } from '../../shared/api/accountApi'
 import type { Lesson, LessonSource } from '../../shared/api/roadmapApi'
 import { lessonGroundingNotice, LEVEL_LABEL } from '../../shared/api/roadmapMappers'
 import { completeLessonNode } from '../../shared/api/progressApi'
@@ -125,6 +126,9 @@ export function LessonPage() {
         }
         setLesson(data)
         setPhase('ready')
+        // The lesson is on screen: cancel any pending "lesson ready" push.
+        void markGenerationSeen({ roadmapId: id, nodeId: node?.id ?? nodeId })
+          .catch(() => undefined)
         if (charged) refreshBambooBalance()
       } catch (e: unknown) {
         setErr(classifyError(e))

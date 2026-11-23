@@ -27,6 +27,7 @@ const KIND_META: Record<string, { icon: IconName; fg: string; bg: string }> = {
   quiz: { icon: 'target', fg: tokens.error1, bg: tokens.coralSoft },
   roadmap: { icon: 'map', fg: tokens.accent, bg: tokens.aquaSoft },
   roadmap_ready: { icon: 'map', fg: tokens.accent, bg: tokens.aquaSoft },
+  lesson_ready: { icon: 'book', fg: tokens.accent, bg: tokens.aquaSoft },
   referral_reward: { icon: 'medal', fg: tokens.amberText, bg: tokens.amberSoft },
 }
 const DEFAULT_META = { icon: 'bell' as IconName, fg: tokens.accent, bg: tokens.aquaSoft }
@@ -73,7 +74,12 @@ export function NotificationsPage() {
       }
     }
     const roadmapId = n.payload?.roadmap_id
-    if (typeof roadmapId === 'string') nav(`/app/roadmap/${roadmapId}`)
+    const nodeId = n.payload?.node_id
+    if (typeof roadmapId === 'string') {
+      nav(typeof nodeId === 'string'
+        ? `/app/roadmap/${roadmapId}/lesson/${nodeId}`
+        : `/app/roadmap/${roadmapId}`)
+    }
   }
 
   async function dismiss(n: AppNotification) {

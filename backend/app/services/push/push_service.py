@@ -141,6 +141,39 @@ class PushService:
         message.error = "؛ ".join(dict.fromkeys(errors)) or None
         return message
 
+    def send_to_user(self, user_id: str, *, title: str, body: str,
+                     path: Optional[str] = None) -> tuple[int, int]:
+        """Push one message to every live install bound to this learner.
+
+        Returns `(sent, failed)`. Unlike `deliver` there is no PushMessage row:
+        this is not a panel broadcast with a report to show, it is the tail of
+        a notification the learner already has in their list. Dead tokens
+        Firebase reports as unregistered are cleared here, as `deliver` does.
+        Never raises: a push is a nudge, and losing it must not fail the job
+        that earned it."""
+        devices = (self.db.query(Device)
+                   .filter(Device.user_id == user_id, Device.fcm_token.isnot(None))
+                   .all())
+        if not devices:
+            return 0, 0
+        try:
+            sender = default_sender()
+        except Exception as exc:  # PushNotConfigured when no service account is set
+            log.warning("push: notification push skipped, FCM not configured: %s", exc)
+            return 0, 0
+        sent = failed = 0
+        for device in devices:
+            result: SendResult = sender.send(token=device.fcm_token, title=title,
+                                             body=body, path=path)
+            if result.ok:
+                sent += 1
+                continue
+            failed += 1
+            if result.unregistered:
+                device.fcm_token = None
+        self.db.commit()
+        return sent, failed
+
     def _devices_for_phone(self, phone: str) -> list[Device]:
         user = self.db.query(User).filter_by(phone=phone).one_or_none()
         if user is None:
