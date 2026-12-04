@@ -258,6 +258,9 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     # -- billing: the paywall's own endpoints — gating them would lock a
     #    learner out of the very screen that sells them a way in -----------
     ("GET", "/api/app/billing/plans"),
+    # a read-only preview of a code: writes no order, reserves no slot, and a
+    # learner with no plan at all must be able to see what a code would do
+    ("POST", "/api/app/billing/discount/validate"),
     ("POST", "/api/app/billing/checkout"),
     ("GET", "/api/app/billing/callback/{gateway}"),
     ("GET", "/api/app/billing/me"),

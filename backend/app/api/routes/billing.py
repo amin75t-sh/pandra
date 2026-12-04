@@ -21,7 +21,9 @@ from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.models.billing import Subscription
 from backend.app.schemas.billing import (
     BazaarVerifyRequest, BazaarVerifyResponse, CheckoutRequest, CheckoutResponse,
-    CreditPackOut, MeResponse, MyketVerifyRequest, MyketVerifyResponse, OrderPurchaseResponse, PlanOut, PlansResponse)
+    CreditPackOut, DiscountValidateRequest, DiscountValidateResponse, MeResponse,
+    MyketVerifyRequest, MyketVerifyResponse, OrderPurchaseResponse, PlanOut,
+    PlansResponse)
 
 log = logging.getLogger("billing")
 router = APIRouter(prefix="/api/app/billing", tags=["billing"])
@@ -51,7 +53,23 @@ def list_plans(channel: str = Query(default="web"),
         credit_packs=[CreditPackOut(id=k.id, key=k.key, title_fa=k.title_fa,
                                     credits=k.credits, price_rials=k.price_rials)
                       for k in packs],
-        gateways=gateways.available_gateways(channel))
+        gateways=gateways.available_gateways(channel),
+        # Only Bazaar can carry a code, and only while the feature is actually
+        # configured; every other client must not show a field that cannot work.
+        dynamic_discount=(channel in gateways.STORE_CHANNELS
+                          and channel == "bazaar"
+                          and settings.DISCOUNT_CODES_ENABLED
+                          and bool(settings.BAZAAR_DISCOUNT_KEY)))
+
+
+@router.post("/discount/validate", response_model=DiscountValidateResponse)
+def validate_discount(req: DiscountValidateRequest, user=Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """Preview a code: 200 with `valid: false` for a refusal the learner can
+    act on, so the checkout field can explain it instead of failing the form."""
+    return BillingService(db).validate_discount(
+        user.id, code=req.code, plan_id=req.plan_id,
+        credit_pack_id=req.credit_pack_id, channel=req.channel)
 
 
 @router.post("/checkout", response_model=CheckoutResponse)

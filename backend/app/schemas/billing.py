@@ -28,6 +28,9 @@ class PlansResponse(BaseModel):
     plans: list[PlanOut]
     credit_packs: list[CreditPackOut] = Field(default_factory=list)
     gateways: list[str]
+    # True only on Bazaar while the code feature is configured: the client
+    # shows the discount field only where a code can actually be honoured.
+    dynamic_discount: bool = False
 
 
 class CheckoutRequest(BaseModel):
@@ -51,6 +54,28 @@ class CheckoutRequest(BaseModel):
 class CheckoutResponse(BaseModel):
     payment_id: str
     redirect_url: str
+
+
+class DiscountValidateRequest(BaseModel):
+    """Preview a coupon against exactly one purchasable thing."""
+    code: str = Field(min_length=1, max_length=32)
+    plan_id: Optional[str] = None
+    credit_pack_id: Optional[str] = None
+    channel: str = Field(default="bazaar", max_length=16)
+
+    @model_validator(mode="after")
+    def _exactly_one(self):
+        if (self.plan_id is None) == (self.credit_pack_id is None):
+            raise ValueError("دقیقاً یکی از plan_id یا credit_pack_id لازم است.")
+        return self
+
+
+class DiscountValidateResponse(BaseModel):
+    valid: bool
+    code: str
+    discount_rials: int = 0
+    final_price_rials: int = 0
+    message: Optional[str] = None
 
 
 class MeResponse(BaseModel):

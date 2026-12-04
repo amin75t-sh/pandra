@@ -311,6 +311,63 @@ class BillingService:
         link = f"pandra://purchase?sku={quote(sku, safe='')}&order={payment.id}"
         return payment, link
 
+    def validate_discount(self, user_id: str, *, code: str,
+                          plan_id: Optional[str], credit_pack_id: Optional[str],
+                          channel: str) -> dict:
+        """Preview what a code does for this purchase, without writing anything.
+
+        Learner-facing refusals are answered inline (`valid: false`), not as
+        errors, so the checkout screen can explain them; `_resolve_discount` is
+        reused as-is so the preview agrees with what checkout would actually
+        charge, including every cap and window.
+        """
+        normalized = discounts.normalize_code(code)
+        if not settings.DISCOUNT_CODES_ENABLED or not settings.BAZAAR_DISCOUNT_KEY:
+            return {"valid": False, "code": normalized, "discount_rials": 0,
+                    "final_price_rials": 0, "message": "کد تخفیف فعلاً در دسترس نیست."}
+        if channel != "bazaar":
+            return {"valid": False, "code": normalized, "discount_rials": 0,
+                    "final_price_rials": 0,
+                    "message": "کد تخفیف فقط در اپ بازار کار می‌کند."}
+        row = self.repo.discount_code_by_code(normalized)
+        if row is None:
+            return {"valid": False, "code": normalized, "discount_rials": 0,
+                    "final_price_rials": 0, "message": "این کد معتبر نیست."}
+        if plan_id is not None:
+            plan = self.repo.plan_by_id(plan_id)
+            if plan is None or plan.is_archived or plan.is_free:
+                raise not_found("PLAN_NOT_FOUND", "این پلن پیدا نشد.")
+            price = plan.price_rials
+        else:
+            pack = self.repo.credit_pack_by_id(credit_pack_id)
+            if pack is None or pack.is_archived:
+                raise not_found("CREDIT_PACK_NOT_FOUND", "این بستهٔ بامبو پیدا نشد.")
+            price = pack.price_rials
+        # A preview must agree with checkout: an order already waiting on this
+        # exact item+code is reused by checkout, so report its stored price
+        # rather than counting that reservation against the learner's limit.
+        existing = self.repo.open_store_payment(
+            user_id, "bazaar", channel,
+            _now() - timedelta(seconds=settings.DISCOUNT_ORDER_TTL_SECONDS),
+            plan_id=plan_id, credit_pack_id=credit_pack_id,
+            discount_code_id=row.id)
+        if existing is not None and existing.discount_amount_rials is not None:
+            return {"valid": True, "code": normalized,
+                    "discount_rials": existing.discount_amount_rials,
+                    "final_price_rials": existing.amount_rials, "message": None}
+        try:
+            applied = self._resolve_discount(
+                row, user_id, plan_id=plan_id, credit_pack_id=credit_pack_id,
+                price_rials=price, channel=channel)
+        except APIError as exc:
+            if exc.status_code != 400:
+                raise
+            return {"valid": False, "code": normalized, "discount_rials": 0,
+                    "final_price_rials": price, "message": exc.message}
+        return {"valid": True, "code": normalized,
+                "discount_rials": applied.discount_rials,
+                "final_price_rials": applied.price_rials, "message": None}
+
     def _resolve_discount(self, code, user_id: str, *, plan_id: Optional[str],
                           credit_pack_id: Optional[str], price_rials: int,
                           channel: str) -> _Applied:
