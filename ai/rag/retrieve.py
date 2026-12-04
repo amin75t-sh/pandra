@@ -675,7 +675,8 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
     # The «ساده‌تر توضیح بده» chip is classified `followup` by some models and
     # `rag_question` by others, so the instruction has to exist on BOTH paths or
     # the everyday example appears only half the time.
-    if _wants_simpler(query, original_query):
+    wants_simpler = _wants_simpler(query, original_query)
+    if wants_simpler:
         # get_prompt() is lru_cache'd -- this dict is shared across every
         # request. Copy before mutating or the override leaks process-wide.
         format_rules = dict(format_rules)
@@ -692,12 +693,16 @@ def _answer_msgs(query, hits, role, subject, history=None, plan=None,
     # "اگر منظورتان کاربرد در شیمی است"). Falls back to a generic tutor when unknown.
     domain = f"کتاب‌های «{subject}»" if subject else "کتاب‌های درسی"
     format_rule = format_rules.get(question_type, format_rules["conceptual"])
+    if role != "teacher" and question_type == "calculation" and not wants_simpler:
+        format_rule = get_prompt("retrieve.student_calculation_format")
     sys_msg = render_prompt("retrieve.answer_system", domain=domain,
                             question_type=question_type, depth=depth,
                             depth_rule=depth_rule, claim_line=_claim_line(false_claim),
                             format_rule=format_rule, role_style=role_style,
                             voice_rules=get_prompt("retrieve.voice_rules"),
                             decimal_rule=get_prompt("retrieve.decimal_rule"))
+    if role != "teacher":
+        sys_msg += "\n\n" + get_prompt("retrieve.student_exercise_rules")
     notes_block = format_notes(notes)
     if notes_block:
         sys_msg = f"{sys_msg}\n\n{notes_block}"
@@ -761,6 +766,7 @@ def _direct_msgs(text, subject, history, plan=None, notes=None):
                             voice_rules=get_prompt("retrieve.voice_rules"),
                             role_style=_role_style("student", casual),
                             decimal_rule=get_prompt("retrieve.decimal_rule"))
+    sys_msg += "\n\n" + get_prompt("retrieve.student_exercise_rules")
     notes_block = format_notes(notes)
     if notes_block:
         sys_msg = f"{sys_msg}\n\n{notes_block}"

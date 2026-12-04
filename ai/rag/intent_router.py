@@ -189,6 +189,20 @@ def _detect_quiz_request(message: str):
     return {"difficulty": "hard" if harder else "medium"}
 
 
+def _asks_for_guiding_question(message: str) -> bool:
+    cues = (
+        "سؤال راهنما", "سوال راهنما", "پرسش راهنما", "کجا اشتباه کردم",
+        "کجا اشتباه رفتم", "کجاش اشتباه", "اشتباه من کجا", "اشتباه منو پیدا",
+        "where i went wrong", "where i made a mistake",
+    )
+    # A mistake mentioned before a separate request for a fresh quiz is history,
+    # not a request for help with that mistake.
+    return any(
+        _detect_quiz_request(clause) and any(cue in _fold_marker(clause) for cue in cues)
+        for clause in re.split(r"[.!?؟؛;\n]+", message)
+    )
+
+
 def _extract_json(s: str) -> dict:
     s = s.strip()
     if "```" in s:
@@ -507,7 +521,8 @@ def classify(message: str, history: Optional[List[Dict]] = None,
     # above, and stronger: the chips send a string this repo authors, so there is
     # nothing to infer. Runs before the LLM and regardless of history.
     quiz = _detect_quiz_request(message)
-    if quiz is not None:
+    asks_for_guidance = quiz is not None and _asks_for_guiding_question(message)
+    if quiz is not None and not asks_for_guidance:
         return {
             "intent": QUIZ_REQUEST, "standalone_query": message,
             "reason": "quiz_keyword", "difficulty": quiz["difficulty"],
@@ -554,6 +569,17 @@ def classify(message: str, history: Optional[List[Dict]] = None,
         if history:
             raise PlannerUnavailable("no usable planner output after 2 attempts")
         return _fallback_plan(message, "planner_output_unavailable")
+    if (data.get("intent") or "").strip() == QUIZ_REQUEST and asks_for_guidance:
+        # Keep a new problem on the grounded path even in an ongoing chat.
+        # Only an explicit reference with a prior reply can skip retrieval here.
+        folded = _fold_marker(message)
+        refers_to_exercise = any(phrase in folded for phrase in (
+            "همین تمرین", "همون تمرین", "همین مسئله", "همون مسئله",
+            "تمرین قبلی", "مسئله قبلی",
+        ))
+        has_prior_reply = any(turn.get("role") == "assistant" for turn in history)
+        intent = FOLLOWUP if refers_to_exercise and has_prior_reply else RAG_QUESTION
+        return _ground({"intent": intent, "reason": "guide_own_mistake"}, message, subject)
     return _ground(data, message, subject)
 
 

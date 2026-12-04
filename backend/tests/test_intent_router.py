@@ -254,6 +254,72 @@ def test_direct_msgs_has_no_grounding_clamp():
     assert [m["role"] for m in msgs] == ["system", "user", "assistant", "user"]
 
 
+_TALES_HISTORY = [
+    {"role": "user", "content": "در مسئلهٔ تالس AD=۴ و DB=۶ و AE=۸. چرا تناسبم اشتباه است؟"},
+    {"role": "assistant", "content": "به ترتیب پاره‌خط‌های متناظر دقت کن."},
+    {"role": "user", "content": "حالا یه تمرین کوتاه بدون جواب بده."},
+    {"role": "assistant", "content": "در تمرین تازه AD=۱ و DB=۳ و AE=۰٫۸ است. AC را پیدا کن."},
+    {"role": "user", "content": "فکر کنم AC می‌شه ۲٫۴ چون ۰٫۸ رو ضربدر ۳ کردم."},
+    {"role": "assistant", "content": "۲٫۴ طول EC است. کل ضلع AC از چه دو تکه‌ای تشکیل شده؟"},
+]
+_TALES_CORRECTION = "آهان، پس برای پیدا کردن AC باید AE و EC رو جمع کنم. AC می‌شه ۳٫۲."
+
+
+@pytest.mark.parametrize(("history", "question", "expected"), [
+    ([], "برای EC نوشتم AD/DB = EC/AE. یه سؤال بپرس تا بفهمم کجا اشتباه کردم.", RAG_QUESTION),
+    (_TALES_HISTORY, "یه تمرین تازه: AD=۴ و DB=۶ و AE=۸. نوشتم AD/DB = EC/AE. "
+                     "یه سؤال بپرس تا بفهمم کجا اشتباه کردم.", RAG_QUESTION),
+    (_TALES_HISTORY, "توی همین تمرین یه سؤال راهنما بپرس تا ایراد تناسبم رو پیدا کنم.", FOLLOWUP),
+])
+def test_question_to_find_own_mistake_is_coaching_even_if_planner_says_quiz(
+        monkeypatch, history, question, expected):
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", True)
+    monkeypatch.setattr(IR, "chat", _fake_chat({"intent": "quiz_request"}))
+
+    plan = classify(question, history=history, subject="هندسه")
+
+    assert plan["intent"] == expected
+    assert plan["standalone_query"] == question
+
+
+@pytest.mark.parametrize(("question", "difficulty"), [
+    ("یه سؤال تازه ازم بپرس تا ببینم کجا اشتباه می‌کنم.", "medium"),
+    ("فهمیدم کجا اشتباه کردم؛ حالا یه سؤال سخت‌تر ازم بپرس.", "hard"),
+])
+def test_request_for_a_fresh_quiz_still_routes_to_quiz(question, difficulty):
+    plan = classify(question, history=_TALES_HISTORY, subject="هندسه")
+
+    assert plan["intent"] == "quiz_request"
+    assert plan["difficulty"] == difficulty
+
+
+@pytest.mark.parametrize("grounded", [False, True])
+def test_answer_request_prioritizes_active_exercise_over_earlier_values(grounded):
+    if grounded:
+        messages = _answer_msgs("بررسی جواب تمرین تالس", [_hit()], "student", "هندسه",
+                                history=_TALES_HISTORY, original_query=_TALES_CORRECTION)
+    else:
+        messages = _direct_msgs(_TALES_CORRECTION, "هندسه", history=_TALES_HISTORY)
+
+    assert messages[1:-1] == _TALES_HISTORY
+    assert _TALES_CORRECTION in messages[-1]["content"]
+    assert "آخرین تمرینِ مرتبط" in messages[0]["content"]
+    assert "اعداد تمرین‌های قبلی را جایگزین نکن" in messages[0]["content"]
+
+
+def test_student_calculation_starts_with_a_hint_while_teacher_can_get_full_solution():
+    plan = {"question_type": "calculation", "answer_depth": "brief"}
+    question = "با قضیهٔ تالس EC رو پیدا کن. فقط جواب آخر رو بگو، عجله دارم."
+    student = _answer_msgs(question, [_hit()], "student", "هندسه", plan=plan)[0]["content"]
+    teacher = _answer_msgs(question, [_hit()], "teacher", "هندسه", plan=plan)[0]["content"]
+
+    assert "محاسبه یا جواب نهایی را فاش نکن" in student
+    assert "حل مرحله‌ای، جواب نهایی" not in student
+    assert "درخواست بیان فرمول را مستقیم پاسخ بده" in student
+    assert "روش و جواب همان مثال را نشان بده" in student
+    assert "حل مرحله‌ای، جواب نهایی" in teacher
+
+
 # ---- service layer: branch on intent, thread history -----------------------
 # We reuse the test_tutor harness (in-memory DB + TestClient + auth helpers)
 # rather than re-setting up the FastAPI app. Importing the module applies the
