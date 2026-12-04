@@ -31,6 +31,13 @@ export function tomanAmount(rials: number): string {
   return toFa(Math.round(rials / RIALS_PER_TOMAN).toLocaleString('en-US'))
 }
 
+/** Whole-percent discount for the strike-through label; null when none. */
+export function discountPercent(listRials: number, finalRials: number): number | null {
+  if (!Number.isFinite(listRials) || !Number.isFinite(finalRials)) return null
+  if (listRials <= 0 || finalRials >= listRials) return null
+  return Math.floor(((listRials - finalRials) / listRials) * 100)
+}
+
 /** A rial amount shown in toman: `12500000` -> «۱,۲۵۰,۰۰۰ تومان». */
 export function formatToman(rials: number): string {
   return `${tomanAmount(rials)} تومان`

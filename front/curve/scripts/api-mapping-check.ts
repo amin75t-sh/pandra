@@ -73,6 +73,7 @@ import {
   replacesPaidPlan,
   planCardAllowanceLine,
   tomanAmount,
+  discountPercent,
   bambooPrices,
   planUnitPriceLabel,
   bambooWorthLabel,
@@ -487,6 +488,13 @@ check('subject filter passes everything through when no subject is chosen', () =
 // ---- billing: GET /billing/plans -> plan card copy ---------------------------
 check('shows a rial price in toman with Persian digits and thousands separators', () => {
   assert.equal(formatToman(12500000), '۱,۲۵۰,۰۰۰ تومان')
+})
+
+check('discountPercent', () => {
+  assert.equal(discountPercent(1_000_000, 750_000), 25)
+  assert.equal(discountPercent(1_000_000, 990_000), 1)
+  assert.equal(discountPercent(1_000_000, 1_000_000), null)
+  assert.equal(discountPercent(0, 0), null)
 })
 
 check('formats a plan duration in days, empty for a non-purchasable 0-day plan', () => {

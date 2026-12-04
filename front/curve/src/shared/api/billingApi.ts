@@ -84,37 +84,88 @@ export interface BillingMe {
   }
 }
 
+/** A store-app discount code checked against one plan or bamboo pack. */
+export interface DiscountValidation {
+  valid: boolean
+  code: string
+  discount_rials: number
+  final_price_rials: number
+  message: string | null
+}
+
 export const billingApi = {
-  /** Plans purchasable on `channel` (defaults to this session's channel). */
+  /** Plans purchasable on `channel` (defaults to this session's channel).
+   *  `dynamic_discount` is true only where a code can actually be honoured
+   *  (Bazaar, with the feature configured), so the client can hide the field
+   *  everywhere else. Optional so an older backend response still types. */
   getPlans: (channel: string = billingChannel()) =>
-    apiFetch<{ plans: Plan[]; credit_packs?: CreditPack[]; gateways: string[] }>(
+    apiFetch<{
+      plans: Plan[]
+      credit_packs?: CreditPack[]
+      gateways: string[]
+      dynamic_discount?: boolean
+    }>(
       `/api/app/billing/plans?channel=${encodeURIComponent(channel)}`,
       { headers: { Authorization: `Bearer ${getToken() ?? ''}` } },
     ),
 
+  /** Preview a discount code against one purchasable item. A refusal the
+   *  learner can act on answers `valid: false` with a `message`, not an error. */
+  validateDiscount: (
+    code: string,
+    item: { planId?: string; packId?: string },
+    channel: string = billingChannel(),
+  ) => {
+    const body: { code: string; channel: string; plan_id?: string; credit_pack_id?: string } = {
+      code,
+      channel,
+    }
+    if (item.planId) body.plan_id = item.planId
+    if (item.packId) body.credit_pack_id = item.packId
+    return apiFetch<DiscountValidation>('/api/app/billing/discount/validate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+      body: JSON.stringify(body),
+    })
+  },
+
   /** Start a purchase. `redirect_url` is the web gateway, or on a store
-   *  channel the `pandra://purchase` link that opens the app's store screen. */
-  checkout: (planId: string, channel: string = billingChannel()) =>
-    apiFetch<{ payment_id: string; redirect_url: string }>(
+   *  channel the `pandra://purchase` link that opens the app's store screen.
+   *  `code` is sent only when non-empty — never as `null`. */
+  checkout: (planId: string, channel: string = billingChannel(), code?: string) => {
+    const body: { plan_id: string; channel: string; discount_code?: string } = {
+      plan_id: planId,
+      channel,
+    }
+    if (code) body.discount_code = code
+    return apiFetch<{ payment_id: string; redirect_url: string }>(
       '/api/app/billing/checkout',
       {
         method: 'POST',
         headers: { Authorization: `Bearer ${getToken() ?? ''}` },
-        body: JSON.stringify({ plan_id: planId, channel }),
+        body: JSON.stringify(body),
       },
-    ),
+    )
+  },
 
   /** Start a bamboo purchase: a redirect gateway on the web, or — in the
-   *  Android app (Myket/Bazaar) — a `pandra://purchase` link to the store. */
-  checkoutPack: (packId: string, channel: string = billingChannel()) =>
-    apiFetch<{ payment_id: string; redirect_url: string }>(
+   *  Android app (Myket/Bazaar) — a `pandra://purchase` link to the store.
+   *  `code` is sent only when non-empty — never as `null`. */
+  checkoutPack: (packId: string, channel: string = billingChannel(), code?: string) => {
+    const body: { credit_pack_id: string; channel: string; discount_code?: string } = {
+      credit_pack_id: packId,
+      channel,
+    }
+    if (code) body.discount_code = code
+    return apiFetch<{ payment_id: string; redirect_url: string }>(
       '/api/app/billing/checkout',
       {
         method: 'POST',
         headers: { Authorization: `Bearer ${getToken() ?? ''}` },
-        body: JSON.stringify({ credit_pack_id: packId, channel }),
+        body: JSON.stringify(body),
       },
-    ),
+    )
+  },
 
   /** The caller's plan plus per-feature quota standing. */
   getMe: () =>
