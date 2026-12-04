@@ -22,6 +22,9 @@ interface Offer {
   /** The learner's current plan, unfiltered: what a purchase would end. */
   plan: BillingMe['plan']
   canPay: boolean
+  /** Whether this channel can honour a discount code (Bazaar, feature
+   *  configured) — straight from `getPlans`, never assumed. */
+  dynamicDiscount: boolean
   labels: Record<string, string>
   features: Record<string, FeatureState>
 }
@@ -83,7 +86,8 @@ export function UpgradeSheet() {
           // legacy quota subscription the backend sends no price.)
           const packs = packsThatHelp(res.credit_packs ?? [], wall ?? {})
           setOffer({ channel, plans, packs, balance: me.credits?.balance ?? 0, plan: me.plan,
-                     canPay: res.gateways.length > 0, labels, features: me.features })
+                     canPay: res.gateways.length > 0, dynamicDiscount: res.dynamic_discount ?? false,
+                     labels, features: me.features })
         })
         .catch(() => {
           // The message-only fallback below is the whole answer here.
@@ -207,6 +211,7 @@ export function UpgradeSheet() {
           channel={sellable.channel}
           currentPlan={sellable.plan}
           canPay
+          dynamicDiscount={sellable.dynamicDiscount}
           highlight={detail?.feature}
           header={heading}
           onCredited={(plan) => {
