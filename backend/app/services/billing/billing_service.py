@@ -375,6 +375,7 @@ class BillingService:
         if verdict.status == "failed":
             if payment.status == "pending":
                 payment.status = "failed"
+                self._release_discount(payment)
                 payment.raw = verdict.raw
                 payment.verified_at = _now()
             self.db.commit()
@@ -448,9 +449,18 @@ class BillingService:
         payment = Payment(user_id=paid.user_id, gateway=paid.gateway,
                           channel=paid.channel, status="pending",
                           plan_id=paid.plan_id, credit_pack_id=paid.credit_pack_id,
-                          credits=paid.credits, amount_rials=paid.amount_rials)
+                          credits=paid.credits, amount_rials=paid.amount_rials,
+                          discount_code_id=paid.discount_code_id,
+                          discount_amount_rials=paid.discount_amount_rials)
         self.db.add(payment)
         self.db.flush()
+        if paid.discount_code_id:
+            # Another purchase through an already-paid discounted order is a
+            # second redemption: reserve a slot for it. The caller's `settle`
+            # marks it paid and counts the use, like the first.
+            self.repo.add_redemption(code_id=paid.discount_code_id, user_id=paid.user_id,
+                                     payment_id=payment.id,
+                                     amount_rials=paid.discount_amount_rials or 0)
         return payment
 
     def _already_credited(self, payment: Payment, credited: Payment, verdict) -> Payment:
@@ -699,6 +709,37 @@ class BillingService:
             from backend.app.services.referral_service import ReferralService
             ReferralService(self.db).on_plan_paid(payment)
         payment.status = "paid"
+        self._settle_discount(payment)
+
+    def _settle_discount(self, payment: Payment) -> None:
+        """Mark this order's reservation paid and count the use once.
+
+        Idempotent: a re-verify of the same purchase never finds a reserved
+        redemption, so the code is counted exactly once per paid payment.
+        Does not commit; `settle`'s caller commits it with the Payment."""
+        if not payment.discount_code_id:
+            return
+        redemption = self.repo.redemption_by_payment(payment.id)
+        if redemption is None or redemption.status == "paid":
+            return
+        redemption.status = "paid"
+        redemption.settled_at = _now()
+        code = self.repo.discount_code_by_id(payment.discount_code_id)
+        if code is not None:
+            code.paid_uses = (code.paid_uses or 0) + 1
+
+    def _release_discount(self, payment: Payment) -> None:
+        """Free a reservation whose purchase the store refused.
+
+        Only a `reserved` redemption is released: a `paid` one belongs to a
+        successful purchase and a refused receipt for an already-paid order
+        (a second token) must not touch it."""
+        if not payment.discount_code_id:
+            return
+        redemption = self.repo.redemption_by_payment(payment.id)
+        if redemption is not None and redemption.status == "reserved":
+            redemption.status = "released"
+            redemption.settled_at = _now()
 
     def activate(self, payment: Payment,
                  ends_at: Optional[datetime] = None) -> Subscription:
