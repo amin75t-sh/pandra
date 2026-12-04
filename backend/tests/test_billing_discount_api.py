@@ -106,6 +106,49 @@ def test_validate_explains_a_rejection_inline():
     assert body["message"] == "این کد منقضی شده است."
 
 
+def _checkout_pack(auth, code="YALDA25"):
+    return client.post("/api/app/billing/checkout", headers=auth, json={
+        "credit_pack_id": "b20", "channel": "bazaar", "discount_code": code})
+
+
+def _validate_pack(auth):
+    return client.post("/api/app/billing/discount/validate", headers=auth, json={
+        "code": "YALDA25", "credit_pack_id": "b20", "channel": "bazaar"}).json()
+
+
+def test_validate_an_expired_code_even_with_a_pending_order():
+    """A still-pending order is reused by checkout, so the preview must not
+    report its stored discount once the code's window has closed: checkout
+    would refuse it and the learner would hit a dead end after paying."""
+    db = _Session(); _code(db); db.close()
+    auth = _auth()
+    assert _checkout_pack(auth).status_code == 200
+    db = _Session()
+    row = db.query(DiscountCode).one()
+    row.valid_to = _utcnow() - timedelta(minutes=1)
+    db.commit(); db.close()
+
+    body = _validate_pack(auth)
+    assert body["valid"] is False
+    assert body["message"] == "این کد منقضی شده است."
+    assert body["final_price_rials"] == 500_000
+
+
+def test_validate_a_disabled_code_even_with_a_pending_order():
+    db = _Session(); _code(db); db.close()
+    auth = _auth()
+    assert _checkout_pack(auth).status_code == 200
+    db = _Session()
+    row = db.query(DiscountCode).one()
+    row.is_active = False
+    db.commit(); db.close()
+
+    body = _validate_pack(auth)
+    assert body["valid"] is False
+    assert body["message"] == "این کد غیرفعال شده است."
+    assert body["final_price_rials"] == 500_000
+
+
 def test_validate_needs_a_session():
     assert client.post("/api/app/billing/discount/validate",
                        json={"code": "YALDA25", "credit_pack_id": "b20",

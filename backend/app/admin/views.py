@@ -901,6 +901,16 @@ class DiscountCodeView(BaseView):
         data["code"] = code
         if not CODE_PATTERN.fullmatch(code):
             errors["code"] = "کد باید ۶ تا ۳۲ نویسه از حروف/ارقام انگلیسی و _ - باشد."
+        else:
+            # The column is unique, so a duplicate would otherwise fail as a
+            # database error after the form was accepted. Editing the same row
+            # finds itself and is fine.
+            session = getattr(request.state, "session", None)
+            if session is not None:
+                duplicate = (session.query(billing.DiscountCode)
+                             .filter(billing.DiscountCode.code == code).first())
+                if duplicate is not None and str(duplicate.id) != str(data.get("id")):
+                    errors["code"] = "این کد قبلاً ساخته شده است."
         kind = data.get("kind")
         if kind not in ("percent", "fixed"):
             errors["kind"] = "نوع باید percent یا fixed باشد."

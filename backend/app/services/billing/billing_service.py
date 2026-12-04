@@ -343,6 +343,24 @@ class BillingService:
             if pack is None or pack.is_archived:
                 raise not_found("CREDIT_PACK_NOT_FOUND", "این بستهٔ بامبو پیدا نشد.")
             price = pack.price_rials
+        # The pending-order shortcut below reports the order's stored price,
+        # so it must not outlive the code's own usability: otherwise a learner
+        # whose order still waits would see the discount "applied", buy, and
+        # have `order_purchase` refuse it — a misleading preview and a dead
+        # end. Answer with the list price, exactly as `_resolve_discount` would.
+        if not row.is_active:
+            return {"valid": False, "code": normalized, "discount_rials": 0,
+                    "final_price_rials": price,
+                    "message": "این کد غیرفعال شده است."}
+        state = discounts.window_state(row.valid_from, row.valid_to, _now())
+        if state == "not_started":
+            return {"valid": False, "code": normalized, "discount_rials": 0,
+                    "final_price_rials": price,
+                    "message": "این کد هنوز فعال نشده است."}
+        if state == "expired":
+            return {"valid": False, "code": normalized, "discount_rials": 0,
+                    "final_price_rials": price,
+                    "message": "این کد منقضی شده است."}
         # A preview must agree with checkout: an order already waiting on this
         # exact item+code is reused by checkout, so report its stored price
         # rather than counting that reservation against the learner's limit.

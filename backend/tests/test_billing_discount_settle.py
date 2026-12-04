@@ -139,6 +139,34 @@ def test_re_verifying_the_same_purchase_does_not_double_count(store):
     db.close()
 
 
+def test_a_second_purchase_on_a_paid_order_is_its_own_redemption(store):
+    """An unseen token on an already-paid order takes `_repeat_order`: it is a
+    new purchase, so it gets its own Payment, its own paid redemption, and
+    counts a second use — the same code and discount as the first."""
+    db = _Session(); code_id = _code(db).id; db.close()
+    auth = _auth()
+    order = _checkout(auth, channel="bazaar", pack="b20", code="YALDA25").json()["payment_id"]
+    store.paid("tok-1")
+    assert _verify("bazaar", order, token="tok-1").status_code == 200
+    store.paid("tok-2")
+    assert _verify("bazaar", order, token="tok-2").status_code == 200
+
+    db = _Session()
+    try:
+        redemptions = db.query(DiscountRedemption).all()
+        assert len(redemptions) == 2
+        assert {r.status for r in redemptions} == {"paid"}
+        assert db.query(DiscountCode).one().paid_uses == 2
+        payments = db.query(Payment).all()
+        assert len(payments) == 2
+        first = next(p for p in payments if p.id == order)
+        second = next(p for p in payments if p.id != order)
+        assert second.discount_code_id == code_id == first.discount_code_id
+        assert second.discount_amount_rials == first.discount_amount_rials
+    finally:
+        db.close()
+
+
 def test_a_refused_receipt_releases_the_reservation(store):
     db = _Session(); _code(db, max_uses=1); db.close()
     auth = _auth()

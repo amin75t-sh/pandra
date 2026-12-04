@@ -8,13 +8,18 @@ A code is never deleted — a Payment and its redemptions still point at it —
 `is_active` is the reversible way to stop one.
 """
 import asyncio
+from datetime import datetime
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
 from starlette_admin.exceptions import FormValidationError
 
 from backend.app.admin.roles import Role
 from backend.app.admin.views import build_views
+from backend.app.database import Base
 from backend.app.models.billing import DiscountCode, DiscountRedemption
 import backend.app.models.tutor  # noqa: F401  register the rest of the metadata
 import backend.app.models.progress  # noqa: F401
@@ -24,6 +29,11 @@ import backend.app.models.account  # noqa: F401
 import backend.app.models.notification  # noqa: F401
 import backend.app.models.daily_challenge  # noqa: F401
 import backend.app.models.tutor_attachment  # noqa: F401
+
+
+_engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                        poolclass=StaticPool)
+_Session = sessionmaker(bind=_engine, autoflush=False, autocommit=False)
 
 
 def _all_views():
@@ -109,6 +119,43 @@ def test_validate_persists_the_uppercased_trimmed_code():
     data = _valid_code_data(code="  yalda25 ")
     asyncio.run(_view_for(DiscountCode).validate(_request(), data))
     assert data["code"] == "YALDA25"
+
+
+def _session():
+    Base.metadata.drop_all(_engine)
+    Base.metadata.create_all(_engine)
+    return _Session()
+
+
+def test_creating_a_duplicate_code_is_a_form_error():
+    db = _session()
+    db.add(DiscountCode(id="existing", code="YALDA25", title_fa="یلدا",
+                        kind="percent", value=10,
+                        valid_from=datetime(2026, 12, 4), valid_to=datetime(2026, 12, 5)))
+    db.commit()
+    req = _request()
+    req.state.session = db
+    try:
+        with pytest.raises(FormValidationError) as exc:
+            asyncio.run(_view_for(DiscountCode).validate(req, _valid_code_data()))
+        assert exc.value.errors["code"] == "این کد قبلاً ساخته شده است."
+    finally:
+        db.close()
+
+
+def test_editing_the_same_code_row_is_not_a_duplicate():
+    db = _session()
+    db.add(DiscountCode(id="existing", code="YALDA25", title_fa="یلدا",
+                        kind="percent", value=10,
+                        valid_from=datetime(2026, 12, 4), valid_to=datetime(2026, 12, 5)))
+    db.commit()
+    req = _request()
+    req.state.session = db
+    try:
+        asyncio.run(_view_for(DiscountCode).validate(
+            req, _valid_code_data(id="existing")))
+    finally:
+        db.close()
 
 
 def test_validate_turns_a_cleared_scope_field_into_an_empty_list():
