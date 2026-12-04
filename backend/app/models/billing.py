@@ -144,6 +144,11 @@ class Payment(Base):
     credit_pack_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     credits: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
+    # Discount coupon applied to this purchase, and the discount it carried.
+    # Both nullable so a live table can gain them through `_sync_missing_columns`.
+    discount_code_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    discount_amount_rials: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
     __table_args__ = (
         UniqueConstraint("gateway", "gateway_ref", name="uq_payment_gateway_ref"),
     )
@@ -183,6 +188,44 @@ class CreditPack(Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class DiscountCode(Base):
+    """A campaign or personal code, valid only on Cafe Bazaar."""
+    __tablename__ = "discount_codes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    title_fa: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(8))          # "percent" | "fixed"
+    value: Mapped[int] = mapped_column(Integer)
+    valid_from: Mapped[datetime] = mapped_column(DateTime)
+    valid_to: Mapped[datetime] = mapped_column(DateTime)
+    scope_plan_ids: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    scope_credit_pack_ids: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    max_uses: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    max_uses_per_user: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    paid_uses: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class DiscountRedemption(Base):
+    """One checkout's claim on a code: reserved -> paid | released."""
+    __tablename__ = "discount_redemptions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    code_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    payment_id: Mapped[str] = mapped_column(String(36), unique=True)
+    amount_rials: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(10), default="reserved", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    settled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    __table_args__ = (
+        Index("discount_redemptions_code_status_idx", "code_id", "status", "created_at"),
+        Index("discount_redemptions_user_code_idx", "user_id", "code_id", "status"),
+    )
 
 
 class CreditBalance(Base):

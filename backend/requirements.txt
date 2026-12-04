@@ -15,6 +15,7 @@ pydantic==2.12.4
 pydantic-settings==2.11.0
 sqlalchemy==2.0.44              # roadmap persistence (SQLite via app.database)
 jdatetime==6.1.0                # Jalali month boundaries for the paywall's monthly quota window
+PyJWT==2.10.1                   # Bazaar dynamic-discount token signing/verification
 
 # --- durable job queue (adaptive learning generation) ---
 redis==8.0.1

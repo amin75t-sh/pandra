@@ -171,6 +171,15 @@ class Settings(BaseSettings):
     # stops one learner redeeming a purchase token lifted from another's phone.
     BAZAAR_RSA_PUBLIC_KEY: str = ""
     BAZAAR_TIMEOUT_SECONDS: int = 15
+
+    # Cafe Bazaar dynamic discount (services/billing/discounts.py). The signing
+    # key is the "dynamic price" key from Pishkhan. Empty or the feature flag off
+    # keeps coupons fail-closed: no code is accepted and no token is minted.
+    DISCOUNT_CODES_ENABLED: bool = False
+    BAZAAR_DISCOUNT_KEY: str = ""
+    CAFEBAZAAR_DISCOUNT_KEY: str = ""      # preferred spelling
+    BAZAAR_DISCOUNT_TOKEN_TTL_SECONDS: int = 900
+    DISCOUNT_ORDER_TTL_SECONDS: int = 7200
     # Preferred names for the same three settings (they win when set); the
     # BAZAAR_* names above stay as a fallback so an existing deployment's env
     # keeps the channel open. See `_bazaar_aliases`.
@@ -213,6 +222,8 @@ class Settings(BaseSettings):
             self.BAZAAR_API_SECRET = self.CAFEBAZAAR_PISHKHAN_API_SECRET
         if self.CAFEBAZAAR_PACKAGE_NAME:
             self.BAZAAR_PACKAGE_NAME = self.CAFEBAZAAR_PACKAGE_NAME
+        if self.CAFEBAZAAR_DISCOUNT_KEY:
+            self.BAZAAR_DISCOUNT_KEY = self.CAFEBAZAAR_DISCOUNT_KEY
         return self
 
 
