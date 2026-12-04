@@ -30,9 +30,11 @@ export interface PlanPurchase {
   buyingId: string | null
   /** On a store channel, the purchase waiting on its second tap. */
   pending: StorePurchase | null
-  buy: (plan: Plan) => Promise<void>
+  /** `discountCode` is the code the learner applied in the paywall, already
+   *  validated against this plan; it is sent only when present. */
+  buy: (plan: Plan, discountCode?: string) => Promise<void>
   /** Buy a bamboo pack: two taps in a store, like a plan; a redirect on the web. */
-  buyPack: (pack: CreditPack) => Promise<void>
+  buyPack: (pack: CreditPack, discountCode?: string) => Promise<void>
   /** Drop a pending store purchase — its link carries one plan's SKU and
    *  order, so it must not survive the learner picking another plan. */
   reset: () => void
@@ -77,13 +79,13 @@ export function usePlanPurchase(
   })
 
   const buy = useCallback(
-    async (plan: Plan) => {
+    async (plan: Plan, discountCode?: string) => {
       if (buyingId) return
       setBuyingId(plan.id)
       try {
         if (store) {
           const [{ redirect_url }, me] = await Promise.all([
-            billingApi.checkout(plan.id, channel),
+            billingApi.checkout(plan.id, channel, discountCode),
             billingApi.getMe(),
           ])
           setPending({
@@ -93,7 +95,7 @@ export function usePlanPurchase(
           })
           setBuyingId(null)
         } else {
-          const { redirect_url } = await billingApi.checkout(plan.id, channel)
+          const { redirect_url } = await billingApi.checkout(plan.id, channel, discountCode)
           window.location.href = redirect_url
         }
       } catch (e) {
@@ -105,13 +107,13 @@ export function usePlanPurchase(
   )
 
   const buyPack = useCallback(
-    async (pack: CreditPack) => {
+    async (pack: CreditPack, discountCode?: string) => {
       if (buyingId) return
       setBuyingId(pack.id)
       try {
         if (store) {
           const [{ redirect_url }, me] = await Promise.all([
-            billingApi.checkoutPack(pack.id, channel),
+            billingApi.checkoutPack(pack.id, channel, discountCode),
             billingApi.getMe(),
           ])
           const before = me.credits?.balance ?? 0
@@ -122,7 +124,7 @@ export function usePlanPurchase(
           })
           setBuyingId(null)
         } else {
-          const { redirect_url } = await billingApi.checkoutPack(pack.id, channel)
+          const { redirect_url } = await billingApi.checkoutPack(pack.id, channel, discountCode)
           window.location.href = redirect_url
         }
       } catch (e) {

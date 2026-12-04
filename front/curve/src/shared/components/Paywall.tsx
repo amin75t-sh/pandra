@@ -1,16 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Box, Dialog, Typography } from '@mui/material'
+import { Box, Dialog, OutlinedInput, Typography } from '@mui/material'
 import { tokens } from '../../theme/tokens'
 import { DangerButton, PrimaryButton, SecondaryButton } from './Buttons'
-import { isStoreChannel } from '../api/billingApi'
-import type { BillingMe, CreditPack, FeatureState, Plan } from '../api/billingApi'
+import { useToast } from './Toast'
+import { billingApi, isStoreChannel } from '../api/billingApi'
+import type { BillingMe, CreditPack, DiscountValidation, FeatureState, Plan } from '../api/billingApi'
+import { errorMessage } from '../api/client'
 import { toFa } from '../../utils/faDigits'
 import {
   bambooPerMonth,
   bambooWorthLabel,
   bestValuePackId,
   crossSellPlan,
+  discountPercent,
   formatBamboo,
   formatToman,
   honestDiscount,
@@ -50,6 +53,9 @@ export interface PaywallProps {
   canPay: boolean
   /** The feature the learner just ran into; it leads a plan's extras. */
   highlight?: string
+  /** Whether this channel can honour a discount code at all (Bazaar, with the
+   *  feature configured). The field stays hidden everywhere else. */
+  dynamicDiscount?: boolean
   /** Rendered above the choice, inside the scrolling part. */
   header?: ReactNode
   onCredited: (plan: BillingMe['plan']) => void
@@ -76,7 +82,7 @@ type Period = 'monthly' | 'six'
  * sheet the call to action stays in reach; on a page it simply flows.
  */
 export function Paywall({
-  plans, packs = [], balance, labels, current, channel, currentPlan = null, canPay, highlight, header, onCredited, onBambooCredited, onLegal,
+  plans, packs = [], balance, labels, current, channel, currentPlan = null, canPay, highlight, dynamicDiscount = false, header, onCredited, onBambooCredited, onLegal,
 }: PaywallProps) {
   const { monthly, sixMonth } = splitByPeriod(plans)
   // Period tabs only when both lengths are on offer; else every plan shows.
@@ -95,7 +101,18 @@ export function Paywall({
   })
   const [packId, setPackId] = useState(() => bestPackId ?? packs[0]?.id)
   const [confirmReplace, setConfirmReplace] = useState(false)
-  const purchase = usePlanPurchase(channel, onCredited, onBambooCredited)
+  const toast = useToast()
+  const purchase = usePlanPurchase(channel,
+    (plan) => {
+      // A landed purchase spent the code (once per subscription); never
+      // leave it applied to the next choice.
+      clearCoupon()
+      onCredited(plan)
+    },
+    (nowBalance) => {
+      clearCoupon()
+      onBambooCredited?.(nowBalance)
+    })
 
   const selectedPlan = mode === 'plans' ? visiblePlans.find((p) => p.id === planId) ?? visiblePlans[0] : undefined
   const selectedPack = mode === 'packs' ? packs.find((k) => k.id === packId) ?? packs[0] : undefined
@@ -103,6 +120,53 @@ export function Paywall({
   const store = isStoreChannel(channel)
   const paymentCopy = storePaymentCopy(channel)
   const busy = purchase.buyingId !== null
+
+  // The code is validated against one item; it is stored with that item's id
+  // so a late answer for a choice the learner already left never prices this
+  // one. A new choice starts over.
+  const [couponInput, setCouponInput] = useState('')
+  const [coupon, setCoupon] = useState<{ itemId: string; data: DiscountValidation } | null>(null)
+  const [couponBusy, setCouponBusy] = useState(false)
+
+  function clearCoupon() {
+    setCoupon(null)
+    setCouponInput('')
+  }
+
+  useEffect(() => {
+    setCoupon(null)
+    setCouponInput('')
+  }, [selectedId])
+
+  const couponResult = coupon && coupon.itemId === selectedId ? coupon.data : null
+  const validCoupon = couponResult?.valid ? couponResult : null
+  const invalidCoupon = couponResult && !couponResult.valid ? couponResult : null
+  // The list price travels from the backend too; the final price is the one
+  // validation answered with, never arithmetic done here.
+  const listRials = (selectedPack ?? selectedPlan)?.price_rials ?? 0
+  const finalRials = validCoupon ? validCoupon.final_price_rials : listRials
+  const discounted = validCoupon != null && validCoupon.final_price_rials < listRials
+  const percent = discounted ? discountPercent(listRials, validCoupon.final_price_rials) : null
+  const showCoupon = dynamicDiscount && channel === 'bazaar' && !!selectedId && canPay
+  const couponLocked = couponBusy || busy || purchase.pending !== null
+
+  async function applyCoupon() {
+    const code = couponInput.trim()
+    const id = selectedId
+    if (!code || !id) return
+    const item = selectedPack ? { packId: selectedPack.id } : selectedPlan ? { planId: selectedPlan.id } : null
+    if (!item) return
+    setCouponBusy(true)
+    try {
+      const res = await billingApi.validateDiscount(code, item, channel)
+      setCoupon({ itemId: id, data: res })
+      if (res.valid) setCouponInput(res.code)
+    } catch (e) {
+      toast.show(errorMessage(e, 'اعمال کد تخفیف ناموفق بود.'))
+    } finally {
+      setCouponBusy(false)
+    }
+  }
 
   /** A store purchase waiting on another item is dropped once it is no
    *  longer the choice. */
@@ -141,10 +205,11 @@ export function Paywall({
   }
 
   function onContinue() {
-    if (selectedPack) void purchase.buyPack(selectedPack)
+    const code = validCoupon?.code
+    if (selectedPack) void purchase.buyPack(selectedPack, code)
     else if (selectedPlan) {
       if (currentPlan && replacesPaidPlan(selectedPlan, currentPlan)) setConfirmReplace(true)
-      else void purchase.buy(selectedPlan)
+      else void purchase.buy(selectedPlan, code)
     }
   }
 
@@ -277,9 +342,79 @@ export function Paywall({
               <Typography sx={{ fontSize: 14, fontWeight: 800, color: tokens.fg }}>{summaryName}</Typography>
               {summaryAfter && <Typography sx={{ fontSize: 12, color: tokens.muted }}>{summaryAfter}</Typography>}
             </Box>
-            <Typography sx={{ fontSize: 15, fontWeight: 800, color: tokens.fg, whiteSpace: 'nowrap' }}>
-              {formatToman((selectedPack ?? selectedPlan)?.price_rials ?? 0)}
-            </Typography>
+            <Box sx={{ display: 'grid', justifyItems: 'end', gap: '2px', flexShrink: 0 }}>
+              <Box sx={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
+                <Typography sx={{ fontSize: 15, fontWeight: 800, color: tokens.fg, whiteSpace: 'nowrap' }}>
+                  {formatToman(finalRials)}
+                </Typography>
+                {percent != null && percent > 0 && (
+                  <Box
+                    component="span"
+                    sx={{
+                      px: '7px', py: '0px', borderRadius: '8px', fontSize: 11, fontWeight: 700, lineHeight: 1.7,
+                      bgcolor: tokens.successSoft, color: tokens.success, whiteSpace: 'nowrap',
+                    }}
+                  >
+                    ٪{toFa(percent)} تخفیف
+                  </Box>
+                )}
+              </Box>
+              {discounted && (
+                <Typography sx={{ fontSize: 12, color: tokens.muted, textDecoration: 'line-through', whiteSpace: 'nowrap' }}>
+                  {formatToman(listRials)}
+                </Typography>
+              )}
+            </Box>
+          </Box>
+        )}
+        {discounted && selectedPlan && (
+          <Typography sx={{ fontSize: 11.5, color: tokens.muted, lineHeight: 1.8 }}>
+            تخفیف فقط روی اولین پرداخت اشتراک اعمال می‌شود؛ تمدید با قیمت کامل انجام می‌شود.
+          </Typography>
+        )}
+        {showCoupon && (
+          <Box component="section" aria-label="کد تخفیف" sx={{ display: 'grid', gap: '6px' }}>
+            <Box sx={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <OutlinedInput
+                size="small"
+                placeholder="کد تخفیف"
+                value={couponInput}
+                onChange={(e) => {
+                  const value = e.target.value
+                  setCouponInput(value)
+                  // An edited code no longer matches what was validated, so it
+                  // must stop pricing the item until it is applied again.
+                  if (couponResult && value.trim() !== couponResult.code) setCoupon(null)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    void applyCoupon()
+                  }
+                }}
+                disabled={couponLocked}
+                inputProps={{ 'aria-label': 'کد تخفیف' }}
+                sx={{ flex: 1, borderRadius: '14px', bgcolor: tokens.surface, fontSize: 13, minHeight: 44 }}
+              />
+              <SecondaryButton
+                fullWidth={false}
+                disabled={couponLocked || !couponInput.trim()}
+                onClick={() => void applyCoupon()}
+                sx={{ flexShrink: 0, minHeight: 44, py: 0, px: '16px', fontSize: 13 }}
+              >
+                {couponBusy ? 'در حال بررسی…' : 'اعمال'}
+              </SecondaryButton>
+            </Box>
+            {validCoupon && (
+              <Typography sx={{ fontSize: 12, color: tokens.success }}>
+                کد «{validCoupon.code}» اعمال شد.
+              </Typography>
+            )}
+            {invalidCoupon && (
+              <Typography sx={{ fontSize: 12, color: tokens.warningText }}>
+                {invalidCoupon.message || 'کد تخفیف معتبر نیست.'}
+              </Typography>
+            )}
           </Box>
         )}
         {!canPay ? (
@@ -326,7 +461,7 @@ export function Paywall({
           <DangerButton
             onClick={() => {
               setConfirmReplace(false)
-              if (selectedPlan) void purchase.buy(selectedPlan)
+              if (selectedPlan) void purchase.buy(selectedPlan, validCoupon?.code)
             }}
           >
             ادامهٔ خرید

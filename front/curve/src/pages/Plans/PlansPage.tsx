@@ -58,6 +58,7 @@ export function PlansPage() {
             channel={channel}
             currentPlan={res.data.plan}
             canPay={res.data.gateways.length > 0}
+            dynamicDiscount={res.data.dynamic_discount ?? false}
             header={<BalanceCard balance={res.data.balance} plan={res.data.plan} />}
             onCredited={(plan) => {
               toast.show(`اشتراک «${plan.title_fa}» فعال شد.`)
