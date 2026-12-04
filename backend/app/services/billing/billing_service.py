@@ -36,6 +36,17 @@ _OPEN_ORDER_WINDOW = timedelta(hours=24)
 
 
 @dataclass(frozen=True)
+class OrderInfo:
+    """What an order buys: the product the app should launch, whether it
+    consumes it, and — for a discounted Bazaar order — the signed price the
+    store should charge and the price it stands for."""
+    sku: str
+    consumable: bool
+    price_rials: Optional[int] = None
+    dynamic_price_token: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class _Applied:
     """The verdict of `_resolve_discount`: what the code takes off and what the
     learner is left to pay for this order."""
@@ -122,9 +133,17 @@ class BillingService:
             # Both snapshotted: what this order costs and what it delivers.
             amount_rials=pack.price_rials, credits=pack.credits)
 
-    def order_purchase(self, order: str, store: str) -> tuple[str, bool]:
-        """(sku, consumable) of a pending store order, or one uniform 404 —
-        whichever check fails, the answer does not say which."""
+    def order_purchase(self, order: str, store: str, supports: str = "") -> OrderInfo:
+        """What a pending store order buys, or one uniform 404 — whichever
+        check fails, the answer does not say which.
+
+        A discounted Bazaar order also gets a signed dynamic-price token, but
+        only for a client that says `supports=dynamic_price`: a client without
+        it cannot apply the discount, and letting it start the purchase at the
+        full price would charge the learner more than the code promised. Its
+        absence, then, is a refusal like every other one rather than a plain
+        answer at list price.
+        """
         gone = not_found("ORDER_NOT_FOUND", "این سفارش پیدا نشد.")
         if (store not in gateways.STORE_GATEWAYS
                 or not isinstance(order, str)
@@ -150,7 +169,34 @@ class BillingService:
             # The verify response may have been lost after the commit: say so
             # (to the holder of the order id) instead of "not found".
             raise conflict("ORDER_ALREADY_PAID", "این خرید قبلاً ثبت شده است.")
-        return sku, bool(payment.credit_pack_id) or store == "myket"
+
+        consumable = bool(payment.credit_pack_id) or store == "myket"
+        if not payment.discount_code_id:
+            return OrderInfo(sku=sku, consumable=consumable,
+                             price_rials=payment.amount_rials)
+
+        # Fail closed: without the feature or the signing key there is no way
+        # to hand Bazaar the discounted price, and answering as if the order
+        # were plain would open the purchase at the full price.
+        if not settings.DISCOUNT_CODES_ENABLED or not settings.BAZAAR_DISCOUNT_KEY:
+            raise APIError(503, "DISCOUNT_PRICE_UNAVAILABLE",
+                           "تأیید تخفیف موقتاً امکان‌پذیر نیست.")
+        if supports != "dynamic_price":
+            raise gone
+        now = _now()
+        if payment.created_at < now - timedelta(seconds=settings.DISCOUNT_ORDER_TTL_SECONDS):
+            raise gone
+        code = self.repo.discount_code_by_id(payment.discount_code_id)
+        if (code is None or not code.is_active
+                or discounts.window_state(code.valid_from, code.valid_to, now) != "open"):
+            raise gone
+        token = discounts.build_dynamic_price_token(
+            price_rials=payment.amount_rials, sku=sku,
+            package_name=settings.BAZAAR_PACKAGE_NAME, key=settings.BAZAAR_DISCOUNT_KEY,
+            nonce=payment.id, ttl_seconds=settings.BAZAAR_DISCOUNT_TOKEN_TTL_SECONDS,
+            now=now)
+        return OrderInfo(sku=sku, consumable=consumable,
+                         price_rials=payment.amount_rials, dynamic_price_token=token)
 
     def _redirect_checkout(self, name: str, **fields) -> tuple[Payment, str]:
         """Open a pending Payment at a redirect gateway and hand back where to

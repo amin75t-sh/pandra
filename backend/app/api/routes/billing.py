@@ -119,20 +119,24 @@ def myket_verify(req: MyketVerifyRequest, db: Session = Depends(get_db)):
 
 @router.get("/orders/{order}/purchase", response_model=OrderPurchaseResponse)
 def order_purchase(order: str, store: str = Query(default=""),
-                   db: Session = Depends(get_db)):
+                   supports: str = Query(default=""), db: Session = Depends(get_db)):
     """What this order buys at `store`, so the Android app carries no product
     list. No bearer token, like the verify routes: the unguessable order id is
     the credential. A paid order is 409 (the app's verify response may have
-    been lost); every other refusal is the same 404. Never cached."""
+    been lost); every other refusal is the same 404. A discounted order's
+    signed price is only handed to a client that sends
+    `supports=dynamic_price`; with the feature or its key unconfigured that
+    order is a 503, never a full-price answer. Never cached."""
     headers = {"Cache-Control": "no-store"}
     try:
-        sku, consumable = BillingService(db).order_purchase(order, store)
+        info = BillingService(db).order_purchase(order, store, supports=supports)
     except APIError as exc:
         res = api_error_response(exc.status_code, exc.code, exc.message, exc.details)
         res.headers.update(headers)
         return res
-    return JSONResponse(OrderPurchaseResponse(sku=sku, consumable=consumable).model_dump(),
-                        headers=headers)
+    return JSONResponse(OrderPurchaseResponse(
+        sku=info.sku, consumable=info.consumable, price_rials=info.price_rials,
+        dynamic_price_token=info.dynamic_price_token).model_dump(), headers=headers)
 
 
 @router.get("/me", response_model=MeResponse)

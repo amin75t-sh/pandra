@@ -106,14 +106,16 @@ def _purchase(order, store_name):
 def test_a_pack_order_is_a_consumable_bamboo_sku(channel):
     res = _purchase(_order(channel, pack="b20"), channel)
     assert res.status_code == 200, res.text
-    assert res.json() == {"sku": "bamboo20", "consumable": True}
+    assert res.json() == {"sku": "bamboo20", "consumable": True,
+                          "price_rials": 500_000, "dynamic_price_token": None}
 
 
 @pytest.mark.parametrize("channel,consumable", [("bazaar", False), ("myket", True)])
 def test_a_plan_order_is_consumable_only_on_myket(channel, consumable):
     res = _purchase(_order(channel, plan="pro1"), channel)
     assert res.status_code == 200, res.text
-    assert res.json() == {"sku": "1month", "consumable": consumable}
+    assert res.json() == {"sku": "1month", "consumable": consumable,
+                          "price_rials": 500_000, "dynamic_price_token": None}
 
 
 def test_no_authorization_header_is_needed():

@@ -90,6 +90,9 @@ class MyketVerifyResponse(BazaarVerifyResponse):
 
 class OrderPurchaseResponse(BaseModel):
     """What an order buys at a store: the product the app should launch and
-    whether it consumes it afterwards (bamboo packs and Myket plans)."""
+    whether it consumes it afterwards (bamboo packs and Myket plans). A
+    discounted Bazaar order also carries the signed price for the store."""
     sku: str
     consumable: bool
+    price_rials: Optional[int] = None
+    dynamic_price_token: Optional[str] = None
