@@ -29,6 +29,7 @@ import json
 import os
 import re
 import shutil
+from datetime import datetime
 
 from starlette.requests import Request
 from starlette.responses import HTMLResponse
@@ -54,6 +55,7 @@ from backend.app.services.final_exam_publish import (PublishError, archive_exam,
 from backend.app.services.final_exam_service import figures_dir
 from backend.app.services.billing import gateways
 from backend.app.services.billing.credit_service import CreditService
+from backend.app.services.billing.discounts import CODE_PATTERN
 
 # Column name -> Persian label, applied to every view by `BaseView`. Column names
 # repeat across the schema (`id`, `user_id`, `created_at`, `status`, ...), so one
@@ -873,6 +875,125 @@ class UsageCounterView(ReadOnlyView):
     fields_default_sort = [("day", True)]
 
 
+class DiscountCodeView(BaseView):
+    """Coupon authoring: pricing configuration, so the owner writes it.
+
+    Never deleted — a Payment and its redemptions still point at the code — the
+    reversible way to stop one is `is_active`. The checks here mirror what the
+    redeem API enforces, so an authoring mistake surfaces in the form instead
+    of at a learner's checkout.
+    """
+    fields = ["id", "code", "title_fa", "kind", "value", "valid_from", "valid_to",
+              "scope_plan_ids", "scope_credit_pack_ids", "max_uses",
+              "max_uses_per_user", "paid_uses", "is_active", "notes",
+              "created_at", "updated_at"]
+    exclude_fields_from_edit = ["id", "paid_uses", "created_at", "updated_at"]
+    searchable_fields = ["code", "title_fa"]
+    sortable_fields = ["created_at", "valid_to", "paid_uses"]
+    fields_default_sort = [("created_at", True)]
+
+    async def validate(self, request: Request, data: dict) -> None:
+        errors: dict[str, str] = {}
+        code = str(data.get("code") or "").strip().upper()
+        if not CODE_PATTERN.fullmatch(code):
+            errors["code"] = "کد باید ۶ تا ۳۲ نویسه از حروف/ارقام انگلیسی و _ - باشد."
+        kind = data.get("kind")
+        if kind not in ("percent", "fixed"):
+            errors["kind"] = "نوع باید percent یا fixed باشد."
+        raw_value = data.get("value")
+        if isinstance(raw_value, bool):
+            value = None
+        else:
+            try:
+                value = int(raw_value)
+            except (TypeError, ValueError):
+                value = None
+        if value is None:
+            errors["value"] = "مقدار باید عدد صحیح باشد."
+        elif kind == "percent" and not 1 <= value <= 99:
+            errors["value"] = "درصد باید بین ۱ تا ۹۹ باشد."
+        elif kind == "fixed" and value < 1:
+            errors["value"] = "مبلغ ثابت باید بزرگ‌تر از صفر باشد."
+
+        # Blank means unlimited; anything given must be a positive integer.
+        raw_max = data.get("max_uses")
+        if raw_max not in (None, ""):
+            try:
+                max_uses = int(raw_max)
+            except (TypeError, ValueError):
+                max_uses = 0
+            if isinstance(raw_max, bool) or max_uses < 1:
+                errors["max_uses"] = "سقف کل مصرف باید حداقل ۱ باشد یا خالی بماند."
+
+        try:
+            max_user = int(data.get("max_uses_per_user", 1))
+        except (TypeError, ValueError):
+            max_user = 0
+        if isinstance(data.get("max_uses_per_user"), bool) or max_user < 1:
+            errors["max_uses_per_user"] = "سقف هر کاربر باید حداقل ۱ باشد."
+
+        def _as_dt(value):
+            """The panel converts Tehran input through `TimezoneConfig`, so the
+            form may hand us either a datetime or an ISO string."""
+            if isinstance(value, datetime):
+                return value
+            try:
+                return datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                return None
+
+        start, end = _as_dt(data.get("valid_from")), _as_dt(data.get("valid_to"))
+        if start is not None and end is not None:
+            try:
+                reversed_interval = end <= start
+            except TypeError:
+                # A mix of aware and naive datetimes: compare the wall clock.
+                reversed_interval = end.replace(tzinfo=None) <= start.replace(tzinfo=None)
+            if reversed_interval:
+                errors["valid_to"] = "پایان باید بعد از شروع باشد."
+
+        # Both scope lists empty means "every plan / every pack"; a non-empty
+        # list must name rows that exist, or the code would never apply.
+        for field, model in (("scope_plan_ids", billing.Plan),
+                             ("scope_credit_pack_ids", billing.CreditPack)):
+            ids = data.get(field) or []
+            if isinstance(ids, str):
+                try:
+                    ids = json.loads(ids or "[]")
+                except ValueError:
+                    errors[field] = "فهرست باید JSON معتبر باشد."
+                    continue
+            if not isinstance(ids, list):
+                errors[field] = "فهرست باید آرایه باشد."
+                continue
+            if not ids:
+                continue
+            session = getattr(request.state, "session", None)
+            if session is None:
+                errors[field] = "جلسهٔ پایگاه‌داده در دسترس نیست."
+                continue
+            existing = {row.id for row in session.query(model).filter(model.id.in_(ids))}
+            missing = [i for i in ids if i not in existing]
+            if missing:
+                errors[field] = f"شناسه‌های ناشناخته: {', '.join(str(i) for i in missing)}"
+
+        if errors:
+            raise FormValidationError(errors)
+        await super().validate(request, data)
+
+    def can_delete(self, request: Request) -> bool:
+        return False
+
+
+class DiscountRedemptionView(ReadOnlyView):
+    """A code's claim on a checkout is a financial record of what was actually
+    discounted; editing it would be forging that history."""
+    fields = ["id", "code_id", "user_id", "payment_id", "amount_rials",
+              "status", "created_at", "settled_at"]
+    searchable_fields = ["code_id", "user_id"]
+    fields_default_sort = [("created_at", True)]
+
+
 def _positive_int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
@@ -1281,6 +1402,12 @@ def build_views() -> list:
                          display_name="نتیجه", tier=Tier.LEARNER_CONTENT),
         ]),
         DropDown("اشتراک و پرداخت", icon="fa fa-credit-card", views=[
+            # Coupons are pricing configuration: the owner writes them and
+            # support only reads them, like plans. Redemptions are money.
+            DiscountCodeView(billing.DiscountCode, menu_label="کدهای تخفیف",
+                             display_name="کد تخفیف", tier=Tier.OPERATIONAL),
+            DiscountRedemptionView(billing.DiscountRedemption, menu_label="مصرف کدهای تخفیف",
+                                   display_name="مصرف کد تخفیف", tier=Tier.BILLING),
             # Pricing configuration, not a learner's money: OPERATIONAL keeps it
             # owner-writable while `support` still edits the subscriptions below.
             PlanView(billing.Plan, menu_label="پلن‌ها", display_name="پلن",
