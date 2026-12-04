@@ -6,6 +6,7 @@ Bazaar has no coupon concept: this module turns our code into the one thing
 the store understands, a signed one-time price. No DB, no HTTP — so the rules
 are unit-testable without a session.
 """
+import calendar
 import re
 from datetime import datetime, timedelta
 
@@ -94,12 +95,18 @@ def build_dynamic_price_token(
 
     `nonce` ties the token to our own order/payment id so a token cannot be
     replayed for a different checkout; `exp` keeps the window short.
+
+    `exp` must be Unix UTC. Models store naive UTC, and `.timestamp()` would
+    read a naive datetime in the process timezone (Asia/Tehran here), handing
+    Bazaar an expiry 3.5 hours early. `calendar.timegm` treats naive input as
+    UTC and also accepts an aware datetime.
     """
+    exp = int(calendar.timegm((now + timedelta(seconds=ttl_seconds)).utctimetuple()))
     claims = {
         "price": int(price_rials),
         "package_name": package_name,
         "sku": sku,
-        "exp": int((now + timedelta(seconds=ttl_seconds)).timestamp()),
+        "exp": exp,
         "nonce": nonce,
     }
     return jwt.encode(claims, key, algorithm="HS256")

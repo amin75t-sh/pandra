@@ -6,6 +6,8 @@ No DB and no request: Bazaar only understands a signed price, so these rules
 are the whole contract between our coupon model and the store.
 """
 from datetime import datetime, timedelta, timezone
+import os
+import time
 import jwt
 import pytest
 
@@ -67,4 +69,29 @@ def test_token_claims_and_signature():
     assert claims["sku"] == "pandra_plan_6m"
     assert claims["package_name"] == "ir.pandra.bot"
     assert claims["nonce"] == "pay-1"
-    assert claims["exp"] == int((_NOW + timedelta(seconds=900)).timestamp())
+    assert claims["exp"] == int(
+        (_NOW + timedelta(seconds=900)).replace(tzinfo=timezone.utc).timestamp())
+
+
+def test_token_exp_is_unix_utc_under_a_non_utc_process_timezone():
+    """`exp` must not shift with the host clock: naive timestamps are UTC."""
+    original_tz = os.environ.get("TZ")
+    os.environ["TZ"] = "Asia/Tehran"
+    if hasattr(time, "tzset"):
+        time.tzset()
+    try:
+        token = discounts.build_dynamic_price_token(
+            price_rials=592_500, sku="pandra_plan_6m", package_name="ir.pandra.bot",
+            key="test-key", nonce="pay-1", ttl_seconds=900, now=_NOW)
+        claims = jwt.decode(token, "test-key", algorithms=["HS256"],
+                            options={"verify_exp": False})
+        expected = int(
+            (_NOW + timedelta(seconds=900)).replace(tzinfo=timezone.utc).timestamp())
+        assert claims["exp"] == expected
+    finally:
+        if original_tz is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = original_tz
+        if hasattr(time, "tzset"):
+            time.tzset()
