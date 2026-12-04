@@ -59,9 +59,11 @@ def checkout(req: CheckoutRequest, user=Depends(get_current_user),
              db: Session = Depends(get_db)):
     svc = BillingService(db)
     if req.credit_pack_id is not None:
-        payment, redirect_url = svc.checkout_pack(user.id, req.credit_pack_id, req.channel)
+        payment, redirect_url = svc.checkout_pack(
+            user.id, req.credit_pack_id, req.channel, discount_code=req.discount_code)
     else:
-        payment, redirect_url = svc.checkout(user.id, req.plan_id, req.channel)
+        payment, redirect_url = svc.checkout(
+            user.id, req.plan_id, req.channel, discount_code=req.discount_code)
     return CheckoutResponse(payment_id=payment.id, redirect_url=redirect_url)
 
 

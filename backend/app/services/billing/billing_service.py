@@ -8,6 +8,7 @@ families converge here rather than on how a purchase begins.
 import hashlib
 import json
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import quote
@@ -20,7 +21,7 @@ from backend.app.errors import APIError, bad_request, conflict, not_found
 from backend.app.models.billing import Payment, Plan, Subscription
 import backend.app.models.referral  # noqa: F401  table the referral hook reads
 from backend.app.repositories.billing_repository import BillingRepository
-from backend.app.services.billing import gateways
+from backend.app.services.billing import discounts, gateways
 from backend.app.services.billing.credit_service import CreditService
 
 log = logging.getLogger("billing")
@@ -32,6 +33,15 @@ def _now() -> datetime:
 
 # How long a pending store order is reused by a repeated checkout.
 _OPEN_ORDER_WINDOW = timedelta(hours=24)
+
+
+@dataclass(frozen=True)
+class _Applied:
+    """The verdict of `_resolve_discount`: what the code takes off and what the
+    learner is left to pay for this order."""
+    code_id: str
+    discount_rials: int
+    price_rials: int
 
 
 def _token_hash(purchase_token: str) -> str:
@@ -47,7 +57,8 @@ class BillingService:
         base = settings.PAYMENT_CALLBACK_BASE_URL or settings.PUBLIC_BASE_URL
         return f"{base.rstrip('/')}/api/app/billing/callback/{gateway}"
 
-    def checkout(self, user_id: str, plan_id: str, channel: str) -> tuple[Payment, str]:
+    def checkout(self, user_id: str, plan_id: str, channel: str,
+                 discount_code: Optional[str] = None) -> tuple[Payment, str]:
         plan = self.repo.plan_by_id(plan_id)
         if plan is None:
             raise not_found("PLAN_NOT_FOUND", "این پلن پیدا نشد.")
@@ -57,6 +68,12 @@ class BillingService:
         if not allowed:
             raise bad_request("پرداخت از این نسخه فعلاً در دسترس نیست.")
         name = allowed[0]
+        if discount_code and name != "bazaar":
+            # A code is only ever honoured by Bazaar; on the web/mock redirect
+            # path it would otherwise be silently ignored after the learner
+            # believed it applied.
+            raise APIError(400, "DISCOUNT_WRONG_CHANNEL",
+                           "کد تخفیف فقط در اپ بازار کار می‌کند.")
         if name in gateways.STORE_GATEWAYS:
             sku = (plan.gateway_skus or {}).get(name)
             if sku and not gateways.is_store_plan_sku(name, sku):
@@ -66,7 +83,9 @@ class BillingService:
             return self._store_checkout(
                 user_id, channel, name, sku=sku,
                 missing="این پلن در این فروشگاه فروخته نمی‌شود.",
-                plan_id=plan.id, amount_rials=plan.price_rials)
+                base_amount_rials=plan.price_rials,
+                discount_code=discount_code,
+                plan_id=plan.id)
 
         return self._redirect_checkout(
             name, user_id=user_id, plan_id=plan.id, channel=channel,
@@ -74,8 +93,8 @@ class BillingService:
             # learner was asked to pay
             amount_rials=plan.price_rials)
 
-    def checkout_pack(self, user_id: str, pack_id: str,
-                      channel: str) -> tuple[Payment, str]:
+    def checkout_pack(self, user_id: str, pack_id: str, channel: str,
+                      discount_code: Optional[str] = None) -> tuple[Payment, str]:
         pack = self.repo.credit_pack_by_id(pack_id)
         if pack is None or pack.is_archived:
             raise not_found("CREDIT_PACK_NOT_FOUND", "این بستهٔ بامبو پیدا نشد.")
@@ -83,6 +102,9 @@ class BillingService:
         if not allowed:
             raise bad_request("پرداخت از این نسخه فعلاً در دسترس نیست.")
         name = allowed[0]
+        if discount_code and name != "bazaar":
+            raise APIError(400, "DISCOUNT_WRONG_CHANNEL",
+                           "کد تخفیف فقط در اپ بازار کار می‌کند.")
         if name in gateways.STORE_GATEWAYS:
             sku = (pack.gateway_skus or {}).get(name)
             if sku and not gateways.is_bamboo_sku(sku):
@@ -92,8 +114,9 @@ class BillingService:
             return self._store_checkout(
                 user_id, channel, name, sku=sku,
                 missing="این بستهٔ بامبو در این فروشگاه فروخته نمی‌شود.",
-                credit_pack_id=pack.id, credits=pack.credits,
-                amount_rials=pack.price_rials)
+                base_amount_rials=pack.price_rials,
+                discount_code=discount_code,
+                credit_pack_id=pack.id, credits=pack.credits)
         return self._redirect_checkout(
             name, user_id=user_id, credit_pack_id=pack.id, channel=channel,
             # Both snapshotted: what this order costs and what it delivers.
@@ -177,7 +200,9 @@ class BillingService:
         return payment, started.redirect_url
 
     def _store_checkout(self, user_id: str, channel: str, name: str, *, sku: Optional[str],
-                        missing: str, **fields) -> tuple[Payment, str]:
+                        missing: str, base_amount_rials: int,
+                        discount_code: Optional[str] = None,
+                        **fields) -> tuple[Payment, str]:
         """A store purchase has no redirect: the app buys through the store's
         SDK. What the caller gets back instead is the link that opens the
         app's purchase screen, `pandra://purchase?sku=…&order=…`.
@@ -186,24 +211,100 @@ class BillingService:
         whose purchase this is, since the app that verifies it has no session.
         A uuid4, so it cannot be guessed — the verify endpoint takes no bearer
         token and relies on exactly that. `fields` is what the order buys
-        (plan_id, or credit_pack_id + credits) and its display-only
-        `amount_rials` — the store console owns the price it charges.
+        (plan_id, or credit_pack_id + credits).
+
+        `base_amount_rials` is the list price the discount is computed from;
+        the Payment keeps the final price either way (the store console owns
+        what it actually charges, except that Bazaar's dynamic-price token is
+        built from `amount_rials`).
         """
         if not sku:
             raise bad_request(missing)
+        if discount_code and (not settings.DISCOUNT_CODES_ENABLED
+                              or not settings.BAZAAR_DISCOUNT_KEY):
+            raise APIError(400, "DISCOUNT_UNAVAILABLE", "کد تخفیف فعلاً در دسترس نیست.")
+        code = None
+        if discount_code:
+            code = self.repo.discount_code_by_code(discounts.normalize_code(discount_code))
+            if code is None:
+                raise APIError(400, "DISCOUNT_CODE_UNKNOWN", "این کد معتبر نیست.")
+        # A discounted order lives only as long as its reservation; a plain
+        # one keeps the existing 24h reuse window.
+        window = (timedelta(seconds=settings.DISCOUNT_ORDER_TTL_SECONDS)
+                  if code else _OPEN_ORDER_WINDOW)
         # Idempotent: tapping "buy" twice (or retrying after a dropped
-        # response) hands back the same pending order, not a second one.
+        # response) hands back the same pending order, not a second one. The
+        # code is part of the key, so a plain order is never reused as one.
         payment = self.repo.open_store_payment(
-            user_id, name, channel, _now() - _OPEN_ORDER_WINDOW,
-            plan_id=fields.get("plan_id"), credit_pack_id=fields.get("credit_pack_id"))
+            user_id, name, channel, _now() - window,
+            plan_id=fields.get("plan_id"), credit_pack_id=fields.get("credit_pack_id"),
+            discount_code_id=code.id if code else None)
         if payment is None:
-            payment = Payment(user_id=user_id, gateway=name, channel=channel,
-                              status="pending", **fields)
+            applied = None
+            if code is not None:
+                applied = self._resolve_discount(
+                    code, user_id,
+                    plan_id=fields.get("plan_id"),
+                    credit_pack_id=fields.get("credit_pack_id"),
+                    price_rials=base_amount_rials, channel=channel)
+            payment = Payment(user_id=user_id, gateway=name, channel=channel, status="pending",
+                              amount_rials=applied.price_rials if applied else base_amount_rials,
+                              discount_code_id=applied.code_id if applied else None,
+                              discount_amount_rials=applied.discount_rials if applied else None,
+                              **fields)
             self.db.add(payment)
+            # Flush, don't commit: the reservation below belongs to this same
+            # transaction as the order it reserves a slot for.
+            self.db.flush()
+            if applied is not None:
+                self.repo.add_redemption(code_id=applied.code_id, user_id=user_id,
+                                          payment_id=payment.id,
+                                          amount_rials=applied.discount_rials)
             self.db.commit()
             self.db.refresh(payment)
         link = f"pandra://purchase?sku={quote(sku, safe='')}&order={payment.id}"
         return payment, link
+
+    def _resolve_discount(self, code, user_id: str, *, plan_id: Optional[str],
+                          credit_pack_id: Optional[str], price_rials: int,
+                          channel: str) -> _Applied:
+        """Validate a code against this purchase and hold a slot for it.
+
+        The caller has already committed nothing: every refusal is raised
+        before a Payment exists, so a refused code leaves no order behind.
+        """
+        if channel != "bazaar":
+            raise APIError(400, "DISCOUNT_WRONG_CHANNEL",
+                           "کد تخفیف فقط در اپ بازار کار می‌کند.")
+        # Lock the code row and re-read it, so two checkouts racing for the
+        # last use count against one serialised row. A no-op on SQLite.
+        code = self.repo.discount_code_by_code_for_update(code.code) or code
+        now = _now()
+        if not code.is_active:
+            raise APIError(400, "DISCOUNT_CODE_INACTIVE", "این کد غیرفعال شده است.")
+        state = discounts.window_state(code.valid_from, code.valid_to, now)
+        if state == "not_started":
+            raise APIError(400, "DISCOUNT_CODE_NOT_STARTED", "این کد هنوز فعال نشده است.")
+        if state == "expired":
+            raise APIError(400, "DISCOUNT_CODE_EXPIRED", "این کد منقضی شده است.")
+        if not discounts.in_scope(code.scope_plan_ids or [],
+                                  code.scope_credit_pack_ids or [],
+                                  plan_id=plan_id, credit_pack_id=credit_pack_id):
+            raise APIError(400, "DISCOUNT_NOT_APPLICABLE", "این کد برای این پکیج نیست.")
+        since = now - timedelta(seconds=settings.DISCOUNT_ORDER_TTL_SECONDS)
+        total_paid, user_paid, total_reserved, user_reserved = self.repo.discount_usage(
+            code.id, user_id, since)
+        if code.max_uses is not None and total_paid + total_reserved >= code.max_uses:
+            raise APIError(400, "DISCOUNT_LIMIT_REACHED", "ظرفیت این کد تمام شده است.")
+        if (code.max_uses_per_user is not None
+                and user_paid + user_reserved >= code.max_uses_per_user):
+            raise APIError(400, "DISCOUNT_USER_LIMIT",
+                           "شما قبلاً از این کد استفاده کرده‌اید.")
+        try:
+            discount, final = discounts.compute_price(code.kind, code.value, price_rials)
+        except discounts.DiscountRejected as exc:
+            raise APIError(400, exc.code, exc.message_fa)
+        return _Applied(code_id=code.id, discount_rials=discount, price_rials=final)
 
     def verify_store_purchase(self, name: str, *, order: str, product_id: str,
                               purchase_token: str, original_json: Optional[str] = None,

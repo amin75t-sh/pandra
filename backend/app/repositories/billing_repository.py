@@ -10,7 +10,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from backend.app.models.auth import User
-from backend.app.models.billing import CreditPack, Plan, Payment, Subscription, UsageCounter
+from backend.app.models.billing import (
+    CreditPack, DiscountCode, DiscountRedemption, Plan, Payment, Subscription, UsageCounter)
 from backend.app.services.billing import windows
 
 
@@ -175,18 +176,79 @@ class BillingRepository:
 
     def open_store_payment(self, user_id: str, gateway: str, channel: str,
                            since: datetime, *, plan_id: Optional[str] = None,
-                           credit_pack_id: Optional[str] = None) -> Optional[Payment]:
+                           credit_pack_id: Optional[str] = None,
+                           discount_code_id: Optional[str] = None) -> Optional[Payment]:
         """The learner's still-pending order for this plan or pack, if one was
         started recently: a second tap on "buy" reuses it instead of piling up
-        orders. Exactly one of `plan_id` / `credit_pack_id` is given."""
+        orders. Exactly one of `plan_id` / `credit_pack_id` is given.
+
+        `discount_code_id` is part of the reuse key: a plain pending order is
+        never handed back for a discounted checkout (its header already says
+        the full price), and two different codes never share an order."""
         item = (Payment.credit_pack_id == credit_pack_id if credit_pack_id
                 else Payment.plan_id == plan_id)
         return self.db.execute(
             select(Payment).where(
                 Payment.user_id == user_id, item,
                 Payment.gateway == gateway, Payment.channel == channel,
-                Payment.status == "pending", Payment.created_at >= since)
+                Payment.status == "pending", Payment.created_at >= since,
+                Payment.discount_code_id == discount_code_id)
             .order_by(Payment.created_at.desc())).scalars().first()
+
+    # ---- discount codes --------------------------------------------------
+    def discount_code_by_code(self, code: str) -> Optional[DiscountCode]:
+        return self.db.execute(
+            select(DiscountCode).where(DiscountCode.code == code)).scalar_one_or_none()
+
+    def discount_code_by_id(self, code_id: str) -> Optional[DiscountCode]:
+        return self.db.get(DiscountCode, code_id)
+
+    def discount_code_by_code_for_update(self, code: str) -> Optional[DiscountCode]:
+        """Same row as `discount_code_by_code`, locked so two checkouts racing
+        for the last use of a code serialise on the row instead of both
+        counting the same pre-limit number. A no-op on SQLite, like the
+        Payment locks (see `payment_by_ref_for_update`): only PostgreSQL
+        proves it."""
+        return self.db.execute(
+            select(DiscountCode).where(DiscountCode.code == code)
+            .with_for_update().execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+
+    def discount_usage(self, code_id: str, user_id: str,
+                       since: datetime) -> tuple[int, int, int, int]:
+        """`(total_paid, user_paid, total_reserved, user_reserved)`.
+
+        A reservation only holds a slot while its order can still be checked
+        out: it is counted once its payment was created after `since` and is
+        still pending. An abandoned order that fell out of the reuse window
+        stops blocking the code (its redemption is left for the settle/release
+        paths to close out)."""
+        paid = select(func.count()).select_from(DiscountRedemption).where(
+            DiscountRedemption.code_id == code_id, DiscountRedemption.status == "paid")
+        paid_user = paid.where(DiscountRedemption.user_id == user_id)
+        reserved = (select(func.count()).select_from(DiscountRedemption)
+                    .join(Payment, Payment.id == DiscountRedemption.payment_id)
+                    .where(
+                        DiscountRedemption.code_id == code_id,
+                        DiscountRedemption.status == "reserved",
+                        Payment.status == "pending",
+                        Payment.created_at > since))
+        reserved_user = reserved.where(DiscountRedemption.user_id == user_id)
+        return tuple(self.db.execute(q).scalar_one()
+                     for q in (paid, paid_user, reserved, reserved_user))
+
+    def add_redemption(self, *, code_id: str, user_id: str, payment_id: str,
+                       amount_rials: int) -> DiscountRedemption:
+        row = DiscountRedemption(code_id=code_id, user_id=user_id, payment_id=payment_id,
+                                 amount_rials=amount_rials, status="reserved")
+        self.db.add(row)
+        self.db.flush()
+        return row
+
+    def redemption_by_payment(self, payment_id: str) -> Optional[DiscountRedemption]:
+        return self.db.execute(
+            select(DiscountRedemption).where(DiscountRedemption.payment_id == payment_id)
+        ).scalar_one_or_none()
 
     def payment_by_ref_for_update(self, gateway: str, ref: str) -> Optional[Payment]:
         """Same row as `payment_by_ref`, but with `SELECT ... FOR UPDATE`, and

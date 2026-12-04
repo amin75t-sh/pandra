@@ -37,6 +37,9 @@ class CheckoutRequest(BaseModel):
     # `payments.channel` is String(16): anything longer was a 500 from the
     # database on PostgreSQL rather than a validation error here.
     channel: str = Field(default="web", max_length=16, pattern=r"^[a-z0-9_-]+$")
+    # Optional coupon, only honoured on the Bazaar channel. Left unvalidated
+    # here so an unknown/mistyped code is a clear coupon error, not a 422.
+    discount_code: Optional[str] = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def _exactly_one(self):
