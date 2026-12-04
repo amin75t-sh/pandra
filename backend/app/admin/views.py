@@ -895,6 +895,10 @@ class DiscountCodeView(BaseView):
     async def validate(self, request: Request, data: dict) -> None:
         errors: dict[str, str] = {}
         code = str(data.get("code") or "").strip().upper()
+        # Persist what we validated: the redeem path uppercases learner input
+        # and matches exactly, so a lowercase code saved verbatim would never
+        # be redeemable.
+        data["code"] = code
         if not CODE_PATTERN.fullmatch(code):
             errors["code"] = "کد باید ۶ تا ۳۲ نویسه از حروف/ارقام انگلیسی و _ - باشد."
         kind = data.get("kind")
@@ -956,16 +960,24 @@ class DiscountCodeView(BaseView):
         # list must name rows that exist, or the code would never apply.
         for field, model in (("scope_plan_ids", billing.Plan),
                              ("scope_credit_pack_ids", billing.CreditPack)):
-            ids = data.get(field) or []
-            if isinstance(ids, str):
+            ids = data.get(field)
+            if ids is None:
+                # `JSONField.parse_form_data` yields None for a cleared field;
+                # the column is NOT NULL, and clearing means "no scope
+                # restriction", so write `[]` rather than NULL.
+                ids = []
+            elif isinstance(ids, str):
                 try:
                     ids = json.loads(ids or "[]")
                 except ValueError:
                     errors[field] = "فهرست باید JSON معتبر باشد."
                     continue
+                if ids is None:
+                    ids = []
             if not isinstance(ids, list):
                 errors[field] = "فهرست باید آرایه باشد."
                 continue
+            data[field] = ids
             if not ids:
                 continue
             session = getattr(request.state, "session", None)

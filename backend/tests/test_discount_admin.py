@@ -93,3 +93,28 @@ def test_discount_code_validation(data, field):
     with pytest.raises(FormValidationError) as exc:
         asyncio.run(_view_for(DiscountCode).validate(req, full))
     assert field in exc.value.errors
+
+
+def _valid_code_data(**overrides):
+    data = {"code": "YALDA25", "title_fa": "تست", "kind": "percent", "value": 10,
+            "valid_from": "2026-12-04T00:00:00", "valid_to": "2026-12-05T00:00:00",
+            "scope_plan_ids": [], "scope_credit_pack_ids": []}
+    data.update(overrides)
+    return data
+
+
+def test_validate_persists_the_uppercased_trimmed_code():
+    """The redeem path uppercases the learner's input and matches exactly, so a
+    code saved lowercase or with whitespace could never be redeemed."""
+    data = _valid_code_data(code="  yalda25 ")
+    asyncio.run(_view_for(DiscountCode).validate(_request(), data))
+    assert data["code"] == "YALDA25"
+
+
+def test_validate_turns_a_cleared_scope_field_into_an_empty_list():
+    """`JSONField.parse_form_data` returns None for a cleared field; the column
+    is NOT NULL, so the view must write `[]` instead of letting NULL through."""
+    data = _valid_code_data(scope_plan_ids=None, scope_credit_pack_ids=None)
+    asyncio.run(_view_for(DiscountCode).validate(_request(), data))
+    assert data["scope_plan_ids"] == []
+    assert data["scope_credit_pack_ids"] == []
