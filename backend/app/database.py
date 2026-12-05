@@ -226,6 +226,7 @@ def init_db() -> None:
     _drop_legacy_tutor_session_unique(engine)
     _backfill_admin_roles(engine)
     _seed_free_plan()
+    _seed_marketing_flows()
     _migrate_bamboo_lots()
 
 
@@ -262,6 +263,18 @@ def _seed_free_plan() -> None:
         seed_free_plan(db)
     finally:
         db.close()
+
+def _seed_marketing_flows() -> None:
+    """Win-back flows ship `off`; this only creates missing rows, never edits."""
+    from backend.app.services.marketing.seed import seed_marketing_flows
+    db = SessionLocal()
+    try:
+        actions = seed_marketing_flows(db)
+        if actions:
+            log.warning("init_db: %s", "; ".join(actions))
+    finally:
+        db.close()
+
 
 def _migrate_bamboo_lots() -> None:
     """Move pre-lots `credit_balances` into `legacy` lots, once per user."""
