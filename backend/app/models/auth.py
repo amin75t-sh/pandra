@@ -40,6 +40,11 @@ class User(Base):
     field: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Newest real learning action (not a login). Stamped by ProgressService,
+    # LearningRewardService and FinalExamService; read by the win-back segments.
+    # Nullable so `_sync_missing_columns` can add it to a live table.
+    last_learning_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, nullable=True, index=True)
 
 
 class OtpCode(Base):

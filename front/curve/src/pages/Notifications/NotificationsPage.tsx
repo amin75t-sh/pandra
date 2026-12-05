@@ -11,6 +11,7 @@ import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { errorMessage } from '../../shared/api/client'
 import {
   listNotifications, markNotificationRead, markAllNotificationsRead, deleteNotification,
+  reportWinbackClick,
 } from '../../shared/api/accountApi'
 import type { AppNotification, NotificationList } from '../../shared/api/accountApi'
 import { toFa } from '../../utils/faDigits'
@@ -29,6 +30,7 @@ const KIND_META: Record<string, { icon: IconName; fg: string; bg: string }> = {
   roadmap_ready: { icon: 'map', fg: tokens.accent, bg: tokens.aquaSoft },
   lesson_ready: { icon: 'book', fg: tokens.accent, bg: tokens.aquaSoft },
   referral_reward: { icon: 'medal', fg: tokens.amberText, bg: tokens.amberSoft },
+  winback: { icon: 'bell', fg: tokens.amberText, bg: tokens.amberSoft },
 }
 const DEFAULT_META = { icon: 'bell' as IconName, fg: tokens.accent, bg: tokens.aquaSoft }
 
@@ -75,10 +77,19 @@ export function NotificationsPage() {
     }
     const roadmapId = n.payload?.roadmap_id
     const nodeId = n.payload?.node_id
+    const sendId = n.payload?.send_id
+    if (typeof sendId === 'string') {
+      void reportWinbackClick(sendId).catch(() => {})
+    }
     if (typeof roadmapId === 'string') {
       nav(typeof nodeId === 'string'
         ? `/app/roadmap/${roadmapId}/lesson/${nodeId}`
         : `/app/roadmap/${roadmapId}`)
+      return
+    }
+    const path = n.payload?.path
+    if (typeof path === 'string' && path.startsWith('/') && !path.startsWith('//')) {
+      nav(path)
     }
   }
 

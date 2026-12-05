@@ -89,6 +89,10 @@ class Settings(BaseSettings):
     # rejects (fail closed, not open, on an unconfigured deployment)
     DAILY_CHALLENGE_INTERNAL_TOKEN: str = ""
 
+    # win-back daily tick: the cron container sends this as X-Internal-Token to
+    # POST /internal/winback/tick. Empty keeps the endpoint fail-closed.
+    WINBACK_INTERNAL_TOKEN: str = ""
+
     # final exam bank (docs/superpowers/specs/2026-10-06-final-exam-bank-design.md)
     FINAL_EXAM_ENABLED: bool = False        # off until the first exams are reviewed
     FINAL_EXAM_CHAPTER_MAX_QUESTIONS: int = 30

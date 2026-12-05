@@ -17,6 +17,7 @@ from backend.app.errors import bad_request
 from backend.app.models.progress import XpEvent
 import backend.app.models.referral  # noqa: F401  table the referral hook reads
 from backend.app.repositories.progress_repository import ProgressRepository
+from backend.app.services.marketing.activity import touch_last_learning
 from backend.app import xp_config
 
 
@@ -93,6 +94,7 @@ class ProgressService:
         now = self._now_utc()
         today = self._local_date(now)
         start, end = self._local_day_bounds_utc(now)
+        touch_last_learning(self.repo.db, user_id, now.replace(tzinfo=None))
 
         # 2. Lock the progress row for the whole award (cap safety under concurrency).
         prog = self.repo.get_or_create_progress(user_id, for_update=True)
@@ -141,6 +143,7 @@ class ProgressService:
         keeps the daily streak alive, nothing else. Idempotent within a day."""
         prog = self.repo.get_or_create_progress(user_id, for_update=True)
         self._advance_streak(prog, self._local_date(self._now_utc()))
+        touch_last_learning(self.repo.db, user_id)
         self.repo.commit()
 
     def _advance_streak(self, prog, today: date) -> None:

@@ -214,6 +214,34 @@ export const deleteNotification = (id: string) =>
     headers: authHeader(),
   })
 
+/**
+ * A win-back message was opened. Fire-and-forget: the click is a metric, and
+ * losing it must never block the screen the learner asked for.
+ */
+export const reportWinbackClick = (sendId: string) =>
+  apiFetch<null>(`/api/app/winback/click/${sendId}`, {
+    method: 'POST',
+    headers: authHeader(),
+  })
+
+/**
+ * Pushes and inbox cards append `?wb=<send_id>` to the path they open. Report
+ * it once, then strip the parameter so a refresh does not count a second click.
+ */
+export function consumeWinbackParam(): void {
+  const params = new URLSearchParams(window.location.search)
+  const sendId = params.get('wb')
+  if (!sendId) return
+  void reportWinbackClick(sendId).catch(() => {})
+  params.delete('wb')
+  const query = params.toString()
+  window.history.replaceState(
+    {},
+    '',
+    window.location.pathname + (query ? `?${query}` : '') + window.location.hash,
+  )
+}
+
 // ---- achievements -----------------------------------------------------------
 export const listAchievements = () =>
   apiFetch<AchievementList>('/api/app/achievements', { headers: authHeader() })

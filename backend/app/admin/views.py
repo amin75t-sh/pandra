@@ -29,7 +29,7 @@ import json
 import os
 import re
 import shutil
-from datetime import datetime
+from datetime import datetime, timezone
 
 from starlette.requests import Request
 from starlette.responses import HTMLResponse
@@ -45,6 +45,8 @@ from backend.app.models import account, adaptive_learning, auth, billing, daily_
 from backend.app.models import admin_audit, notification, progress, push, roadmaps, tutor
 from backend.app.models import app_release, tutor_attachment
 from backend.app.models import final_exam
+from backend.app.models import marketing
+from backend.app.admin.winback_dashboard import WinbackDashboardView
 from backend.app.admin.final_exam_preview import render_exam_preview
 from backend.app.services.final_exam_publish import (PublishError, archive_exam,
                                                      draw_review_sample, ensure_deletable,
@@ -82,6 +84,18 @@ COLUMN_LABELS: dict[str, str] = {
     "ended_at": "پایان",
     "completed_at": "تکمیل",
     "resolved_at": "رسیدگی",
+    "mode": "وضعیت",
+    "priority": "اولویت",
+    "holdout_percent": "درصد کنترل",
+    "rollout_percent": "درصد انتشار",
+    "live_since": "فعال از",
+    "paused_reason": "دلیل توقف",
+    "step_index": "گام",
+    "delay_days": "تأخیر (روز)",
+    "scheduled_for": "زمان ارسال",
+    "sent_at": "ارسال‌شده",
+    "event_name": "رویداد",
+    "grant_credits": "بامبوی هدیه",
     "hidden_at": "پنهان از",
     "reason": "نوع گزارش",
     "note": "توضیح",
@@ -1357,6 +1371,77 @@ class AppReleaseView(BaseView):
         return False
 
 
+class MarketingFlowView(BaseView):
+    """The kill switch and rollout controls. Flows are seeded, never created
+    (their `key` is what the segment queries match), so only edit/delete-off."""
+
+    fields = [
+        "id", "key", "title_fa",
+        EnumField("mode", choices=[("off", "خاموش"),
+                                   ("dry_run", "حالت خشک"),
+                                   ("live", "فعال")]),
+        "priority", "holdout_percent", "rollout_percent",
+        "live_since", "paused_reason", "created_at", "updated_at",
+    ]
+    exclude_fields_from_create = ["id", "live_since", "paused_reason",
+                                  "created_at", "updated_at"]
+    exclude_fields_from_edit = ["id", "key", "live_since", "created_at",
+                                "updated_at"]
+    searchable_fields = ["key", "title_fa"]
+    sortable_fields = ["priority", "mode", "created_at"]
+    fields_default_sort = [("priority", False)]
+
+    def can_create(self, request: Request) -> bool:
+        return False
+
+    def can_delete(self, request: Request) -> bool:
+        return False
+
+    async def before_edit(self, request: Request, data: dict, obj) -> None:
+        """Track when a flow went live — the auto-pause guard needs its age.
+
+        Runs AFTER `_populate_obj` in starlette-admin, so `obj.mode` is already
+        the submitted value; mutate the object, not `data`. A flow that is
+        already live keeps its original stamp (other edits must not reset it).
+        """
+        if obj.mode == "live":
+            if obj.live_since is None:
+                obj.live_since = datetime.now(timezone.utc)
+            obj.paused_reason = None
+        else:
+            obj.live_since = None
+
+
+class MarketingStepView(BaseView):
+    """Copy, timing and grant size. Flow and step index are structural (the
+    planner's uniqueness and sequence depend on them), so they are fixed."""
+
+    fields = ["id", "flow_id", "step_index", "delay_days", "push_title",
+              "push_body", "inbox_title", "inbox_body", "path",
+              "grant_credits", "created_at"]
+    exclude_fields_from_edit = ["id", "flow_id", "step_index", "created_at"]
+    sortable_fields = ["step_index", "delay_days"]
+
+    def can_create(self, request: Request) -> bool:
+        return False
+
+    def can_delete(self, request: Request) -> bool:
+        return False
+
+
+class MarketingSendView(ReadOnlyView):
+    """The send log: what was planned, what went out, and what failed."""
+    searchable_fields = ["user_id", "status"]
+    sortable_fields = ["created_at", "sent_at", "scheduled_for"]
+    fields_default_sort = [("created_at", True)]
+
+
+class MarketingEventView(ReadOnlyView):
+    """Clicks recorded from push and inbox cards."""
+    sortable_fields = ["occurred_at"]
+    fields_default_sort = [("occurred_at", True)]
+
+
 def build_views() -> list:
     """Every view the panel registers, grouped for the sidebar.
 
@@ -1475,6 +1560,17 @@ def build_views() -> list:
             DeviceView(push.Device, menu_label="دستگاه‌ها",
                        display_name="دستگاه", tier=Tier.IDENTITY),
         ]),
+        DropDown("بازگشت کاربر", icon="fa fa-rotate-left", views=[
+            MarketingFlowView(marketing.MarketingFlow, menu_label="فلوها",
+                              display_name="فلو", tier=Tier.OPERATIONAL),
+            MarketingStepView(marketing.MarketingStep, menu_label="گام‌ها و متن‌ها",
+                              display_name="گام", tier=Tier.OPERATIONAL),
+            MarketingSendView(marketing.MarketingSend, menu_label="ارسال‌ها",
+                              display_name="ارسال", tier=Tier.IDENTITY),
+            MarketingEventView(marketing.MarketingEvent, menu_label="کلیک‌ها",
+                               display_name="رویداد", tier=Tier.IDENTITY),
+        ]),
+        WinbackDashboardView(),
         DropDown("اپلیکیشن", icon="fa fa-mobile-screen", views=[
             # Build metadata, no learner data: OPERATIONAL, so every staff role
             # can see what is live and only `owner` can force an update.

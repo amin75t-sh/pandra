@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from backend.app.errors import not_found, bad_request
 from backend.app.repositories.roadmap_repository import RoadmapRepository
 from backend.app.repositories.progress_repository import ProgressRepository
+from backend.app.services.marketing.activity import touch_last_learning
 from backend.app.services.progress_service import ProgressService
 
 log = logging.getLogger("learning_reward")
@@ -69,6 +70,8 @@ class LearningRewardService:
         self.progress.repo.add_quiz_attempt(
             user_id=user_id, node_id=nid, question_index=question_index,
             selected_index=selected_index, is_correct=correct)
+        # Answering, right or wrong, is a learning day for win-back purposes.
+        touch_last_learning(self.db, user_id)
 
         awards = []
         if correct:

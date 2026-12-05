@@ -190,6 +190,25 @@ def _relax_payment_plan_id(bind) -> None:
 
 
 
+def _ensure_winback_indexes(bind) -> None:
+    """create_all adds indexes only to new tables. `users` predates
+    `last_learning_at`, so its index is added explicitly; both SQLite and
+    PostgreSQL support IF NOT EXISTS."""
+    with bind.begin() as conn:
+        conn.execute(sa_text(
+            "CREATE INDEX IF NOT EXISTS ix_users_last_learning_at "
+            "ON users (last_learning_at)"))
+        conn.execute(sa_text(
+            "CREATE INDEX IF NOT EXISTS ix_marketing_sends_created_at "
+            "ON marketing_sends (created_at)"))
+        conn.execute(sa_text(
+            "CREATE INDEX IF NOT EXISTS ix_tutor_sessions_created_at "
+            "ON tutor_sessions (created_at)"))
+        conn.execute(sa_text(
+            "CREATE INDEX IF NOT EXISTS ix_final_exam_attempts_started_at "
+            "ON final_exam_attempts (started_at)"))
+
+
 def init_db() -> None:
     """Create tables, then additively sync any columns added to models since the
     DB was first created. (Project has no Alembic; create_all is the dev pattern.)"""
@@ -208,12 +227,15 @@ def init_db() -> None:
     import backend.app.models.app_release  # noqa: F401  frontend releases
     import backend.app.models.final_exam  # noqa: F401  final exam bank
     import backend.app.models.referral  # noqa: F401  referral codes / referrals
+    import backend.app.models.marketing  # noqa: F401  win-back flows / sends / events
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
+    _ensure_winback_indexes(engine)
     _relax_payment_plan_id(engine)
     _drop_legacy_tutor_session_unique(engine)
     _backfill_admin_roles(engine)
     _seed_free_plan()
+    _seed_marketing_flows()
     _migrate_bamboo_lots()
 
 
@@ -250,6 +272,18 @@ def _seed_free_plan() -> None:
         seed_free_plan(db)
     finally:
         db.close()
+
+def _seed_marketing_flows() -> None:
+    """Win-back flows ship `off`; this only creates missing rows, never edits."""
+    from backend.app.services.marketing.seed import seed_marketing_flows
+    db = SessionLocal()
+    try:
+        actions = seed_marketing_flows(db)
+        if actions:
+            log.warning("init_db: %s", "; ".join(actions))
+    finally:
+        db.close()
+
 
 def _migrate_bamboo_lots() -> None:
     """Move pre-lots `credit_balances` into `legacy` lots, once per user."""

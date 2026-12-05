@@ -69,6 +69,10 @@ services:
       #   export APP_RELEASE_INTERNAL_TOKEN=$(openssl rand -hex 32)
       # (or put it in the repo-root .env); `frontend` must get the SAME value.
       APP_RELEASE_INTERNAL_TOKEN: ${APP_RELEASE_INTERNAL_TOKEN:-}
+      # Win-back daily tick (cron container -> POST /internal/winback/tick).
+      # Fail-closed like the tokens above; generate with
+      #   export WINBACK_INTERNAL_TOKEN=$(openssl rand -hex 32)
+      WINBACK_INTERNAL_TOKEN: ${WINBACK_INTERNAL_TOKEN:-}
       # Staff admin panel (backend/app/admin). Reachable at
       # http://<this service>:8000/admin only — nginx in the `frontend` service
       # proxies /api and nothing else, so the learner-facing origin on :8680
@@ -201,6 +205,22 @@ services:
       DAILY_CHALLENGE_CRON_HOUR: "0"
       # Must match the backend service's value above exactly.
       DAILY_CHALLENGE_INTERNAL_TOKEN: ${DAILY_CHALLENGE_INTERNAL_TOKEN:-}
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Runs the win-back planner once a day at 13:00 UTC (16:30 Tehran), ahead of
+  # the 17:00–21:00 Tehran send window. Same image, different entrypoint.
+  winback-cron:
+    build:
+      context: ./deploy/cron
+    image: sample-book-winback-cron
+    restart: unless-stopped
+    entrypoint: ["/winback.sh"]
+    environment:
+      WINBACK_URL: http://backend:8000/internal/winback/tick
+      WINBACK_CRON_HOUR: "13"
+      WINBACK_INTERNAL_TOKEN: ${WINBACK_INTERNAL_TOKEN:-}
     depends_on:
       backend:
         condition: service_healthy
