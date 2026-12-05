@@ -9,15 +9,17 @@ does it write the inbox row (always), push (best-effort), and record the
 outcome on the send row.
 """
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
 from backend.app.database import SessionLocal
 from backend.app.models.account import UserSettings
 from backend.app.models.auth import User
+from backend.app.models.billing import CreditLedgerEntry
 from backend.app.models.marketing import MarketingFlow, MarketingSend, MarketingStep
 from backend.app.models.notification import Notification
+from backend.app.services.billing.credit_service import CreditService
 from backend.app.services.push.push_service import PushService
 
 log = logging.getLogger("winback")
@@ -46,6 +48,32 @@ def _skip(db: Session, send: MarketingSend, reason: str) -> None:
 def _opted_out(db: Session, user_id: str) -> bool:
     row = db.get(UserSettings, user_id)
     return row is not None and row.smart_reminders is False
+
+
+GRANT_TTL_DAYS = 7
+GRANT_CAP_DAYS = 90
+
+
+def _grant_if_configured(db: Session, send: MarketingSend, step: MarketingStep,
+                         now: datetime) -> bool:
+    """Deposit the step's bamboo, at most once per user per 90 days."""
+    if not step.grant_credits or step.grant_credits <= 0:
+        return False
+    prefix = f"winback:{send.user_id}:"
+    recent = (db.query(CreditLedgerEntry.id)
+              .filter(CreditLedgerEntry.user_id == send.user_id,
+                      CreditLedgerEntry.kind == "grant",
+                      CreditLedgerEntry.ref.like(f"{prefix}%"),
+                      CreditLedgerEntry.created_at >= now - timedelta(days=GRANT_CAP_DAYS))
+              .first())
+    if recent is not None:
+        return False
+    granted = CreditService(db).add_granted_lot(
+        send.user_id, "grant", step.grant_credits,
+        f"{prefix}{step.id}", expires_at=now + timedelta(days=GRANT_TTL_DAYS))
+    if granted:
+        db.commit()
+    return granted
 
 
 def deliver_send(send_id: str) -> None:
@@ -88,6 +116,11 @@ def deliver_send(send_id: str) -> None:
             log.exception("winback: push failed for send %s", send.id)
 
         now = _now()
+        try:
+            _grant_if_configured(db, send, step, now)
+        except Exception:  # noqa: BLE001 - the message is already out
+            log.exception("winback: grant failed for send %s", send.id)
+
         send.status = "sent"
         send.notification_id = note.id
         send.sent_at = now
