@@ -218,6 +218,7 @@ def init_db() -> None:
     import backend.app.models.app_release  # noqa: F401  frontend releases
     import backend.app.models.final_exam  # noqa: F401  final exam bank
     import backend.app.models.referral  # noqa: F401  referral codes / referrals
+    import backend.app.models.marketing  # noqa: F401  win-back flows / sends / events
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
     _ensure_winback_indexes(engine)
