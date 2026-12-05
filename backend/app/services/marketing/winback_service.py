@@ -130,7 +130,7 @@ class WinbackService:
     def tick(self, now: Optional[datetime] = None) -> dict:
         now = now or _now()
         summary = {"flows": {}, "sends": 0, "holdout": 0, "dry_run": 0,
-                   "enqueue_errors": 0}
+                   "enqueue_errors": 0, "paused": 0}
         local = now.replace(tzinfo=timezone.utc).astimezone(self.tz)
         if local.weekday() == 4:  # Friday: no marketing messages in Iran
             return summary
@@ -141,6 +141,9 @@ class WinbackService:
                  .order_by(MarketingFlow.priority, MarketingFlow.key).all())
 
         for flow in flows:
+            if flow.mode == "live" and _auto_pause(self.db, flow, now):
+                summary["paused"] += 1
+                continue
             if flow.mode not in ("dry_run", "live"):
                 continue
             steps = (self.db.query(MarketingStep)
@@ -272,3 +275,36 @@ def report(db: Session, days: int = 30, since: Optional[datetime] = None) -> dic
                                   if row["returned_sent"] else None)
 
     return {"since": (start.isoformat() if start else None), "flows": stats}
+
+
+# ---- auto-pause -------------------------------------------------------------
+AUTO_PAUSE_AFTER_DAYS = 21
+AUTO_PAUSE_MIN_SENDS = 100
+MIN_UPLIFT = 0.02
+MAX_COST_PER_RETURN_CREDITS = 50
+
+
+def _auto_pause(db: Session, flow: MarketingFlow, now: datetime) -> bool:
+    """Turn a live flow off when its own numbers say it does not work.
+
+    Evaluated inside the tick, never for a young flow or a thin sample: a
+    noisy 20-message week must not kill a campaign.
+    """
+    if flow.mode != "live" or flow.live_since is None:
+        return False
+    if now - flow.live_since < timedelta(days=AUTO_PAUSE_AFTER_DAYS):
+        return False
+    stats = report(db, since=flow.live_since)["flows"].get(flow.key)
+    if not stats or stats["sent"] < AUTO_PAUSE_MIN_SENDS:
+        return False
+    weak = stats["uplift"] < MIN_UPLIFT
+    costly = (stats["cost_per_return"] is not None
+              and stats["cost_per_return"] > MAX_COST_PER_RETURN_CREDITS)
+    if not (weak or costly):
+        return False
+    flow.mode = "off"
+    flow.paused_reason = ("توقف خودکار: هزینهٔ هر بازگشت بالاست" if costly
+                          else "توقف خودکار: uplift کمتر از ۲ درصد است")
+    db.commit()
+    log.warning("winback: auto-paused flow %s (%s)", flow.key, flow.paused_reason)
+    return True
