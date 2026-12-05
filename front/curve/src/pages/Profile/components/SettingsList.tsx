@@ -95,13 +95,13 @@ export function SettingsList({ settings, onChange }: Props) {
       {/* Smart reminders */}
       <Box component="label" sx={{ ...rowSx, cursor: 'pointer' }}>
         {icon('bell')}
-        <Box component="span">یادآوری‌های هوشمند</Box>
+        <Box component="span">یادآوری و پیشنهاد</Box>
         <Switch
           size="small"
           checked={settings.smartReminders}
           disabled={saving}
           onChange={(e) => void patch({ smartReminders: e.target.checked })}
-          slotProps={{ input: { 'aria-label': 'یادآوری‌های هوشمند' } }}
+          slotProps={{ input: { 'aria-label': 'یادآوری و پیشنهاد' } }}
         />
       </Box>
 

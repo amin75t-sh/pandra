@@ -204,6 +204,8 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/internal/daily-challenge/generate"),
     # win-back planner: worker-only batch, no learner auth, no LLM
     ("POST", "/internal/winback/tick"),
+    # win-back click beacon: writes one event row, no LLM, no entitlement
+    ("POST", "/api/app/winback/click/{send_id}"),
     # DailyChallengeService.submit_answer only grades against a stored
     # correct_index and awards XP — no generation
     ("POST", "/api/daily-challenge/{challenge_id}/answers"),

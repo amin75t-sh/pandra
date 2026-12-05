@@ -71,3 +71,66 @@ def test_tick_delegates_and_returns_the_summary(client, monkeypatch):
     assert r.status_code == 200
     assert r.json() == {"sends": 0, "holdout": 0}
     assert calls["ran"] is True
+
+
+# ---- click tracking ---------------------------------------------------------
+from backend.app.models.marketing import MarketingEvent, MarketingFlow, MarketingSend, MarketingStep
+
+
+@pytest.fixture
+def auth_client():
+    app.dependency_overrides[get_db] = lambda: _TestSession()
+    c = TestClient(app)
+    phone = "09121234567"
+    code = c.post("/api/auth/request-otp", json={"phone": phone}).json()["dev_code"]
+    token = c.post("/api/auth/verify-otp",
+                   json={"phone": phone, "code": code}).json()["token"]
+    c.headers.update({"Authorization": f"Bearer {token}"})
+    try:
+        yield c
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _send_for(client, db):
+    me = client.get("/api/auth/me").json()
+    user_id = me["id"]
+    flow = MarketingFlow(key="lapsed", title_fa="ساکت", mode="live")
+    db.add(flow)
+    db.flush()
+    step = MarketingStep(flow_id=flow.id, step_index=1, delay_days=7,
+                         push_title="t", push_body="b", inbox_title="T",
+                         inbox_body="B", path="/app/home")
+    db.add(step)
+    db.flush()
+    send = MarketingSend(user_id=user_id, flow_id=flow.id, step_id=step.id,
+                         step_index=1, status="sent")
+    db.add(send)
+    db.commit()
+    db.refresh(send)
+    return send
+
+
+def test_click_records_one_event_for_own_send(auth_client):
+    db = _TestSession()
+    try:
+        send = _send_for(auth_client, db)
+        r = auth_client.post(f"/api/app/winback/click/{send.id}")
+        assert r.status_code == 204
+        auth_client.post(f"/api/app/winback/click/{send.id}")
+        db.expire_all()
+        assert db.query(MarketingEvent).filter_by(
+            send_id=send.id, event_name="clicked").count() == 1
+    finally:
+        db.close()
+
+
+def test_click_on_someone_elses_send_is_404(auth_client):
+    db = _TestSession()
+    try:
+        send = _send_for(auth_client, db)
+        send.user_id = "someone-else"
+        db.commit()
+        assert auth_client.post(f"/api/app/winback/click/{send.id}").status_code == 404
+    finally:
+        db.close()

@@ -191,6 +191,7 @@ app.include_router(app_release.router)
 app.include_router(app_release.internal_router)
 app.include_router(final_exam.router)
 app.include_router(referral.router)
+app.include_router(winback.router)
 app.include_router(winback.internal_router)
 
 # Textbook figures cropped by ai/cli/extract_figures.py, referenced from answer
