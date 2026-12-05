@@ -173,9 +173,10 @@ class Settings(BaseSettings):
     BAZAAR_TIMEOUT_SECONDS: int = 15
 
     # Cafe Bazaar dynamic discount (services/billing/discounts.py). The signing
-    # key is the "dynamic price" key from Pishkhan. Empty or the feature flag off
-    # keeps coupons fail-closed: no code is accepted and no token is minted.
-    DISCOUNT_CODES_ENABLED: bool = False
+    # key is the "dynamic price" key from Pishkhan and is the real gate: an
+    # empty key hides the coupon everywhere and mints no token. The flag is an
+    # emergency kill switch only, on by default.
+    DISCOUNT_CODES_ENABLED: bool = True
     BAZAAR_DISCOUNT_KEY: str = ""
     CAFEBAZAAR_DISCOUNT_KEY: str = ""      # preferred spelling
     BAZAAR_DISCOUNT_TOKEN_TTL_SECONDS: int = 900
