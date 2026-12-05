@@ -202,6 +202,8 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     # -- daily challenge: worker-only generation, cheap reads/grading -------
     # worker calls this, not the user (require_internal_token, no learner auth)
     ("POST", "/internal/daily-challenge/generate"),
+    # win-back planner: worker-only batch, no learner auth, no LLM
+    ("POST", "/internal/winback/tick"),
     # DailyChallengeService.submit_answer only grades against a stored
     # correct_index and awards XP — no generation
     ("POST", "/api/daily-challenge/{challenge_id}/answers"),

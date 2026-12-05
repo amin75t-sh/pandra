@@ -4,6 +4,6 @@
 # crontab file.
 FROM alpine:3.20
 RUN apk add --no-cache curl
-COPY run.sh /run.sh
-RUN chmod +x /run.sh
+COPY run.sh winback.sh /
+RUN chmod +x /run.sh /winback.sh
 ENTRYPOINT ["/run.sh"]
