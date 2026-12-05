@@ -46,6 +46,7 @@ from backend.app.models import admin_audit, notification, progress, push, roadma
 from backend.app.models import app_release, tutor_attachment
 from backend.app.models import final_exam
 from backend.app.models import marketing
+from backend.app.admin.winback_dashboard import WinbackDashboardView
 from backend.app.admin.final_exam_preview import render_exam_preview
 from backend.app.services.final_exam_publish import (PublishError, archive_exam,
                                                      draw_review_sample, ensure_deletable,
@@ -1547,6 +1548,7 @@ def build_views() -> list:
             MarketingEventView(marketing.MarketingEvent, menu_label="کلیک‌ها",
                                display_name="رویداد", tier=Tier.IDENTITY),
         ]),
+        WinbackDashboardView(),
         DropDown("اپلیکیشن", icon="fa fa-mobile-screen", views=[
             # Build metadata, no learner data: OPERATIONAL, so every staff role
             # can see what is live and only `owner` can force an update.

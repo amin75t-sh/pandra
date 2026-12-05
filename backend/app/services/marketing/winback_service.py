@@ -16,11 +16,14 @@ from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
-from backend.app.models.marketing import MarketingFlow, MarketingSend, MarketingStep
+from backend.app.models.final_exam import FinalExamAttempt
+from backend.app.models.marketing import MarketingEvent, MarketingFlow, MarketingSend, MarketingStep
+from backend.app.models.tutor import TutorSession
 from backend.app.services.marketing.segments import eligible_user_ids
 
 log = logging.getLogger("winback")
@@ -197,3 +200,75 @@ class WinbackService:
 
         self.db.commit()
         return summary
+
+
+# ---- reporting --------------------------------------------------------------
+RETURN_WINDOW = timedelta(days=7)
+
+
+def _empty_stats() -> dict:
+    return {"sent": 0, "holdout": 0, "returned_sent": 0, "returned_holdout": 0,
+            "clicks": 0, "grant_credits": 0, "uplift": 0.0, "cost_per_return": None}
+
+
+def report(db: Session, days: int = 30, since: Optional[datetime] = None) -> dict:
+    """Per-flow delivery and return counts over a window.
+
+    "Returned" needs a learning event (tutor session or exam attempt) inside
+    seven days of the send — the same definition the spec pins. Control rows
+    use their assignment time as the window start, so sent and holdout are
+    compared on the same clock.
+    """
+    now = _now()
+    start = since or (now - timedelta(days=days))
+    flows = (db.query(MarketingFlow)
+             .order_by(MarketingFlow.priority, MarketingFlow.key).all())
+    stats = {flow.key: _empty_stats() for flow in flows}
+    flow_key = {flow.id: flow.key for flow in flows}
+    steps = {step.id: step for step in db.query(MarketingStep).all()}
+
+    sends = (db.query(MarketingSend)
+             .filter(MarketingSend.created_at >= start,
+                     MarketingSend.status.in_(("sent", "holdout")))
+             .all())
+    send_ids = [send.id for send in sends]
+    clicks = dict(db.query(MarketingEvent.send_id, func.count())
+                  .filter(MarketingEvent.event_name == "clicked",
+                          MarketingEvent.send_id.in_(send_ids))
+                  .group_by(MarketingEvent.send_id).all()) if send_ids else {}
+
+    events: dict[str, list[datetime]] = defaultdict(list)
+    for user_id, stamp in (db.query(TutorSession.user_id, TutorSession.created_at)
+                           .filter(TutorSession.created_at >= start).all()):
+        events[user_id].append(stamp)
+    for user_id, stamp in (db.query(FinalExamAttempt.user_id, FinalExamAttempt.started_at)
+                           .filter(FinalExamAttempt.started_at >= start).all()):
+        events[user_id].append(stamp)
+
+    for send in sends:
+        key = flow_key.get(send.flow_id)
+        if key is None:
+            continue
+        row = stats[key]
+        t0 = send.sent_at or send.created_at
+        returned = any(t0 <= stamp <= t0 + RETURN_WINDOW
+                       for stamp in events.get(send.user_id, ()))
+        if send.status == "sent":
+            row["sent"] += 1
+            row["returned_sent"] += int(returned)
+            row["clicks"] += int(clicks.get(send.id, 0))
+            step = steps.get(send.step_id)
+            row["grant_credits"] += step.grant_credits if step else 0
+        else:
+            row["holdout"] += 1
+            row["returned_holdout"] += int(returned)
+
+    for row in stats.values():
+        sent_rate = row["returned_sent"] / row["sent"] if row["sent"] else 0.0
+        hold_rate = (row["returned_holdout"] / row["holdout"]
+                     if row["holdout"] else 0.0)
+        row["uplift"] = round(sent_rate - hold_rate, 4)
+        row["cost_per_return"] = (round(row["grant_credits"] / row["returned_sent"], 1)
+                                  if row["returned_sent"] else None)
+
+    return {"since": (start.isoformat() if start else None), "flows": stats}
