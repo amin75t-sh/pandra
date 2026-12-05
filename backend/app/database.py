@@ -190,6 +190,16 @@ def _relax_payment_plan_id(bind) -> None:
 
 
 
+def _ensure_winback_indexes(bind) -> None:
+    """create_all adds indexes only to new tables. `users` predates
+    `last_learning_at`, so its index is added explicitly; both SQLite and
+    PostgreSQL support IF NOT EXISTS."""
+    with bind.begin() as conn:
+        conn.execute(sa_text(
+            "CREATE INDEX IF NOT EXISTS ix_users_last_learning_at "
+            "ON users (last_learning_at)"))
+
+
 def init_db() -> None:
     """Create tables, then additively sync any columns added to models since the
     DB was first created. (Project has no Alembic; create_all is the dev pattern.)"""
@@ -210,6 +220,7 @@ def init_db() -> None:
     import backend.app.models.referral  # noqa: F401  referral codes / referrals
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
+    _ensure_winback_indexes(engine)
     _relax_payment_plan_id(engine)
     _drop_legacy_tutor_session_unique(engine)
     _backfill_admin_roles(engine)

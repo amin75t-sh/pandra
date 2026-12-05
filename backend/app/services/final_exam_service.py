@@ -39,6 +39,7 @@ from backend.app.repositories.final_exam_repository import FinalExamRepository
 from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.services.billing.features import FINAL_EXAM_OPEN
+from backend.app.services.marketing.activity import touch_last_learning
 
 SCORE_STEP = 0.25
 _EXAM_ID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -365,6 +366,7 @@ class FinalExamService:
             self._close_pause(attempt, now)
             attempt.finished_at = now
             self._credit_focus(attempt, now)
+            touch_last_learning(self.db, user_id, _naive(now))
             self.repo.save(attempt)
         return self.view(attempt)
 
