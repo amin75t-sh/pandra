@@ -41,7 +41,7 @@ export function RoadmapCard({ roadmap, onDeleted }: RoadmapCardProps) {
       setConfirming(false)
       onDeleted?.(roadmap.id)
     } catch (e: unknown) {
-      setError(errorMessage(e, 'حذف نقشه ناموفق بود.'))
+      setError(errorMessage(e, 'حذف درسنامه ناموفق بود.'))
     } finally {
       setBusy(false)
     }
@@ -117,7 +117,7 @@ export function RoadmapCard({ roadmap, onDeleted }: RoadmapCardProps) {
       <IconButton
         icon="trash"
         variant="plain"
-        aria-label={`حذف نقشهٔ ${roadmap.title}`}
+        aria-label={`حذف درسنامهٔ ${roadmap.title}`}
         onClick={() => setConfirming(true)}
         sx={{
           position: 'absolute',
@@ -136,7 +136,7 @@ export function RoadmapCard({ roadmap, onDeleted }: RoadmapCardProps) {
         slotProps={{ paper: { sx: { borderRadius: '22px', p: '24px 20px', maxWidth: 320, textAlign: 'center', bgcolor: tokens.bg } } }}
       >
         <Typography component="h2" sx={{ m: 0, fontSize: 17, fontWeight: 800 }}>
-          این نقشه حذف شود؟
+          این درسنامه حذف شود؟
         </Typography>
         <Typography sx={{ mt: '8px', mb: '18px', fontSize: 13, color: tokens.muted, lineHeight: 1.9 }}>
           «{roadmap.title}» با همهٔ درس‌ها و آزمون‌هایش پاک می‌شود و برگشت‌پذیر نیست.
@@ -148,7 +148,7 @@ export function RoadmapCard({ roadmap, onDeleted }: RoadmapCardProps) {
         )}
         <Box sx={{ display: 'grid', gap: '8px' }}>
           <DangerButton disabled={busy} onClick={() => void remove()}>
-            {busy ? 'در حال حذف…' : 'حذف نقشه'}
+            {busy ? 'در حال حذف…' : 'حذف درسنامه'}
           </DangerButton>
           <SecondaryButton disabled={busy} onClick={() => setConfirming(false)}>
             انصراف

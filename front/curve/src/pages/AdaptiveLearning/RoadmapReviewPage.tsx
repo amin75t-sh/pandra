@@ -31,7 +31,7 @@ type Phase = 'loading' | 'generating' | 'ready' | 'error'
 export function RoadmapReviewPage() {
   const { id: sessionId = '' } = useParams()
   const nav = useNavigate()
-  useDocumentTitle('پیش‌نمایش نقشهٔ راه')
+  useDocumentTitle('پیش‌نمایش درسنامه')
 
   const [phase, setPhase] = useState<Phase>('loading')
   const [job, setJob] = useState<GenerationJobResponse | null>(null)
@@ -78,7 +78,7 @@ export function RoadmapReviewPage() {
       setError(
         e instanceof JobPollTimeoutError
           ? 'ساخت محتوا بیش از حد انتظار طول کشید. احتمالاً سرویس تولید محتوا در دسترس نیست — دوباره تلاش کن.'
-          : errorMessage(e, 'ساخت نقشهٔ راه ناموفق بود.'),
+          : errorMessage(e, 'ساخت درسنامه ناموفق بود.'),
       )
     }
   }, [sessionId])
@@ -116,7 +116,7 @@ export function RoadmapReviewPage() {
 
   return (
     <Box className="ta-stagger">
-      <BackHeader title="پیش‌نمایش نقشهٔ راه" subtitle="مسیر پیشنهادی را بررسی کن" onBack={() => nav('/app/roadmap')} />
+      <BackHeader title="پیش‌نمایش درسنامه" subtitle="مسیر پیشنهادی را بررسی کن" onBack={() => nav('/app/roadmap')} />
 
       {phase === 'loading' && (
         <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '24px' }}>

@@ -61,7 +61,7 @@ export function RoadmapDetailPage() {
       void markGenerationSeen({ roadmapId: id }).catch(() => undefined)
     } catch (e: unknown) {
       rebuildStartedFor.current = null
-      setError(errorMessage(e, 'بارگذاری نقشه ناموفق بود.'))
+      setError(errorMessage(e, 'بارگذاری درسنامه ناموفق بود.'))
     }
   }, [id, nav])
 
@@ -74,7 +74,7 @@ export function RoadmapDetailPage() {
   if (error) {
     return (
       <Box className="ta-stagger">
-        <BackHeader title="نقشهٔ راه" onBack={() => nav(-1)} />
+        <BackHeader title="درسنامه" onBack={() => nav(-1)} />
         <Box sx={{ textAlign: 'center', mt: '40px' }}>
           <Typography sx={{ color: tokens.muted, fontSize: 13, mb: '12px' }}>{error}</Typography>
           <PrimaryButton onClick={() => void load()}>تلاش دوباره</PrimaryButton>
@@ -86,9 +86,9 @@ export function RoadmapDetailPage() {
   if (!rm) {
     return (
       <Box className="ta-stagger">
-        <BackHeader title="نقشهٔ راه" onBack={() => nav(-1)} />
+        <BackHeader title="درسنامه" onBack={() => nav(-1)} />
         <GeneratingLoader
-          title="در حال آماده‌سازی نقشهٔ راه"
+          title="در حال آماده‌سازی درسنامه"
           subtitle="مراحل این مسیر یادگیری را می‌چینم؛ چند لحظه صبر کن."
         />
       </Box>

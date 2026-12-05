@@ -47,12 +47,12 @@ export function HomePage() {
       {home.status === 'empty' && (
         <>
         <Box className="ta-home-empty" sx={{ textAlign: 'center', mt: '32px', px: 2 }}>
-          <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>هنوز نقشهٔ راهی نساخته‌ای</Typography>
+          <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>هنوز درسنامه‌ای نساخته‌ای</Typography>
           <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px' }}>
-            با پاندرابات صحبت کن تا اولین نقشهٔ راه یادگیری‌ات را از روی کتاب بسازد.
+            با پاندرابات صحبت کن تا اولین درسنامهٔ یادگیری‌ات را از روی کتاب بسازد.
           </Typography>
           <PrimaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />} onClick={() => nav('/app/tutor')}>
-            ساخت اولین نقشه
+            ساخت اولین درسنامه
           </PrimaryButton>
         </Box>
         <Box sx={{ mt: '24px' }}>
@@ -88,7 +88,7 @@ export function HomePage() {
           <Box sx={{ mb: '12px' }}>
             <RoadmapTeaser
               items={home.teaser}
-              title="نقشه راه"
+              title="درسنامه"
               meta={`${toFa(home.totalSteps)} مرحله`}
             />
           </Box>

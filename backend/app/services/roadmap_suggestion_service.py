@@ -80,7 +80,7 @@ class RoadmapSuggestionService:
                 message_id, "created", linked_roadmap_id=rm.id)
             note = Notification(
                 user_id=user_id, type="roadmap_ready",
-                title=f"نقشهٔ راهِ «{title}» آماده شد.",
+                title=f"درسنامهٔ «{title}» آماده شد.",
                 payload={"roadmap_id": rm.id, "message_id": message_id,
                          "body": "برای دیدن برنامهٔ مطالعه بازش کن."})
             db.add(note)
@@ -112,7 +112,7 @@ class RoadmapSuggestionService:
             raise not_found("MESSAGE_NOT_FOUND", "پیام یافت نشد.")
         if not m.roadmap_suggestion:
             raise not_found("ROADMAP_SUGGESTION_NOT_FOUND",
-                            "این پیام پیشنهاد نقشهٔ راه ندارد.")
+                            "این پیام پیشنهاد درسنامه ندارد.")
         return m
 
     @staticmethod

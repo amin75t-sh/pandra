@@ -9,7 +9,7 @@ const PHASE_LABELS: Record<string, string> = {
   searching: 'در حال جستجو در کتاب درسی…',
   writing: 'در حال نوشتن پاسخ…',
   thinking: 'در حال فکر کردن…',
-  planning: 'در حال آماده‌کردن نقشه راه…',
+  planning: 'در حال آماده‌کردن درسنامه…',
   quizzing: 'در حال طراحی سؤال…',
   checking: 'در حال بررسی…',
 }

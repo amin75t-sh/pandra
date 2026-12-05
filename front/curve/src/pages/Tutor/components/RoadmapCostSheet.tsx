@@ -81,7 +81,7 @@ export function RoadmapCostSheet({ open, title, busy, onClose, onConfirm }: Prop
           <Box component="img" src={bambooIcon} alt="" sx={{ width: 32, height: 32 }} />
         </Box>
         <Typography id="roadmap-cost-title" component="h2" sx={{ m: 0, fontSize: 17, fontWeight: 800, lineHeight: '28px', color: tokens.fg }}>
-          ساخت نقشهٔ راه
+          ساخت درسنامه
         </Typography>
         <Box sx={{ mt: '4px', fontSize: 13, lineHeight: 1.9, color: tokens.muted }}>
           «<MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{title}</MarkdownText>»
@@ -135,7 +135,7 @@ function CostBody({ check }: { check: SpendCheck }) {
       )
     case 'quota':
       if (check.remaining === 0) {
-        return <Note tone="warn">سهمیهٔ ساخت نقشهٔ راهِ پلنت تموم شده.</Note>
+        return <Note tone="warn">سهمیهٔ ساخت درسنامهٔ پلنت تموم شده.</Note>
       }
       return (
         <>
@@ -144,9 +144,9 @@ function CostBody({ check }: { check: SpendCheck }) {
         </>
       )
     case 'locked':
-      return <Note tone="warn">ساخت نقشهٔ راه توی پلن فعلیت نیست.</Note>
+      return <Note tone="warn">ساخت درسنامه توی پلن فعلیت نیست.</Note>
     case 'unknown':
-      return <Note>الان نتونستم هزینه رو بخونم؛ ساخت نقشهٔ راه از موجودی یا سهمیه‌ات کم می‌کنه.</Note>
+      return <Note>الان نتونستم هزینه رو بخونم؛ ساخت درسنامه از موجودی یا سهمیه‌ات کم می‌کنه.</Note>
   }
 }
 

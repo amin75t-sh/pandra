@@ -36,8 +36,8 @@ FREE_WHEN_UNPRICED = frozenset({DAILY_CHALLENGE, FINAL_EXAM_OPEN})
 FEATURE_LABELS_FA = {
     TUTOR_MESSAGE: "گفتگو با پاندرابات",
     TUTOR_IMAGE_READ: "خواندن تصویر",
-    ROADMAP_GENERATE: "ساخت نقشهٔ راه",
-    ROADMAP_NODE: "درس و آزمون نقشهٔ راه",
+    ROADMAP_GENERATE: "ساخت درسنامه",
+    ROADMAP_NODE: "درس و آزمون درسنامه",
     ADAPTIVE_GENERATE: "یادگیری تطبیقی",
     DAILY_CHALLENGE: "چالش روزانه",
     FINAL_EXAM_OPEN: "امتحان‌های نهایی",

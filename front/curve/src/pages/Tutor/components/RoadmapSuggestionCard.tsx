@@ -91,7 +91,7 @@ export function RoadmapSuggestionCard({
     return (
       <CardShell tone="ok">
         <Box sx={textStyle}>
-          نقشهٔ راهِ «<MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{title}</MarkdownText>» آماده شد!
+          درسنامهٔ «<MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{title}</MarkdownText>» آماده شد!
         </Box>
         <Box sx={{ display: 'flex', gap: '8px' }}>
           <TealButton onClick={() => nav(`/app/roadmap/${roadmapId}`)}>مشاهده</TealButton>
@@ -104,7 +104,7 @@ export function RoadmapSuggestionCard({
   if (status === 'accepted') {
     return (
       <CardShell tone="building">
-        <Typography sx={textStyle}>در حال ساخت نقشهٔ راه…</Typography>
+        <Typography sx={textStyle}>در حال ساخت درسنامه…</Typography>
       </CardShell>
     )
   }
@@ -113,7 +113,7 @@ export function RoadmapSuggestionCard({
   if (status === 'failed') {
     return (
       <CardShell tone="warn">
-        <Typography sx={textStyle}>ساخت نقشهٔ راه ناموفق بود.</Typography>
+        <Typography sx={textStyle}>ساخت درسنامه ناموفق بود.</Typography>
         <Box sx={{ display: 'flex', gap: '8px' }}>
           <TealButton onClick={() => setSheetOpen(true)} disabled={busy}>تلاش دوباره</TealButton>
         </Box>
@@ -126,7 +126,7 @@ export function RoadmapSuggestionCard({
   return (
     <CardShell tone="ask">
       <Box sx={{ ...textStyle, mb: '9px' }}>
-        می‌خوای یک نقشهٔ راه کامل برای «<MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{title}</MarkdownText>» بسازه؟
+        می‌خوای یک درسنامهٔ کامل برای «<MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{title}</MarkdownText>» بسازه؟
       </Box>
       <Box sx={{ display: 'flex', gap: '8px' }}>
         <TealButton onClick={() => setSheetOpen(true)} disabled={busy}>

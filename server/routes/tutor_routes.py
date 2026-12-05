@@ -175,7 +175,7 @@ def list_messages():
     if not rows:
         seed = ChatMessage(
             user_id=g.user.id, author="ai",
-            text="سلام! من AI Teacher هستم. هر سؤال درسی داری بپرس یا بگو تا نقشهٔ راه بسازم.",
+            text="سلام! من AI Teacher هستم. هر سؤال درسی داری بپرس یا بگو تا درسنامه بسازم.",
         )
         g.db.add(seed)
         g.db.commit()

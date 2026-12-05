@@ -255,7 +255,7 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
     # ambient hole.
     if user is None:
         if not settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION:
-            raise unauthorized("برای ساخت نقشهٔ راه باید وارد شوید.")
+            raise unauthorized("برای ساخت درسنامه باید وارد شوید.")
         # else: the dev/legacy escape hatch, off by default in production
     repo = RoadmapRepository(db)
     # Charged before the planner runs and refunded if it fails (see
@@ -309,9 +309,9 @@ def _sse(event: str, payload: dict) -> str:
 # it can name upstream hosts or carry a model's raw output.
 _STREAM_ERROR_COPY = {
     "RATE_LIMITED": "سرویس هوش مصنوعی موقتاً شلوغ است. چند لحظه صبر کنید و دوباره تلاش کنید.",
-    "PROVIDER_UNREACHABLE": "ساخت نقشهٔ راه ممکن نشد؛ سرویس در دسترس نیست. لطفاً دوباره تلاش کنید.",
-    "PLANNER_FAILED": "ساخت نقشهٔ راه با خطا روبه‌رو شد. لطفاً دوباره تلاش کنید.",
-    "PERSIST_FAILED": "نقشهٔ راه ساخته شد ولی ذخیره نشد. لطفاً دوباره تلاش کنید.",
+    "PROVIDER_UNREACHABLE": "ساخت درسنامه ممکن نشد؛ سرویس در دسترس نیست. لطفاً دوباره تلاش کنید.",
+    "PLANNER_FAILED": "ساخت درسنامه با خطا روبه‌رو شد. لطفاً دوباره تلاش کنید.",
+    "PERSIST_FAILED": "درسنامه ساخته شد ولی ذخیره نشد. لطفاً دوباره تلاش کنید.",
     "INTERNAL": "خطای غیرمنتظره‌ای رخ داد. لطفاً دوباره تلاش کنید.",
 }
 
@@ -396,7 +396,7 @@ def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(g
                             billing: EntitlementService = Depends(entitlements)):
     if user is None:
         if not settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION:
-            raise unauthorized("برای ساخت نقشهٔ راه باید وارد شوید.")
+            raise unauthorized("برای ساخت درسنامه باید وارد شوید.")
         # else: the dev/legacy escape hatch, off by default in production
     else:
         req.user_id = user.id
@@ -440,7 +440,7 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
     # allowed through the flag-gated dev/legacy escape hatch, never silently.
     if user is None:
         if not settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION:
-            raise unauthorized("برای ساخت نقشهٔ راه باید وارد شوید.")
+            raise unauthorized("برای ساخت درسنامه باید وارد شوید.")
         # else: the dev/legacy escape hatch, off by default in production
     repo = RoadmapRepository(db)
     with _reserve(billing, user, billing_features.ROADMAP_GENERATE):
@@ -475,7 +475,7 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
             label = label[:60] + "…"
         notification_dispatch.notify_ready(
             db, notification_queue, user_id=user.id, kind="roadmap_ready",
-            title=(f"نقشهٔ راهِ «{label}» آماده شد." if label else "نقشهٔ راهت آماده شد."),
+            title=(f"درسنامهٔ «{label}» آماده شد." if label else "درسنامه‌ات آماده شد."),
             payload={"roadmap_id": rm.id, "body": "برای دیدن برنامهٔ مطالعه بازش کن."})
     return resp
 
@@ -544,7 +544,7 @@ def rebuild_roadmap(roadmap_id: str, db: Session = Depends(get_db),
     if existing is not None and existing.status == "pending":
         raise APIError(
             409, "ROADMAP_REBUILD_IN_PROGRESS",
-            "بازسازی این نقشهٔ راه هم‌اکنون در حال انجام است.")
+            "بازسازی این درسنامه هم‌اکنون در حال انجام است.")
 
     # Charged before the claim, so a refused charge never leaves a claimed
     # rebuild stuck "pending". Only the path that actually calls the planner
@@ -560,7 +560,7 @@ def rebuild_roadmap(roadmap_id: str, db: Session = Depends(get_db),
             )
         if not acquired or replacement.status != "pending":
             raise APIError(409, "ROADMAP_REBUILD_IN_PROGRESS",
-                           "بازسازی این نقشهٔ راه قابل شروع نیست.")
+                           "بازسازی این درسنامه قابل شروع نیست.")
 
         request = GenerateRoadmapRequest(
             user_request=legacy.user_request,

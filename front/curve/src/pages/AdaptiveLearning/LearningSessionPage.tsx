@@ -378,7 +378,7 @@ export function LearningSessionPage() {
               <PrimaryButton onClick={() => nav(`/app/learn/${sessionId}/adaptation`)}>
                 بررسی تغییرات پیشنهادی مسیر
               </PrimaryButton>
-              <SecondaryButton onClick={() => nav('/app/roadmap')}>بازگشت به نقشه‌های راه</SecondaryButton>
+              <SecondaryButton onClick={() => nav('/app/roadmap')}>بازگشت به درسنامه‌ها</SecondaryButton>
             </Box>
           </Card>
         )}

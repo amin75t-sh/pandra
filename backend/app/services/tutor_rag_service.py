@@ -156,7 +156,7 @@ def _roadmap_ack_message(topic: str) -> str:
     """Persian reply to an explicit roadmap request. Nothing is built yet: the
     suggestion card under it (status=pending, reason «user_request») opens the
     price sheet, and the build starts only once the learner confirms there."""
-    return (f"حتماً! می‌تونم یه نقشهٔ راهِ گام‌به‌گام برای «{topic}» برات بسازم. "
+    return (f"حتماً! می‌تونم یه درسنامهٔ گام‌به‌گام برای «{topic}» برات بسازم. "
             "هزینه‌اش رو ببین؛ اگه موافق بودی تأیید کن تا بسازمش.")
 
 

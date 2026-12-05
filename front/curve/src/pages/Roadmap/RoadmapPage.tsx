@@ -22,10 +22,10 @@ import type { FilterValue } from './components/FilterTabs'
 import { RoadmapCard } from './components/RoadmapCard'
 import { AdaptiveSessionCard } from './components/AdaptiveSessionCard'
 
-/** The feature behind "نقشهٔ راه جدید بساز" (backend features.ADAPTIVE_GENERATE). */
+/** The feature behind "درسنامهٔ جدید بساز" (backend features.ADAPTIVE_GENERATE). */
 const ADAPTIVE_FEATURE = 'adaptive.generate'
 const ADAPTIVE_LOCKED_MESSAGE =
-  'ساخت نقشهٔ راه شخصی ویژهٔ اشتراک است: پاندرابات از روی کتابت یک مسیر قدم‌به‌قدم برایت می‌سازد.'
+  'ساخت درسنامهٔ شخصی ویژهٔ اشتراک است: پاندرابات از روی کتابت یک مسیر قدم‌به‌قدم برایت می‌سازد.'
 
 /** A session a learner without the feature can never move forward: still
  * generating, waiting to start, or failed. Hidden rather than left spinning. */
@@ -49,7 +49,7 @@ export function RoadmapPage() {
     [adaptiveLocked, sessions],
   )
 
-  useDocumentTitle('نقشه‌های راه')
+  useDocumentTitle('درسنامه‌ها')
 
   // AdaptiveLearning sessions come from a separate module (see
   // sessionsToLibraryCards) — a failure here (feature off, or a transient
@@ -70,7 +70,7 @@ export function RoadmapPage() {
     try {
       setItems(await listRoadmaps())
     } catch (e: unknown) {
-      setError(errorMessage(e, 'بارگذاری نقشه‌ها ناموفق بود.'))
+      setError(errorMessage(e, 'بارگذاری درسنامه‌ها ناموفق بود.'))
     }
     await sessionsLoad
   }, [loadSessions])
@@ -103,10 +103,10 @@ export function RoadmapPage() {
   return (
     <Box className="ta-stagger">
       <AppHeader
-        title="نقشه‌های راه"
-        subtitle={items ? `${toFa(items.length + shownSessions.length)} نقشه` : 'کتابخانهٔ مسیرهای یادگیری'}
+        title="درسنامه‌ها"
+        subtitle={items ? `${toFa(items.length + shownSessions.length)} درسنامه` : 'کتابخانهٔ مسیرهای یادگیری'}
         actionIcon="plus"
-        actionLabel="ساخت نقشهٔ جدید"
+        actionLabel="ساخت درسنامهٔ جدید"
         onAction={startNew}
       />
 
@@ -136,7 +136,7 @@ export function RoadmapPage() {
         <RobotAvatar size={44} radius={13} />
         <Box>
           <Typography component="strong" sx={{ display: 'block', fontSize: 13 }}>
-            نقشهٔ راه جدید بساز
+            درسنامهٔ جدید بساز
           </Typography>
           <Typography component="small" sx={{ color: tokens.muted, fontSize: 11 }}>
             {adaptiveLocked
@@ -188,7 +188,7 @@ export function RoadmapPage() {
             <AppIcon name="map" sx={{ color: tokens.teal, '& svg': { width: 38, height: 38 } }} />
           </Box>
           <Typography sx={{ fontSize: 13, lineHeight: 1.9, maxWidth: 260, mx: 'auto' }}>
-            هنوز نقشه‌ای نساخته‌ای. با دکمهٔ «نقشهٔ راه جدید بساز» اولین مسیرت را بساز.
+            هنوز درسنامه‌ای نساخته‌ای. با دکمهٔ «درسنامهٔ جدید بساز» اولین مسیرت را بساز.
           </Typography>
         </Box>
       )}

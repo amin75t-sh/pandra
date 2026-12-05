@@ -88,7 +88,7 @@ def _pick_book(goal: str) -> dict | None:
 
 def _fallback_plan(goal: str) -> RoadmapPlan:
     """Generic 5-step plan when the corpus is unavailable or no book matches."""
-    title = (goal or "نقشهٔ راه مطالعه").strip()[:80]
+    title = (goal or "درسنامهٔ مطالعه").strip()[:80]
     return RoadmapPlan(
         title=title,
         subtitle="برنامهٔ پیشنهادی",

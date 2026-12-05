@@ -39,7 +39,7 @@ const LEVEL_OPTIONS: { value: DeclaredLevel; label: string }[] = [
  * (secondary) before the roadmap generates. */
 export function CreateTopicSessionPage() {
   const nav = useNavigate()
-  useDocumentTitle('نقشهٔ راه جدید')
+  useDocumentTitle('درسنامهٔ جدید')
   // Reached by URL while outside the plan: say so up front, before the form.
   const locked = useFeatureLocked('adaptive.generate')
 
@@ -109,15 +109,15 @@ export function CreateTopicSessionPage() {
   if (locked) {
     return (
       <Box className="ta-stagger">
-        <BackHeader title="نقشهٔ راه جدید" onBack={() => nav('/app/roadmap')} />
+        <BackHeader title="درسنامهٔ جدید" onBack={() => nav('/app/roadmap')} />
         <Box sx={{ textAlign: 'center', mt: '40px', px: 2 }}>
-          <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>ساخت نقشهٔ راه شخصی ویژهٔ اشتراک است</Typography>
+          <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>ساخت درسنامهٔ شخصی ویژهٔ اشتراک است</Typography>
           <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px', lineHeight: 1.9 }}>
             با اشتراک، پاندرابات از روی کتابت یک مسیر قدم‌به‌قدم برایت می‌سازد.
           </Typography>
           <PrimaryButton
             onClick={() => openPlanRequired('adaptive.generate',
-              'ساخت نقشهٔ راه شخصی ویژهٔ اشتراک است: پاندرابات از روی کتابت یک مسیر قدم‌به‌قدم برایت می‌سازد.')}
+              'ساخت درسنامهٔ شخصی ویژهٔ اشتراک است: پاندرابات از روی کتابت یک مسیر قدم‌به‌قدم برایت می‌سازد.')}
           >
             دیدن پلن‌ها
           </PrimaryButton>
@@ -128,7 +128,7 @@ export function CreateTopicSessionPage() {
 
   return (
     <Box className="ta-stagger">
-      <BackHeader title="نقشهٔ راه جدید" subtitle="موضوعت را انتخاب کن" onBack={() => nav('/app/roadmap')} />
+      <BackHeader title="درسنامهٔ جدید" subtitle="موضوعت را انتخاب کن" onBack={() => nav('/app/roadmap')} />
 
       {catalog.loading && (
         <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 12, mt: '24px' }}>

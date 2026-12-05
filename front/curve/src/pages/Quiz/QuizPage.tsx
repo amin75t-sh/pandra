@@ -196,7 +196,7 @@ export function QuizPage() {
               <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px' }}>
                 آزمون از روی مرحلهٔ درسی ساخته می‌شود. از صفحهٔ درس، «آزمون این مرحله» را بزن.
               </Typography>
-              <PrimaryButton onClick={() => nav('/app/roadmap')}>نقشه‌های راه</PrimaryButton>
+              <PrimaryButton onClick={() => nav('/app/roadmap')}>درسنامه‌ها</PrimaryButton>
             </>
           )}
           {phase === 'empty' && (

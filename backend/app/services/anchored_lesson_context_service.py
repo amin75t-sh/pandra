@@ -61,7 +61,7 @@ class AnchoredLessonContextService:
         snapshot = self.repository.get_coverage_snapshot(roadmap_id)
         if snapshot is None:
             raise APIError(409, "ROADMAP_SOURCE_UNAVAILABLE",
-                           "نمایهٔ شواهد این نقشهٔ راه در دسترس نیست.")
+                           "نمایهٔ شواهد این درسنامه در دسترس نیست.")
         manifest = CoverageManifest.model_validate(snapshot.manifest_json)
         anchor_by_id = {anchor.chunk_id: anchor for anchor in manifest.anchors}
         try:

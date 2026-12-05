@@ -121,7 +121,7 @@ def test_a_zero_delay_disables_the_push_but_keeps_the_in_app_row(db, user, monke
     queue = _FakeQueue()
 
     note = dispatch.notify_ready(db, queue, user_id=user.id, kind="roadmap_ready",
-                                 title="نقشهٔ راهت آماده شد.")
+                                 title="درسنامه‌ات آماده شد.")
 
     assert db.get(Notification, note.id) is not None
     assert queue.calls == []

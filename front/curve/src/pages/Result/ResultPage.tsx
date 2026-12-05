@@ -35,7 +35,7 @@ export function ResultPage() {
           <Typography sx={{ color: tokens.muted, fontSize: 13, mb: '16px' }}>
             هنوز آزمونی کامل نکرده‌ای که نتیجه‌ای داشته باشد.
           </Typography>
-          <PrimaryButton onClick={() => nav('/app/roadmap')}>نقشه‌های راه</PrimaryButton>
+          <PrimaryButton onClick={() => nav('/app/roadmap')}>درسنامه‌ها</PrimaryButton>
         </Box>
       </Box>
     )

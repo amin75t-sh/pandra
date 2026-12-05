@@ -87,7 +87,7 @@ _GUARD_ENABLED = os.environ.get("TUTOR_TOPIC_GUARD", "1") != "0"
 # Catching it by keyword is faster (no LLM round-trip) and far more reliable
 # than asking the model. Covers Persian + English phrasings.
 _ROADMAP_KEYWORDS = (
-    "رودمپ", "نقشه راه", "نقشه‌راه", "نقشه راهم", "نقشه‌راهم",
+    "رودمپ", "درسنامه", "درسنامه‌ها", "درسنامه‌ام", "درسنامه‌هم", "نقشه راه", "نقشه‌راه", "نقشه راهم", "نقشه‌راهم",
     "برنامه یادگیری", "برنامهٔ یادگیری", "برنامه مطالعه", "برنامهٔ مطالعه",
     "roadmap", "learning plan", "study plan", "learning path", "مسیر یادگیری",
 )
@@ -111,7 +111,7 @@ _FILLER_WORDS = {
 _ROADMAP_PHRASES = (
     "learning plan", "study plan", "learning path",
     "برنامهٔ یادگیری", "برنامه یادگیری", "برنامهٔ مطالعه", "برنامه مطالعه",
-    "مسیر یادگیری", "نقشه‌راه", "نقشه راه", "رودمپ",
+    "مسیر یادگیری", "درسنامه", "درسنامه‌ها", "نقشه‌راه", "نقشه راه", "رودمپ",
     "roadmap",
 )
 
@@ -469,7 +469,7 @@ def _ground(data, message, subject=None):
         out["answer_depth"] = "deep"
         out["roadmap"] = {"needed": True, "explicit": True, "title": topic,
                           "reason_code": "explicit_request",
-                          "reason": "کاربر صریحاً ساخت نقشهٔ راه را درخواست کرده است."}
+                          "reason": "کاربر صریحاً ساخت درسنامه را درخواست کرده است."}
     elif intent == QUIZ_REQUEST:
         out["difficulty"] = ("hard" if str(data.get("difficulty") or "").strip() == "hard"
                              else "medium")
@@ -514,7 +514,7 @@ def classify(message: str, history: Optional[List[Dict]] = None,
             "learning_signals": [], "next_action_types": [],
             "roadmap": {"needed": True, "explicit": True, "title": topic,
                         "reason_code": "explicit_request",
-                        "reason": "کاربر صریحاً ساخت نقشهٔ راه را درخواست کرده است."},
+                        "reason": "کاربر صریحاً ساخت درسنامه را درخواست کرده است."},
         }
 
     # Deterministic quiz-request shortcut. Same reasoning as the roadmap one

@@ -21,11 +21,11 @@ def test_normalize_passes_through_closing_line(monkeypatch):
     monkeypatch.setattr(qn, "chat", lambda *a, **k: (
         '{"corrected_query":"موازنه","roadmap_worthy":true,'
         '"roadmap_title":"موازنهٔ معادله‌ها",'
-        '"roadmap_closing_line":"این موضوع گسترده‌ست؛ می‌خوای نقشه راه بسازم؟"}'
+        '"roadmap_closing_line":"این موضوع گسترده‌ست؛ می‌خوای درسنامه بسازم؟"}'
     ))
     out = qn.normalize_query("موازنه رو کامل درس بده", subject="شیمی")
     assert out["roadmap_worthy"] is True
-    assert out["roadmap_closing_line"] == "این موضوع گسترده‌ست؛ می‌خوای نقشه راه بسازم؟"
+    assert out["roadmap_closing_line"] == "این موضوع گسترده‌ست؛ می‌خوای درسنامه بسازم؟"
 
 
 def test_normalize_defaults_closing_line_empty_when_not_worthy(monkeypatch):

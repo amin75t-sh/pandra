@@ -40,7 +40,7 @@ def home():
             "tiles": [
                 {"kind": "continue", "icon": "focus", "title": "ادامهٔ مطالعه", "sub": "ریاضی — تابع ترکیبی · ۲۵ دقیقه", "href": "/app/focus", "accent": True},
                 {"kind": "quiz", "icon": "target", "title": "آزمون سریع", "sub": "۱۰ سؤال تطبیقی", "href": "/app/quiz"},
-                {"kind": "ask", "icon": "chat", "title": "از AI Teacher بپرس", "sub": "سؤال درسی بپرس یا نقشهٔ راه بساز", "href": "/app/tutor", "wide": True},
+                {"kind": "ask", "icon": "chat", "title": "از AI Teacher بپرس", "sub": "سؤال درسی بپرس یا درسنامه بساز", "href": "/app/tutor", "wide": True},
             ],
             "plan": plan,
             "planMeta": "۳ جلسه · ۶۰ دقیقه",

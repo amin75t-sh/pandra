@@ -38,7 +38,7 @@ export function QuickTileGrid({ continueTo, quizTo }: { continueTo: string | nul
   const nav = useNavigate()
   const tiles: Tile[] = [
     {
-      image: pandaReading, title: 'ادامهٔ مطالعه', sub: 'ادامهٔ نقشهٔ راه فعال', cta: 'ادامه',
+      image: pandaReading, title: 'ادامهٔ مطالعه', sub: 'ادامهٔ درسنامهٔ فعال', cta: 'ادامه',
       href: continueTo ?? '/app/roadmap',
       fill: 'rgba(114, 161, 148, 0.4)', ctaFill: 'rgba(114, 161, 148, 0.4)', ctaSide: 'left',
     },

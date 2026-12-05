@@ -219,7 +219,7 @@ export function TutorPage() {
             if (newStatus === 'created' && prevStatus === 'accepted') anyCreated = true
             return { ...m, suggested_roadmap: { ...m.suggested_roadmap, ...f.suggested_roadmap } }
           })
-          if (anyCreated) toast.show(`نقشهٔ راه آماده شد`)
+          if (anyCreated) toast.show(`درسنامه آماده شد`)
           return next
         })
       } catch {

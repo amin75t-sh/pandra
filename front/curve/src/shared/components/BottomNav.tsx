@@ -29,7 +29,7 @@ interface Tab {
 
 const TABS: Tab[] = [
   { key: 'home', label: 'خانه', icon: 'home', href: '/app/home' },
-  { key: 'roadmap', label: 'نقشه راه', icon: 'roadmap', href: '/app/roadmap' },
+  { key: 'roadmap', label: 'درسنامه', icon: 'roadmap', href: '/app/roadmap' },
   { key: 'focus', label: 'تمرکز', icon: 'focus', href: '/app/focus' },
   { key: 'chat', label: 'چت', icon: 'chat', href: '/app/tutor' },
   { key: 'profile', label: 'پروفایل', icon: 'profile', href: '/app/profile' },

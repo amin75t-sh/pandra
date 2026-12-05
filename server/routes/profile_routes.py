@@ -65,7 +65,7 @@ def _payload(db, user) -> dict:
 def _badges(total_xp: int, streak: int) -> list[dict]:
     return [
         {"icon": "flame", "label": "روند ۱۰ روزه", "locked": streak < 10},
-        {"icon": "medal", "label": "اولین نقشهٔ کامل", "locked": total_xp < 100},
+        {"icon": "medal", "label": "اولین درسنامهٔ کامل", "locked": total_xp < 100},
         {"icon": "correct", "label": "۵۰ پاسخ درست", "locked": total_xp < 200},
         {"icon": "bolt", "label": "۵۰۰ XP", "locked": total_xp < 500},
         {"icon": "chart", "label": "دقت ۹۵٪", "locked": True},

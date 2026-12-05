@@ -41,7 +41,7 @@ export function mapListItemToCard(item: RoadmapListItem): RoadmapCardData {
   return {
     id: item.roadmap_id,
     title: item.roadmap_title?.trim() || item.user_request,
-    source: parts.join('، ') || 'نقشهٔ راه یادگیری',
+    source: parts.join('، ') || 'درسنامه',
     progress: total > 0 ? Math.round((done / total) * 100) : 0,
     state: total > 0 && done >= total ? 'done' : 'active',
     fromChat: true,
@@ -108,5 +108,5 @@ export function firstOpenNode(nodes: RoadmapNode[]): RoadmapNode | null {
 
 /** Honest home progress line derived from real roadmap counts. */
 export function homeProgressSummary(count: number, steps: number): string {
-  return `${toFa(count)} نقشهٔ فعال، ${toFa(steps)} مرحله`
+  return `${toFa(count)} درسنامهٔ فعال، ${toFa(steps)} مرحله`
 }

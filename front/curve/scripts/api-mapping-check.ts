@@ -504,7 +504,7 @@ check('formats a plan duration in days, empty for a non-purchasable 0-day plan',
 
 // ---- billing: GET /billing/plans -> the paywall sheet -------------------------
 check('paywall features: only what the plan lists, unlimited vs capped kept apart, hit feature first', () => {
-  const labels = { 'tutor.message': 'گفتگو با پاندرابات', 'roadmap.generate': 'ساخت نقشهٔ راه', 'daily_challenge': 'چالش روزانه' }
+  const labels = { 'tutor.message': 'گفتگو با پاندرابات', 'roadmap.generate': 'ساخت درسنامه', 'daily_challenge': 'چالش روزانه' }
   const lines = planFeatureLines(
     { 'roadmap.generate': { daily: 3, monthly: 2000 }, 'tutor.message': { daily: null, monthly: null }, 'daily_challenge': {} },
     labels,
@@ -613,7 +613,7 @@ check('a wall bamboo can pass names its price and the balance; one it cannot is 
 
 check('spendCheck says what one use will cost before it is spent', () => {
   const key = ROADMAP_GENERATE_FEATURE_KEY
-  const f = (state: object) => ({ [key]: { locked: false, label_fa: 'ساخت نقشهٔ راه', ...state } })
+  const f = (state: object) => ({ [key]: { locked: false, label_fa: 'ساخت درسنامه', ...state } })
   // Bamboo plan: price and balance, with whether the balance covers it.
   assert.deepEqual(
     spendCheck({ features: f({ credit_price: 5 }), credits: { balance: 12 } }, key),
@@ -938,10 +938,10 @@ check('paywall rows compare a plan with what the learner has now', () => {
 
 check('packs say what a bamboo buys and which pack is the best value', () => {
   assert.deepEqual(bambooUseLines({
-    'roadmap.generate': { locked: false, label_fa: 'ساخت نقشهٔ راه', credit_price: 5 },
+    'roadmap.generate': { locked: false, label_fa: 'ساخت درسنامه', credit_price: 5 },
     'tutor.message': { locked: false, label_fa: 'گفتگو با پاندرابات', credit_price: 1 },
     'adaptive.generate': { locked: true, label_fa: 'تطبیقی', credit_price: null },
-  }).map((l) => l.text), ['گفتگو با پاندرابات: ۱ بامبو', 'ساخت نقشهٔ راه: ۵ بامبو'])
+  }).map((l) => l.text), ['گفتگو با پاندرابات: ۱ بامبو', 'ساخت درسنامه: ۵ بامبو'])
   assert.equal(packUnitPriceLabel({ price_rials: 900000, credits: 100 }), 'هر بامبو ۹۰۰ تومان')
   const packs = [{ id: 'a', price_rials: 500000, credits: 20 }, { id: 'b', price_rials: 900000, credits: 100 }]
   assert.equal(bestValuePackId(packs), 'b')

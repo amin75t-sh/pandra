@@ -171,7 +171,7 @@ export function LessonPage() {
           {/* A locked step can't be retried open: send the learner back to
               the roadmap, where the current step is. */}
           {err.kind === 'locked' ? (
-            <PrimaryButton onClick={() => nav(`/app/roadmap/${id}`, { replace: true })}>برگشت به نقشهٔ راه</PrimaryButton>
+            <PrimaryButton onClick={() => nav(`/app/roadmap/${id}`, { replace: true })}>برگشت به درسنامه</PrimaryButton>
           ) : err.kind !== 'auth' && <PrimaryButton onClick={() => void load(false)}>تلاش دوباره</PrimaryButton>}
         </Box>
       </Box>

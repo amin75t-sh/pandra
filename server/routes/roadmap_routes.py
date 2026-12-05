@@ -39,7 +39,7 @@ def generate_roadmap():
     body = request.get_json(silent=True) or {}
     goal = (body.get("goal") or body.get("topic") or "").strip()
     if not goal:
-        raise bad_request("هدف نقشهٔ راه را بنویس.")
+        raise bad_request("هدف درسنامه را بنویس.")
 
     plan = get_provider().plan_roadmap(goal)
     rm = Roadmap(
@@ -79,5 +79,5 @@ def get_roadmap(roadmap_id: str):
     db = g.db
     rm = db.execute(select(Roadmap).where(Roadmap.id == roadmap_id, Roadmap.user_id == g.user.id)).scalars().first()
     if rm is None:
-        raise not_found("نقشهٔ راه پیدا نشد.")
+        raise not_found("درسنامه پیدا نشد.")
     return jsonify(roadmap_detail(rm))

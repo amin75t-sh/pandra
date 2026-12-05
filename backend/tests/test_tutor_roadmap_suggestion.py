@@ -107,7 +107,7 @@ def _send_worthy(client, token, session_id):
         return (
             {"grounding_status": "grounded", "sources": [],
              "roadmap_worthy": True, "roadmap_title": "موازنهٔ معادله‌ها",
-             "roadmap_closing_line": "می‌خوای نقشه راه بسازم؟"},
+             "roadmap_closing_line": "می‌خوای درسنامه بسازم؟"},
             iter(["جواب نمونه"]),
         )
         yield  # pragma: no cover - makes this a generator function
