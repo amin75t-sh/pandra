@@ -25,6 +25,7 @@ from backend.app.config import settings
 from backend.app.models.final_exam import FinalExamAttempt
 from backend.app.models.marketing import MarketingEvent, MarketingFlow, MarketingSend, MarketingStep
 from backend.app.models.tutor import TutorSession
+import backend.app.models.tutor_attachment  # noqa: F401  TutorMessage -> TutorAttachment
 from backend.app.services.marketing.segments import eligible_user_ids
 
 log = logging.getLogger("winback")

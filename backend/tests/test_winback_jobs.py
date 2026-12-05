@@ -229,3 +229,27 @@ def test_failure_path_rolls_back_and_marks_the_row_failed(db, queued_send, monke
     db.expire_all()
     row = db.get(MarketingSend, queued_send.id)
     assert row.status == "failed" and "boom" in (row.error or "")
+
+
+def test_the_rq_entrypoint_imports_its_models_standalone(tmp_path):
+    """The RQ worker imports only this module, never the FastAPI app, so the
+    module itself must pull in every mapper its queries touch."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    env = {**os.environ, "DATABASE_URL": f"sqlite:///{tmp_path / 'worker.db'}"}
+    code = (
+        "from backend.app.workers import winback_jobs\n"
+        "from backend.app.database import Base, engine, SessionLocal\n"
+        "Base.metadata.create_all(engine)\n"
+        "from backend.app.models.tutor import TutorSession\n"
+        "SessionLocal().query(TutorSession).first()\n"
+        "print('ok')\n"
+    )
+    run = subprocess.run([sys.executable, "-c", code], cwd=root, env=env,
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "ok"

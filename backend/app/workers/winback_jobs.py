@@ -25,6 +25,7 @@ from backend.app.models.notification import Notification
 from backend.app.services.billing.credit_service import CreditService
 from backend.app.services.push.push_service import PushService
 from backend.app.models.tutor import TutorSession
+import backend.app.models.tutor_attachment  # noqa: F401  TutorMessage -> TutorAttachment
 
 log = logging.getLogger("winback")
 

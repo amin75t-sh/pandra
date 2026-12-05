@@ -27,6 +27,7 @@ from backend.app.models.account import QuizResult
 from backend.app.models.final_exam import FinalExamAttempt
 from backend.app.models.progress import XpEvent
 from backend.app.models.tutor import TutorSession
+import backend.app.models.tutor_attachment  # noqa: F401  TutorMessage -> TutorAttachment
 
 
 def _max_by_user(db: Session, column, time_column) -> dict[str, datetime]:

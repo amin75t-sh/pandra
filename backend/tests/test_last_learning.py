@@ -133,3 +133,25 @@ def test_backfill_takes_the_newest_signal(db, user):
     from backend.scripts.backfill_last_learning import compute_last_learning
 
     assert compute_last_learning(db)[user.id] == base + timedelta(days=5)
+
+
+def test_backfill_works_in_a_process_that_imports_only_its_own_models(tmp_path):
+    """`python -m backend.scripts.backfill_last_learning` has no app boot to
+    register every mapper for it; the script must import what its queries need."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    env = {**os.environ, "DATABASE_URL": f"sqlite:///{tmp_path / 'bf.db'}"}
+    code = (
+        "from backend.scripts.backfill_last_learning import compute_last_learning\n"
+        "from backend.app.database import Base, engine, SessionLocal\n"
+        "Base.metadata.create_all(engine)\n"
+        "print(compute_last_learning(SessionLocal()))\n"
+    )
+    run = subprocess.run([sys.executable, "-c", code], cwd=root, env=env,
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "{}"
