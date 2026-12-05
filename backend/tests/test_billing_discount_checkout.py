@@ -14,6 +14,8 @@ from backend.app.config import settings
 from backend.app.database import Base, get_db
 from backend.app.main import app
 import backend.app.models.auth  # noqa: F401
+from backend.app.models.auth import User
+from backend.app.utils.phone import normalize_phone
 from backend.app.models.billing import (
     CreditPack, DiscountCode, DiscountRedemption, Payment, Plan)
 
@@ -188,3 +190,27 @@ def test_a_discounted_order_older_than_ttl_is_not_reused():
     db.commit(); db.close()
     second = _checkout_plan(auth, "YALDA25").json()["payment_id"]
     assert second != first
+
+
+
+def _user_id(phone: str) -> str:
+    db = _Session()
+    try:
+        return db.query(User).filter(User.phone == normalize_phone(phone)).one().id
+    finally:
+        db.close()
+
+
+def test_a_user_bound_code_works_for_its_learner():
+    auth = _auth("09120000003")
+    db = _Session(); _code(db, user_id=_user_id("09120000003")); db.close()
+    assert _checkout_plan(auth, "YALDA25").status_code == 200
+
+
+def test_a_user_bound_code_is_refused_for_another_learner():
+    owner = _auth("09120000001")
+    db = _Session(); _code(db, user_id=_user_id("09120000001")); db.close()
+    assert _checkout_plan(owner, "YALDA25").status_code == 200
+    res = _checkout_plan(_auth("09120000002"), "YALDA25")
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "DISCOUNT_NOT_FOR_YOU"

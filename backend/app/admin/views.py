@@ -884,7 +884,7 @@ class DiscountCodeView(BaseView):
     of at a learner's checkout.
     """
     fields = ["id", "code", "title_fa", "kind", "value", "valid_from", "valid_to",
-              "scope_plan_ids", "scope_credit_pack_ids", "max_uses",
+              "scope_plan_ids", "scope_credit_pack_ids", "user_id", "max_uses",
               "max_uses_per_user", "paid_uses", "is_active", "notes",
               "created_at", "updated_at"]
     exclude_fields_from_edit = ["id", "paid_uses", "created_at", "updated_at"]
@@ -998,6 +998,21 @@ class DiscountCodeView(BaseView):
             missing = [i for i in ids if i not in existing]
             if missing:
                 errors[field] = f"شناسه‌های ناشناخته: {', '.join(str(i) for i in missing)}"
+
+        # A personal code names one learner; NULL means everyone. Check the row
+        # exists so a typo cannot create a code nobody can redeem.
+        raw_user = data.get("user_id")
+        if raw_user not in (None, ""):
+            raw_user = str(raw_user).strip()
+            session = getattr(request.state, "session", None)
+            if session is None:
+                errors["user_id"] = "جلسهٔ پایگاه‌داده در دسترس نیست."
+            elif session.get(auth.User, raw_user) is None:
+                errors["user_id"] = "کاربری با این شناسه پیدا نشد."
+            else:
+                data["user_id"] = raw_user
+        else:
+            data["user_id"] = None
 
         if errors:
             raise FormValidationError(errors)

@@ -361,6 +361,10 @@ class BillingService:
             return {"valid": False, "code": normalized, "discount_rials": 0,
                     "final_price_rials": price,
                     "message": "این کد منقضی شده است."}
+        if row.user_id is not None and row.user_id != user_id:
+            return {"valid": False, "code": normalized, "discount_rials": 0,
+                    "final_price_rials": price,
+                    "message": "این کد برای حساب شما نیست."}
         # A preview must agree with checkout: an order already waiting on this
         # exact item+code is reused by checkout, so report its stored price
         # rather than counting that reservation against the learner's limit.
@@ -408,6 +412,8 @@ class BillingService:
             raise APIError(400, "DISCOUNT_CODE_NOT_STARTED", "این کد هنوز فعال نشده است.")
         if state == "expired":
             raise APIError(400, "DISCOUNT_CODE_EXPIRED", "این کد منقضی شده است.")
+        if code.user_id is not None and code.user_id != user_id:
+            raise APIError(400, "DISCOUNT_NOT_FOR_YOU", "این کد برای حساب شما نیست.")
         if not discounts.in_scope(code.scope_plan_ids or [],
                                   code.scope_credit_pack_ids or [],
                                   plan_id=plan_id, credit_pack_id=credit_pack_id):

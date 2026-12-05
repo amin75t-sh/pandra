@@ -15,6 +15,8 @@ from backend.app.config import settings
 from backend.app.database import Base, get_db
 from backend.app.main import app
 import backend.app.models.auth  # noqa: F401
+from backend.app.models.auth import User
+from backend.app.utils.phone import normalize_phone
 from backend.app.models.billing import CreditPack, DiscountCode, Payment, Plan
 
 _engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
@@ -176,3 +178,23 @@ def test_checkout_accepts_a_code_and_rejects_an_unknown_one():
     bad = _checkout_plan(auth, "NOPE123")
     assert bad.status_code == 400
     assert bad.json()["error"]["code"] == "DISCOUNT_CODE_UNKNOWN"
+
+
+def _user_id(phone: str) -> str:
+    db = _Session()
+    try:
+        return db.query(User).filter(User.phone == normalize_phone(phone)).one().id
+    finally:
+        db.close()
+
+
+def test_validate_refuses_a_code_bound_to_someone_else():
+    owner = _auth("09120000001")
+    db = _Session(); _code(db, user_id=_user_id("09120000001")); db.close()
+    body = {"code": "YALDA25", "credit_pack_id": "b20", "channel": "bazaar"}
+    assert client.post("/api/app/billing/discount/validate", headers=owner,
+                       json=body).json()["valid"] is True
+    other = client.post("/api/app/billing/discount/validate",
+                        headers=_auth("09120000002"), json=body).json()
+    assert other["valid"] is False
+    assert other["message"] == "این کد برای حساب شما نیست."

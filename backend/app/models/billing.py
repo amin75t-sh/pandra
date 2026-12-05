@@ -202,6 +202,10 @@ class DiscountCode(Base):
     valid_to: Mapped[datetime] = mapped_column(DateTime)
     scope_plan_ids: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     scope_credit_pack_ids: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    # NULL = every learner may redeem it; a value limits it to that one learner
+    # (a personal/influencer code). Plain String like the other cross-table ids:
+    # `_sync_missing_columns` can add a nullable column but not a foreign key.
+    user_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
     max_uses: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     max_uses_per_user: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     paid_uses: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
