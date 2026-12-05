@@ -79,8 +79,11 @@ def test_grant_created_once_with_expiry(db, send_with_grant_step):
     send, step = send_with_grant_step
     winback_jobs.deliver_send(send.id)
     db.expire_all()
-    ref = f"winback:{send.user_id}:{step.id}"
-    lot = db.query(CreditLot).filter_by(ref=ref).one()
+    prefix = f"winback:{send.user_id}:"
+    lot = db.query(CreditLot).filter(CreditLot.source == "grant").one()
+    assert lot.ref.startswith(prefix)
+    assert len(lot.ref) <= 64  # CreditLedgerEntry.ref / CreditLot.ref limit
+    ref = lot.ref
     assert lot.source == "grant" and lot.amount == 10 and lot.remaining == 10
     expected = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=7)
     assert abs((lot.expires_at - expected).total_seconds()) < 120

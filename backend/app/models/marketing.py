@@ -27,7 +27,8 @@ def _now() -> datetime:
 
 
 FLOW_MODES = ("off", "dry_run", "live")
-SEND_STATUSES = ("holdout", "dry_run", "queued", "sent", "failed", "skipped")
+SEND_STATUSES = ("holdout", "dry_run", "queued", "sending", "sent",
+                 "failed", "skipped")
 
 
 class MarketingFlow(Base):

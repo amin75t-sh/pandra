@@ -42,13 +42,17 @@ def test_flow_config_is_editable_but_not_creatable():
 
 def test_mark_live_stamps_live_since_and_leaving_live_clears_it():
     view = _views()["MarketingFlowView"]
-    flow = MarketingFlow(key="lapsed", title_fa="ساکت", mode="off")
-    data = {"mode": "live"}
-    asyncio.run(view.before_edit(None, data, flow))
-    assert data["live_since"] is not None
+    # starlette-admin populates the object BEFORE before_edit runs, so the
+    # submitted mode is already on `obj` when the hook sees it.
+    flow = MarketingFlow(key="lapsed", title_fa="ساکت", mode="live")
+    asyncio.run(view.before_edit(None, {}, flow))
+    assert flow.live_since is not None
+    assert flow.paused_reason is None
 
-    flow.mode = "live"
-    flow.live_since = data["live_since"]
-    data = {"mode": "off"}
-    asyncio.run(view.before_edit(None, data, flow))
-    assert data["live_since"] is None
+    stamp = flow.live_since
+    asyncio.run(view.before_edit(None, {}, flow))  # another edit while live
+    assert flow.live_since == stamp  # not reset by an unrelated edit
+
+    flow.mode = "off"
+    asyncio.run(view.before_edit(None, {}, flow))
+    assert flow.live_since is None

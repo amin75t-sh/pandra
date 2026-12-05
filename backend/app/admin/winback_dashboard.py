@@ -6,11 +6,12 @@ Kept out of `views.py` because it is a page, not a model view. It still lives
 inside the admin panel and therefore inherits the same session cookie and role
 check; `is_accessible` is the only gate and it fails closed.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse
 from starlette_admin import CustomView, route
@@ -27,7 +28,7 @@ from backend.app.services.push.push_service import PushService
 
 
 def _now() -> datetime:
-    return datetime.now().replace(microsecond=0)
+    return datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
 
 
 def _iso(value: Optional[datetime]) -> Optional[str]:
@@ -98,7 +99,7 @@ def _session(request: Request) -> tuple[Session, bool]:
     return SessionLocal(), True
 
 
-_PAGE = """<!doctype html>
+_PAGE = r"""<!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8">
 <title>داشبورد بازگشت کاربر</title>
 <style>
@@ -131,9 +132,13 @@ _PAGE = """<!doctype html>
 </tr></thead><tbody id="rows"></tbody></table>
 <div id="out"></div>
 <script>
-const esc = (v) => String(v ?? '—');
+const BASE = location.pathname.replace(/\/+$/, '');
+const csrf = () => decodeURIComponent(
+  (document.cookie.match(/(?:^|;\s*)starlette_admin_csrftoken=([^;]+)/) || [,''])[1]);
+const esc = (v) => String(v ?? '—').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function load(){
-  const r = await fetch('data', {credentials:'same-origin'});
+  const r = await fetch(BASE + '/data', {credentials:'same-origin'});
   const data = await r.json();
   document.getElementById('meta').textContent =
     'آخرین ارسال: ' + esc(data.last_send_at);
@@ -152,7 +157,8 @@ async function load(){
     </tr>`).join('');
 }
 async function act(name){
-  const r = await fetch(name, {method:'POST', credentials:'same-origin'});
+  const r = await fetch(BASE + '/' + name, {method:'POST', credentials:'same-origin',
+    headers:{'X-CSRFToken': csrf()}});
   const body = await r.text();
   document.getElementById('out').textContent = name + ': ' + body;
   load();
@@ -177,43 +183,59 @@ class WinbackDashboardView(CustomView):
 
     @route("/data", methods=["GET"])
     async def data(self, request: Request):
-        db, own = _session(request)
-        try:
-            return JSONResponse(dashboard_data(db))
-        finally:
-            if own:
-                db.close()
+        return await run_in_threadpool(_load_data, request)
 
     @route("/run", methods=["POST"])
     async def run(self, request: Request):
-        db, own = _session(request)
-        try:
-            queue = build_rq_queue(settings.NOTIFICATION_QUEUE_NAME)
-            summary = WinbackService(db, queue).tick()
-            return JSONResponse(summary)
-        finally:
-            if own:
-                db.close()
+        return await run_in_threadpool(_run_tick, request)
 
     @route("/pause-all", methods=["POST"])
     async def pause_all(self, request: Request):
-        db, own = _session(request)
-        try:
-            count = pause_all_flows(db)
-            return JSONResponse({"paused": count})
-        finally:
-            if own:
-                db.close()
+        return await run_in_threadpool(_pause_all, request)
 
     @route("/test-send", methods=["POST"])
     async def test_send(self, request: Request):
-        admin_user_id = getattr(request.state, "admin_user_id", None)
-        if not admin_user_id:
-            return JSONResponse({"error": "no admin session"}, status_code=400)
-        db, own = _session(request)
-        try:
-            send_test(db, admin_user_id)
-            return JSONResponse({"sent": True})
-        finally:
-            if own:
-                db.close()
+        return await run_in_threadpool(_send_test, request)
+
+
+# Sync bodies: the dashboard's queries, the whole tick and per-device FCM are
+# blocking, so they run in Starlette's threadpool instead of the event loop.
+def _load_data(request: Request) -> JSONResponse:
+    db, own = _session(request)
+    try:
+        return JSONResponse(dashboard_data(db))
+    finally:
+        if own:
+            db.close()
+
+
+def _run_tick(request: Request) -> JSONResponse:
+    db, own = _session(request)
+    try:
+        queue = build_rq_queue(settings.NOTIFICATION_QUEUE_NAME)
+        return JSONResponse(WinbackService(db, queue).tick())
+    finally:
+        if own:
+            db.close()
+
+
+def _pause_all(request: Request) -> JSONResponse:
+    db, own = _session(request)
+    try:
+        return JSONResponse({"paused": pause_all_flows(db)})
+    finally:
+        if own:
+            db.close()
+
+
+def _send_test(request: Request) -> JSONResponse:
+    admin_user_id = getattr(request.state, "admin_user_id", None)
+    if not admin_user_id:
+        return JSONResponse({"error": "no admin session"}, status_code=400)
+    db, own = _session(request)
+    try:
+        send_test(db, admin_user_id)
+        return JSONResponse({"sent": True})
+    finally:
+        if own:
+            db.close()

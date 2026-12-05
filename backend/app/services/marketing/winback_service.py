@@ -61,32 +61,48 @@ class WinbackService:
         """
         local = now.replace(tzinfo=timezone.utc).astimezone(self.tz)
         day = local.date()
-        if local.hour >= 21:
+        end_today = datetime.combine(day, time(21, 0), tzinfo=self.tz)
+        # Too late to start today (the last minute is reserved for the sweep).
+        if local >= end_today - timedelta(minutes=1):
             day += timedelta(days=1)
         start = datetime.combine(day, time(17, 0), tzinfo=self.tz)
-        offset_seconds = _bucket(user_id, str(day), "schedule") * 144  # < 4h
-        candidate = start + timedelta(seconds=offset_seconds)
+        candidate = start + timedelta(seconds=_bucket(user_id, str(day), "schedule") * 144)
         if candidate <= local:  # catch-up inside today's remaining window
-            candidate = local + timedelta(minutes=1)
+            catch_up = local + timedelta(minutes=1)
+            if catch_up >= datetime.combine(local.date(), time(21, 0), tzinfo=self.tz):
+                candidate = start + timedelta(days=1)
+            else:
+                candidate = catch_up
         return candidate.astimezone(timezone.utc).replace(tzinfo=None)
 
     # ---- caps ---------------------------------------------------------------
-    def _recently_messaged(self, user_id: str, now: datetime) -> bool:
-        rows = (self.db.query(MarketingSend.created_at, MarketingSend.sent_at,
-                              MarketingSend.status)
-                .filter(MarketingSend.user_id == user_id,
+    def _load_history(self, now: datetime) -> None:
+        """One query for every send in the cap window, keyed by user.
+
+        The tick must not run one SELECT per candidate: the eligible set is the
+        learner base. Rows recorded during this tick are appended in memory.
+        """
+        self._history: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
+        rows = (self.db.query(MarketingSend.user_id, MarketingSend.status,
+                              MarketingSend.sent_at, MarketingSend.created_at)
+                .filter(MarketingSend.created_at >= now - FREQUENCY_WINDOW,
                         MarketingSend.status != "skipped")
                 .all())
+        for user_id, status, sent_at, created_at in rows:
+            self._history[user_id].append((sent_at or created_at, status))
+
+    def _recently_messaged(self, user_id: str, now: datetime) -> bool:
         recent_cut = now - FREQUENCY_SPACING
         window_cut = now - FREQUENCY_WINDOW
         in_window = 0
-        for created_at, sent_at, _status in rows:
-            moment = sent_at or created_at
+        for moment, status in self._history.get(user_id, ()):
             if moment is None:
                 continue
             if moment >= recent_cut:
                 return True
-            if moment >= window_cut:
+            # Control/dry-run rows pace the sequence but are not messages, so
+            # they must not consume the 3-per-30-days message cap.
+            if status in ("queued", "sent") and moment >= window_cut:
                 in_window += 1
         return in_window >= FREQUENCY_MAX
 
@@ -104,6 +120,7 @@ class WinbackService:
                 self.db.flush()
         except IntegrityError:
             return None
+        self._history.setdefault(user_id, []).append((now, status))
         return send
 
     def _enqueue(self, send: MarketingSend, now: datetime, summary: dict) -> None:
@@ -118,12 +135,25 @@ class WinbackService:
             summary["enqueue_errors"] += 1
 
     def _requeue_overdue(self, now: datetime, summary: dict) -> None:
+        # A job that claimed the row and then crashed never committed anything
+        # (claim, notification and sent-mark share the row's lifecycle), so a
+        # stale `sending` row is safe to plan again.
+        stale = (self.db.query(MarketingSend)
+                 .filter(MarketingSend.status == "sending",
+                         MarketingSend.sent_at.is_(None),
+                         MarketingSend.created_at <= now - timedelta(minutes=15))
+                 .all())
+        for send in stale:
+            send.status = "queued"
         overdue = (self.db.query(MarketingSend)
                    .filter(MarketingSend.status == "queued",
                            MarketingSend.scheduled_for.isnot(None),
                            MarketingSend.scheduled_for <= now)
                    .all())
         for send in overdue:
+            target = self._scheduled_for(send.user_id, now)
+            if send.scheduled_for is None or send.scheduled_for < target:
+                send.scheduled_for = target
             self._enqueue(send, now, summary)
 
     # ---- the tick -----------------------------------------------------------
@@ -136,6 +166,7 @@ class WinbackService:
             return summary
 
         self._requeue_overdue(now, summary)
+        self._load_history(now)
         chosen: set[str] = set()
         flows = (self.db.query(MarketingFlow)
                  .order_by(MarketingFlow.priority, MarketingFlow.key).all())
@@ -240,13 +271,30 @@ def report(db: Session, days: int = 30, since: Optional[datetime] = None) -> dic
                           MarketingEvent.send_id.in_(send_ids))
                   .group_by(MarketingEvent.send_id).all()) if send_ids else {}
 
+    # Only learners who received something in the window matter here, so the
+    # activity scan is bounded by campaign reach rather than the whole base.
+    recipients = {send.user_id for send in sends}
+    earliest = min((send.sent_at or send.created_at) for send in sends) if sends else start
     events: dict[str, list[datetime]] = defaultdict(list)
-    for user_id, stamp in (db.query(TutorSession.user_id, TutorSession.created_at)
-                           .filter(TutorSession.created_at >= start).all()):
-        events[user_id].append(stamp)
-    for user_id, stamp in (db.query(FinalExamAttempt.user_id, FinalExamAttempt.started_at)
-                           .filter(FinalExamAttempt.started_at >= start).all()):
-        events[user_id].append(stamp)
+    if recipients:
+        for user_id, stamp in (db.query(TutorSession.user_id, TutorSession.created_at)
+                               .filter(TutorSession.user_id.in_(recipients),
+                                       TutorSession.created_at >= earliest).all()):
+            events[user_id].append(stamp)
+        for user_id, stamp in (db.query(FinalExamAttempt.user_id,
+                                        FinalExamAttempt.started_at)
+                               .filter(FinalExamAttempt.user_id.in_(recipients),
+                                       FinalExamAttempt.started_at >= earliest).all()):
+            events[user_id].append(stamp)
+    for stamps in events.values():
+        stamps.sort()
+
+    def _returned(user_id: str, t0: datetime) -> bool:
+        stamps = events.get(user_id, ())
+        # bisect over the sorted list avoids scanning every event per send.
+        from bisect import bisect_left
+        index = bisect_left(stamps, t0)
+        return index < len(stamps) and stamps[index] <= t0 + RETURN_WINDOW
 
     for send in sends:
         key = flow_key.get(send.flow_id)
@@ -254,8 +302,7 @@ def report(db: Session, days: int = 30, since: Optional[datetime] = None) -> dic
             continue
         row = stats[key]
         t0 = send.sent_at or send.created_at
-        returned = any(t0 <= stamp <= t0 + RETURN_WINDOW
-                       for stamp in events.get(send.user_id, ()))
+        returned = _returned(send.user_id, t0)
         if send.status == "sent":
             row["sent"] += 1
             row["returned_sent"] += int(returned)

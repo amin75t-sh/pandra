@@ -198,6 +198,15 @@ def _ensure_winback_indexes(bind) -> None:
         conn.execute(sa_text(
             "CREATE INDEX IF NOT EXISTS ix_users_last_learning_at "
             "ON users (last_learning_at)"))
+        conn.execute(sa_text(
+            "CREATE INDEX IF NOT EXISTS ix_marketing_sends_created_at "
+            "ON marketing_sends (created_at)"))
+        conn.execute(sa_text(
+            "CREATE INDEX IF NOT EXISTS ix_tutor_sessions_created_at "
+            "ON tutor_sessions (created_at)"))
+        conn.execute(sa_text(
+            "CREATE INDEX IF NOT EXISTS ix_final_exam_attempts_started_at "
+            "ON final_exam_attempts (started_at)"))
 
 
 def init_db() -> None:

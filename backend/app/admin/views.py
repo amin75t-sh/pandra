@@ -1370,7 +1370,8 @@ class MarketingFlowView(BaseView):
     ]
     exclude_fields_from_create = ["id", "live_since", "paused_reason",
                                   "created_at", "updated_at"]
-    exclude_fields_from_edit = ["id", "key", "created_at", "updated_at"]
+    exclude_fields_from_edit = ["id", "key", "live_since", "created_at",
+                                "updated_at"]
     searchable_fields = ["key", "title_fa"]
     sortable_fields = ["priority", "mode", "created_at"]
     fields_default_sort = [("priority", False)]
@@ -1382,12 +1383,18 @@ class MarketingFlowView(BaseView):
         return False
 
     async def before_edit(self, request: Request, data: dict, obj) -> None:
-        """Track when a flow went live — the auto-pause guard needs its age."""
-        mode = data.get("mode", obj.mode)
-        if mode == "live" and obj.mode != "live":
-            data["live_since"] = datetime.now(timezone.utc)
-        elif mode != "live":
-            data["live_since"] = None
+        """Track when a flow went live — the auto-pause guard needs its age.
+
+        Runs AFTER `_populate_obj` in starlette-admin, so `obj.mode` is already
+        the submitted value; mutate the object, not `data`. A flow that is
+        already live keeps its original stamp (other edits must not reset it).
+        """
+        if obj.mode == "live":
+            if obj.live_since is None:
+                obj.live_since = datetime.now(timezone.utc)
+            obj.paused_reason = None
+        else:
+            obj.live_since = None
 
 
 class MarketingStepView(BaseView):

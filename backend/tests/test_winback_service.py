@@ -153,12 +153,21 @@ def test_rollout_skips_users_outside_the_percentage(db):
 def test_schedule_lands_in_window_and_late_tick_uses_next_day(db):
     service = WinbackService(db, FakeQueue())
     normal = service._scheduled_for("u1", NOW)
-    assert datetime(2026, 12, 5, 13, 30) <= normal < datetime(2026, 12, 5, 17, 0)
+    assert datetime(2026, 12, 5, 13, 30) <= normal < datetime(2026, 12, 5, 17, 30)
 
     late = datetime(2026, 12, 5, 18, 30)  # 22:00 Tehran
     nxt = service._scheduled_for("u1", late)
     assert nxt.date() == datetime(2026, 12, 6).date()
-    assert datetime(2026, 12, 6, 13, 30) <= nxt < datetime(2026, 12, 6, 17, 0)
+    assert datetime(2026, 12, 6, 13, 30) <= nxt < datetime(2026, 12, 6, 17, 30)
+
+
+def test_every_bucket_stays_inside_the_window(db, monkeypatch):
+    from backend.app.services.marketing import winback_service as ws
+    monkeypatch.setattr(ws, "_bucket", lambda user_id, flow_key, salt: int(user_id))
+    service = WinbackService(db, FakeQueue())
+    for bucket in ("0", "50", "88", "99"):
+        moment = service._scheduled_for(bucket, NOW)
+        assert datetime(2026, 12, 5, 13, 30) <= moment < datetime(2026, 12, 5, 17, 30)
 
 
 def test_friday_tick_sends_nothing(db):
@@ -179,6 +188,29 @@ def test_enqueue_failure_leaves_queued_and_next_tick_requeues(db):
     assert row.status == "queued"
 
     good = FakeQueue()
-    WinbackService(db, good).tick(NOW + timedelta(hours=6))  # past the window
+    later = NOW + timedelta(hours=6)  # 21:30 Tehran, past the window
+    WinbackService(db, good).tick(later)
     assert good.calls and good.calls[0][1] == WORKER_PATH
     assert good.calls[0][2] == (row.id,)
+    db.expire_all()
+    requeued = db.get(MarketingSend, row.id)
+    assert requeued.scheduled_for > later  # re-targeted into a real window
+    assert good.calls[0][0] > timedelta(0)
+
+
+def test_control_rows_do_not_consume_the_thirty_day_message_cap(db):
+    live_all(db)
+    user = mk_user(db, learning_days_ago=None)
+    lapsed = flow_by_key(db, "lapsed")
+    steps = (db.query(MarketingStep).filter_by(flow_id=lapsed.id)
+             .order_by(MarketingStep.step_index).all())
+    # Three control assignments spread over the month, none within 3 days.
+    for step, days in zip(steps, (5, 10, 15)):
+        db.add(MarketingSend(user_id=user.id, flow_id=lapsed.id, step_id=step.id,
+                             step_index=step.step_index, status="holdout",
+                             created_at=NOW - timedelta(days=days)))
+    db.commit()
+    WinbackService(db, FakeQueue()).tick(NOW)
+    rows = db.query(MarketingSend).filter_by(user_id=user.id,
+                                             status="queued").all()
+    assert len(rows) == 1  # holdout rows did not eat the 3-per-30 cap
