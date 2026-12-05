@@ -214,3 +214,49 @@ def test_control_rows_do_not_consume_the_thirty_day_message_cap(db):
     rows = db.query(MarketingSend).filter_by(user_id=user.id,
                                              status="queued").all()
     assert len(rows) == 1  # holdout rows did not eat the 3-per-30 cap
+
+
+def test_thursday_late_tick_targets_saturday(db):
+    service = WinbackService(db, FakeQueue())
+    thursday_late = datetime(2026, 12, 3, 18, 30)  # Thursday 22:00 Tehran
+    moment = service._scheduled_for("u1", thursday_late)
+    assert moment.date() == datetime(2026, 12, 5).date()  # Saturday
+    assert datetime(2026, 12, 5, 13, 30) <= moment < datetime(2026, 12, 5, 17, 30)
+
+
+def test_friday_requeues_overdue_instead_of_dropping_it(db):
+    live_all(db)
+    flow = flow_by_key(db, "lapsed")
+    step = db.query(MarketingStep).filter_by(flow_id=flow.id, step_index=1).one()
+    user = mk_user(db)
+    stale = MarketingSend(user_id=user.id, flow_id=flow.id, step_id=step.id,
+                          step_index=1, status="queued",
+                          scheduled_for=NOW - timedelta(days=1),
+                          created_at=NOW - timedelta(days=1))
+    db.add(stale)
+    db.commit()
+    friday = datetime(2026, 12, 4, 12, 0)  # Friday 15:30 Tehran
+    queue = FakeQueue()
+    WinbackService(db, queue).tick(friday)
+    assert queue.calls and queue.calls[0][2] == (stale.id,)
+    db.expire_all()
+    requeued = db.get(MarketingSend, stale.id)
+    assert requeued.scheduled_for.date() == datetime(2026, 12, 5).date()
+
+
+def test_failed_rows_do_not_block_the_next_step(db):
+    live_all(db)
+    flow = flow_by_key(db, "lapsed")
+    steps = (db.query(MarketingStep).filter_by(flow_id=flow.id)
+             .order_by(MarketingStep.step_index).all())
+    user = mk_user(db, learning_days_ago=40)
+    from backend.app.models.tutor import TutorSession
+    db.add(TutorSession(user_id=user.id, subject="ریاضی"))  # not a never-chatted user
+    db.add(MarketingSend(user_id=user.id, flow_id=flow.id, step_id=steps[0].id,
+                         step_index=1, status="failed",
+                         created_at=NOW - timedelta(days=1)))
+    db.commit()
+    WinbackService(db, FakeQueue()).tick(NOW)
+    fresh = (db.query(MarketingSend).filter_by(user_id=user.id, status="queued")
+             .all())
+    assert [s.step_index for s in fresh] == [2]

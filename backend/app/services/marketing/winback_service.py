@@ -11,6 +11,7 @@ before sending.
 """
 import hashlib
 import logging
+from bisect import bisect_right
 from collections import defaultdict
 from datetime import datetime, time, timedelta, timezone
 from typing import Optional
@@ -62,15 +63,23 @@ class WinbackService:
         local = now.replace(tzinfo=timezone.utc).astimezone(self.tz)
         day = local.date()
         end_today = datetime.combine(day, time(21, 0), tzinfo=self.tz)
-        # Too late to start today (the last minute is reserved for the sweep).
-        if local >= end_today - timedelta(minutes=1):
+        # Too late to start today (the last minute is reserved for the sweep),
+        # and never on Friday: the weekend rule is about the send day, not the
+        # tick day, so a Thursday-night tick rolls all the way to Saturday.
+        if local >= end_today - timedelta(minutes=1) or day.weekday() == 4:
+            day += timedelta(days=1)
+        while day.weekday() == 4:
             day += timedelta(days=1)
         start = datetime.combine(day, time(17, 0), tzinfo=self.tz)
         candidate = start + timedelta(seconds=_bucket(user_id, str(day), "schedule") * 144)
         if candidate <= local:  # catch-up inside today's remaining window
             catch_up = local + timedelta(minutes=1)
             if catch_up >= datetime.combine(local.date(), time(21, 0), tzinfo=self.tz):
-                candidate = start + timedelta(days=1)
+                next_day = local.date() + timedelta(days=1)
+                while next_day.weekday() == 4:
+                    next_day += timedelta(days=1)
+                candidate = (datetime.combine(next_day, time(17, 0), tzinfo=self.tz)
+                             + (candidate - start))
             else:
                 candidate = catch_up
         return candidate.astimezone(timezone.utc).replace(tzinfo=None)
@@ -96,7 +105,9 @@ class WinbackService:
         window_cut = now - FREQUENCY_WINDOW
         in_window = 0
         for moment, status in self._history.get(user_id, ()):
-            if moment is None:
+            if moment is None or status == "failed":
+                # A failed delivery never reached the learner, so it must not
+                # hold the next step back for three days.
                 continue
             if moment >= recent_cut:
                 return True
@@ -162,10 +173,12 @@ class WinbackService:
         summary = {"flows": {}, "sends": 0, "holdout": 0, "dry_run": 0,
                    "enqueue_errors": 0, "paused": 0}
         local = now.replace(tzinfo=timezone.utc).astimezone(self.tz)
-        if local.weekday() == 4:  # Friday: no marketing messages in Iran
-            return summary
-
+        # Requeue even on Friday: `_scheduled_for` re-targets to Saturday, so
+        # a missed send is not lost just because its retry day is the weekend.
         self._requeue_overdue(now, summary)
+        if local.weekday() == 4:  # no new marketing messages on Friday
+            self.db.commit()
+            return summary
         self._load_history(now)
         chosen: set[str] = set()
         flows = (self.db.query(MarketingFlow)
@@ -289,20 +302,33 @@ def report(db: Session, days: int = 30, since: Optional[datetime] = None) -> dic
     for stamps in events.values():
         stamps.sort()
 
-    def _returned(user_id: str, t0: datetime) -> bool:
-        stamps = events.get(user_id, ())
-        # bisect over the sorted list avoids scanning every event per send.
-        from bisect import bisect_left
-        index = bisect_left(stamps, t0)
-        return index < len(stamps) and stamps[index] <= t0 + RETURN_WINDOW
+    # Last-touch attribution: a session is credited to exactly one message —
+    # the latest send before it whose 7-day window still covers it. Without
+    # this, one session would lift every overlapping flow (and its holdout).
+    timeline_by_user: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
+    for send in sends:
+        timeline_by_user[send.user_id].append(
+            (send.sent_at or send.created_at, send.id))
+    credited: set[str] = set()
+    for user_id, stamps in events.items():
+        timeline = sorted(timeline_by_user.get(user_id, ()))
+        if not timeline:
+            continue
+        moments = [moment for moment, _ in timeline]
+        for stamp in stamps:
+            index = bisect_right(moments, stamp) - 1
+            if index < 0:
+                continue
+            t0, send_id = timeline[index]
+            if stamp <= t0 + RETURN_WINDOW:
+                credited.add(send_id)
 
     for send in sends:
         key = flow_key.get(send.flow_id)
         if key is None:
             continue
         row = stats[key]
-        t0 = send.sent_at or send.created_at
-        returned = _returned(send.user_id, t0)
+        returned = send.id in credited
         if send.status == "sent":
             row["sent"] += 1
             row["returned_sent"] += int(returned)

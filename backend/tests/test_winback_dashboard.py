@@ -138,3 +138,46 @@ def test_dashboard_data_lists_flows_with_counts(db, seeded_live_with_history):
             "sent", "holdout", "returned_sent", "uplift"} <= set(flow)
     assert isinstance(flow["eligible_now"], int)
     assert len(flow["preview_user_ids"]) <= 5
+
+
+def _two_flow_sends(db):
+    seed_marketing_flows(db)
+    lapsed = db.query(MarketingFlow).filter_by(key="lapsed").one()
+    chat = db.query(MarketingFlow).filter_by(key="never_chatted").one()
+    step_l = db.query(MarketingStep).filter_by(flow_id=lapsed.id, step_index=1).one()
+    step_c = db.query(MarketingStep).filter_by(flow_id=chat.id, step_index=1).one()
+    return lapsed, chat, step_l, step_c
+
+
+def test_a_session_is_credited_only_to_the_latest_message(db):
+    lapsed, chat, step_l, step_c = _two_flow_sends(db)
+    user = mk_user(db)
+    t0 = NOW - timedelta(days=10)
+    db.add(MarketingSend(user_id=user.id, flow_id=lapsed.id, step_id=step_l.id,
+                         step_index=1, status="sent", sent_at=t0, created_at=t0))
+    db.add(MarketingSend(user_id=user.id, flow_id=chat.id, step_id=step_c.id,
+                         step_index=1, status="sent", sent_at=t0 + timedelta(days=1),
+                         created_at=t0 + timedelta(days=1)))
+    db.add(TutorSession(user_id=user.id, subject="ریاضی",
+                        created_at=t0 + timedelta(days=2)))
+    db.commit()
+    data = report(db, days=30)["flows"]
+    assert data["lapsed"]["returned_sent"] == 0
+    assert data["never_chatted"]["returned_sent"] == 1
+
+
+def test_a_holdout_assignment_is_not_credited_after_a_later_message(db):
+    lapsed, chat, step_l, step_c = _two_flow_sends(db)
+    user = mk_user(db)
+    t0 = NOW - timedelta(days=10)
+    db.add(MarketingSend(user_id=user.id, flow_id=lapsed.id, step_id=step_l.id,
+                         step_index=1, status="holdout", created_at=t0))
+    db.add(MarketingSend(user_id=user.id, flow_id=chat.id, step_id=step_c.id,
+                         step_index=1, status="sent", sent_at=t0 + timedelta(days=1),
+                         created_at=t0 + timedelta(days=1)))
+    db.add(TutorSession(user_id=user.id, subject="ریاضی",
+                        created_at=t0 + timedelta(days=2)))
+    db.commit()
+    data = report(db, days=30)["flows"]
+    assert data["lapsed"]["returned_holdout"] == 0
+    assert data["never_chatted"]["returned_sent"] == 1
