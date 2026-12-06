@@ -737,6 +737,12 @@ class TutorService:
             # below carries the replacement and the frontend swaps the bubble.
             if not self.rag.has_source_reference(full, n_sources):
                 full, meta = self.rag.withhold_uncited(s.subject, meta)
+            else:
+                # Figures are placed on the finished text: streaming cannot know
+                # where a paragraph ends when the figure's source is first cited.
+                # The `done` bubble carries this text, so it appears in place.
+                full = self.rag.attach_figures(
+                    full, meta.get("evidence", {}).get("sources") or [])
         meta = self._decorate_result(meta, decision)
         if intent == "followup" and not meta.get("evidence", {}).get("sources"):
             meta["evidence"] = self._latest_evidence(session_id)
