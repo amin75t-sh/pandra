@@ -113,22 +113,26 @@ def _figure_entries(sources: List[dict]) -> List[dict]:
     if not manifest:
         return []
     descriptions = _figure_descriptions()
-    entries: List[dict] = []
-    seen = set()
+    by_path: Dict[str, dict] = {}
     for index, source in enumerate(sources, start=1):
         entry = manifest.get(source.get("chunk_id"))
         path = (entry or {}).get("path")
-        if not path or path in seen:
+        if not path:
             continue
-        seen.add(path)
+        if path in by_path:
+            # Several chunks can share one page crop. Keep every source index:
+            # the answer may cite only the second chunk on that page.
+            by_path[path]["source_indices"].append(index)
+            continue
         description = ((descriptions.get(path) or {}).get("description") or "")
-        entries.append({
+        by_path[path] = {
             "source_index": index,
+            "source_indices": [index],
             "path": path,
             "caption": _figure_caption(path, description),
             "url": f"{settings.PUBLIC_BASE_URL}/media/figures/{path}",
-        })
-    return entries
+        }
+    return list(by_path.values())
 
 
 def _cited_indices(block: str) -> set:
@@ -146,6 +150,11 @@ def _cited_indices(block: str) -> set:
     return found
 
 
+def _markdown_alt(caption: str) -> str:
+    """Escape what would terminate an image alt: the model's words ride there."""
+    return caption.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+
+
 def _insert_figures(text: str, entries: List[dict]) -> str:
     """Insert each entry's image markdown after the first paragraph citing it.
 
@@ -158,8 +167,9 @@ def _insert_figures(text: str, entries: List[dict]) -> str:
     blocks = text.split("\n\n")
     by_block: Dict[int, List[dict]] = {}
     for entry in entries:
+        indices = set(entry.get("source_indices") or [entry["source_index"]])
         index = next((i for i, block in enumerate(blocks)
-                      if entry["source_index"] in _cited_indices(block)), None)
+                      if indices & _cited_indices(block)), None)
         if index is not None:
             by_block.setdefault(index, []).append(entry)
     if not by_block:
@@ -168,7 +178,7 @@ def _insert_figures(text: str, entries: List[dict]) -> str:
     for i, block in enumerate(blocks):
         out.append(block)
         for entry in by_block.get(i, []):
-            out.append(f"![{entry['caption']}]({entry['url']})")
+            out.append(f"![{_markdown_alt(entry['caption'])}]({entry['url']})")
     return "\n\n".join(out)
 
 
