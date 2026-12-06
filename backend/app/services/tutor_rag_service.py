@@ -131,6 +131,47 @@ def _figure_entries(sources: List[dict]) -> List[dict]:
     return entries
 
 
+def _cited_indices(block: str) -> set:
+    """Source numbers cited in one paragraph, ASCII or Persian digits."""
+    found = set()
+    for match in _SOURCE_REF_RE.finditer(block):
+        for part in _REF_SPLIT_RE.split(match.group(1)):
+            part = _REF_WORD_RE.sub("", part.strip())
+            if not part:
+                continue
+            try:
+                found.add(int(part.translate(_PERSIAN_DIGITS)))
+            except ValueError:
+                continue
+    return found
+
+
+def _insert_figures(text: str, entries: List[dict]) -> str:
+    """Insert each entry's image markdown after the first paragraph citing it.
+
+    An entry whose source the answer never cites is dropped: an unexplained
+    image at the end of a reply is exactly what this replaces. A cited figure
+    in a text without blank-line paragraphs becomes its own trailing block.
+    """
+    if not text or not entries:
+        return text
+    blocks = text.split("\n\n")
+    by_block: Dict[int, List[dict]] = {}
+    for entry in entries:
+        index = next((i for i, block in enumerate(blocks)
+                      if entry["source_index"] in _cited_indices(block)), None)
+        if index is not None:
+            by_block.setdefault(index, []).append(entry)
+    if not by_block:
+        return text
+    out: List[str] = []
+    for i, block in enumerate(blocks):
+        out.append(block)
+        for entry in by_block.get(i, []):
+            out.append(f"![{entry['caption']}]({entry['url']})")
+    return "\n\n".join(out)
+
+
 # The model writes «[منبع ۳]», «[منبع ۱، ۲، ۳]», AND — just as often — repeats
 # the word per number: «[منبع ۱، منبع ۴]». Matching only the bare-number form
 # made the guard below believe a fully-cited answer had no citations at all,
@@ -398,6 +439,7 @@ class TutorRagService:
         if not self.has_source_reference(reply, len(sources)):
             text, meta = self.withhold_uncited(subject, meta)
             return {"text": text, **meta}
+        reply = self.attach_figures(reply, sources)
         if tail:
             reply = f"{reply}\n\n{tail}"
         return {"text": reply, **meta}
@@ -841,6 +883,15 @@ class TutorRagService:
                 if 1 <= index <= source_count:
                     return True
         return False
+
+    def attach_figures(self, text: str, sources: List[dict]) -> str:
+        """Place each cited source's figure card after the paragraph citing it.
+
+        Called on the final answer text only (non-stream, and the post-stream
+        `full` before persistence), because placement depends on the finished
+        paragraphs and on citation ids being normalised.
+        """
+        return _insert_figures(text, _figure_entries(sources))
 
     @staticmethod
     def _answer_meta(plan: Optional[Dict], grounding_status: str) -> Dict[str, Any]:

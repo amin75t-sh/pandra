@@ -43,3 +43,37 @@ def test_descriptions_cache_tolerates_missing_and_reloads(monkeypatch, tmp_path)
     p.write_text(json.dumps({"geometry_10/p79.png": {"description": "تازه"}}), encoding="utf-8")
     os.utime(p, (2, 2))
     assert trs._figure_descriptions()["geometry_10/p79.png"]["description"] == "تازه"
+
+
+def _entries():
+    return [{"source_index": 1, "path": "geometry_10/p79.png",
+             "caption": "برشی از صفحهٔ ۷۹ — هندسه ۱، دهم",
+             "url": "https://app.pandrabot.ir/media/figures/geometry_10/p79.png"}]
+
+
+def test_insert_places_after_the_citing_paragraph():
+    text = "اول [منبع ۱].\n\nدوم [منبع ۲].\n\nپایان."
+    out = trs._insert_figures(text, _entries())
+    assert out.index("media/figures/geometry_10/p79.png") < out.index("دوم")
+
+
+def test_insert_recognises_persian_digits():
+    out = trs._insert_figures("اول [منبع ۱].\n\nدوم", _entries())
+    assert "media/figures/geometry_10/p79.png" in out
+
+
+def test_uncited_figure_is_dropped():
+    assert trs._insert_figures("پاسخ بدون ارجاع.", _entries()) == "پاسخ بدون ارجاع."
+
+
+def test_cited_figure_without_paragraphs_is_appended():
+    out = trs._insert_figures("پاسخ یک‌تکه [منبع ۱]", _entries())
+    assert out.endswith("geometry_10/p79.png)")
+
+
+def test_multiple_figures_on_one_source_stack():
+    entries = _entries() + [{**_entries()[0], "path": "biology_10/p33.png",
+                             "url": "https://app.pandrabot.ir/media/figures/biology_10/p33.png"}]
+    out = trs._insert_figures("متن [منبع ۱]", entries)
+    assert out.count("![") == 2
+

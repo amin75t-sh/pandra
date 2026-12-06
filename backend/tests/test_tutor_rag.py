@@ -442,3 +442,26 @@ def test_simplify_instruction_reaches_the_grounded_path_too():
     assert "مثال از زندگی روزمره" in sys
     plain = _answer_msgs("نویسنده گلستان کیست", hits, "student", "فارسی")[0]["content"]
     assert "مثال از زندگی روزمره" not in plain
+
+
+def test_generate_reply_places_the_figure_after_the_citing_paragraph(monkeypatch):
+    import backend.app.services.tutor_rag_service as trs
+    monkeypatch.setattr(trs, "_figure_manifest",
+                        lambda: {"c1": {"path": "geometry_10/p79.png"}})
+    monkeypatch.setattr(trs, "_figure_descriptions", lambda: {})
+    monkeypatch.setattr(retrieve_mod, "chat",
+                        lambda messages, *a, **k: "اسید ترش‌مزه است [منبع ۱].\n\nپایان.")
+    store = FakeStore([_chunk("c1", "شیمی", "اسید ترش‌مزه است.")])
+    out = TutorRagService(store=store).generate_reply("شیمی", "اسید چیست؟")
+    assert out["text"].index("p79.png") < out["text"].index("پایان")
+
+
+def test_a_withheld_answer_gets_no_figure(monkeypatch):
+    import backend.app.services.tutor_rag_service as trs
+    monkeypatch.setattr(trs, "_figure_manifest",
+                        lambda: {"c1": {"path": "geometry_10/p79.png"}})
+    monkeypatch.setattr(trs, "_figure_descriptions", lambda: {})
+    monkeypatch.setattr(retrieve_mod, "chat", lambda messages, *a, **k: "بدون هیچ ارجاعی.")
+    store = FakeStore([_chunk("c1", "شیمی", "اسید ترش‌مزه است.")])
+    out = TutorRagService(store=store).generate_reply("شیمی", "اسید چیست؟")
+    assert "p79.png" not in out["text"]
