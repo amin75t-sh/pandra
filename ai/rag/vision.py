@@ -160,6 +160,37 @@ def read_image(image_b64: str, *, mime: str = "image/jpeg", subject: str = "",
     return _with_one_retry(messages, "read_image")
 
 
+DESCRIBE_MAX_TOKENS = 400
+
+
+def describe_figure(image_b64: str, *, mime: str = "image/png",
+                    prompt: str) -> Dict[str, Any]:
+    """Describe one textbook page crop for a tutor figure caption.
+
+    Unlike `read_image` this has no structured reading to validate; the only
+    contract is a non-empty description key, and an empty description is a
+    legitimate answer meaning "nothing legible here". A truncated reply is
+    still rejected — a half sentence would be shown to a student as-is.
+    """
+    messages = [{"role": "user", "content": [
+        {"type": "text", "text": prompt},
+        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{image_b64}"}},
+    ]}]
+    last: Exception | None = None
+    for _ in range(2):
+        try:
+            resp = _post_chat({**_payload(messages), "max_tokens": DESCRIBE_MAX_TOKENS})
+            data = _parse(_extract(resp))
+            if "description" not in data:
+                raise VisionError("description missing from figure reply")
+            desc = " ".join(str(data.get("description") or "").split())[:400].strip()
+            labels = [str(x).strip() for x in (data.get("labels") or []) if str(x).strip()]
+            return {"description": desc, "labels": labels}
+        except VisionError as e:
+            last = e
+    raise last
+
+
 def revise_reading(previous: Dict[str, Any], correction: str, *,
                    subject: str = "") -> Dict[str, Any]:
     """Re-derive a reading from the student's correction. TEXT ONLY — the image
