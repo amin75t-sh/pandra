@@ -269,6 +269,41 @@ export function MarkdownText({
           ),
           code: ({ children: codeChildren, ...props }) => <code {...props} dir="ltr">{codeChildren}</code>,
           pre: ({ children: preChildren, ...props }) => <pre {...props} dir="ltr">{preChildren}</pre>,
+          // Textbook figures: the caption rides as the Markdown alt (the backend
+          // builds it), so render it visibly and cap the crop to the bubble —
+          // a page crop at its intrinsic width overflows a phone.
+          img: ({ src, alt }) => {
+            const caption = (alt ?? '').trim()
+            return (
+              <Box component="figure" sx={{ m: '0.9em 0', p: 0 }}>
+                <Box
+                  component="img"
+                  src={src}
+                  alt={caption}
+                  loading="lazy"
+                  decoding="async"
+                  sx={{
+                    display: 'block',
+                    maxWidth: '100%',
+                    height: 'auto',
+                    mx: 'auto',
+                    borderRadius: '12px',
+                    border: `1px solid ${tokens.border}`,
+                    backgroundColor: '#fff',
+                  }}
+                />
+                {caption ? (
+                  <Box
+                    component="figcaption"
+                    sx={{ mt: '6px', fontSize: '0.85em', lineHeight: 1.7,
+                          color: tokens.navySoft, textAlign: 'center' }}
+                  >
+                    {caption}
+                  </Box>
+                ) : null}
+              </Box>
+            )
+          },
         }}
       >
         {inline ? repairLatexEscapes(children) : normalizeDisplayMath(repairLatexEscapes(children))}
