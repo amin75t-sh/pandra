@@ -104,8 +104,10 @@ export default defineConfig(({ mode, command }) => {
           // requests with the app shell instead of letting nginx proxy them.
           // /.well-known/ is here for the same reason: the TWA's assetlinks.json
           // must come back as JSON, and a navigation to it inside the app would
-          // otherwise be answered from the precached shell.
-          navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
+          // otherwise be answered from the precached shell. /media/ is textbook
+          // figures: opening an image URL directly must reach nginx/backend, not
+          // come back as the app shell.
+          navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//, /^\/media\//],
           // Deliberately no runtimeCaching: lesson content is user-scoped and
           // LLM-generated, and useOnlineStatus polls /health to distinguish
           // "offline" from "backend down" — a cached response there would make
