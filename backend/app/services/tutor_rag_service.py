@@ -32,6 +32,7 @@ from ai.config import get_collection_for_subject
 from ai.config.grades import grade_scope, mentioned_grade, scoped_books
 from ai.rag.page_range import detect_page_range, page_window
 from ai.config.paths import OUTPUT_DIR
+from ai.config.books import get_book_meta
 from backend.app.config import settings
 from ai.common.logging import get_logger
 
@@ -41,7 +42,16 @@ log = get_logger("backend.tutor_rag")
 # hand-curated set of chunks a figure has been cropped for (ai/cli/extract_figures.py).
 # Not every chunk has one; this is a targeted addition, not corpus-wide coverage.
 _FIGURE_MANIFEST_PATH = os.path.join(OUTPUT_DIR, "figures", "manifest.json")
+# Path -> {"description", ...}, produced offline by ai/cli/describe_figures.py.
+# Optional: until it exists (or for a crop the model could not read) the caption
+# falls back to the page/book attribution.
+_DESCRIPTIONS_PATH = os.path.join(OUTPUT_DIR, "figures", "descriptions.json")
 _figure_manifest_cache: Optional[Dict[str, dict]] = None
+_descriptions_cache: Optional[Dict[str, dict]] = None
+_descriptions_mtime: Optional[float] = None
+
+_FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+_PAGE_NAME_RE = re.compile(r"^p(\d+)\.png$")
 
 
 def _figure_manifest() -> Dict[str, dict]:
@@ -55,24 +65,70 @@ def _figure_manifest() -> Dict[str, dict]:
     return _figure_manifest_cache
 
 
-def _figure_markdown(hits: List[dict]) -> str:
-    """Deterministic image markdown for any retrieved chunk that has a curated
-    figure -- built server-side (never by the model) so the URL can't be
-    hallucinated or mistyped. Appended after the model's prose, not asked of it."""
+def _figure_descriptions() -> Dict[str, dict]:
+    """Vision-written captions by crop path, reloaded when the file changes.
+
+    Missing or malformed JSON is not an error: the feature degrades to the
+    deterministic page caption, so a half-written file never breaks answering.
+    """
+    global _descriptions_cache, _descriptions_mtime
+    try:
+        mtime = os.path.getmtime(_DESCRIPTIONS_PATH)
+    except OSError:
+        return {}
+    if _descriptions_cache is not None and mtime == _descriptions_mtime:
+        return _descriptions_cache
+    try:
+        with open(_DESCRIPTIONS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    _descriptions_cache = data if isinstance(data, dict) else {}
+    _descriptions_mtime = mtime
+    return _descriptions_cache
+
+
+def _figure_caption(path: str, description: str) -> str:
+    """Page/book attribution from the manifest path; never from the model."""
+    book_id, _, fname = path.partition("/")
+    meta = get_book_meta(book_id=book_id) or {}
+    book = meta.get("book") or book_id
+    match = _PAGE_NAME_RE.match(fname)
+    where = (f"صفحهٔ {match.group(1).translate(_FA_DIGITS)} — {book}"
+             if match else book)
+    grade = meta.get("grade_label")
+    if grade:
+        where = f"{where}، {grade}"
+    desc = (description or "").strip()
+    return f"{desc} ({where})" if desc else f"برشی از {where}"
+
+
+def _figure_entries(sources: List[dict]) -> List[dict]:
+    """One entry per unique crop among the cited sources, keyed to its source.
+
+    Dedupe by path, not chunk id: several chunks can share a page, and the same
+    crop must never be shown twice.
+    """
     manifest = _figure_manifest()
     if not manifest:
-        return ""
+        return []
+    descriptions = _figure_descriptions()
+    entries: List[dict] = []
     seen = set()
-    parts = []
-    for h in hits:
-        cid = (h.get("payload") or {}).get("id")
-        fig = manifest.get(cid)
-        if not fig or cid in seen:
+    for index, source in enumerate(sources, start=1):
+        entry = manifest.get(source.get("chunk_id"))
+        path = (entry or {}).get("path")
+        if not path or path in seen:
             continue
-        seen.add(cid)
-        url = f"{settings.PUBLIC_BASE_URL}/media/figures/{fig['path']}"
-        parts.append(f"![{fig.get('caption', 'شکل')}]({url})")
-    return "\n\n".join(parts)
+        seen.add(path)
+        description = ((descriptions.get(path) or {}).get("description") or "")
+        entries.append({
+            "source_index": index,
+            "path": path,
+            "caption": _figure_caption(path, description),
+            "url": f"{settings.PUBLIC_BASE_URL}/media/figures/{path}",
+        })
+    return entries
 
 
 # The model writes «[منبع ۳]», «[منبع ۱، ۲، ۳]», AND — just as often — repeats
@@ -342,9 +398,6 @@ class TutorRagService:
         if not self.has_source_reference(reply, len(sources)):
             text, meta = self.withhold_uncited(subject, meta)
             return {"text": text, **meta}
-        figures = _figure_markdown(hits)
-        if figures:
-            reply = f"{reply}\n\n{figures}"
         if tail:
             reply = f"{reply}\n\n{tail}"
         return {"text": reply, **meta}
@@ -404,9 +457,6 @@ class TutorRagService:
             yield from answer_stream(rerank_q, hits, role=role, subject=subject,
                                      history=history, plan=plan,
                                      original_query=original_text, notes=notes)
-            figures = _figure_markdown(hits)
-            if figures:
-                yield f"\n\n{figures}"
             if tail:
                 yield f"\n\n{tail}"
 
