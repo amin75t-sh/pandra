@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Box, InputBase, Tooltip, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
-import { tokens, iconSize } from '../../theme/tokens'
+import { tokens } from '../../theme/tokens'
 import {
   APP_INLINE_GUTTER,
   BOTTOM_SAFE_AREA,
@@ -135,6 +135,10 @@ export function TutorPage() {
   const composerFormRef = useRef<HTMLFormElement | null>(null)
   const draftBoxRef = useRef<HTMLDivElement | null>(null)
   const [composerExtra, setComposerExtra] = useState(0)
+  // How far the fixed composer reaches above the chat area's bottom edge.
+  // Only that overlap needs clearing inside the scroller — reserving a fixed
+  // 164px left a blank tail you could scroll into with just a few messages.
+  const [composerOverlap, setComposerOverlap] = useState(0)
   const connection = useOnlineStatus()
   const offline = connection !== 'online'
   const profileRes = useAsync(getProfile)
@@ -176,10 +180,42 @@ export function TutorPage() {
     setActiveSources([])
   }, [])
 
-  // auto-scroll to the newest message
+  // Jump straight to the newest message when a conversation opens, the way
+  // ChatGPT does; follow later messages smoothly.
+  const scrollBehaviorRef = useRef<ScrollBehavior>('auto')
   useEffect(() => {
-    areaRef.current?.scrollTo({ top: areaRef.current.scrollHeight, behavior: 'smooth' })
+    scrollBehaviorRef.current = 'auto'
+  }, [sessionId])
+  useEffect(() => {
+    const area = areaRef.current
+    if (!area) return
+    area.scrollTo({ top: area.scrollHeight, behavior: scrollBehaviorRef.current })
+    scrollBehaviorRef.current = 'smooth'
   }, [messages])
+
+  // The fixed composer overlaps the scroller by a variable amount (quick
+  // actions, a multi-line draft, the safe area). Measure that overlap and
+  // reserve only what it covers, so a short conversation has nothing to
+  // scroll into.
+  useEffect(() => {
+    const area = areaRef.current
+    const composer = composerFormRef.current
+    if (!area || !composer) return
+    const measure = () => {
+      const overlap = composer.getBoundingClientRect().top - area.getBoundingClientRect().bottom
+      setComposerOverlap(Math.max(0, Math.ceil(overlap)))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    window.visualViewport?.addEventListener('resize', measure)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(composer)
+    return () => {
+      window.removeEventListener('resize', measure)
+      window.visualViewport?.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
+  }, [sessionId])
 
   useEffect(() => {
     const box = draftBoxRef.current
@@ -191,11 +227,12 @@ export function TutorPage() {
     return () => observer.disconnect()
   }, [])
 
-  // A taller composer keeps the thread pinned to its newest message.
+  // A taller composer (or a newly measured overlap) keeps the thread pinned
+  // to its newest message.
   useEffect(() => {
     const area = areaRef.current
     if (area) area.scrollTop = area.scrollHeight
-  }, [composerExtra])
+  }, [composerExtra, composerOverlap])
 
   // poll for accepted suggestions until they resolve to created/failed
   useEffect(() => {
@@ -634,11 +671,10 @@ export function TutorPage() {
           flex: 1,
           flexDirection: 'column',
           gap: '12px',
-          // Only the composer's own clearance is needed once there's a
-          // message list to hide behind it — the empty state has nothing to
-          // scroll and shouldn't reserve that space, or the page grows
-          // taller than the viewport and scrolls for no reason.
-          pb: sessionId ? `calc(${164 + composerExtra}px + ${BOTTOM_SAFE_AREA})` : BOTTOM_SAFE_AREA,
+          // Only the composer's measured overlap is needed once there's a
+          // message list — the empty state has nothing to scroll and
+          // shouldn't reserve that space.
+          pb: sessionId ? `${composerOverlap + 12}px` : BOTTOM_SAFE_AREA,
           overflowY: 'auto',
         }}
       >
@@ -681,118 +717,129 @@ export function TutorPage() {
                 <Box
                   className={`ta-message ta-message--${m.author}`}
                   sx={{
-                    maxWidth: '86%',
-                    p: '13px 14px',
-                    borderRadius: '16px',
-                    fontSize: 13,
                     animation: 'ta-rise .35s ease both',
-                    // Both sides of the conversation sit on the visual right
-                    // (the RTL inline-start): the AI's answer is a white card,
-                    // the student's is the accent bubble.
+                    // Both sides sit on the visual right (the RTL inline-start).
                     alignSelf: 'flex-start',
-                    // The answer sits on a white card with a hairline, not a
-                    // grey slab on a grey page: long answers read lighter.
-                    backgroundColor: m.author === 'ai' ? tokens.surface : tokens.primary2,
-                    color: m.author === 'ai' ? tokens.fg : tokens.accentOn,
-                    border: m.author === 'ai' ? `1px solid ${tokens.borderStrong}` : 'none',
-                    borderEndStartRadius: '4px',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: m.author === 'ai' ? '9px' : 0,
+                    maxWidth: m.author === 'ai' ? '100%' : '86%',
+                    minWidth: 0,
+                    fontSize: 13,
+                    // The answer is plain text on the page with the panda
+                    // alongside it, not a white card; the student's message is
+                    // the soft grey bubble.
+                    ...(m.author === 'ai'
+                      ? { color: tokens.fg }
+                      : {
+                          p: '10px 14px',
+                          borderRadius: '18px',
+                          borderEndStartRadius: '6px',
+                          bgcolor: tokens.surfaceSunk,
+                          color: tokens.fg,
+                        }),
                   }}
                 >
                   {m.author === 'ai' && (
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', mb: '8px', pb: '7px', borderBottom: `1px solid ${tokens.border}` }}>
-                      <Box component="img" src={pandaAvatar} alt="" sx={{ width: iconSize.sm, height: iconSize.sm, objectFit: 'contain' }} />
-                      <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: tokens.accent }}>
-                        پاندرابات
-                      </Typography>
-                    </Box>
-                  )}
-                  {m.author === 'ai' && m.streaming && !m.text ? (
-                    <StreamStatus phase={m.phase} />
-                  ) : m.author === 'ai' && m.image_reading ? (
-                    // m.text is a plain-text fallback of this same card, kept
-                    // for clients that don't render image_reading — shown here
-                    // it would just repeat the reading, so skip it.
-                    <ImageReadingCard
-                      reading={m.image_reading}
-                      sessionSubject={selectedSubject ?? ''}
-                      busy={confirming === m.id}
-                      onSkip={async () => {
-                        if (!sessionId || !m.id) return
-                        try {
-                          await skipReading(sessionId, m.id)
-                          await reloadMessages()
-                        } catch (e: unknown) {
-                          toast.show(errorMessage(e, 'رد کردن خوانش ناموفق بود.'))
-                        }
-                      }}
-                      onConfirm={async () => {
-                        if (!sessionId || !m.id) return
-                        setConfirming(m.id)
-                        try {
-                          await confirmReading(sessionId, m.id)
-                          // Status changed server-side and a new answer
-                          // message was appended — refetch rather than
-                          // patching two messages by hand.
-                          await reloadMessages()
-                        } catch (e: unknown) {
-                          toast.show(errorMessage(e, 'تأیید خوانش ناموفق بود.'))
-                        } finally {
-                          setConfirming(null)
-                        }
+                    <Box
+                      component="img"
+                      src={pandaAvatar}
+                      alt=""
+                      sx={{
+                        width: 26, height: 26, borderRadius: '50%', objectFit: 'cover',
+                        flex: 'none', mt: '1px',
                       }}
                     />
-                  ) : m.author === 'ai' ? (
-                    // A tap on a superscript source number opens this
-                    // answer's sources, like the «مراجع» button below it.
-                    <Box
-                      onClick={(e) => {
-                        if (!m.evidence?.sources?.length) return
-                        if (!(e.target as HTMLElement).closest('.ta-cite')) return
-                        setActiveSources(m.evidence.sources)
-                        setSourcesOpen(true)
-                      }}
-                    >
-                      <MarkdownText citations sx={{ fontSize: 13 }}>
-                        {[m.text, m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
-                      </MarkdownText>
-                    </Box>
-                  ) : (
-                    <>
-                      {m.attachment_url ? (
-                        <Box
-                          component="img"
-                          src={m.attachment_url}
-                          alt="عکس ارسالی"
-                          sx={{
-                            // Tall enough that a photographed textbook page or
-                            // chart is scannable against its own verbatim
-                            // chips in the reading card below — the whole
-                            // point of showing those chips is to check them
-                            // against a picture the student can actually read.
-                            display: 'block', maxWidth: '100%', maxHeight: 360,
-                            borderRadius: '10px',
-                            mb: m.text ? '8px' : 0,
-                          }}
-                        />
-                      ) : wasImageMessage(i) ? (
-                        // Retention removed the file after 30 days; the
-                        // reading and its answer stay.
-                        <Typography
-                          sx={{
-                            m: 0, mb: m.text ? '8px' : 0, fontSize: 11.5,
-                            fontStyle: 'italic', opacity: 0.75,
-                          }}
-                        >
-                          تصویر پس از ۳۰ روز حذف شده است.
-                        </Typography>
-                      ) : null}
-                      {m.text && (
-                        <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
-                          {m.text}
-                        </Typography>
-                      )}
-                    </>
                   )}
+                  <Box sx={{ minWidth: 0, flex: m.author === 'ai' ? 1 : undefined }}>
+                    {m.author === 'ai' && m.streaming && !m.text ? (
+                      <StreamStatus phase={m.phase} />
+                    ) : m.author === 'ai' && m.image_reading ? (
+                      // m.text is a plain-text fallback of this same card, kept
+                      // for clients that don't render image_reading — shown here
+                      // it would just repeat the reading, so skip it.
+                      <ImageReadingCard
+                        reading={m.image_reading}
+                        sessionSubject={selectedSubject ?? ''}
+                        busy={confirming === m.id}
+                        onSkip={async () => {
+                          if (!sessionId || !m.id) return
+                          try {
+                            await skipReading(sessionId, m.id)
+                            await reloadMessages()
+                          } catch (e: unknown) {
+                            toast.show(errorMessage(e, 'رد کردن خوانش ناموفق بود.'))
+                          }
+                        }}
+                        onConfirm={async () => {
+                          if (!sessionId || !m.id) return
+                          setConfirming(m.id)
+                          try {
+                            await confirmReading(sessionId, m.id)
+                            // Status changed server-side and a new answer
+                            // message was appended — refetch rather than
+                            // patching two messages by hand.
+                            await reloadMessages()
+                          } catch (e: unknown) {
+                            toast.show(errorMessage(e, 'تأیید خوانش ناموفق بود.'))
+                          } finally {
+                            setConfirming(null)
+                          }
+                        }}
+                      />
+                    ) : m.author === 'ai' ? (
+                      // A tap on a superscript source number opens this
+                      // answer's sources, like the «مراجع» button below it.
+                      <Box
+                        onClick={(e) => {
+                          if (!m.evidence?.sources?.length) return
+                          if (!(e.target as HTMLElement).closest('.ta-cite')) return
+                          setActiveSources(m.evidence.sources)
+                          setSourcesOpen(true)
+                        }}
+                      >
+                        <MarkdownText citations sx={{ fontSize: 13 }}>
+                          {[m.text, m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
+                        </MarkdownText>
+                      </Box>
+                    ) : (
+                      <>
+                        {m.attachment_url ? (
+                          <Box
+                            component="img"
+                            src={m.attachment_url}
+                            alt="عکس ارسالی"
+                            sx={{
+                              // Tall enough that a photographed textbook page or
+                              // chart is scannable against its own verbatim
+                              // chips in the reading card below — the whole
+                              // point of showing those chips is to check them
+                              // against a picture the student can actually read.
+                              display: 'block', maxWidth: '100%', maxHeight: 360,
+                              borderRadius: '10px',
+                              mb: m.text ? '8px' : 0,
+                            }}
+                          />
+                        ) : wasImageMessage(i) ? (
+                          // Retention removed the file after 30 days; the
+                          // reading and its answer stay.
+                          <Typography
+                            sx={{
+                              m: 0, mb: m.text ? '8px' : 0, fontSize: 11.5,
+                              fontStyle: 'italic', opacity: 0.75,
+                            }}
+                          >
+                            تصویر پس از ۳۰ روز حذف شده است.
+                          </Typography>
+                        ) : null}
+                        {m.text && (
+                          <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
+                            {m.text}
+                          </Typography>
+                        )}
+                      </>
+                    )}
+                  </Box>
                 </Box>
                 {m.author === 'ai' && m.quiz?.options?.length ? (
                   <Box sx={{ alignSelf: 'flex-start', maxWidth: '86%', width: '86%', mt: '-4px' }}>
