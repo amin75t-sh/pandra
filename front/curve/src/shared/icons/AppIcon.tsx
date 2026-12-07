@@ -39,6 +39,7 @@ export type IconName =
   | 'flashlight'
   | 'camera'
   | 'chevron'
+  | 'chevronDown'
   | 'plus'
   | 'trash'
   | 'chat'
@@ -215,6 +216,11 @@ const ICONS: Record<IconName, React.ReactElement> = {
   chevron: (
     <svg viewBox="0 0 20 20" strokeWidth={stroke.md} {...STROKE_DEFAULTS}>
       <path d="M12.5 5C12.5 5 7.50001 8.68242 7.5 10C7.49999 11.3177 12.5 15 12.5 15" />
+    </svg>
+  ),
+  chevronDown: (
+    <svg viewBox="0 0 20 20" strokeWidth={stroke.md} {...STROKE_DEFAULTS}>
+      <path d="M5 7.5C5 7.5 8.68242 12.5 10 12.5C11.3177 12.5 15 7.5 15 7.5" />
     </svg>
   ),
   plus: (

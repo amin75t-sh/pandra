@@ -479,19 +479,21 @@ export function TutorPage() {
     // figure here, so this box was always at least 120px taller than the
     // viewport and forced a scrollbar even on an empty chat.
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 160px)' }}>
-      {/* Teacher identity header */}
+      {/* Teacher identity header — flat, ChatGPT-like: one row, a circular
+          avatar with presence, ghost icon controls, and the subject as a
+          small picker chip beside the status instead of its own row. */}
       <Box
         className="ta-teacher-header"
         sx={{
           display: 'flex',
-          flexDirection: 'column',
+          alignItems: 'center',
           gap: '8px',
           mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
           mt: '-20px',
           mb: '16px',
           px: APP_INLINE_GUTTER,
-          py: '12px',
-          minHeight: 72,
+          py: '10px',
+          minHeight: 64,
           bgcolor: tokens.bg,
           // Sticky (not fixed): keeps its normal-flow slot — including the
           // negative margins that bleed it to the column's edges — and only
@@ -513,108 +515,113 @@ export function TutorPage() {
           },
         }}
       >
-        <Box
+        <IconButton
+          icon="back"
+          aria-label="بازگشت"
+          variant="plain"
+          onClick={() => nav(-1)}
           sx={{
-            display: 'grid',
-            // Back + avatar/title are 'auto' (hug the inline-start edge, tight
-            // gap between them); the 1fr spacer pushes the plus/menu cluster
-            // to the inline-end edge. The icon-cluster columns are 'auto'
-            // instead of a fixed 40px — two 48px IconButtons don't fit in
-            // 40px, which was overflowing the plus/menu cluster off the left
-            // edge.
-            gridTemplateColumns: 'auto auto minmax(0, 1fr) auto',
-            gap: '4px',
-            alignItems: 'center',
+            width: 32, height: 32, borderRadius: '8px', color: tokens.muted,
+            '&:hover': { bgcolor: tokens.surfaceSunk },
           }}
-        >
-          <IconButton
-            icon="back"
-            aria-label="بازگشت"
-            variant="plain"
-            onClick={() => nav(-1)}
-            sx={{ width: 'auto', height: 'auto', p: 0 }}
-          />
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
-            <Box
-              component="img"
-              src={pandaChatHeader}
-              alt=""
-              sx={{
-                width: 48, height: 48, borderRadius: '16px', objectFit: 'cover',
-                border: `1px solid ${tokens.accent}`,
-              }}
-            />
-            <Box>
-              <Typography component="h1" sx={{ m: 0, fontSize: 16, fontWeight: 900 }}>
-                پاندرابات
-              </Typography>
-              <Box
-                component="span"
-                role="status"
-                sx={{
-                  color: STATUS_META[connection].color,
-                  fontSize: 10,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  '&::before': {
-                    content: '""',
-                    width: 7,
-                    height: 7,
-                    borderRadius: '50%',
-                    backgroundColor: STATUS_META[connection].color,
-                  },
-                }}
-              >
-                {STATUS_META[connection].label}
-                {!selectedSubject && ' - معلم هوشمندت برای هر درس'}
-              </Box>
-            </Box>
-          </Box>
-          <Box />
-          <Box sx={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-            <BambooChip tone="light" />
-            <Tooltip title="گفتگوی جدید" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
-              <span>
-                <IconButton
-                  icon="plus"
-                  aria-label="گفتگوی جدید"
-                  onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
-                />
-              </span>
-            </Tooltip>
-            <Tooltip title="گفتگوهای من" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
-              <span>
-                <IconButton
-                  icon="menu"
-                  aria-label="گفتگوهای من"
-                  onClick={() => { setHistoryMode('list'); setHistoryOpen(true) }}
-                />
-              </span>
-            </Tooltip>
-          </Box>
-        </Box>
-        {selectedSubject && (
+        />
+        <Box sx={{ position: 'relative', width: 34, height: 34, flex: 'none' }}>
           <Box
-            component="span"
+            component="img"
+            src={pandaChatHeader}
+            alt=""
             sx={{
-              alignSelf: 'flex-start',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '164px',
-              height: '27px',
-              borderRadius: '999px',
-              bgcolor: tokens.primaryLow,
-              // accent on primaryLow is 2.9:1; accentMuted clears 4.5:1.
-              color: tokens.accentMuted,
-              fontSize: 10.5,
-              fontWeight: 800,
+              display: 'block', width: 34, height: 34, borderRadius: '50%',
+              objectFit: 'cover', bgcolor: tokens.surfaceSunk,
+            }}
+          />
+          <Box
+            sx={{
+              position: 'absolute', insetInlineStart: '-1px', bottom: '-1px',
+              width: 10, height: 10, borderRadius: '50%',
+              bgcolor: tokens.success,
+              boxShadow: `0 0 0 2px ${tokens.bg}`,
+            }}
+          />
+        </Box>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+          <Typography
+            component="h1"
+            sx={{
+              m: 0, fontSize: 15, fontWeight: 600, lineHeight: 1.2, color: tokens.fg,
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
             }}
           >
-            {selectedSubject}
+            پاندرابات
+          </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+            <Box
+              component="span"
+              role="status"
+              sx={{
+                display: 'flex', alignItems: 'center', gap: '4px', flex: 'none',
+                fontSize: 12, color: tokens.muted, whiteSpace: 'nowrap',
+                '&::before': {
+                  content: '""',
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  backgroundColor: STATUS_META[connection].color,
+                },
+              }}
+            >
+              {STATUS_META[connection].label}
+            </Box>
+            {selectedSubject && (
+              <Box
+                component="button"
+                type="button"
+                aria-label={`تغییر درس (${selectedSubject})`}
+                onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
+                sx={{
+                  display: 'inline-flex', alignItems: 'center', gap: '2px',
+                  height: 23, px: '7px', minWidth: 0, maxWidth: 96,
+                  border: 0, borderRadius: '8px',
+                  bgcolor: tokens.surfaceSunk, color: tokens.muted,
+                  fontFamily: 'inherit', fontSize: 11.5, fontWeight: 500,
+                  cursor: 'pointer',
+                  '&:hover': { bgcolor: tokens.neutral4 },
+                  '&:focus-visible': { outline: `2px solid ${tokens.accent}`, outlineOffset: 2 },
+                }}
+              >
+                <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {selectedSubject}
+                </Box>
+                <AppIcon name="chevronDown" sx={{ flex: 'none', color: tokens.faint, '& svg': { width: 11, height: 11 } }} />
+              </Box>
+            )}
           </Box>
-        )}
+        </Box>
+        <Box sx={{ marginInlineStart: 'auto', display: 'flex', alignItems: 'center', gap: '2px', flex: 'none' }}>
+          <BambooChip tone="light" />
+          <Tooltip title="گفتگوی جدید" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
+            <span>
+              <IconButton
+                icon="plus"
+                aria-label="گفتگوی جدید"
+                variant="plain"
+                onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
+                sx={{ width: 34, height: 34, borderRadius: '8px', '&:hover': { bgcolor: tokens.surfaceSunk } }}
+              />
+            </span>
+          </Tooltip>
+          <Tooltip title="گفتگوهای من" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
+            <span>
+              <IconButton
+                icon="menu"
+                aria-label="گفتگوهای من"
+                variant="plain"
+                onClick={() => { setHistoryMode('list'); setHistoryOpen(true) }}
+                sx={{ width: 34, height: 34, borderRadius: '8px', '&:hover': { bgcolor: tokens.surfaceSunk } }}
+              />
+            </span>
+          </Tooltip>
+        </Box>
       </Box>
 
       {/* Conversation */}
@@ -679,19 +686,16 @@ export function TutorPage() {
                     borderRadius: '16px',
                     fontSize: 13,
                     animation: 'ta-rise .35s ease both',
-                    // The AI is the other party — it lands on the visual left; the
-                    // student's own bubble stays on the right, mirroring the
-                    // reference chat mockup. In this RTL app that means `flex-end`
-                    // for the AI and `flex-start` for the student, not the other
-                    // way around.
-                    alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
+                    // Both sides of the conversation sit on the visual right
+                    // (the RTL inline-start): the AI's answer is a white card,
+                    // the student's is the accent bubble.
+                    alignSelf: 'flex-start',
                     // The answer sits on a white card with a hairline, not a
                     // grey slab on a grey page: long answers read lighter.
                     backgroundColor: m.author === 'ai' ? tokens.surface : tokens.primary2,
                     color: m.author === 'ai' ? tokens.fg : tokens.accentOn,
                     border: m.author === 'ai' ? `1px solid ${tokens.borderStrong}` : 'none',
-                    borderEndEndRadius: m.author === 'ai' ? '4px' : undefined,
-                    borderEndStartRadius: m.author === 'user' ? '4px' : undefined,
+                    borderEndStartRadius: '4px',
                   }}
                 >
                   {m.author === 'ai' && (
@@ -791,7 +795,7 @@ export function TutorPage() {
                   )}
                 </Box>
                 {m.author === 'ai' && m.quiz?.options?.length ? (
-                  <Box sx={{ alignSelf: 'flex-end', maxWidth: '86%', width: '86%', mt: '-4px' }}>
+                  <Box sx={{ alignSelf: 'flex-start', maxWidth: '86%', width: '86%', mt: '-4px' }}>
                     <QuizCard
                       quiz={m.quiz}
                       live={i === liveQuizIndex}
@@ -804,7 +808,7 @@ export function TutorPage() {
                   && m.answer_meta?.grounding_status === 'unsupported' ? (
                   <Box
                     sx={{
-                      alignSelf: 'flex-end', maxWidth: '86%', mt: '-4px',
+                      alignSelf: 'flex-start', maxWidth: '86%', mt: '-4px',
                       px: '11px', py: '8px',
                       border: `1px solid ${tokens.warningBorder}`,
                       borderRadius: '10px',
@@ -819,7 +823,7 @@ export function TutorPage() {
                 {m.sentAt && (
                   <Typography
                     sx={{
-                      alignSelf: m.author === 'ai' ? 'flex-end' : 'flex-start',
+                      alignSelf: 'flex-start',
                       color: tokens.muted, fontSize: 11, mt: '-8px',
                     }}
                   >
@@ -828,7 +832,7 @@ export function TutorPage() {
                 )}
                 {m.author === 'ai' && m.evidence?.sources?.length
                   && m.answer_meta?.grounding_status !== 'unsupported' ? (
-                  <Box sx={{ alignSelf: 'flex-end', mt: '-6px', maxWidth: '86%' }}>
+                  <Box sx={{ alignSelf: 'flex-start', mt: '-6px', maxWidth: '86%' }}>
                     <Box
                       component="button"
                       type="button"
@@ -864,7 +868,7 @@ export function TutorPage() {
                   <Box
                     className="ta-message-actions"
                     sx={{
-                      alignSelf: 'flex-end',
+                      alignSelf: 'flex-start',
                       display: 'flex',
                       flexWrap: 'wrap',
                       justifyContent: 'flex-start',

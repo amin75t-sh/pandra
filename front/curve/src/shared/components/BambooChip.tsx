@@ -11,7 +11,7 @@ import bambooIcon from '../../assets/bamboo.svg'
  * shows a coin. Renders nothing until the balance is known.
  *
  * `tone="dark"` sits on the dark-primary headers (AppHeader, BackHeader);
- * `tone="light"` on a light one (the tutor chat's header).
+ * `tone="light"` is the flat ghost chip on the tutor chat's light header.
  */
 export function BambooChip({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
   const nav = useNavigate()
@@ -30,14 +30,16 @@ export function BambooChip({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
         gap: '4px',
         height: 30,
         px: '8px',
-        border: light ? `1px solid ${tokens.border}` : 0,
-        borderRadius: '10px',
-        bgcolor: light ? tokens.surface : 'rgba(255,255,255,0.14)',
+        border: 0,
+        borderRadius: light ? '8px' : '10px',
+        bgcolor: light ? tokens.surfaceSunk : 'rgba(255,255,255,0.14)',
         color: light ? tokens.fg : tokens.accentOn,
         fontFamily: 'inherit',
+        fontWeight: light ? 600 : 700,
         cursor: 'pointer',
         flex: 'none',
-        '&:focus-visible': { outline: `2px solid ${light ? tokens.teal : tokens.accentOn}`, outlineOffset: 2 },
+        '&:hover': light ? { bgcolor: tokens.neutral4 } : undefined,
+        '&:focus-visible': { outline: `2px solid ${light ? tokens.accent : tokens.accentOn}`, outlineOffset: 2 },
       }}
     >
       <Box component="img" src={bambooIcon} alt="" sx={{ width: 18, height: 18, flex: 'none' }} />
