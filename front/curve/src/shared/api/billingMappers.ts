@@ -19,6 +19,9 @@ import type { BillingMe, FeatureState, Plan } from './billingApi.ts'
  * so it stays a literal here the same way `ApiError` codes do in `client.ts`. */
 export const TUTOR_MESSAGE_FEATURE_KEY = 'tutor.message'
 
+/** The image-reading charge, shown with the other bamboo unit prices. */
+export const TUTOR_IMAGE_FEATURE_KEY = 'tutor.image_read'
+
 /** The feature one roadmap lesson or quiz is charged as (`ROADMAP_NODE`), the
  *  unit plans and packs are restated in: «حدود ۸۰ درس». */
 export const ROADMAP_NODE_FEATURE_KEY = 'roadmap.node'
@@ -371,11 +374,11 @@ export function packUnitPriceLabel(pack: { price_rials: number; credits: number 
 }
 
 /** A bamboo plan's price per bamboo over its whole period (a six-month plan
- *  grants it all upfront): «هر بامبو ≈ ۱,۱۲۳ تومان»; `null` for a plan that
- *  grants none. Approximate, because the plan also opens features. */
+ *  grants it all upfront): «هر بامبو حدود ۱,۱۲۳ تومان»; `null` for a plan
+ *  that grants none. Approximate, because the plan also opens features. */
 export function planUnitPriceLabel(plan: Pick<Plan, 'price_rials' | 'period_credits'>): string | null {
   const unit = rialsPerBamboo(plan.price_rials, plan.period_credits)
-  return unit == null ? null : `هر بامبو ≈ ${formatToman(unit)}`
+  return unit == null ? null : `هر بامبو حدود ${formatToman(unit)}`
 }
 
 /** `bamboo` restated in what it buys, from the learner's own prices:
