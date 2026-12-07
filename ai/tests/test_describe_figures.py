@@ -5,6 +5,13 @@ def test_manifest_paths_are_unique_and_ordered():
     m = {"a": {"path": "b/p1.png"}, "b": {"path": "b/p1.png"}, "c": {"path": "b/p2.png"}}
     assert df.iter_manifest_paths(m) == ["b/p1.png", "b/p2.png"]
 
+def test_manifest_paths_accept_a_list_and_skip_junk():
+    m = [{"path": "b/p1.png"}, "junk", {"path": 3}, {"path": "b/p2.png"}, None]
+    assert df.iter_manifest_paths(m) == ["b/p1.png", "b/p2.png"]
+
+def test_manifest_paths_unknown_shape_is_empty():
+    assert df.iter_manifest_paths("nonsense") == []
+
 def test_pending_paths_skips_existing_unless_force():
     paths = ["b/p1.png", "b/p2.png"]
     assert df.pending_paths(paths, {"b/p1.png": {"description": "x"}}, False) == ["b/p2.png"]

@@ -45,11 +45,21 @@ _DescribeFn = Callable[..., Dict[str, object]]
 
 
 def iter_manifest_paths(manifest: dict) -> List[str]:
-    """Unique figure paths in first-seen order (several chunks share a page)."""
+    """Unique figure paths in first-seen order (several chunks share a page).
+
+    Accepts a mapping or a list of entries and skips anything without a string
+    `path`, so a manifest written in another shape cannot crash the batch.
+    """
+    if isinstance(manifest, dict):
+        entries = manifest.values()
+    elif isinstance(manifest, (list, tuple)):
+        entries = manifest
+    else:
+        return []
     seen, out = set(), []
-    for entry in manifest.values():
-        path = (entry or {}).get("path")
-        if path and path not in seen:
+    for entry in entries:
+        path = entry.get("path") if isinstance(entry, dict) else None
+        if isinstance(path, str) and path and path not in seen:
             seen.add(path)
             out.append(path)
     return out

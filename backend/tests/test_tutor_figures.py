@@ -100,3 +100,53 @@ def test_markdown_alt_escapes_brackets():
                               [{**_entries()[0], "caption": "شکل [الف]"}])
     assert r"![شکل \[الف\]](https://app.pandrabot.ir/media/figures/geometry_10/p79.png)" in out
 
+
+def test_manifest_malformed_json_degrades_to_empty(monkeypatch, tmp_path):
+    p = tmp_path / "manifest.json"
+    p.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(trs, "_FIGURE_MANIFEST_PATH", str(p))
+    monkeypatch.setattr(trs, "_figure_manifest_cache", None)
+    assert trs._figure_manifest() == {}
+
+
+def test_manifest_non_dict_top_level_degrades_to_empty(monkeypatch, tmp_path):
+    p = tmp_path / "manifest.json"
+    p.write_text("[1, 2, 3]", encoding="utf-8")
+    monkeypatch.setattr(trs, "_FIGURE_MANIFEST_PATH", str(p))
+    monkeypatch.setattr(trs, "_figure_manifest_cache", None)
+    assert trs._figure_manifest() == {}
+
+
+def test_entries_skip_non_dict_or_non_string_paths(monkeypatch):
+    monkeypatch.setattr(trs, "_figure_manifest", lambda: {
+        "c1": "geometry_10/p79.png",
+        "c2": {"path": 7},
+        "c3": {"path": "biology_10/p33.png"},
+    })
+    monkeypatch.setattr(trs, "_figure_descriptions", lambda: {})
+    entries = trs._figure_entries([{"chunk_id": "c1"}, {"chunk_id": "c2"},
+                                   {"chunk_id": "c3"}])
+    assert [e["path"] for e in entries] == ["biology_10/p33.png"]
+    assert entries[0]["source_index"] == 3
+
+
+def test_descriptions_accept_plain_string_values(monkeypatch):
+    monkeypatch.setattr(trs, "_figure_manifest",
+                        lambda: {"c1": {"path": "geometry_10/p79.png"}})
+    monkeypatch.setattr(trs, "_figure_descriptions",
+                        lambda: {"geometry_10/p79.png": "توضیح ساده"})
+    assert "توضیح ساده" in trs._figure_entries([{"chunk_id": "c1"}])[0]["caption"]
+
+
+def test_descriptions_non_string_value_falls_back(monkeypatch):
+    monkeypatch.setattr(trs, "_figure_manifest",
+                        lambda: {"c1": {"path": "geometry_10/p79.png"}})
+    monkeypatch.setattr(trs, "_figure_descriptions",
+                        lambda: {"geometry_10/p79.png": 42})
+    assert trs._figure_entries([{"chunk_id": "c1"}])[0]["caption"].startswith("برشی از")
+
+
+def test_caption_unknown_book_does_not_borrow_primary_title():
+    cap = trs._figure_caption("unknown_book/p5.png", "")
+    assert "شیمی" not in cap and "unknown_book" in cap and "۵" in cap
+

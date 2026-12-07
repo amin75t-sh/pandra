@@ -55,13 +55,16 @@ _PAGE_NAME_RE = re.compile(r"^p(\d+)\.png$")
 
 
 def _figure_manifest() -> Dict[str, dict]:
+    """Chunk -> figure map. Any unreadable shape degrades to no figures:
+    answering must never depend on this file being well-formed."""
     global _figure_manifest_cache
     if _figure_manifest_cache is None:
         try:
             with open(_FIGURE_MANIFEST_PATH, encoding="utf-8") as f:
-                _figure_manifest_cache = json.load(f)
-        except FileNotFoundError:
-            _figure_manifest_cache = {}
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = {}
+        _figure_manifest_cache = data if isinstance(data, dict) else {}
     return _figure_manifest_cache
 
 
@@ -92,6 +95,10 @@ def _figure_caption(path: str, description: str) -> str:
     """Page/book attribution from the manifest path; never from the model."""
     book_id, _, fname = path.partition("/")
     meta = get_book_meta(book_id=book_id) or {}
+    # get_book_meta falls back to the primary book for an unknown id; borrowing
+    # its title would attribute this crop to the wrong book, so keep the id.
+    if meta.get("book_id") != book_id:
+        meta = {}
     book = meta.get("book") or book_id
     match = _PAGE_NAME_RE.match(fname)
     where = (f"صفحهٔ {match.group(1).translate(_FA_DIGITS)} — {book}"
@@ -103,11 +110,22 @@ def _figure_caption(path: str, description: str) -> str:
     return f"{desc} ({where})" if desc else f"برشی از {where}"
 
 
+def _description_text(raw) -> str:
+    """Accept the documented {"description": ...} shape and a bare string."""
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, dict):
+        value = raw.get("description")
+        return value if isinstance(value, str) else ""
+    return ""
+
+
 def _figure_entries(sources: List[dict]) -> List[dict]:
     """One entry per unique crop among the cited sources, keyed to its source.
 
     Dedupe by path, not chunk id: several chunks can share a page, and the same
-    crop must never be shown twice.
+    crop must never be shown twice. Entries whose manifest value is not a dict
+    with a string path are skipped rather than trusted.
     """
     manifest = _figure_manifest()
     if not manifest:
@@ -115,16 +133,20 @@ def _figure_entries(sources: List[dict]) -> List[dict]:
     descriptions = _figure_descriptions()
     by_path: Dict[str, dict] = {}
     for index, source in enumerate(sources, start=1):
+        if not isinstance(source, dict):
+            continue
         entry = manifest.get(source.get("chunk_id"))
-        path = (entry or {}).get("path")
-        if not path:
+        if not isinstance(entry, dict):
+            continue
+        path = entry.get("path")
+        if not isinstance(path, str) or not path:
             continue
         if path in by_path:
             # Several chunks can share one page crop. Keep every source index:
             # the answer may cite only the second chunk on that page.
             by_path[path]["source_indices"].append(index)
             continue
-        description = ((descriptions.get(path) or {}).get("description") or "")
+        description = _description_text(descriptions.get(path))
         by_path[path] = {
             "source_index": index,
             "source_indices": [index],
