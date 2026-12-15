@@ -1,4 +1,4 @@
-import { Box, TextField, Typography } from '@mui/material'
+import { Box, Button, TextField, Typography } from '@mui/material'
 import { tokens } from '../../../theme/tokens'
 
 export type ReferralStatus = 'idle' | 'checking' | 'valid' | { error: string }
@@ -9,16 +9,29 @@ interface Props {
   status: ReferralStatus
   onBlur?: () => void
   onEnter?: () => void
+  onClose?: () => void
 }
 
 /** Optional invite-code field on the complete-profile screen. Never shows who invited. */
-export function ReferralField({ value, onChange, status, onBlur, onEnter }: Props) {
+export function ReferralField({ value, onChange, status, onBlur, onEnter, onClose }: Props) {
   const error = typeof status === 'object'
   return (
     <Box sx={{ mt: 2 }}>
-      <Typography variant="body2" sx={{ fontSize: 14, fontWeight: 400, mb: 1 }}>
-        کد معرف (اختیاری)
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+        <Typography variant="body2" sx={{ fontSize: 14, fontWeight: 400 }}>
+          کد معرف (اختیاری)
+        </Typography>
+        {onClose && (
+          <Button
+            variant="text"
+            size="small"
+            onClick={onClose}
+            sx={{ minWidth: 0, px: 0.5, py: 0, fontSize: 12.5, fontWeight: 600, color: tokens.muted }}
+          >
+            کد معرف ندارم
+          </Button>
+        )}
+      </Box>
 
       <TextField
         fullWidth

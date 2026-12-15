@@ -27,6 +27,21 @@ const LEVEL_OPTIONS = [
 const MIN_CODE_LENGTH = 4
 const CHECK_DEBOUNCE_MS = 500
 
+/**
+ * Learners who tap «کد معرف دارم» out of curiosity sometimes type «ندارم» or
+ * dots (`.....`) thinking the open box is required. Treat those as empty so
+ * they never hit a 400 or get blocked from completing their profile.
+ */
+const EMPTY_REFERRAL_PHRASES = new Set(['ندارم', 'کد ندارم', 'کدمعرف ندارم', 'هیچی', 'هیچ', 'none', 'no'])
+
+function normalizedReferralCode(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  const folded = trimmed.replace(/[\s.،,؛:!؟\-_]+/g, ' ').trim().toLowerCase()
+  if (!folded || EMPTY_REFERRAL_PHRASES.has(folded)) return ''
+  return trimmed
+}
+
 /** Required one-time profile setup shown immediately after OTP verification. */
 export function CompleteProfilePage() {
   const nav = useNavigate()
@@ -66,16 +81,23 @@ export function CompleteProfilePage() {
     setRefStatus('idle')
   }
 
+  function closeReferral() {
+    checkSeq.current++
+    setRefOpen(false)
+    setRefCode('')
+    setRefStatus('idle')
+  }
+
   // Debounced check while typing (and for the prefilled code).
   useEffect(() => {
-    const code = refCode.trim()
+    const code = normalizedReferralCode(refCode)
     if (!refOpen || code.length < MIN_CODE_LENGTH) return
     const timer = setTimeout(() => { void runCheck(code) }, CHECK_DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [refOpen, refCode])
 
   function blurRefCode() {
-    const code = refCode.trim()
+    const code = normalizedReferralCode(refCode)
     if (code.length >= MIN_CODE_LENGTH && refStatus === 'idle') void runCheck(code)
   }
 
@@ -86,8 +108,8 @@ export function CompleteProfilePage() {
     setLoading(true)
     setError('')
     try {
-      // A typed code must be valid; an empty field never blocks.
-      const code = refOpen ? refCode.trim() : ''
+      // A typed code must be valid; an empty field (or «ندارم»/dots) never blocks.
+      const code = refOpen ? normalizedReferralCode(refCode) : ''
       if (code) {
         const ok = refStatus === 'valid' || (code.length >= MIN_CODE_LENGTH && await runCheck(code))
         if (!ok) {
@@ -171,6 +193,7 @@ export function CompleteProfilePage() {
           status={refStatus}
           onBlur={blurRefCode}
           onEnter={submit}
+          onClose={closeReferral}
         />
       ) : (
         <Button
@@ -178,7 +201,7 @@ export function CompleteProfilePage() {
           onClick={() => setRefOpen(true)}
           sx={{ mt: 1, px: 0, fontSize: 14, color: tokens.accentStrong, alignSelf: 'flex-start' }}
         >
-          🎁 کد معرف دارم
+          🎁 کد معرف دارم (اختیاری)
         </Button>
       )}
     </AuthMascotCard>
