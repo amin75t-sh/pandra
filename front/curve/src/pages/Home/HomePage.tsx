@@ -10,6 +10,7 @@ import { DailyChallengeCard } from './components/DailyChallengeCard'
 import { FinalExamCard } from './components/FinalExamCard'
 import { PlanList } from './components/PlanList'
 import { RoadmapTeaser } from './components/RoadmapTeaser'
+import { NotificationPermissionSheet } from './components/NotificationPermissionSheet'
 import { useHomeData } from './useHomeData'
 import { HomeSkeleton } from '../../shared/components/Skeletons'
 import { toFa } from '../../utils/faDigits'
@@ -96,6 +97,8 @@ export function HomePage() {
          
         </>
       )}
+
+      <NotificationPermissionSheet ready={home.status !== 'loading'} />
     </Box>
   )
 }

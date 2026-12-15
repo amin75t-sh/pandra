@@ -12,5 +12,7 @@
  * so nothing that reads the URL can be evaluated before this runs.
  */
 import { resolveDeviceClaim } from './deviceLink'
+import { resolveNotificationPrompt } from './notificationPrompt'
 
 resolveDeviceClaim()
+resolveNotificationPrompt()

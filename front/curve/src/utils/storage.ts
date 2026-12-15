@@ -5,6 +5,7 @@ const IN_APP_HOST_KEY = 'ta.inAppHost'
 const REFERRAL_CODE_KEY = 'ta.referralCode'
 const DEVICE_CLAIM_KEY = 'ta.push.deviceClaim'
 const DEVICE_ID_KEY = 'ta.push.deviceId'
+const NOTIFICATION_PROMPT_KEY = 'ta.push.notificationPrompt'
 const CHAT_DRAFT_PREFIX = 'tutor.draft.'
 const LAST_TUTOR_SESSION_KEY = 'ta.tutor.lastSession'
 const DIAGNOSTIC_PROGRESS_PREFIX = 'adaptive.diagnostic.'
@@ -106,6 +107,21 @@ export const clearDeviceClaim = (): void => safeRemove(localStorage, DEVICE_CLAI
 export const saveDeviceId = (id: string): void => safeSet(localStorage, DEVICE_ID_KEY, id)
 export const getDeviceId = (): string | null => safeGet(localStorage, DEVICE_ID_KEY)
 export const clearDeviceId = (): void => safeRemove(localStorage, DEVICE_ID_KEY)
+
+/**
+ * Pending Android 13+ notification permission prompt for this app launch
+ * (`?notif=dialog` or `?notif=settings` from TwaLauncherActivity). Held in
+ * sessionStorage so it survives splash/OTP/profile redirects until Home loads,
+ * then clears once acted on or dismissed for this launch.
+ */
+export type NotificationPromptMode = 'dialog' | 'settings'
+export const saveNotificationPrompt = (mode: NotificationPromptMode): void =>
+  safeSet(sessionStorage, NOTIFICATION_PROMPT_KEY, mode)
+export const getNotificationPrompt = (): NotificationPromptMode | null => {
+  const value = safeGet(sessionStorage, NOTIFICATION_PROMPT_KEY)
+  return value === 'dialog' || value === 'settings' ? value : null
+}
+export const clearNotificationPrompt = (): void => safeRemove(sessionStorage, NOTIFICATION_PROMPT_KEY)
 
 /**
  * A referral code captured from `?ref=`, waiting for the new account to claim
