@@ -133,6 +133,9 @@ _GRADE_WORD = r"(دوازدهم|یازدهم|دهم|1[012])"
 def _fold_mention(text: str) -> str:
     text = str(text or "").translate(_FA_DIGITS).replace("\u200c", " ")
     text = text.replace("ي", "ی").replace("ك", "ک").replace("ٔ", "")
+    # «شیمی (۱)» / «ریاضی (۲)» are the same book names as «شیمی ۱» / «ریاضی ۲».
+    text = (text.replace("(", " ").replace(")", " ")
+                .replace("（", " ").replace("）", " "))
     return " ".join(text.split())
 
 

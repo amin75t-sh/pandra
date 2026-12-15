@@ -111,6 +111,9 @@ class _StubRag:
 
     def __init__(self):
         self.last_query = None
+        self.last_image_queries = None
+        self.last_focus = None
+        self.image_calls = 0
         self.hits = ["hit"]
 
     def generate_reply(self, subject, text, role="student", history=None,
@@ -131,12 +134,33 @@ class _StubRag:
                                           "chapter": "1", "page_start": 5,
                                           "chunk_id": "c1"}]}}
 
+    def generate_image_teaching_reply(self, subject, reading, *, queries=None,
+                                      focus_instruction="", **_kw):
+        self.image_calls += 1
+        self.last_image_queries = list(queries or [])
+        self.last_focus = focus_instruction
+        self.last_query = " ".join(self.last_image_queries)
+        if not self.hits:
+            return {"text": f"در کتاب‌های «{subject}» پاسخی پیدا نکردم.",
+                    "grounding_status": "insufficient", "sources": [],
+                    "evidence": {"sources": []}}
+        return {"text": f"[{subject}] آموزش مبتنی بر کتاب برای: {self.last_query}",
+                "grounding_status": "grounded",
+                "sources": [{"book": "فیزیک ۱", "grade": "10", "chapter": "1",
+                            "page_start": 5, "chunk_id": "c1"}],
+                "evidence": {"sources": [{"book": "فیزیک ۱", "grade": "10",
+                                          "chapter": "1", "page_start": 5,
+                                          "chunk_id": "c1"}]}}
+
 
 @pytest.fixture
 def stub_rag(monkeypatch):
     stub = _StubRag()
     monkeypatch.setattr(TutorRagService, "generate_reply",
                         lambda self, *a, **kw: stub.generate_reply(*a, **kw))
+    monkeypatch.setattr(
+        TutorRagService, "generate_image_teaching_reply",
+        lambda self, *a, **kw: stub.generate_image_teaching_reply(*a, **kw))
     return stub
 
 
@@ -148,6 +172,7 @@ class _StubVision:
     def __init__(self):
         self.reading = None
         self.revised = None
+        self.revise_calls = 0
         self.png = _png()
 
 
@@ -159,6 +184,7 @@ def stub_vision(monkeypatch):
         return dict(stub.reading)
 
     def _revise_reading(previous, correction, *, subject=""):
+        stub.revise_calls += 1
         return dict(stub.revised)
 
     monkeypatch.setattr(vision, "read_image", _read_image)
@@ -435,3 +461,107 @@ def test_confirming_the_older_card_uses_its_own_caption_not_a_later_uploads(
         headers=auth_headers)
     assert res.status_code == 200, res.text
     assert res.json()["user"]["text"] == "توضیح تصویر اول"
+
+
+# ---- phase 2: text confirmations must not be sent to revise_reading --------
+def test_text_confirmation_confirms_the_card_without_revising(
+        client, auth_headers, session_id, stub_rag, stub_vision):
+    stub_vision.reading = dict(READING, topics=["نیروی فنر", "قانون هوک"])
+    up = client.post("/api/app/tutor/uploads",
+                     files={"file": ("x.png", stub_vision.png, "image/png")},
+                     headers=auth_headers).json()
+    posted = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                         json={"text": "", "attachment_id": up["attachment_id"]},
+                         headers=auth_headers).json()
+    mid = posted["ai"]["id"]
+
+    r = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                    json={"text": "اره"}, headers=auth_headers)
+    assert r.status_code == 200, r.text
+    assert stub_vision.revise_calls == 0, "a confirmation is not an OCR correction"
+    assert stub_rag.image_calls == 1
+    assert stub_rag.last_focus == "اره"
+    assert "نیروی فنر" in stub_rag.last_image_queries
+
+    msgs = client.get(f"/api/app/tutor/sessions/{session_id}/messages",
+                      headers=auth_headers).json()["messages"]
+    card = next(m for m in msgs if m["id"] == mid)
+    assert card["image_reading"]["status"] == "confirmed"
+
+
+def test_solve_command_focuses_the_teaching_request(
+        client, auth_headers, session_id, stub_rag, stub_vision):
+    stub_vision.reading = dict(
+        READING, questions=[{"num": "۱", "summary": "نیروی فنر", "topic": "قانون هوک"}])
+    up = client.post("/api/app/tutor/uploads",
+                     files={"file": ("x.png", stub_vision.png, "image/png")},
+                     headers=auth_headers).json()
+    posted = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                         json={"text": "", "attachment_id": up["attachment_id"]},
+                         headers=auth_headers).json()
+    mid = posted["ai"]["id"]
+
+    r = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                    json={"text": "فقط سوال ۱ رو بگو"}, headers=auth_headers)
+    assert r.status_code == 200, r.text
+    assert stub_vision.revise_calls == 0
+    assert stub_rag.last_focus == "فقط سوال ۱ رو بگو"
+    assert "قانون هوک" in stub_rag.last_image_queries
+
+    msgs = client.get(f"/api/app/tutor/sessions/{session_id}/messages",
+                      headers=auth_headers).json()["messages"]
+    card = next(m for m in msgs if m["id"] == mid)
+    assert card["image_reading"]["status"] == "confirmed"
+
+
+def test_text_ocr_correction_still_revises_the_reading(
+        client, auth_headers, session_id, stub_rag, stub_vision):
+    stub_vision.reading = dict(READING)
+    stub_vision.revised = dict(
+        READING, reading="سؤال اول: سه هفتم", query="کسر سه هفتم",
+        topics=["کسرها"], questions=[])
+    up = client.post("/api/app/tutor/uploads",
+                     files={"file": ("x.png", stub_vision.png, "image/png")},
+                     headers=auth_headers).json()
+    posted = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                         json={"text": "", "attachment_id": up["attachment_id"]},
+                         headers=auth_headers).json()
+    mid = posted["ai"]["id"]
+
+    r = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                    json={"text": "نه سوال اول ۳ هفتم هست"}, headers=auth_headers)
+    assert r.status_code == 200, r.text
+    assert stub_vision.revise_calls == 1
+    assert "سه هفتم" in stub_rag.last_query
+
+    msgs = client.get(f"/api/app/tutor/sessions/{session_id}/messages",
+                      headers=auth_headers).json()["messages"]
+    card = next(m for m in msgs if m["id"] == mid)
+    assert card["image_reading"]["status"] == "corrected"
+
+
+def test_text_confirmation_via_the_streaming_route_confirms_without_revising(
+        client, auth_headers, session_id, stub_rag, stub_vision):
+    stub_vision.reading = dict(READING)
+    up = client.post("/api/app/tutor/uploads",
+                     files={"file": ("x.png", stub_vision.png, "image/png")},
+                     headers=auth_headers).json()
+    posted = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                         json={"text": "", "attachment_id": up["attachment_id"]},
+                         headers=auth_headers).json()
+    mid = posted["ai"]["id"]
+
+    with client.stream("POST",
+                       f"/api/app/tutor/sessions/{session_id}/messages/stream",
+                       json={"text": "حل کن"}, headers=auth_headers) as r:
+        assert r.status_code == 200
+        body = "".join(r.iter_text())
+    evs = _parse_sse(body)
+    assert any(e["event"] == "done" for e in evs), body
+    assert stub_vision.revise_calls == 0
+    assert stub_rag.image_calls == 1
+
+    msgs = client.get(f"/api/app/tutor/sessions/{session_id}/messages",
+                      headers=auth_headers).json()["messages"]
+    card = next(m for m in msgs if m["id"] == mid)
+    assert card["image_reading"]["status"] == "confirmed"

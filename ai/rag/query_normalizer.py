@@ -55,15 +55,20 @@ def normalize_query(question: str, subject: str | None = None) -> dict:
         with step("normalize.deterministic", log):
             norm = normalize_persian_query(question)
             terms = get_glossary_terms()    # across all configured books (no invention)
-        user = (f"پرسش دانش‌آموز: «{question}»\n"
-                f"نسخه نرمال‌شده (مرجع): «{norm}»\n\n"
+        # A photographed exam sheet can be 1500+ characters. Up to 400 chars
+        # is enough for typo correction/expansion, and a longer prompt makes
+        # the model's JSON reply run past max_tokens (answer INCOMPLETE).
+        q_llm = (question or "")[:400]
+        norm_llm = norm[:400]
+        user = (f"پرسش دانش‌آموز: «{q_llm}»\n"
+                f"نسخه نرمال‌شده (مرجع): «{norm_llm}»\n\n"
                 f"اصطلاحات واژه‌نامه:\n{'، '.join(terms)}")
         # section 2: LLM typo-correction + query expansion (graceful fallback)
         with step("normalize.llm", log):
             try:
                 data = _extract_json(chat([{"role": "system", "content": _build_sys(subject)},
                                            {"role": "user", "content": user}],
-                                          max_tokens=500, temperature=0.0))
+                                          max_tokens=700, temperature=0.0))
             except Exception as e:
                 log.warning("normalize_query failed, using deterministic fallback: %s: %s",
                             type(e).__name__, e)

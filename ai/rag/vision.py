@@ -41,11 +41,12 @@ VISION_FALLBACK_MODEL = os.environ.get("VISION_FALLBACK_MODEL", "")
 # pinned separately, so changing the ingest model must never move the tutor.
 INGEST_VISION_MODEL = os.environ.get("FINAL_EXAM_VISION_MODEL", "cx/gpt-6-sol")
 INGEST_PAGE_ATTEMPTS = 3
-VISION_MAX_TOKENS = int(os.environ.get("VISION_MAX_TOKENS", "1500"))
+VISION_MAX_TOKENS = int(os.environ.get("VISION_MAX_TOKENS", "2200"))
 VISION_TIMEOUT_S = int(os.environ.get("VISION_TIMEOUT_S", "180"))
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
 _REQUIRED = ("kind", "reading", "subject", "data", "verbatim", "query", "unclear")
+_OPTIONAL = ("topics", "questions", "grade_hint")
 
 
 class VisionError(RuntimeError):
@@ -90,6 +91,62 @@ def _parse(content: str) -> Dict[str, Any]:
     return data
 
 
+_FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_GRADE_WORDS = {
+    "10": "10", "دهم": "10", "پایه دهم": "10", "کلاس دهم": "10",
+    "11": "11", "یازدهم": "11", "پایه یازدهم": "11", "کلاس یازدهم": "11",
+    "12": "12", "دوازدهم": "12", "پایه دوازدهم": "12", "کلاس دوازدهم": "12",
+    "other": "other",
+    "ابتدایی": "other", "متوسطه اول": "other",
+    "سوم": "other", "چهارم": "other", "پنجم": "other", "ششم": "other",
+    "هفتم": "other", "هشتم": "other", "نهم": "other",
+}
+
+
+def _grade_hint(raw) -> str:
+    """Fold the model's grade_hint onto "10"/"11"/"12"/"other"/""."""
+    if raw is None:
+        return ""
+    text = " ".join(str(raw).translate(_FA_DIGITS).replace("ٔ", "").split())
+    if not text:
+        return ""
+    folded = " ".join(text.replace("\u200c", " ").split())
+    if folded in _GRADE_WORDS:
+        return _GRADE_WORDS[folded]
+    # Tolerate a label plus extra words, e.g. "پایه دهم (علوم تجربی)".
+    for key in sorted(_GRADE_WORDS, key=len, reverse=True):
+        if key and (folded.startswith(key + " ") or folded.endswith(" " + key)):
+            return _GRADE_WORDS[key]
+    return ""
+
+
+def _norm_topics(raw) -> list:
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out = []
+    for item in raw:
+        text = str(item or "").strip()
+        if text and text not in out:
+            out.append(text)
+    return out[:6]
+
+
+def _norm_questions(raw) -> list:
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        q = {key: str(item.get(key) or "").strip()
+             for key in ("num", "summary", "topic")}
+        if any(q.values()):
+            out.append(q)
+        if len(out) == 15:
+            break
+    return out
+
+
 def _validate(data: Dict[str, Any]) -> Dict[str, Any]:
     kind = data.get("kind")
     if kind not in KINDS:
@@ -98,6 +155,9 @@ def _validate(data: Dict[str, Any]) -> Dict[str, Any]:
         "kind": kind,
         "reading": str(data.get("reading") or "").strip(),
         "subject": str(data.get("subject") or "").strip(),
+        "grade_hint": _grade_hint(data.get("grade_hint")),
+        "topics": _norm_topics(data.get("topics")),
+        "questions": _norm_questions(data.get("questions")),
         "data": data.get("data") if isinstance(data.get("data"), dict) else {},
         "verbatim": [str(v) for v in (data.get("verbatim") or []) if str(v).strip()],
         "query": str(data.get("query") or "").strip(),
@@ -109,12 +169,12 @@ def _validate(data: Dict[str, Any]) -> Dict[str, Any]:
         raise VisionError(f"kind={out['kind']} with empty verbatim")
     if out["kind"] != "unreadable" and not out["reading"]:
         raise VisionError(f"kind={out['kind']} with empty reading")
-    assert set(out) == set(_REQUIRED)
+    assert set(out) == set(_REQUIRED) | set(_OPTIONAL)
     return out
 
 
 def _attempt(messages: list, model: str = "") -> Dict[str, Any]:
-    return _validate(_parse(_extract(_post_chat(_payload(messages, model)))))
+    return _validate(_parse(_latex_safe_json(_extract(_post_chat(_payload(messages, model))))))
 
 
 def _with_one_retry(messages: list, what: str) -> Dict[str, Any]:

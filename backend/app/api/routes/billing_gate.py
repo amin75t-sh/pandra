@@ -178,10 +178,9 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     # no answer is generated
     ("POST", "/api/app/tutor/sessions/{session_id}/messages/{message_id}/skip-reading"),
     # Exempt on purpose, NOT because it's cheap: TutorService.confirm_reading
-    # -> _answer_from_reading DOES call self.rag.generate_reply(...), the
-    # same RAG/LLM pipeline post_message uses (tutor_service.py:525), and the
-    # handler catches RateLimitError/URLError and raises llm_error on
-    # failure. Ruled exempt anyway for two reasons, so this isn't
+    # -> _answer_from_reading DOES call the RAG/LLM pipeline
+    # (TutorRagService.generate_image_teaching_reply), and the handler catches
+    # RateLimitError/URLError and raises llm_error on failure. Ruled exempt anyway for two reasons, so this isn't
     # re-litigated from the LLM-call fact alone:
     #   1. It's strictly one-shot — set_image_reading(..., "confirmed") flips
     #      the pending guard BEFORE the LLM call, so a retry/replay hits

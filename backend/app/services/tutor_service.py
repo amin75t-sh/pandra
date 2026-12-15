@@ -10,7 +10,7 @@ directly (that lives behind TutorRagService).
 """
 import json
 import logging
-from typing import List, Optional, Tuple
+from typing import List, Literal, Optional, Tuple
 
 from backend.app.errors import APIError, bad_request, not_found, service_busy
 from backend.app.models.auth import User
@@ -26,7 +26,7 @@ from backend.app.services.tutor_title_service import fallback_title, generate_ti
 import re
 
 import ai.config as CFG
-from ai.config.grades import is_learner_subject
+from ai.config.grades import is_learner_subject, mentioned_grade, normalize_grade
 from ai.rag.intent_router import PlannerUnavailable, classify as classify_intent
 
 log = logging.getLogger("tutor.service")
@@ -44,6 +44,153 @@ _NEXT_ACTIONS = {
     "quick_check": ("خودم را محک بزنم", "یک سؤال کوتاه از همین موضوع از من بپرس"),
     "harder_question": ("سؤال سخت‌تر", "یک سؤال کمی سخت‌تر از همین موضوع مطرح کن"),
 }
+
+
+# ---- deterministic pending-reading reply classifier ------------------------
+_FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_CLASSIFY_PUNCT_RE = re.compile(r"[؟?!.,،؛:«»\"'()\[\]{}<>…\-_/\\]+")
+
+
+def _fold_reply(text: str) -> str:
+    t = str(text or "").translate(_FA_DIGITS)
+    t = (t.replace("ي", "ی").replace("ك", "ک").replace("ۀ", "ه")
+          .replace("\u200c", " ").replace("\u200d", " "))
+    t = _CLASSIFY_PUNCT_RE.sub(" ", t)
+    return " ".join(t.split())
+
+
+# A real OCR correction always beats a confirmation, even if the sentence
+# happens to also contain «حل کن» or «توضیح بده».
+_CORRECTION_RE = re.compile(
+    r"(?:^|\s)(?:اشتباه|غلط|تصحیح|نیست)(?:ه|ی|ید|م|ن|ست|ش)?(?=\s|$)"
+    r"|(?:^|\s)نه(?=\s|$)"
+    r"|غلط\s+(?:خواند|خوند|خونده|شناخت)"
+    r"|به\s+جای"
+    r"|عدد\s+\S+(?:\s+\S+){0,3}\s+هست(?=\s|$)"
+)
+
+
+def _fold_set(values) -> set:
+    return {_fold_reply(v) for v in values}
+
+
+_CONFIRM_EXACT = _fold_set((
+    "اره", "آره", "بله", "درسته", "درست است", "اوکی", "باشه", "خوبه",
+    "آفرین", "افرین", "بزن", "شروع کن", "بگو", "ادامه بده",
+    "حل کن", "حلش کن", "جواب بده", "جوابش رو بگو",
+    "همه سوال ها رو جواب بده", "همه سؤال‌ها را جواب بده",
+    "توضیح بده", "ساده‌تر توضیح بده", "ساده تر توضیح بده",
+    "مثال‌های بیشتری بزن", "مثال های بیشتری بزن",
+    "جواب یک کلمه‌ای بگو", "می‌خوام باهام کار کنی", "می خوام باهام کار کنی",
+    "شروع کن حل کنیم", "باشه حل کن", "اوکی حل کن", "اره حلش کن",
+))
+
+_CONFIRM_REQUEST_RES = tuple(re.compile(p) for p in (
+    r"(?:^|\s)حل(?:ش|م|شون|شو)?\s+کن(?=\s|$)",
+    r"(?:^|\s)جواب(?:\s*ها|ا)?(?:\s*(?:ش|شو|شون))?\s+(?:رو\s+|را\s+)?(?:بگو|بده|بنویس|می\s*خوام)(?=\s|$)",
+    r"همه\s+(?:سوال|سؤال)(?:\s*(?:ها|های))?\s*(?:رو\s+|را\s+)?جواب\s+بده",
+    r"(?:^|\s)توضیح\s+بده(?=\s|$)",
+    r"ساده\s*تر\s+(?:توضیح\s+بده|بگو)",
+    r"مثال(?:\s+ها|\s+های|ها|های)?\s+بیشتر(?:ی)?\s+(?:بزن|بده)",
+    r"جواب\s+یک\s+کلمه\s*ای\s+بگو",
+    r"فقط\s+(?:سوال|سؤال)\s*\d+",
+    r"(?:سوال|سؤال)\s*\d+\s+(?:رو\s+|را\s+)?(?:حل\s+کن|بگو|توضیح\s+بده|جواب\s+بده)",
+    r"می\s*خوام\s+باهام\s+کار\s+کنی",
+    r"یادم\s+بده",
+    r"آموزش\s+بده",
+    r"شروع\s+کن",
+    r"ادامه\s+بده",
+))
+_AFFIRM_PREFIX_RE = re.compile(
+    r"^(?:اره|آره|بله|درسته|درست\s+است|اوکی|باشه|خوبه|آفرین|افرین)(?:\s+|$)")
+
+
+def _is_confirm_request(text: str) -> bool:
+    if text in _CONFIRM_EXACT:
+        return True
+    return any(rx.search(text) for rx in _CONFIRM_REQUEST_RES)
+
+
+def _classify_pending_reading_reply(text: str) -> Literal["confirm", "correct"]:
+    """Tell a confirmation / teaching request from a real OCR correction.
+
+    Deterministic (no LLM, no latency). The pending card used to send EVERY
+    text reply to `revise_reading`, so «اره», «حل کن» or «فقط سوال ۱ رو بگو»
+    rebuilt and damaged `query`/`topics` before retrieval.
+    """
+    folded = _fold_reply(text)
+    if not folded:
+        return "correct"
+    if _CORRECTION_RE.search(folded):
+        return "correct"
+    if _is_confirm_request(folded):
+        return "confirm"
+    prefix = _AFFIRM_PREFIX_RE.match(folded)
+    if prefix:
+        rest = folded[prefix.end():].strip()
+        if not rest or _is_confirm_request(rest):
+            return "confirm"
+    return "correct"
+
+
+# ---- topic-based retrieval queries for a photographed question --------------
+_OFFICE_QUERY_RE = re.compile(
+    r"(?:آزمون|امتحان)\s+(?:نهایی|مستمر)|پاسخ\s+تشریحی|"
+    r"(?:خرداد|دی|شهریور)\s+\d+(?:\s+\d{1,4})?|کاربرگ|بارم|نمره|"
+    r"نام\s+و\s+نام\s+خانوادگی")
+_NAMED_QUESTION_RE = re.compile(r"(?:سوال|سؤال)\s*(?:شماره\s*)?(\d+)")
+
+
+def _clean_topic_query(raw: str) -> str:
+    t = str(raw or "").translate(_FA_DIGITS)
+    t = _OFFICE_QUERY_RE.sub(" ", t)
+    t = re.sub(r"[،,؛;:()\[\]{}«»\"'?؟!]+", " ", t)
+    t = re.sub(r"\s+", " ", t).strip(" -–—")
+    return t
+
+
+def _question_number(raw) -> str:
+    match = re.search(r"\d+", str(raw or "").translate(_FA_DIGITS))
+    return (match.group(0).lstrip("0") or "0") if match else ""
+
+
+def _retrieval_queries_for_reading(reading: dict, user_text: str = "") -> List[str]:
+    """Clean, topic-based search queries for a photo (max 5).
+
+    If the student names a question number («فقط سوال ۳»), that question's
+    topic/summary becomes the whole query set. Otherwise each vision `topic`
+    is its own query, followed by the de-officed reading query and, for a
+    photographed textbook page, its own first 300 characters.
+    """
+    reading = reading or {}
+    named = _NAMED_QUESTION_RE.search(_fold_reply(user_text))
+    if named:
+        wanted = named.group(1).lstrip("0") or "0"
+        for q in reading.get("questions") or []:
+            if isinstance(q, dict) and _question_number(q.get("num")) == wanted:
+                focused = []
+                for key in ("topic", "summary"):
+                    cleaned = _clean_topic_query(q.get(key) or "")
+                    if cleaned and cleaned not in focused:
+                        focused.append(cleaned)
+                if focused:
+                    return focused[:5]
+                break
+    out: List[str] = []
+
+    def add(value):
+        cleaned = _clean_topic_query(value)
+        if cleaned and cleaned not in out:
+            out.append(cleaned)
+
+    for topic in reading.get("topics") or []:
+        add(topic)
+    add(reading.get("query") or "")
+    if reading.get("kind") == "textbook_page":
+        page_text = (reading.get("data") or {}).get("text") or ""
+        if str(page_text).strip():
+            add(str(page_text).strip()[:300])
+    return out[:5]
 
 
 def _opener(subject: str) -> str:
@@ -225,6 +372,11 @@ class TutorService:
         self.memory.remember(session_id, "assistant", ai_text)
         self.memory.extract(session_id, user_text or "", ai_text)
 
+    # Module-level deterministic helpers, also reachable on the class for
+    # callers/tests that prefer `TutorService._...`.
+    _classify_pending_reading_reply = staticmethod(_classify_pending_reading_reply)
+    _retrieval_queries_for_reading = staticmethod(_retrieval_queries_for_reading)
+
     # ---- quick_check ---------------------------------------------------------
     _PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
     _OPTION_WORDS = {"اول": 1, "یکم": 1, "دوم": 2, "سوم": 3, "چهارم": 4,
@@ -388,8 +540,8 @@ class TutorService:
         # instead, so this branch never has to guess.
         pending_reading = self._pending_reading(session_id)
         if pending_reading is not None:
-            return self._apply_reading_correction(user, s, pending_reading, clean,
-                                                  background_tasks)
+            return self._handle_pending_reading_reply(
+                user, s, pending_reading, clean, background_tasks)
         history, notes = self._context_for(session_id, clean)
         decision = self._exam_intent(s, self._plan_turn(clean, history, s.subject, notes))
         intent = decision["intent"]
@@ -502,8 +654,38 @@ class TutorService:
         lines = [f"از تصویر خواندم: {reading['reading']}"]
         if quoted:
             lines.append(f"عیناً خواندم: {quoted}")
+        topics = [str(t).strip() for t in (reading.get("topics") or [])
+                  if str(t).strip()]
+        if topics:
+            lines.append(f"مبحث‌های تشخیص‌داده‌شده: {'، '.join(topics)}")
         lines.append("درست است؟ اگر جایی اشتباه است، همین‌جا بنویس.")
         return "\n\n".join(lines)
+
+    def _handle_pending_reading_reply(self, user: User, s: TutorSession, pending,
+                                      clean: str, background_tasks):
+        """Route a text reply to a pending card: a confirmation / teaching
+        command confirms the card without touching the reading; only a real
+        OCR correction rebuilds it through `revise_reading`."""
+        if _classify_pending_reading_reply(clean) == "confirm":
+            return self._confirm_reading_by_text(user, s, pending, clean,
+                                                 background_tasks)
+        return self._apply_reading_correction(user, s, pending, clean,
+                                              background_tasks)
+
+    def _confirm_reading_by_text(self, user: User, s: TutorSession, pending,
+                                 clean: str, background_tasks):
+        """The student typed «اره» / «حل کن» instead of tapping the confirm
+        button. Confirm the card and treat their message as a focus instruction
+        for the teaching reply — no second LLM call to revise the reading."""
+        caption = self._caption_for(s.id, pending)
+        caption_text = caption.text if caption is not None else ""
+        self.repo.set_image_reading(pending.id, None, "confirmed")
+        user_row = self.repo.add_message(session_id=s.id, author="user", text=clean)
+        self.memory.remember(s.id, "user", clean)
+        log.info("image reading confirmed by text (session=%s)", s.id)
+        return self._answer_from_reading(
+            user, s, pending.image_reading, user_row, background_tasks,
+            caption_text=caption_text, focus_instruction=clean)
 
     def _apply_reading_correction(self, user: User, s: TutorSession, pending,
                                   clean: str, background_tasks):
@@ -557,16 +739,57 @@ class TutorService:
                 return page_text.strip()
         return reading.get("query") or ""
 
-    def _answer_from_reading(self, user: User, s: TutorSession, reading: dict,
-                             user_row, background_tasks):
-        """Answer a confirmed reading through the ordinary grounded path.
+    @staticmethod
+    def _image_grade(reading: dict, text: str, subject: str,
+                     profile_grade) -> Optional[str]:
+        """Which grade's book the photo's topic is searched in.
 
-        Retrieval runs on `reading['query']`; the model additionally sees the
-        image's own numbers via `original_text`. When retrieval comes back empty
-        the existing «not found in the books» reply stands — an image is never a
-        licence to answer ungrounded.
+        The reader's `grade_hint` wins over the profile (a grade-12 learner
+        often sends a grade-10/11 test); `other` means a lower-grade sheet, so
+        the whole subject is searched (grade=None); otherwise a grade named in
+        the caption, then the learner's own grade.
         """
-        question = self._effective_question(reading, user_row.text if user_row else "")
+        hint = str((reading or {}).get("grade_hint") or "").strip()
+        if hint == "other":
+            return None
+        if hint in {"10", "11", "12"}:
+            return hint
+        named = mentioned_grade(text or "", subject)
+        if named:
+            return named
+        return normalize_grade(profile_grade) or profile_grade
+
+    @staticmethod
+    def _image_next_actions(reading: dict) -> List[dict]:
+        """Follow-up chips suited to the sheet: a multi-question exam moves to
+        the next question, a single question gets a similar worked example."""
+        if len((reading or {}).get("questions") or []) >= 3:
+            return [
+                {"type": "next_question", "label": "بریم سؤال بعدی",
+                 "prompt": "بریم سراغ سؤال بعدی؛ آن را هم کامل و گام‌به‌گام آموزش بده"},
+                {"type": "simplify", "label": "ساده‌تر توضیح بده",
+                 "prompt": "ساده‌تر توضیح بده"},
+            ]
+        return [
+            {"type": "similar_exercise", "label": "یک مثال مشابه حل کن",
+             "prompt": "یک مثال مشابه از همین مبحث حل کن و گام‌به‌گام توضیح بده"},
+            {"type": "simplify", "label": "ساده‌تر توضیح بده",
+             "prompt": "ساده‌تر توضیح بده"},
+        ]
+
+    def _answer_from_reading(self, user: User, s: TutorSession, reading: dict,
+                             user_row, background_tasks, *,
+                             caption_text: Optional[str] = None,
+                             focus_instruction: str = ""):
+        """Teach a confirmed reading through the dedicated image pipeline.
+
+        Retrieval is topic-based (vision `topics`, not a generic query) with a
+        smart grade; the teaching reply is never withheld for lacking a
+        citation — it falls back to `grounding_status="direct"`.
+        """
+        caption = (caption_text if caption_text is not None
+                   else (user_row.text if user_row else ""))
+        question = self._effective_question(reading, caption)
         history, notes = self._context_for(s.id, question)
         if s.final_exam_question_id:
             # a photo of the learner's own answer: judged against the official
@@ -574,12 +797,20 @@ class TutorService:
             result = self.rag.direct_reply(s.subject, question, history=history,
                                            plan=None, **self._notes_kw(notes))
         else:
-            query = self._retrieval_query(reading) or question
-            result = self.rag.generate_reply(s.subject, query, history=history,
-                                             plan=None, original_text=question,
-                                             grade=user.grade, field=user.field,
-                                             **self._notes_kw(notes))
+            grade = self._image_grade(reading, question, s.subject, user.grade)
+            queries = _retrieval_queries_for_reading(
+                reading, f"{focus_instruction} {caption}".strip())
+            if not queries:
+                queries = [self._retrieval_query(reading) or question]
+            rerank_q = queries[0] if queries else (reading.get("query") or question)
+            result = self.rag.generate_image_teaching_reply(
+                s.subject, reading, queries=queries, rerank_q=rerank_q,
+                history=history, original_text=caption,
+                focus_instruction=focus_instruction,
+                grade=grade, field=user.field, **self._notes_kw(notes))
         result = self._decorate_result(result, {})
+        if not s.final_exam_question_id:
+            result["next_actions"] = self._image_next_actions(reading)
         ai_row = self.repo.add_message(
             session_id=s.id, author="ai", text=result["text"],
             grounding_status=result.get("grounding_status"),
@@ -678,7 +909,7 @@ class TutorService:
         pending_reading = self._pending_reading(session_id)
         if pending_reading is not None:
             yield {"event": "status", "phase": "checking"}
-            user_out, ai_out = self._apply_reading_correction(
+            user_out, ai_out = self._handle_pending_reading_reply(
                 user, s, pending_reading, clean, background_tasks)
             yield {"event": "token", "delta": ai_out.text}
             yield {"event": "done", "user": user_out.model_dump(),
@@ -801,12 +1032,17 @@ class TutorService:
         """Attach planner-owned metadata without letting the answer LLM invent it."""
         result = dict(result)
         status = result.get("grounding_status") or ""
-        withheld = (result.get("answer_meta") or {}).get("withheld")
+        original_meta = result.get("answer_meta") or {}
+        withheld = original_meta.get("withheld")
         result["answer_meta"] = {
             "question_type": decision.get("question_type") or "conceptual",
             "depth": decision.get("answer_depth") or "standard",
             "grounding_status": status,
         }
+        if original_meta.get("mode"):
+            # e.g. "image_teaching": preserved so the image pipeline stays
+            # countable apart from ordinary grounded turns
+            result["answer_meta"]["mode"] = original_meta["mode"]
         if withheld:
             # set by TutorRagService.withhold_uncited; kept so a withheld answer
             # stays countable apart from a turn where retrieval found nothing

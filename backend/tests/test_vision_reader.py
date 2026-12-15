@@ -127,3 +127,90 @@ def test_ingest_and_tutor_use_separate_models(monkeypatch):
     monkeypatch.setattr(vision, "_post_chat", lambda p: (models.append(p["model"]), _gateway_reply(GOOD))[1])
     vision.read_image("Zm9v", subject="فیزیک")
     assert models == ["tutor-model"]
+
+
+# ---- structured image teaching fields (topics / questions / grade_hint) -----
+STRUCTURED = {
+    "kind": "problem",
+    "reading": "چند سؤال عربی از نقش کلمات",
+    "subject": "عربی",
+    "grade_hint": "پایه یازدهم",
+    "topics": ["محل اعرابی و نقش کلمات", "  ", "جمع مکسر"],
+    "questions": [
+        {"num": "۱", "summary": "اعراب‌گذاری جمله", "topic": "نقش کلمات"},
+        {"num": "۲", "summary": "ترجمهٔ جمله"},
+        "not-a-dict",
+    ],
+    "data": {},
+    "verbatim": ["اکتب", "القلم"],
+    "query": "محل اعرابی نقش کلمات",
+    "unclear": [],
+}
+
+
+def test_structured_fields_are_normalized(monkeypatch):
+    monkeypatch.setattr(
+        vision, "_post_chat",
+        lambda p: _gateway_reply(json.dumps(STRUCTURED, ensure_ascii=False)))
+    out = vision.read_image("Zm9v", subject="عربی")
+    assert out["topics"] == ["محل اعرابی و نقش کلمات", "جمع مکسر"]
+    assert out["grade_hint"] == "11"
+    assert out["questions"] == [
+        {"num": "۱", "summary": "اعراب‌گذاری جمله", "topic": "نقش کلمات"},
+        {"num": "۲", "summary": "ترجمهٔ جمله", "topic": ""},
+    ]
+
+
+def test_old_payload_without_structured_fields_stays_compatible(monkeypatch):
+    monkeypatch.setattr(vision, "_post_chat", lambda p: _gateway_reply(GOOD))
+    out = vision.read_image("Zm9v")
+    assert out["topics"] == []
+    assert out["questions"] == []
+    assert out["grade_hint"] == ""
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("10", "10"), ("۱۰", "10"), ("دهم", "10"), ("پایه دهم", "10"),
+    ("11", "11"), ("یازدهم", "11"), ("پایه یازدهم", "11"),
+    ("12", "12"), ("۱۲", "12"), ("دوازدهم", "12"), ("پایه دوازدهم", "12"),
+    ("other", "other"), ("پنجم", "other"), ("ششم", "other"),
+    ("هفتم", "other"), ("هشتم", "other"), ("نهم", "other"),
+    ("ابتدایی", "other"), ("متوسطه اول", "other"), ("متوسطهٔ اول", "other"),
+    ("", ""), ("نمی‌دانم", ""), (None, ""),
+])
+def test_grade_hint_is_folded_to_the_supported_values(raw, expected):
+    body = dict(STRUCTURED, grade_hint=raw)
+    out = vision._validate(body)
+    assert out["grade_hint"] == expected
+
+
+def test_topics_and_questions_are_capped():
+    body = dict(STRUCTURED,
+                topics=[f"مبحث {i}" for i in range(10)],
+                questions=[{"num": str(i), "summary": "s", "topic": "t"}
+                           for i in range(25)])
+    out = vision._validate(body)
+    assert len(out["topics"]) == 6
+    assert len(out["questions"]) == 15
+
+
+def test_read_image_repairs_single_backslash_latex(monkeypatch):
+    raw = (r'{"kind": "problem", "reading": "حل $4 \times 10$", '
+           r'"subject": "فیزیک", "grade_hint": "10", "topics": ["$\\frac{1}{2}$"], '
+           r'"questions": [], "data": {}, "verbatim": ["$\frac{1}{2}$"], '
+           r'"query": "$x \times 10$", "unclear": []}')
+    monkeypatch.setattr(vision, "_post_chat", lambda p: _gateway_reply(raw))
+    out = vision.read_image("Zm9v", subject="فیزیک")
+    assert r"\times" in out["reading"]
+    assert r"\frac" in out["verbatim"][0]
+    assert "\t" not in out["reading"] and "\f" not in out["verbatim"][0]
+
+
+def test_revise_reading_repairs_single_backslash_latex(monkeypatch):
+    raw = (r'{"kind": "problem", "reading": "$4 \times 10$", '
+           r'"subject": "فیزیک", "grade_hint": "10", "topics": ["محاسبه"], '
+           r'"questions": [], "data": {}, "verbatim": ["$4 \times 10$"], '
+           r'"query": "$4 \times 10$", "unclear": []}')
+    monkeypatch.setattr(vision, "_post_chat", lambda p: _gateway_reply(raw))
+    out = vision.revise_reading(json.loads(GOOD), "عدد ۴ است", subject="فیزیک")
+    assert r"\times" in out["query"]

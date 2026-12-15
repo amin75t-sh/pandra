@@ -793,6 +793,106 @@ def answer_direct_stream(text, subject=None, history=None, plan=None, notes=None
     yield from chat_stream(_direct_msgs(text, subject, history, plan, notes=notes),
                            max_tokens=_answer_max_tokens())
 
+
+# ---- image -> topic -> teaching --------------------------------------------
+def _image_reading_block(reading: dict) -> str:
+    """The structured reading the vision model extracted, as prompt context."""
+    reading = reading or {}
+    lines = []
+    if reading.get("reading"):
+        lines.append(f"خلاصهٔ تصویر: {reading['reading']}")
+    if reading.get("subject"):
+        lines.append(f"درس تشخیص‌داده‌شده: {reading['subject']}")
+    hint = str(reading.get("grade_hint") or "").strip()
+    if hint in {"10", "11", "12"}:
+        label = {"10": "دهم", "11": "یازدهم", "12": "دوازدهم"}[hint]
+        lines.append(f"پایهٔ تشخیص‌داده‌شده: {label}")
+    elif hint == "other":
+        lines.append("پایهٔ تشخیص‌داده‌شده: پایین‌تر از دهم تا دوازدهم (ابتدایی یا متوسطهٔ اول)")
+    topics = [str(t).strip() for t in (reading.get("topics") or []) if str(t).strip()]
+    if topics:
+        lines.append("مبحث‌ها: " + "؛ ".join(topics))
+    questions = reading.get("questions") or []
+    if questions:
+        lines.append("سؤال‌های تصویر:")
+        for q in questions[:15]:
+            if not isinstance(q, dict):
+                continue
+            num = str(q.get("num") or "").strip()
+            summary = str(q.get("summary") or "").strip()
+            topic = str(q.get("topic") or "").strip()
+            line = f"- سؤال {num}: {summary}".strip()
+            if topic:
+                line += f" (مبحث: {topic})"
+            lines.append(line)
+    verbatim = [str(v).strip() for v in (reading.get("verbatim") or []) if str(v).strip()]
+    if verbatim:
+        lines.append("عیناً در تصویر: " + "، ".join(verbatim))
+    data = reading.get("data") if isinstance(reading.get("data"), dict) else {}
+    if data:
+        if reading.get("kind") == "textbook_page" and data.get("text"):
+            lines.append("متن صفحه: " + str(data["text"]).strip()[:1200])
+        else:
+            lines.append("جزئیات: " + json.dumps(data, ensure_ascii=False)[:1200])
+    return "\n".join(lines) or "خوانش ساختاریافته‌ای در دسترس نیست."
+
+
+def _image_teaching_msgs(reading, hits, subject=None, history=None,
+                         original_text=None, focus_instruction="", notes=None):
+    domain = f"کتاب‌های «{subject}»" if subject else "کتاب‌های درسی"
+    reading_block = _image_reading_block(reading)
+    focus = (focus_instruction or "").strip()
+    focus_block = (f"درخواست فعلی دانش‌آموز: «{focus}»" if focus
+                   else "دانش‌آموز درخواست خاصی جز آموزش این تصویر نداشته است.")
+    casual = _is_casual("student", focus or original_text or "", history)
+    sys_msg = render_prompt(
+        "retrieve.image_teaching_system", domain=domain,
+        reading_block=reading_block, focus_block=focus_block,
+        voice_rules=get_prompt("retrieve.voice_rules"),
+        decimal_rule=get_prompt("retrieve.decimal_rule"),
+        role_style=_role_style("student", casual))
+    notes_block = format_notes(notes)
+    if notes_block:
+        sys_msg = f"{sys_msg}\n\n{notes_block}"
+    msgs = [{"role": "system", "content": sys_msg}]
+    if history:
+        msgs.extend({"role": m["role"], "content": m["content"]} for m in history)
+    if hits:
+        ctx = "\n\n".join(
+            f"[منبع {i+1} | کتاب {h['payload'].get('book')} (پایه {h['payload'].get('grade')}) "
+            f"| فصل {h['payload'].get('chapter')} | صفحه {h['payload']['page_start']}]\n"
+            f"{h['payload']['normalized_text']}"
+            for i, h in enumerate(hits))
+        sources_block = f"منابع:\n{ctx}"
+    else:
+        sources_block = ("منابع:\n(برای این تصویر منبع کتابی بازیابی نشد؛ از دانش درسی "
+                         "خودت ساده و درست آموزش بده و هیچ ارجاع [منبع N] نساز.)")
+    ask = "این تصویر را برایم آموزش بده."
+    if focus:
+        ask = f"درخواست من: {focus}"
+    if original_text and original_text.strip() and original_text.strip() != focus:
+        ask += f"\nمتن همراه تصویر: {original_text.strip()}"
+    msgs.append({"role": "user",
+                 "content": _with_casual_note(f"{sources_block}\n\n{ask}", casual)})
+    return msgs
+
+
+def answer_image_teaching(reading, hits, subject=None, history=None,
+                          original_text=None, focus_instruction="", notes=None):
+    """Non-streamed teaching reply for the image -> topic -> teaching flow.
+
+    Unlike `answer()`, the caller never withholds an uncited reply: when the
+    retrieved chunks are thin (or the model teaches a worked rule without
+    quoting them), the learner still gets a complete lesson, marked `direct`.
+    """
+    log.info("answer_image_teaching: subject=%s hits=%d history=%d",
+             subject, len(hits), len(history) if history else 0)
+    with step("answer_image_teaching.llm", log, subject=subject, hits=len(hits)):
+        return chat(_image_teaching_msgs(
+            reading, hits, subject=subject, history=history,
+            original_text=original_text, focus_instruction=focus_instruction,
+            notes=notes), max_tokens=_answer_max_tokens(), strict=True)
+
 # ---- guard replies (the tutor cannot answer from the books) -----------------
 # These three cases used to return fixed strings, which is what made the tutor
 # sound robotic ("این گفتگو فقط برای پرسش‌های درسیِ فارسی است..."). The model now

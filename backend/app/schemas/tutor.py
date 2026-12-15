@@ -62,6 +62,9 @@ class AnswerMeta(BaseModel):
     question_type: str = "conceptual"
     depth: str = "standard"
     grounding_status: str = ""
+    # "image_teaching" marks the photo -> topic -> teaching pipeline apart
+    # from ordinary grounded turns (and from a withheld no-citation turn).
+    mode: str = ""
 
 
 class EvidenceSource(BaseModel):
@@ -112,6 +115,9 @@ class ImageReading(BaseModel):
     kind: str = "other"
     reading: str = ""
     subject: str = ""
+    grade_hint: str = ""
+    topics: List[str] = Field(default_factory=list)
+    questions: List[dict] = Field(default_factory=list)
     data: dict = Field(default_factory=dict)
     verbatim: List[str] = Field(default_factory=list)
     query: str = ""

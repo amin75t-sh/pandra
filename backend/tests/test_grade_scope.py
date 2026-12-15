@@ -204,3 +204,14 @@ def test_a_named_grade_overrides_the_profile_grade(monkeypatch):
 ])
 def test_is_learner_subject(subject, grade, field, expected):
     assert is_learner_subject(subject, grade, field) is expected
+
+
+@pytest.mark.parametrize("text, subject, expected", [
+    ("شیمی (۱) فصل اول", "شیمی", "10"),
+    ("شیمی (۲) فصل اول", "شیمی", "11"),
+    ("شیمی (۳) فصل اول", "شیمی", "12"),
+    ("ریاضی (۲) مشتق", "ریاضی", "11"),
+    ("فیزیک (۳) فصل اول", "فیزیک", "12"),
+])
+def test_mentioned_grade_accepts_parenthesized_book_names(text, subject, expected):
+    assert mentioned_grade(text, subject) == expected
