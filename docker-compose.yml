@@ -176,6 +176,7 @@ services:
       CHROMA_PERSIST_DIR: /app/ai/output/chroma_db
       CHAT_URL: ${CHAT_URL:-http://host.docker.internal:20128/v1/chat/completions}
       REDIS_URL: redis://redis:6379/0
+      FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-/app/secrets/firebase-service-account.json}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

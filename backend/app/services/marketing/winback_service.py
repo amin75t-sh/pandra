@@ -142,8 +142,9 @@ class WinbackService:
         delay = max(timedelta(0), (send.scheduled_for or now) - now)
         try:
             self.queue.enqueue_in(delay, WORKER_PATH, send.id, job_timeout=60,
-                                  job_id=f"winback:{send.id}")
+                                  job_id=f"winback-{send.id}")
         except Exception:  # noqa: BLE001 - a broker outage must not lose the plan
+            log.exception("winback: enqueue failed for send %s", send.id)
             summary["enqueue_errors"] += 1
 
     def _requeue_overdue(self, now: datetime, summary: dict) -> None:
