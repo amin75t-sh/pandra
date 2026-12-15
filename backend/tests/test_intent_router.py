@@ -672,3 +672,24 @@ def test_non_roadmap_messages_unaffected_by_router_change(monkeypatch):
                 json={"text": "فرمول آب چیست؟"}, headers=h)
     assert called["roadmap"] == 0
     assert called["generate"] >= 1
+
+
+def test_choice_followup_with_history_is_never_unrelated(monkeypatch):
+    """Mid-conversation MCQ option lists («قلب سر دست چشم کدوم یکی») must stay
+    on `followup` when there is already a tutor reply in history."""
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", True)
+    monkeypatch.setattr(IR, "chat", _fake_chat({"intent": "unrelated", "reason": "off"}))
+    history = [
+        {"role": "user", "content": "صبر در کارها مانند جای خالی در بدن است"},
+        {"role": "assistant", "content": "کتاب در این بخش درباره صبر توضیح داده..."},
+    ]
+    r = classify("قلب سر دست چشم کدوم یکی", history=history, subject="دین و زندگی")
+    assert r["intent"] == FOLLOWUP
+
+
+def test_choice_followup_without_history_stays_unrelated(monkeypatch):
+    """Without a prior assistant reply, the choice override does not apply."""
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", True)
+    monkeypatch.setattr(IR, "chat", _fake_chat({"intent": "unrelated", "reason": "off"}))
+    r = classify("قلب سر دست چشم کدوم یکی", history=[], subject="دین و زندگی")
+    assert r["intent"] == UNRELATED

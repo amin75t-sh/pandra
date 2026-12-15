@@ -101,6 +101,25 @@ def get_messages(session_id: str, user=Depends(get_current_user),
     return MessagesResponse(messages=_service(db).list_messages(user, session_id))
 
 
+# Guard/refusal statuses where the tutor delivered no real educational answer:
+# the upfront bamboo reservation is released so a learner is never charged for
+# «در کتاب پیدا نشد», a wrong-subject redirect, or a greeting/unrelated reply.
+_NON_BILLABLE_GROUNDING_STATUSES = frozenset({
+    "insufficient", "quiz_unavailable", "off_subject", "unrelated",
+})
+
+
+def _grounding_status_of(ai_msg) -> str:
+    meta = getattr(ai_msg, "answer_meta", None)
+    if meta is not None:
+        return getattr(meta, "grounding_status", "") or ""
+    if isinstance(ai_msg, dict):
+        meta_dict = ai_msg.get("answer_meta") or {}
+        if isinstance(meta_dict, dict):
+            return meta_dict.get("grounding_status") or ""
+    return ""
+
+
 # ---- 5. send a message ------------------------------------------------------
 @router.post("/sessions/{session_id}/messages", response_model=PostMessageResponse)
 def post_message(session_id: str, req: PostMessageRequest,
@@ -117,7 +136,7 @@ def post_message(session_id: str, req: PostMessageRequest,
     # Charged before the answer is generated (and saved), refunded if it
     # fails: checking first and charging after let concurrent requests all
     # get an answer for one unit.
-    with billing.reserve(user.id, feature):
+    with billing.reserve(user.id, feature) as charge:
         try:
             user_msg, ai_msg = svc.post_message(
                 user, session_id, req.text, attachment_id=req.attachment_id,
@@ -136,6 +155,9 @@ def post_message(session_id: str, req: PostMessageRequest,
                             user_message="خواندن تصویر ناموفق بود. لطفاً دوباره تلاش کنید.")
         except (ValueError, TypeError) as e:
             raise llm_error(f"tutor answer generation failed: {e}")
+        if (feature == billing_features.TUTOR_MESSAGE
+                and _grounding_status_of(ai_msg) in _NON_BILLABLE_GROUNDING_STATUSES):
+            billing.release(user.id, charge)
     _record_learning_day(db, user.id)
     return PostMessageResponse(user=user_msg, ai=ai_msg)
 
@@ -279,17 +301,29 @@ def _record_learning_day(db: Session, user_id: str) -> None:
         log.exception("progress: recording a tutor learning day failed")
 
 
-def _stream_message(gen, on_error=None, on_success=None):
+def _stream_message(gen, on_error=None, on_success=None, on_non_billable=None):
     """Wrap the service's semantic events as SSE; map provider failures to a
     terminal `error` event (nothing was persisted).
 
     `on_error` runs once, before that terminal frame. The route uses it to refund
     the unit it charged up front: every `error` frame means the turn delivered
     and saved nothing. A client that disconnects mid-stream raises GeneratorExit,
-    which is not caught here, so an abandoned stream stays charged."""
+    which is not caught here, so an abandoned stream stays charged.
+
+    `on_non_billable` runs after a clean `done` frame whose grounding_status is
+    a guard refusal / insufficient-context reply, returning the upfront unit."""
+    done_status = ""
     try:
         for ev in gen:
-            yield _sse(ev.pop("event"), ev)
+            event_name = ev.pop("event")
+            if event_name == "done":
+                done_status = _grounding_status_of(ev.get("ai"))
+            yield _sse(event_name, ev)
+        if done_status in _NON_BILLABLE_GROUNDING_STATUSES and on_non_billable is not None:
+            try:
+                on_non_billable()
+            except Exception:  # noqa: BLE001 - a failed refund must not break the stream
+                log.exception("billing: refund after non-billable tutor stream did not apply")
         if on_success is not None:
             on_success()
         return
@@ -350,6 +384,7 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
                        ref=charge_ref)
 
     return StreamingResponse(_stream_message(gen, on_error=_refund,
+                                             on_non_billable=_refund,
                                              on_success=lambda: _record_learning_day(db, user.id)),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

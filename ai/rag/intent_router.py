@@ -342,6 +342,26 @@ def _asks_about_subject(message, subject):
     return bool(words) and all(w in tokens for w in words)
 
 
+# Short mid-conversation option/choice continuations (e.g. «قلب سر دست چشم
+# کدوم یکی», «کدومشه», «گزینه ب») that look non-academic out of context and
+# must stay on `followup` when there is already a tutor reply in history.
+_CHOICE_FOLLOWUP_CUES = (
+    "کدوم یکی", "کدام یکی", "کدام یک", "کدومشه", "کدومه", "کدومش",
+    "گزینه الف", "گزینه ب", "گزینه ج", "گزینه د",
+    "گزینه 1", "گزینه 2", "گزینه 3", "گزینه 4",
+    "گزینه ۱", "گزینه ۲", "گزینه ۳", "گزینه ۴",
+)
+
+
+def _looks_like_choice_followup(message, history):
+    if not history or not any(turn.get("role") == "assistant" for turn in history):
+        return False
+    folded = _fold_marker(message)
+    if not folded or len(folded.split()) > 16:
+        return False
+    return any(_fold_marker(cue) in folded for cue in _CHOICE_FOLLOWUP_CUES)
+
+
 class PlannerUnavailable(RuntimeError):
     """The turn planner could not classify a message that has conversation history.
 
@@ -393,7 +413,7 @@ def _fallback_plan(message, reason="planner_fallback"):
     }
 
 
-def _ground(data, message, subject=None):
+def _ground(data, message, subject=None, history=None):
     """Re-ground the model's decision against a known-good shape. An unknown or
     missing intent falls back to ``rag_question`` with the original message, so a
     malformed LLM output never breaks the tutor — worst case is today's
@@ -413,6 +433,9 @@ def _ground(data, message, subject=None):
                               "asks_about_selected_subject")
         plan["answer_depth"] = "brief" if _looks_casual(message) else "standard"
         return plan
+    if intent == UNRELATED and _looks_like_choice_followup(message, history):
+        intent = FOLLOWUP
+        reason = reason or "choice_followup_override"
     question_type = str(data.get("question_type") or "").strip()
     if question_type not in QUESTION_TYPES:
         question_type = "followup" if intent == FOLLOWUP else "conceptual"
@@ -579,8 +602,9 @@ def classify(message: str, history: Optional[List[Dict]] = None,
         ))
         has_prior_reply = any(turn.get("role") == "assistant" for turn in history)
         intent = FOLLOWUP if refers_to_exercise and has_prior_reply else RAG_QUESTION
-        return _ground({"intent": intent, "reason": "guide_own_mistake"}, message, subject)
-    return _ground(data, message, subject)
+        return _ground({"intent": intent, "reason": "guide_own_mistake"},
+                       message, subject, history)
+    return _ground(data, message, subject, history)
 
 
 if __name__ == "__main__":
