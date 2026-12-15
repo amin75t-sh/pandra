@@ -13,7 +13,6 @@ import {
   TUTOR_IMAGE_FEATURE_KEY,
   TUTOR_MESSAGE_FEATURE_KEY,
   bambooPerMonth,
-  bambooWorthLabel,
   bestValuePackId,
   crossSellPlan,
   discountPercent,
@@ -227,8 +226,10 @@ export function Paywall({
 
   const unlocks = planUnlockLabels(plans, current)
   const crossSell = mode === 'packs' ? crossSellPlan(hasPeriods ? monthly : plans, packs) : null
-  // The gauge's scale: the largest bamboo on offer in this period.
+  // The gauge's scale: the largest bamboo on offer in this period, and the
+  // largest pack for the packs tab.
   const maxBamboo = Math.max(0, ...visiblePlans.map((p) => bambooPerMonth(p) ?? 0))
+  const maxPackCredits = Math.max(0, ...packs.map((p) => p.credits))
   // The best six-month saving, for the period copy.
   const maxSixSaving = hasPeriods
     ? sixMonth.reduce((max, p) => Math.max(max, honestDiscount(p, monthly)?.percent ?? 0), 0)
@@ -320,51 +321,36 @@ export function Paywall({
               ))}
             </Box>
 
-            {units && (
-              <Box
-                sx={{
-                  display: 'flex', alignItems: 'flex-start', gap: '9px',
-                  p: '10px 12px', borderRadius: '13px',
-                  bgcolor: tokens.accentPale, border: `1px solid ${tokens.border}`,
-                }}
-              >
-                <Box
-                  aria-hidden="true"
-                  sx={{
-                    width: 28, height: 28, flexShrink: 0, borderRadius: '9px',
-                    bgcolor: tokens.surface, display: 'grid', placeItems: 'center',
-                  }}
-                >
-                  <Box component="img" src={bambooIcon} alt="" sx={{ width: 18, height: 18 }} />
-                </Box>
-                <Typography sx={{ fontSize: 11.5, lineHeight: 1.8, color: tokens.muted }}>
-                  <Box component="b" sx={{ color: tokens.fg, fontWeight: 700 }}>بامبو چیه؟</Box>{' '}
-                  واحد مصرف پاندرابات است؛ با آن پرسش می‌پرسی، عکس می‌فرستی و درس باز می‌کنی. {units}.
-                </Typography>
-              </Box>
-            )}
+            {units && <BambooNote units={units} />}
           </Box>
         )}
 
         {mode === 'packs' && packs.length > 0 && (
           <Box component="section" aria-label="خرید بامبو" sx={{ display: 'grid', gap: '10px' }}>
-            <Typography sx={{ fontSize: 12, color: tokens.muted, lineHeight: 1.7 }}>
-              یه بار می‌خری، هر وقت خواستی خرجش می‌کنی. منقضی نمی‌شه و تمدید خودکار هم نداره.
+            <Typography sx={{ fontSize: 12, color: tokens.muted, lineHeight: 1.8 }}>
+              بستهٔ بامبو یک‌بار خرید است؛ هر وقت خواستی خرجش می‌کنی.
             </Typography>
+
+            <Box sx={{ mt: '5px', display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+              <Typography sx={{ fontSize: 13, fontWeight: 700, color: tokens.fg }}>انتخاب بسته</Typography>
+              <Typography sx={{ fontSize: 11, color: tokens.faint }}>برای پرسش، عکس و درس</Typography>
+            </Box>
+
             <Box role="radiogroup" aria-label="انتخاب بستهٔ بامبو" sx={{ display: 'grid', gap: '10px' }}>
               {packs.map((pack) => (
-                <OptionCard
+                <PackOption
                   key={pack.id}
+                  pack={pack}
+                  maxCredits={maxPackCredits}
+                  best={pack.id === bestPackId}
                   selected={pack.id === selectedPack?.id}
                   onSelect={() => pickPack(pack.id)}
-                  title={pack.title_fa}
-                  badge={pack.id === bestPackId ? { text: 'به‌صرفه‌تر', tone: 'warning' } : null}
-                  lines={[bambooWorthLabel(pack.credits, current, { messages: true }), packUnitPriceLabel(pack)]}
-                  price={tomanAmount(pack.price_rials)}
-                  priceNote="تومان"
                 />
               ))}
             </Box>
+
+            {units && <BambooNote units={units} />}
+
             {crossSell && (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', bgcolor: tokens.accentPale, borderRadius: '14px', p: '10px 12px' }}>
                 <Typography sx={{ flex: 1, fontSize: 12, lineHeight: 1.7, color: tokens.fg }}>
@@ -603,6 +589,127 @@ function Segmented<T extends string>({
   )
 }
 
+/** The pass frame shared by plans and packs: a body of lines, a perforated
+ *  price stub, and the radio. */
+function ChoiceTicket({
+  selected, onSelect, price, priceNote, children,
+}: {
+  selected: boolean
+  onSelect: () => void
+  price: string
+  priceNote: string
+  children: ReactNode
+}) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      sx={{
+        position: 'relative',
+        display: 'flex',
+        width: '100%',
+        minWidth: 0,
+        p: 0,
+        textAlign: 'start',
+        fontFamily: 'inherit',
+        color: tokens.fg,
+        bgcolor: selected ? tokens.accentPale : tokens.surface,
+        border: `1.5px solid ${selected ? tokens.accent : tokens.border}`,
+        borderRadius: '18px',
+        overflow: 'hidden',
+        cursor: 'pointer',
+        transition: 'border-color 140ms ease, background-color 140ms ease',
+        '&:hover': { borderColor: selected ? tokens.accent : tokens.accentSoft },
+        '&:focus-visible': { outline: `2px solid ${tokens.accent}`, outlineOffset: 2 },
+      }}
+    >
+      <Box sx={{ flex: 1, minWidth: 0, display: 'grid', alignContent: 'center', gap: '5px', p: '13px 15px' }}>
+        {children}
+      </Box>
+
+      {/* The price stub: a perforation, the radio, and the amount. */}
+      <Box
+        sx={{
+          position: 'relative', flex: 'none', width: 96,
+          display: 'grid', placeContent: 'center', justifyItems: 'center', gap: '3px',
+          p: '10px 6px',
+          borderInlineStart: '1px dashed',
+          borderInlineStartColor: selected ? 'rgba(255,255,255,0.28)' : tokens.borderStrong,
+          bgcolor: selected ? tokens.accentStrong : tokens.surface,
+          '&::before, &::after': {
+            content: '""', position: 'absolute', insetInlineStart: '-7px',
+            width: 12, height: 12, borderRadius: '50%', bgcolor: tokens.bg,
+          },
+          '&::before': { top: '-6px' },
+          '&::after': { bottom: '-6px' },
+        }}
+      >
+        <Box
+          sx={{
+            width: 20, height: 20, borderRadius: '50%', mb: '3px',
+            display: 'grid', placeItems: 'center',
+            border: '1.5px solid',
+            borderColor: selected ? '#fff' : tokens.borderStrong,
+            bgcolor: selected ? '#fff' : 'transparent',
+            color: selected ? tokens.accentStrong : 'transparent',
+          }}
+        >
+          {selected && <AppIcon name="check" sx={{ '& svg': { width: 12, height: 12 } }} />}
+        </Box>
+        <Typography
+          component="span"
+          sx={{
+            fontSize: 15, fontWeight: 900, lineHeight: 1.3,
+            fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+            color: selected ? '#fff' : tokens.fg,
+          }}
+        >
+          {price}
+        </Typography>
+        <Typography
+          component="span"
+          sx={{
+            fontSize: 9.5, fontWeight: 500, whiteSpace: 'nowrap',
+            color: selected ? 'rgba(255,255,255,0.68)' : tokens.muted,
+          }}
+        >
+          {priceNote}
+        </Typography>
+      </Box>
+    </Box>
+  )
+}
+
+/** What one bamboo buys, from the learner's own prices. */
+function BambooNote({ units }: { units: string }) {
+  return (
+    <Box
+      sx={{
+        display: 'flex', alignItems: 'flex-start', gap: '9px',
+        p: '10px 12px', borderRadius: '13px',
+        bgcolor: tokens.accentPale, border: `1px solid ${tokens.border}`,
+      }}
+    >
+      <Box
+        aria-hidden="true"
+        sx={{
+          width: 28, height: 28, flexShrink: 0, borderRadius: '9px',
+          bgcolor: tokens.surface, display: 'grid', placeItems: 'center',
+        }}
+      >
+        <Box component="img" src={bambooIcon} alt="" sx={{ width: 18, height: 18 }} />
+      </Box>
+      <Typography sx={{ fontSize: 11.5, lineHeight: 1.8, color: tokens.muted }}>
+        <Box component="b" sx={{ color: tokens.fg, fontWeight: 700 }}>بامبو چیه؟</Box>{' '}
+        واحد مصرف پاندرابات است؛ با آن پرسش می‌پرسی، عکس می‌فرستی و درس باز می‌کنی. {units}.
+      </Typography>
+    </Box>
+  )
+}
+
 function PlanOption({
   plan, plans, labels, highlight, maxBamboo, selected, onSelect,
 }: {
@@ -645,140 +752,131 @@ function PlanOption({
   const share = maxBamboo > 0 ? Math.max(4, Math.round((bamboo / maxBamboo) * 100)) : 0
 
   return (
-    <Box
-      component="button"
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      onClick={onSelect}
-      sx={{
-        position: 'relative',
-        display: 'flex',
-        width: '100%',
-        minWidth: 0,
-        p: 0,
-        textAlign: 'start',
-        fontFamily: 'inherit',
-        color: tokens.fg,
-        bgcolor: selected ? tokens.accentPale : tokens.surface,
-        border: `1.5px solid ${selected ? tokens.accent : tokens.border}`,
-        borderRadius: '18px',
-        overflow: 'hidden',
-        cursor: 'pointer',
-        transition: 'border-color 140ms ease, background-color 140ms ease',
-        '&:hover': { borderColor: selected ? tokens.accent : tokens.accentSoft },
-        '&:focus-visible': { outline: `2px solid ${tokens.accent}`, outlineOffset: 2 },
-      }}
+    <ChoiceTicket
+      selected={selected}
+      onSelect={onSelect}
+      price={tomanAmount(plan.price_rials)}
+      priceNote={long ? `تومان · ${toFa(Math.round(plan.duration_days / 30))} ماه` : 'تومان در ماه'}
     >
-      <Box sx={{ flex: 1, minWidth: 0, display: 'grid', alignContent: 'center', gap: '5px', p: '13px 15px' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <Typography component="span" sx={{ fontSize: 16, fontWeight: 800, lineHeight: 1.4 }}>
-            {plan.title_fa}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <Typography component="span" sx={{ fontSize: 16, fontWeight: 800, lineHeight: 1.4 }}>
+          {plan.title_fa}
+        </Typography>
+        {role && (
+          <Typography component="span" sx={{ fontSize: 11, fontWeight: 500, color: tokens.faint }}>
+            {role}
           </Typography>
-          {role && (
-            <Typography component="span" sx={{ fontSize: 11, fontWeight: 500, color: tokens.faint }}>
-              {role}
-            </Typography>
-          )}
-          {plan.is_featured && (
-            <Box
-              component="span"
-              sx={{
-                display: 'inline-flex', alignItems: 'center', gap: '3px',
-                height: 20, px: '7px', borderRadius: '6px',
-                bgcolor: tokens.warningSoft, color: tokens.warningText,
-                fontSize: 10.5, fontWeight: 800, whiteSpace: 'nowrap',
-              }}
-            >
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5 14.6 9l6.9.4-5.3 4.4 1.7 6.7L12 16.7 6.1 20.5l1.7-6.7L2.5 9.4 9.4 9z" /></svg>
-              پیشنهاد ما
-            </Box>
-          )}
-        </Box>
-
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: 12.5, fontWeight: 700 }}>
-          <Box component="img" src={bambooIcon} alt="" sx={{ width: 15, height: 15, flexShrink: 0 }} />
-          {formatBamboo(bamboo)} در ماه
-        </Box>
-
-        <Box
-          sx={{
-            height: 5, borderRadius: '99px', overflow: 'hidden', my: '1px',
-            bgcolor: selected ? tokens.accentSoft : tokens.surfaceSunk,
-          }}
-        >
-          <Box sx={{ width: `${share}%`, height: '100%', borderRadius: '99px', bgcolor: selected ? tokens.accentStrong : tokens.accent }} />
-        </Box>
-
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: 11.5, fontWeight: 500, color: tokens.muted }}>
-          برای پرسش، عکس و درس
-          {extras.length > 0 && (
-            <Box
-              component="span"
-              sx={{
-                display: 'inline-flex', alignItems: 'center', height: 18, px: '6px',
-                borderRadius: '5px', bgcolor: tokens.warningSoft, color: tokens.warningText,
-                fontSize: 10, fontWeight: 700,
-              }}
-            >
-              + {extras.join('، ')}
-            </Box>
-          )}
-        </Box>
-
-        {unit && <Typography component="span" sx={{ fontSize: 11, color: tokens.faint }}>{unit}</Typography>}
+        )}
+        {plan.is_featured && (
+          <Box
+            component="span"
+            sx={{
+              display: 'inline-flex', alignItems: 'center', gap: '3px',
+              height: 20, px: '7px', borderRadius: '6px',
+              bgcolor: tokens.warningSoft, color: tokens.warningText,
+              fontSize: 10.5, fontWeight: 800, whiteSpace: 'nowrap',
+            }}
+          >
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5 14.6 9l6.9.4-5.3 4.4 1.7 6.7L12 16.7 6.1 20.5l1.7-6.7L2.5 9.4 9.4 9z" /></svg>
+            پیشنهاد ما
+          </Box>
+        )}
       </Box>
 
-      {/* The price stub: a perforation, the radio, and the amount. */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: 12.5, fontWeight: 700 }}>
+        <Box component="img" src={bambooIcon} alt="" sx={{ width: 15, height: 15, flexShrink: 0 }} />
+        {formatBamboo(bamboo)} در ماه
+      </Box>
+
       <Box
         sx={{
-          position: 'relative', flex: 'none', width: 96,
-          display: 'grid', placeContent: 'center', justifyItems: 'center', gap: '3px',
-          p: '10px 6px',
-          borderInlineStart: '1px dashed',
-          borderInlineStartColor: selected ? 'rgba(255,255,255,0.28)' : tokens.borderStrong,
-          bgcolor: selected ? tokens.accentStrong : tokens.surface,
-          '&::before, &::after': {
-            content: '""', position: 'absolute', insetInlineStart: '-7px',
-            width: 12, height: 12, borderRadius: '50%', bgcolor: tokens.bg,
-          },
-          '&::before': { top: '-6px' },
-          '&::after': { bottom: '-6px' },
+          height: 5, borderRadius: '99px', overflow: 'hidden', my: '1px',
+          bgcolor: selected ? tokens.accentSoft : tokens.surfaceSunk,
         }}
       >
-        <Box
-          sx={{
-            width: 20, height: 20, borderRadius: '50%', mb: '3px',
-            display: 'grid', placeItems: 'center',
-            border: '1.5px solid',
-            borderColor: selected ? '#fff' : tokens.borderStrong,
-            bgcolor: selected ? '#fff' : 'transparent',
-            color: selected ? tokens.accentStrong : 'transparent',
-          }}
-        >
-          {selected && <AppIcon name="check" sx={{ '& svg': { width: 12, height: 12 } }} />}
-        </Box>
-        <Typography
-          component="span"
-          sx={{
-            fontSize: 15, fontWeight: 900, lineHeight: 1.3,
-            fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
-            color: selected ? '#fff' : tokens.fg,
-          }}
-        >
-          {tomanAmount(plan.price_rials)}
-        </Typography>
-        <Typography
-          component="span"
-          sx={{
-            fontSize: 9.5, fontWeight: 500, whiteSpace: 'nowrap',
-            color: selected ? 'rgba(255,255,255,0.68)' : tokens.muted,
-          }}
-        >
-          {long ? `تومان · ${toFa(Math.round(plan.duration_days / 30))} ماه` : 'تومان در ماه'}
-        </Typography>
+        <Box sx={{ width: `${share}%`, height: '100%', borderRadius: '99px', bgcolor: selected ? tokens.accentStrong : tokens.accent }} />
       </Box>
-    </Box>
+
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: 11.5, fontWeight: 500, color: tokens.muted }}>
+        برای پرسش، عکس و درس
+        {extras.length > 0 && (
+          <Box
+            component="span"
+            sx={{
+              display: 'inline-flex', alignItems: 'center', height: 18, px: '6px',
+              borderRadius: '5px', bgcolor: tokens.warningSoft, color: tokens.warningText,
+              fontSize: 10, fontWeight: 700,
+            }}
+          >
+            + {extras.join('، ')}
+          </Box>
+        )}
+      </Box>
+
+      {unit && <Typography component="span" sx={{ fontSize: 11, color: tokens.faint }}>{unit}</Typography>}
+    </ChoiceTicket>
+  )
+}
+
+/** A bamboo pack as the same pass: its size, what it does not lose, and the
+ *  price stub. Packs are one-off, so there is no monthly line. */
+function PackOption({
+  pack, maxCredits, best, selected, onSelect,
+}: {
+  pack: CreditPack
+  maxCredits: number
+  best: boolean
+  selected: boolean
+  onSelect: () => void
+}) {
+  const share = maxCredits > 0 ? Math.max(4, Math.round((pack.credits / maxCredits) * 100)) : 0
+  const unit = packUnitPriceLabel(pack)
+  return (
+    <ChoiceTicket
+      selected={selected}
+      onSelect={onSelect}
+      price={tomanAmount(pack.price_rials)}
+      priceNote="تومان"
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <Typography component="span" sx={{ fontSize: 16, fontWeight: 800, lineHeight: 1.4 }}>
+          {pack.title_fa}
+        </Typography>
+        {best && (
+          <Box
+            component="span"
+            sx={{
+              display: 'inline-flex', alignItems: 'center', gap: '3px',
+              height: 20, px: '7px', borderRadius: '6px',
+              bgcolor: tokens.warningSoft, color: tokens.warningText,
+              fontSize: 10.5, fontWeight: 800, whiteSpace: 'nowrap',
+            }}
+          >
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5 14.6 9l6.9.4-5.3 4.4 1.7 6.7L12 16.7 6.1 20.5l1.7-6.7L2.5 9.4 9.4 9z" /></svg>
+            به‌صرفه‌تر
+          </Box>
+        )}
+      </Box>
+
+      <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 700, color: tokens.fg }}>
+        بدون تاریخ انقضا
+      </Typography>
+
+      <Box
+        sx={{
+          height: 5, borderRadius: '99px', overflow: 'hidden', my: '1px',
+          bgcolor: selected ? tokens.accentSoft : tokens.surfaceSunk,
+        }}
+      >
+        <Box sx={{ width: `${share}%`, height: '100%', borderRadius: '99px', bgcolor: selected ? tokens.accentStrong : tokens.accent }} />
+      </Box>
+
+      <Box sx={{ fontSize: 11.5, fontWeight: 500, color: tokens.muted }}>
+        به موجودی‌ات اضافه می‌شود
+      </Box>
+
+      {unit && <Typography component="span" sx={{ fontSize: 11, color: tokens.faint }}>{unit}</Typography>}
+    </ChoiceTicket>
   )
 }
 
