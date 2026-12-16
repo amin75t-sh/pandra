@@ -11,6 +11,7 @@
     "test:responsive": "node scripts/responsive-audit.mjs",
     "test:theme": "node scripts/light-theme-audit.mjs",
     "test:api": "node scripts/api-mapping-check.ts",
+    "test:unit": "node --import ./test/register.mjs --test test/*.test.ts",
     "make-app-icon": "node scripts/make-app-icon.mjs",
     "assetlinks": "node scripts/assetlinks.mjs",
     "preview": "vite preview"

@@ -1,7 +1,7 @@
 import { Box } from '@mui/material'
 import { NavLink } from 'react-router-dom'
 import { cn } from '../../utils/cn'
-import { useInAppHost, APP_BLOCKER_URL } from '../hooks/useInAppHost'
+import { useSupportsNativeBlocker, APP_BLOCKER_URL } from '../hooks/useInAppHost'
 import { NavIcon } from './NavIcon'
 import type { NavIconName } from './NavIcon'
 import {
@@ -58,10 +58,11 @@ const TABS: Tab[] = [
  * tab becomes a plain <a> to the App Blocker's custom scheme, which the TWA
  * hands to Android. A link rather than a redirect from /app/focus on purpose —
  * the web stays on the page it was on, so returning from the native screen
- * can't bounce straight back into it.
+ * can't bounce straight back into it. Myket builds have no App Blocker, so
+ * there the Focus tab stays an ordinary route to the web timer.
  */
 export function BottomNav({ active, subtle }: BottomNavProps) {
-  const inApp = useInAppHost()
+  const hasNativeBlocker = useSupportsNativeBlocker()
 
   return (
     <Box
@@ -99,7 +100,7 @@ export function BottomNav({ active, subtle }: BottomNavProps) {
       {TABS.map((tab) => {
         const isActive = !subtle && active === tab.key
         // Leaving the web app entirely, so this one is an anchor, not a route.
-        const nativeLink = inApp && tab.key === 'focus'
+        const nativeLink = hasNativeBlocker && tab.key === 'focus'
         return (
           <Box
             key={tab.key}

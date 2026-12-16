@@ -21,7 +21,7 @@
  * marker alone would leak: the display-mode check is what keeps a browser tab
  * from offering a native screen it cannot open.
  */
-import { getInAppHost, saveInAppHost, saveStoreChannel } from '../../utils/storage'
+import { getInAppHost, getStoreChannel, saveInAppHost, saveStoreChannel } from '../../utils/storage'
 
 /** Query parameter the native app adds to its start URL. */
 const PARAM = 'src'
@@ -77,4 +77,19 @@ export function inAppHost(): boolean {
 /** Hook form. Cheap and synchronous; safe to call during render. */
 export function useInAppHost(): boolean {
   return inAppHost()
+}
+
+/**
+ * Whether the native Android build this page runs in has the Flutter App
+ * Blocker behind `pandra://blocker`. Bazaar builds (and older builds that
+ * predate the `store=` channel marker) do; Myket builds ship without the
+ * blocker, so their Focus tab must stay a web route.
+ */
+export function supportsNativeBlocker(): boolean {
+  return inAppHost() && getStoreChannel() !== 'myket'
+}
+
+/** Hook form. Cheap and synchronous; safe to call during render. */
+export function useSupportsNativeBlocker(): boolean {
+  return supportsNativeBlocker()
 }
