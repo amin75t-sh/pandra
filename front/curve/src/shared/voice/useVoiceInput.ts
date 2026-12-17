@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BASE_VOICE_KEYS, EN_VOICE_KEY, getAsrAssets } from './asrAssets'
 import { createAsrClient, type AsrClient } from './asrClient'
-import { startRecording, type RecordingSession } from './audioRecorder'
+import { startRecording, type RecordedAudio, type RecordingSession } from './audioRecorder'
 import { supportsVoiceInput } from './capabilities'
-import { routeTranscript } from './transcript'
 import {
   classifyDrag,
   initialVoiceState,
@@ -19,10 +18,13 @@ export interface VoiceInputOptions {
   /** False while there is no session or a message is already sending. */
   enabled: boolean
   offline: boolean
-  hasImage: boolean
-  send: (text: string) => void | Promise<void>
-  sendImage: (text: string) => void | Promise<void>
-  updateDraft: (text: string) => void
+  /**
+   * Called immediately when recording finishes with the captured PCM,
+   * compressed audio clip, duration and waveform bars. The caller owns
+   * background transcription (via `transcribe()`), upload and optimistic chat
+   * rendering so the composer closes right away with no visible conversion bar.
+   */
+  onCaptured: (capture: RecordedAudio) => void | Promise<void>
   toast: (message: string) => void
 }
 
@@ -32,7 +34,6 @@ export interface VoiceInputController {
   elapsedMs: number
   amplitude: number
   progress: number
-  transcribingLabel: string | null
   drag: DragResult
   pressStart: (clientX: number, clientY: number) => void
   dragTo: (clientX: number, clientY: number) => void
@@ -40,6 +41,8 @@ export interface VoiceInputController {
   lockedSend: () => void
   lockedCancel: () => void
   cancelDownload: () => void
+  /** Run on-device tinyasr transcription (with tinylid fa/en detection). */
+  transcribe: (pcm: Float32Array) => Promise<string>
 }
 
 const IDLE_DRAG: DragResult = {
@@ -70,7 +73,6 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
   const [elapsedMs, setElapsedMs] = useState(0)
   const [amplitude, setAmplitude] = useState(0)
   const [progress, setProgress] = useState(0)
-  const [transcribingLabel, setTranscribingLabel] = useState<string | null>(null)
   const [drag, setDrag] = useState<DragResult>(IDLE_DRAG)
 
   const mountedRef = useRef(true)
@@ -122,7 +124,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     setDrag(IDLE_DRAG)
   }
 
-  function ensureAsrClient(): AsrClient {
+  const ensureAsrClient = useCallback((): AsrClient => {
     if (clientRef.current) return clientRef.current
     const assets = getAsrAssets()
     const client = createAsrClient({
@@ -137,15 +139,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       },
       loadLang: async (lang) => {
         if (lang === 'en') {
-          setTranscribingLabel('در حال آماده‌سازی زبان انگلیسی…')
-          const buffers = await assets.ensure([EN_VOICE_KEY], {
-            onProgress: (p) => {
-              if (mountedRef.current) {
-                setTranscribingLabel(`در حال آماده‌سازی زبان انگلیسی… ${p.overall}٪`)
-              }
-            },
-          })
-          if (mountedRef.current) setTranscribingLabel('در حال تبدیل صدا…')
+          const buffers = await assets.ensure([EN_VOICE_KEY])
           return buffers.get(EN_VOICE_KEY)!
         }
         const buffers = await assets.ensure(['fa'])
@@ -154,10 +148,27 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     })
     clientRef.current = client
     return client
-  }
+  }, [])
 
-  async function finishTranscribe() {
-    setTranscribingLabel('در حال تبدیل صدا…')
+  const transcribe = useCallback(
+    async (pcm: Float32Array): Promise<string> => {
+      if (pcm.length < 400) return ''
+      clearIdleTimer()
+      const client = ensureAsrClient()
+      // Pass a fresh copy so callers can safely retry the same PCM buffer.
+      const copy = new Float32Array(pcm)
+      try {
+        const result = await client.transcribe(copy)
+        return result.text
+      } finally {
+        scheduleIdleTerminate()
+      }
+    },
+    [ensureAsrClient],
+  )
+
+  async function finishCapture() {
+    let capture: RecordedAudio | null = null
     try {
       let rec = recorderRef.current
       if (!rec && recorderPromiseRef.current) {
@@ -165,40 +176,16 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
       }
       recorderRef.current = null
       recorderPromiseRef.current = null
-      if (!rec) throw new Error('recorder unavailable')
-      const pcm = await rec.stop()
-      if (stateRef.current.phase !== 'transcribing') return
-      if (pcm.length < 400) {
-        optionsRef.current.toast('صدایی تشخیص داده نشد.')
-        return
-      }
-      const client = ensureAsrClient()
-      const result = await client.transcribe(pcm)
-      const opts = optionsRef.current
-      const route = routeTranscript({
-        text: result.text,
-        online: !opts.offline,
-        hasImage: opts.hasImage,
-      })
-      if (route.kind === 'empty') {
-        opts.toast('صدایی تشخیص داده نشد.')
-      } else if (route.kind === 'draft') {
-        opts.updateDraft(route.text)
-        opts.toast('متن ذخیره شد؛ با وصل شدن اینترنت ارسال کنید.')
-      } else if (route.kind === 'send-image') {
-        void opts.sendImage(route.text)
-      } else {
-        void opts.send(route.text)
-      }
-      scheduleIdleTerminate()
-    } catch (err) {
-      if ((err as Error)?.name !== 'AbortError') {
-        optionsRef.current.toast('تبدیل صدا ناموفق بود.')
-      }
+      if (!rec) return
+      capture = await rec.stop()
+    } catch {
+      optionsRef.current.toast('ضبط صدا ناموفق بود.')
     } finally {
-      setTranscribingLabel(null)
       resetTransientUi()
       dispatch({ type: 'transcribe-done' })
+    }
+    if (capture && mountedRef.current) {
+      void optionsRef.current.onCaptured(capture)
     }
   }
 
@@ -222,7 +209,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
         setState(ticked)
         if (ticked.phase === 'transcribing') {
           stopTicker()
-          void finishTranscribe()
+          void finishCapture()
         }
       }
     }, 100)
@@ -235,7 +222,10 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     recorderPromiseRef.current = promise
     try {
       const rec = await promise
-      if (pressTokenRef.current !== token || stateRef.current.phase !== 'recording' && stateRef.current.phase !== 'locked') {
+      if (
+        pressTokenRef.current !== token ||
+        (stateRef.current.phase !== 'recording' && stateRef.current.phase !== 'locked')
+      ) {
         rec.cancel()
         return
       }
@@ -351,7 +341,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     setDrag(IDLE_DRAG)
     const next = dispatch({ type: 'release', elapsedMs: elapsed })
     if (next.phase === 'transcribing') {
-      void finishTranscribe()
+      void finishCapture()
     } else {
       pressTokenRef.current++
       cancelRecorder()
@@ -368,7 +358,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     setElapsedMs(elapsed)
     setDrag(IDLE_DRAG)
     const next = dispatch({ type: 'send' })
-    if (next.phase === 'transcribing') void finishTranscribe()
+    if (next.phase === 'transcribing') void finishCapture()
   }
 
   function lockedCancel() {
@@ -414,7 +404,6 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     elapsedMs,
     amplitude,
     progress,
-    transcribingLabel,
     drag,
     pressStart,
     dragTo,
@@ -422,5 +411,6 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
     lockedSend,
     lockedCancel,
     cancelDownload,
+    transcribe,
   }
 }

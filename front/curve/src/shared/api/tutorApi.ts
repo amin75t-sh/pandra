@@ -109,6 +109,13 @@ export interface TutorUpload {
   height: number
 }
 
+export interface TutorVoiceUpload {
+  voice_id: string
+  url: string
+  duration_ms: number
+  waveform: number[]
+}
+
 export interface ChatMessage {
   author: 'ai' | 'user'
   text: string
@@ -121,6 +128,9 @@ export interface ChatMessage {
   quiz?: QuizQuestion | null
   attachment_url?: string | null
   image_reading?: ImageReading | null
+  voice_url?: string | null
+  voice_duration_ms?: number | null
+  voice_waveform?: number[] | null
 }
 
 /** Subjects the selector renders. */
@@ -169,12 +179,21 @@ export const fetchSessionMessages = (sessionId: string) =>
  * `attachmentId` routes it through the image path — the caller uploads first
  * via `uploadTutorImage()`, then sends the text (possibly empty) alongside
  * the returned attachment id. */
-export const sendMessage = (sessionId: string, text: string, attachmentId?: string) =>
+export const sendMessage = (
+  sessionId: string,
+  text: string,
+  attachmentId?: string,
+  voiceId?: string,
+) =>
   apiFetch<{ user: ChatMessage; ai: ChatMessage }>(
     `/api/app/tutor/sessions/${sessionId}/messages`,
     {
       method: 'POST',
-      body: JSON.stringify({ text, attachment_id: attachmentId }),
+      body: JSON.stringify({
+        text,
+        attachment_id: attachmentId,
+        ...(voiceId ? { voice_id: voiceId } : null),
+      }),
       headers: { Authorization: `Bearer ${getToken() ?? ''}` },
     },
   )
@@ -205,6 +224,43 @@ export async function uploadTutorImage(file: File): Promise<TutorUpload> {
     )
   }
   return (await res.json()) as TutorUpload
+}
+
+/** Upload one compressed voice clip and receive its signed playback URL. */
+export async function uploadTutorVoice(
+  blob: Blob,
+  durationMs: number,
+  waveform: number[],
+): Promise<TutorVoiceUpload> {
+  const ext = blob.type.includes('mp4')
+    ? 'm4a'
+    : blob.type.includes('ogg')
+      ? 'ogg'
+      : blob.type.includes('wav')
+        ? 'wav'
+        : 'webm'
+  const body = new FormData()
+  body.append('file', blob, `voice.${ext}`)
+  body.append('duration_ms', String(Math.max(0, Math.round(durationMs))))
+  body.append('waveform', JSON.stringify(waveform))
+  const res = await fetch(`${BASE}/api/app/tutor/voices`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+    body,
+  })
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => null)) as
+      | { error?: ErrorEnvelope; detail?: ErrorEnvelope }
+      | null
+    const err = errBody?.error ?? errBody?.detail ?? {}
+    if (res.status === 402) dispatchPaymentRequired(err)
+    throw new ApiError(
+      res.status,
+      err.code ?? 'UPLOAD_REJECTED',
+      err.message ?? 'آپلود فایل صوتی ناموفق بود.',
+    )
+  }
+  return (await res.json()) as TutorVoiceUpload
 }
 
 /** Confirm a pending reading and receive the grounded answer. */
@@ -268,13 +324,17 @@ export async function streamSessionMessage(
   sessionId: string,
   text: string,
   h: StreamHandlers,
+  options?: { voiceId?: string },
 ): Promise<void> {
   let res: Response
   try {
     res = await fetch(`${BASE}/api/app/tutor/sessions/${sessionId}/messages/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken() ?? ''}` },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({
+        text,
+        ...(options?.voiceId ? { voice_id: options.voiceId } : null),
+      }),
     })
   } catch {
     h.onError('ارتباط با سرور برقرار نشد.')

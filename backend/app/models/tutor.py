@@ -90,3 +90,9 @@ class TutorMessage(Base):
     # cascades message deletes when a session is deleted via the ORM.
     attachments: Mapped[list["TutorAttachment"]] = relationship(
         back_populates="message", cascade="all, delete-orphan")
+    voices: Mapped[list["TutorVoice"]] = relationship(
+        back_populates="message", cascade="all, delete-orphan")
+
+
+# Ensure TutorVoice is registered before mapper configuration runs on import.
+import backend.app.models.tutor_voice  # noqa: F401, E402

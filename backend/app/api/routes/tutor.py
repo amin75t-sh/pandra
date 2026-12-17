@@ -14,7 +14,7 @@ from typing import Optional
 from uuid import uuid4
 from urllib.error import URLError
 
-from fastapi import (APIRouter, BackgroundTasks, Depends, File, HTTPException,
+from fastapi import (APIRouter, BackgroundTasks, Depends, File, Form, HTTPException,
                      Query, Request, Response, UploadFile)
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
@@ -30,13 +30,14 @@ from backend.app.services.billing import windows as billing_windows
 from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.repositories.progress_repository import ProgressRepository
 from backend.app.services.progress_service import ProgressService
-from backend.app.services import attachment_store
+from backend.app.services import attachment_store, voice_store
 from backend.app.services.image_reading_service import ImageUnreadable
 from backend.app.services.roadmap_suggestion_service import RoadmapSuggestionService
 from backend.app.services.tutor_service import TutorService
 from backend.app.schemas.tutor import (
     SubjectsResponse, SessionsResponse, ChatSession, CreateSessionRequest,
-    MessagesResponse, PostMessageRequest, PostMessageResponse, UploadResponse)
+    MessagesResponse, PostMessageRequest, PostMessageResponse, UploadResponse,
+    VoiceUploadResponse)
 from ai.rag.clients import AnswerIncomplete, RateLimitError
 from ai.rag.vision import VisionError
 
@@ -140,7 +141,7 @@ def post_message(session_id: str, req: PostMessageRequest,
         try:
             user_msg, ai_msg = svc.post_message(
                 user, session_id, req.text, attachment_id=req.attachment_id,
-                background_tasks=background_tasks)
+                voice_id=req.voice_id, background_tasks=background_tasks)
         except RateLimitError:
             raise rate_limited(_RATE_LIMIT_MSG)
         except AnswerIncomplete as e:
@@ -377,7 +378,8 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
     billing.consume(user.id, billing_features.TUTOR_MESSAGE, ref=charge_ref,
                     day=charge_day)
     gen = _service(db).post_message_stream(
-        user, session_id, req.text, background_tasks=background_tasks)
+        user, session_id, req.text, voice_id=req.voice_id,
+        background_tasks=background_tasks)
 
     def _refund():
         billing.refund(user.id, billing_features.TUTOR_MESSAGE, day=charge_day,
@@ -433,3 +435,51 @@ def serve_attachment(attachment_id: str, exp: str | None = Query(default=None),
         raise HTTPException(status_code=404,
                             detail={"code": "NOT_FOUND", "message": "تصویر یافت نشد."})
     return FileResponse(path, media_type="image/jpeg")
+
+
+# ---- 10. upload & serve a voice message --------------------------------------
+@router.post("/voices", response_model=VoiceUploadResponse)
+def upload_voice(file: UploadFile = File(...),
+                 duration_ms: int = Form(0),
+                 waveform: str | None = Form(default=None),
+                 user=Depends(gate(billing_features.TUTOR_MESSAGE)),
+                 db: Session = Depends(get_db)):
+    """Store one compressed voice clip and return a signed playback URL.
+
+    CheckOnly: `gate()` verifies message entitlement without charging — the
+    charge happens when the transcribed message is actually posted.
+    """
+    raw = file.file.read()
+    bars = voice_store.parse_waveform(waveform)
+    try:
+        meta = voice_store.save_upload(user.id, raw, duration_ms=duration_ms,
+                                       waveform=bars)
+    except voice_store.VoiceRejected as e:
+        raise HTTPException(status_code=400,
+                            detail={"code": "UPLOAD_REJECTED", "message": e.message})
+    TutorRepository(db).add_voice(user_id=user.id, meta=meta)
+    return VoiceUploadResponse(
+        voice_id=meta["id"],
+        url=voice_store.signed_path(meta["id"]),
+        duration_ms=meta["duration_ms"],
+        waveform=meta["waveform"],
+    )
+
+
+@router.get("/voices/{voice_id}")
+def serve_voice(voice_id: str, exp: str | None = Query(default=None),
+                sig: str | None = Query(default=None),
+                db: Session = Depends(get_db)):
+    if not voice_store.verify(voice_id, exp, sig):
+        raise HTTPException(status_code=403,
+                            detail={"code": "BAD_SIGNATURE",
+                                    "message": "لینک فایل صوتی منقضی شده است."})
+    voice = TutorRepository(db).get_voice(voice_id)
+    if voice is None:
+        raise HTTPException(status_code=404,
+                            detail={"code": "NOT_FOUND", "message": "فایل صوتی یافت نشد."})
+    path = voice_store.path_for(voice.id, voice.ext)
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404,
+                            detail={"code": "NOT_FOUND", "message": "فایل صوتی یافت نشد."})
+    return FileResponse(path, media_type=voice.mime)

@@ -130,6 +130,12 @@ class Settings(BaseSettings):
     # working after a restart, which is a harmless re-fetch, never an open door.
     ATTACHMENT_URL_SECRET: str = ""
 
+    # ---- Tutor voice attachments -------------------------------------------
+    VOICE_MAX_BYTES: int = 2 * 1024 * 1024           # 2MB (~60s compressed Opus/MP4)
+    VOICE_MAX_DURATION_MS: int = 65_000              # 60s UI cap + tiny jitter margin
+    VOICE_URL_TTL_SECONDS: int = 60 * 30             # signed <audio> URL lifetime
+    VOICE_RETENTION_DAYS: int = 30
+
     # ---- staff admin panel (starlette-admin) --------------------------------
     # Fail closed, the same way DAILY_CHALLENGE_INTERNAL_TOKEN does: the panel is
     # mounted only when the flag is on AND a password is set, so an unconfigured

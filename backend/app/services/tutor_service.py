@@ -467,7 +467,21 @@ class TutorService:
             index = self._parse_option(text, len(options))
         return index
 
-    def _grade_pending_quiz(self, session_id: str, text: str):
+    def _validate_voice(self, user: User, voice_id: str | None) -> None:
+        if not voice_id:
+            return
+        voice = self.repo.get_voice(voice_id)
+        if voice is None or voice.user_id != user.id:
+            raise ValueError("voice not found")
+        if voice.message_id is not None:
+            raise ValueError("voice already used")
+
+    def _link_voice_if_set(self, voice_id: str | None, user_row) -> None:
+        if voice_id:
+            self.repo.link_voice(voice_id, user_row.id)
+
+    def _grade_pending_quiz(self, session_id: str, text: str,
+                            voice_id: str | None = None):
         """Grade `text` against an open quiz, or return None if it isn't an answer.
 
         Returns the (user, ai) message pair so both callers can short-circuit.
@@ -491,6 +505,7 @@ class TutorService:
         self.repo.set_quiz_status(pending.id, "answered")
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=text)
+        self._link_voice_if_set(voice_id, user_row)
         ai_row = self.repo.add_message(
             session_id=session_id, author="ai", text=reply,
             grounding_status="quiz_result",
@@ -509,6 +524,7 @@ class TutorService:
 
     def post_message(self, user: User, session_id: str, text: str,
                      attachment_id: str | None = None,
+                     voice_id: str | None = None,
                      background_tasks=None) -> Tuple[ChatMessage, ChatMessage]:
         """Classify the message's intent (follow-up vs standalone question vs
         roadmap request), then route accordingly. Generates the reply FIRST,
@@ -521,14 +537,15 @@ class TutorService:
         Its `reason_code` is «user_request» so the frontend opens the price
         sheet straight away instead of asking «do you want one?» again."""
         s = self._owned_session(user, session_id)
+        self._validate_voice(user, voice_id)
         clean = text.strip()
         if attachment_id:
             return self._post_image_message(user, s, clean, attachment_id,
-                                            background_tasks)
+                                            background_tasks, voice_id=voice_id)
         # An open quiz claims the next message BEFORE any classification: the
         # student is answering, and routing «۲» or «نهاد» through retrieval is
         # exactly the failure this feature exists to remove.
-        graded = self._grade_pending_quiz(session_id, clean)
+        graded = self._grade_pending_quiz(session_id, clean, voice_id=voice_id)
         if graded is not None:
             return graded
         # A pending card claims the next message, exactly as an open quiz does.
@@ -541,7 +558,8 @@ class TutorService:
         pending_reading = self._pending_reading(session_id)
         if pending_reading is not None:
             return self._handle_pending_reading_reply(
-                user, s, pending_reading, clean, background_tasks)
+                user, s, pending_reading, clean, background_tasks,
+                voice_id=voice_id)
         history, notes = self._context_for(session_id, clean)
         decision = self._exam_intent(s, self._plan_turn(clean, history, s.subject, notes))
         intent = decision["intent"]
@@ -591,6 +609,7 @@ class TutorService:
         suggestion_status = self._suggestion_status(suggestion, intent)
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
+        self._link_voice_if_set(voice_id, user_row)
         self._ensure_title(s, clean, background_tasks)
         quiz = result.get("quiz")
         ai_row = self.repo.add_message(
@@ -606,7 +625,8 @@ class TutorService:
         return self._msg_out(user_row), self._msg_out(ai_row)
 
     def _post_image_message(self, user: User, s: TutorSession, clean: str,
-                            attachment_id: str, background_tasks):
+                            attachment_id: str, background_tasks,
+                            voice_id: str | None = None):
         """Read the image, then persist user message + pending reading together.
 
         Nothing is written before the reading succeeds: a provider failure must
@@ -637,6 +657,7 @@ class TutorService:
         user_row = self.repo.add_message(
             session_id=s.id, author="user", text=clean)
         self.repo.link_attachment(attachment_id, user_row.id)
+        self._link_voice_if_set(voice_id, user_row)
         self._ensure_title(s, clean or reading["reading"], background_tasks)
         ai_row = self.repo.add_message(
             session_id=s.id, author="ai",
@@ -662,18 +683,22 @@ class TutorService:
         return "\n\n".join(lines)
 
     def _handle_pending_reading_reply(self, user: User, s: TutorSession, pending,
-                                      clean: str, background_tasks):
+                                      clean: str, background_tasks,
+                                      voice_id: str | None = None):
         """Route a text reply to a pending card: a confirmation / teaching
         command confirms the card without touching the reading; only a real
         OCR correction rebuilds it through `revise_reading`."""
         if _classify_pending_reading_reply(clean) == "confirm":
             return self._confirm_reading_by_text(user, s, pending, clean,
-                                                 background_tasks)
+                                                 background_tasks,
+                                                 voice_id=voice_id)
         return self._apply_reading_correction(user, s, pending, clean,
-                                              background_tasks)
+                                              background_tasks,
+                                              voice_id=voice_id)
 
     def _confirm_reading_by_text(self, user: User, s: TutorSession, pending,
-                                 clean: str, background_tasks):
+                                 clean: str, background_tasks,
+                                 voice_id: str | None = None):
         """The student typed «اره» / «حل کن» instead of tapping the confirm
         button. Confirm the card and treat their message as a focus instruction
         for the teaching reply — no second LLM call to revise the reading."""
@@ -681,6 +706,7 @@ class TutorService:
         caption_text = caption.text if caption is not None else ""
         self.repo.set_image_reading(pending.id, None, "confirmed")
         user_row = self.repo.add_message(session_id=s.id, author="user", text=clean)
+        self._link_voice_if_set(voice_id, user_row)
         self.memory.remember(s.id, "user", clean)
         log.info("image reading confirmed by text (session=%s)", s.id)
         return self._answer_from_reading(
@@ -688,7 +714,8 @@ class TutorService:
             caption_text=caption_text, focus_instruction=clean)
 
     def _apply_reading_correction(self, user: User, s: TutorSession, pending,
-                                  clean: str, background_tasks):
+                                  clean: str, background_tasks,
+                                  voice_id: str | None = None):
         """The student answered a pending reading card. Re-derive the whole
         reading from their correction — `query` included — then answer.
 
@@ -700,6 +727,7 @@ class TutorService:
             pending.image_reading, clean, subject=s.subject)
         self.repo.set_image_reading(pending.id, revised, "corrected")
         user_row = self.repo.add_message(session_id=s.id, author="user", text=clean)
+        self._link_voice_if_set(voice_id, user_row)
         # remembered now: the answer below reads `recent`, which must include it
         self.memory.remember(s.id, "user", clean)
         return self._answer_from_reading(user, s, revised, user_row,
@@ -878,6 +906,7 @@ class TutorService:
         return ""
 
     def post_message_stream(self, user: User, session_id: str, text: str,
+                            voice_id: str | None = None,
                             background_tasks=None):
         """Generator of semantic events (status/token/done). Streams the answer,
         then persists BOTH messages atomically once the stream completes —
@@ -886,11 +915,12 @@ class TutorService:
         like post_message. For a roadmap request the background build is
         scheduled after the ack is fully streamed."""
         s = self._owned_session(user, session_id)
+        self._validate_voice(user, voice_id)
         clean = text.strip()
         # An open quiz claims the next message BEFORE any classification: the
         # student is answering, and routing «۲» or «نهاد» through retrieval is
         # exactly the failure this feature exists to remove.
-        graded = self._grade_pending_quiz(session_id, clean)
+        graded = self._grade_pending_quiz(session_id, clean, voice_id=voice_id)
         if graded is not None:
             user_out, ai_out = graded
             yield {"event": "status", "phase": "checking"}
@@ -910,7 +940,8 @@ class TutorService:
         if pending_reading is not None:
             yield {"event": "status", "phase": "checking"}
             user_out, ai_out = self._handle_pending_reading_reply(
-                user, s, pending_reading, clean, background_tasks)
+                user, s, pending_reading, clean, background_tasks,
+                voice_id=voice_id)
             yield {"event": "token", "delta": ai_out.text}
             yield {"event": "done", "user": user_out.model_dump(),
                    "ai": ai_out.model_dump()}
@@ -985,6 +1016,7 @@ class TutorService:
         suggestion_status = self._suggestion_status(suggestion, intent)
         user_row = self.repo.add_message(
             session_id=session_id, author="user", text=clean)
+        self._link_voice_if_set(voice_id, user_row)
         self._ensure_title(s, clean, background_tasks)
         quiz = meta.get("quiz")
         ai_row = self.repo.add_message(

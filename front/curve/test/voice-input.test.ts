@@ -422,3 +422,15 @@ test('android app declares RECORD_AUDIO and grants WebView audio capture same-or
   assert.match(activity, /TwaUrls\.sameOrigin/)
   assert.match(activity, /onRequestPermissionsResult/)
 })
+
+test('VoiceComposerBar hides transcribing state while TutorPage renders VoiceMessageBubble', () => {
+  const bar = read('src/pages/Tutor/components/VoiceComposerBar.tsx')
+  assert.match(bar, /voice\.phase === 'transcribing'\) return null/)
+  const bubble = read('src/pages/Tutor/components/VoiceMessageBubble.tsx')
+  assert.match(bubble, /نمایش متن ویس/)
+  assert.match(bubble, /تلاش مجدد/)
+  const page = read('src/pages/Tutor/TutorPage.tsx')
+  assert.match(page, /<VoiceMessageBubble/)
+  assert.match(page, /phase: 'understanding'/)
+  assert.match(page, /uploadTutorVoice/)
+})

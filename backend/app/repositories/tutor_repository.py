@@ -237,23 +237,26 @@ class TutorRepository:
 
     def to_chat_message(self, m: TutorMessage):
         """Map a single TutorMessage row to a ChatMessage schema. Looks its
-        attachment up with its own query — fine for the handful of rows a
+        attachment/voice up with its own query — fine for the handful of rows a
         single request writes/returns (post_message, quiz grading, an image
         turn), but see `to_chat_messages` for a whole conversation's worth."""
-        return self._build_chat_message(m, self.attachment_for_message(m.id))
+        return self._build_chat_message(
+            m, self.attachment_for_message(m.id), self.voice_for_message(m.id))
 
     def to_chat_messages(self, messages: List[TutorMessage]) -> List:
         """Batch form of `to_chat_message` for a full message list: ONE query
-        for every linked attachment instead of one per row. `_last_texts`
+        for every linked attachment/voice instead of one per row. `_last_texts`
         above batches session previews the same way, for the same reason —
         GET /messages on a long conversation must not issue N extra SELECTs."""
-        attachments = self.attachments_for_messages([m.id for m in messages])
-        return [self._build_chat_message(m, attachments.get(m.id))
+        ids = [m.id for m in messages]
+        attachments = self.attachments_for_messages(ids)
+        voices = self.voices_for_messages(ids)
+        return [self._build_chat_message(m, attachments.get(m.id), voices.get(m.id))
                 for m in messages]
 
-    def _build_chat_message(self, m: TutorMessage, attachment):
+    def _build_chat_message(self, m: TutorMessage, attachment, voice=None):
         """Shared construction for to_chat_message/to_chat_messages: `attachment`
-        is the already-resolved TutorAttachment row (or None), never queried
+        and `voice` are the already-resolved rows (or None), never queried
         here, so this method itself never causes an N+1."""
         # local import to avoid a circular import at module load time
         from backend.app.schemas.tutor import (
@@ -290,9 +293,10 @@ class TutorRepository:
             reading = ImageReading(
                 **{k: v for k, v in m.image_reading.items() if k != "status"},
                 status=m.image_reading_status)
-        from backend.app.services import attachment_store
+        from backend.app.services import attachment_store, voice_store
         attachment_url = (attachment_store.signed_path(attachment.id)
                           if attachment else None)
+        voice_url = (voice_store.signed_path(voice.id) if voice else None)
         return ChatMessage(author=m.author, text=m.text,
                            id=m.id, session_id=m.session_id,
                            answer_meta=answer_meta,
@@ -301,7 +305,10 @@ class TutorRepository:
                            suggested_roadmap=suggested,
                            quiz=quiz,
                            attachment_url=attachment_url,
-                           image_reading=reading)
+                           image_reading=reading,
+                           voice_url=voice_url,
+                           voice_duration_ms=voice.duration_ms if voice else None,
+                           voice_waveform=voice.waveform if voice else None)
 
     # ---- attachments --------------------------------------------------------
     def add_attachment(self, *, user_id: str, meta: dict) -> "TutorAttachment":
@@ -357,6 +364,66 @@ class TutorRepository:
         self.db.commit()
         return ids
 
+    # ---- voices -------------------------------------------------------------
+    def add_voice(self, *, user_id: str, meta: dict):
+        from backend.app.models.tutor_voice import TutorVoice
+        v = TutorVoice(
+            id=meta["id"], user_id=user_id, mime=meta["mime"], ext=meta["ext"],
+            bytes=meta["bytes"], duration_ms=meta["duration_ms"],
+            waveform=meta.get("waveform") or [], sha256=meta["sha256"])
+        self.db.add(v)
+        self.db.commit()
+        self.db.refresh(v)
+        return v
+
+    def get_voice(self, voice_id: str):
+        from backend.app.models.tutor_voice import TutorVoice
+        return self.db.get(TutorVoice, voice_id)
+
+    def link_voice(self, voice_id: str, message_id: str) -> None:
+        v = self.get_voice(voice_id)
+        if v is not None:
+            v.message_id = message_id
+            self.db.commit()
+
+    def voice_for_message(self, message_id: str):
+        from backend.app.models.tutor_voice import TutorVoice
+        return (self.db.query(TutorVoice)
+                .filter(TutorVoice.message_id == message_id).first())
+
+    def voices_for_messages(self, message_ids: List[str]) -> dict:
+        from backend.app.models.tutor_voice import TutorVoice
+        if not message_ids:
+            return {}
+        rows = (self.db.query(TutorVoice)
+                .filter(TutorVoice.message_id.in_(message_ids)).all())
+        return {r.message_id: r for r in rows}
+
+    def sweep_expired_voices(self, older_than_days: int = 30) -> List[tuple]:
+        from datetime import timedelta
+        from backend.app.models.tutor_voice import TutorVoice
+        cutoff = _now() - timedelta(days=older_than_days)
+        rows = (self.db.query(TutorVoice)
+                .filter(TutorVoice.created_at < cutoff).all())
+        removed = [(r.id, r.ext) for r in rows]
+        for r in rows:
+            self.db.delete(r)
+        self.db.commit()
+        return removed
+
+    def sweep_orphan_voices(self, older_than_hours: int = 24) -> List[tuple]:
+        from datetime import timedelta
+        from backend.app.models.tutor_voice import TutorVoice
+        cutoff = _now() - timedelta(hours=older_than_hours)
+        rows = (self.db.query(TutorVoice)
+                .filter(TutorVoice.message_id.is_(None),
+                        TutorVoice.created_at < cutoff).all())
+        removed = [(r.id, r.ext) for r in rows]
+        for r in rows:
+            self.db.delete(r)
+        self.db.commit()
+        return removed
+
     def sweep_orphan_attachments(self, older_than_hours: int = 24) -> List[str]:
         """Ids of uploads that were never attached to a message. The caller
         deletes the files; this only clears the rows."""
@@ -371,3 +438,63 @@ class TutorRepository:
             self.db.delete(r)
         self.db.commit()
         return ids
+
+    # ---- voices -------------------------------------------------------------
+    def add_voice(self, *, user_id: str, meta: dict):
+        from backend.app.models.tutor_voice import TutorVoice
+        v = TutorVoice(
+            id=meta["id"], user_id=user_id, mime=meta["mime"], ext=meta["ext"],
+            bytes=meta["bytes"], duration_ms=meta["duration_ms"],
+            waveform=meta.get("waveform") or [], sha256=meta["sha256"])
+        self.db.add(v)
+        self.db.commit()
+        self.db.refresh(v)
+        return v
+
+    def get_voice(self, voice_id: str):
+        from backend.app.models.tutor_voice import TutorVoice
+        return self.db.get(TutorVoice, voice_id)
+
+    def link_voice(self, voice_id: str, message_id: str) -> None:
+        v = self.get_voice(voice_id)
+        if v is not None:
+            v.message_id = message_id
+            self.db.commit()
+
+    def voice_for_message(self, message_id: str):
+        from backend.app.models.tutor_voice import TutorVoice
+        return (self.db.query(TutorVoice)
+                .filter(TutorVoice.message_id == message_id).first())
+
+    def voices_for_messages(self, message_ids: List[str]) -> dict:
+        from backend.app.models.tutor_voice import TutorVoice
+        if not message_ids:
+            return {}
+        rows = (self.db.query(TutorVoice)
+                .filter(TutorVoice.message_id.in_(message_ids)).all())
+        return {r.message_id: r for r in rows}
+
+    def sweep_expired_voices(self, older_than_days: int = 30) -> List[tuple]:
+        from datetime import timedelta
+        from backend.app.models.tutor_voice import TutorVoice
+        cutoff = _now() - timedelta(days=older_than_days)
+        rows = (self.db.query(TutorVoice)
+                .filter(TutorVoice.created_at < cutoff).all())
+        removed = [(r.id, r.ext) for r in rows]
+        for r in rows:
+            self.db.delete(r)
+        self.db.commit()
+        return removed
+
+    def sweep_orphan_voices(self, older_than_hours: int = 24) -> List[tuple]:
+        from datetime import timedelta
+        from backend.app.models.tutor_voice import TutorVoice
+        cutoff = _now() - timedelta(hours=older_than_hours)
+        rows = (self.db.query(TutorVoice)
+                .filter(TutorVoice.message_id.is_(None),
+                        TutorVoice.created_at < cutoff).all())
+        removed = [(r.id, r.ext) for r in rows]
+        for r in rows:
+            self.db.delete(r)
+        self.db.commit()
+        return removed

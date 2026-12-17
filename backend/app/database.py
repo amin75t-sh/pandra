@@ -221,6 +221,7 @@ def init_db() -> None:
     import backend.app.models.adaptive_learning  # noqa: F401  adaptive learning sessions
     import backend.app.models.daily_challenge  # noqa: F401  daily_challenges
     import backend.app.models.tutor_attachment  # noqa: F401  tutor image attachments
+    import backend.app.models.tutor_voice  # noqa: F401  tutor voice attachments
     import backend.app.models.billing  # noqa: F401  plans / subscriptions / payments / usage
     import backend.app.models.admin_audit  # noqa: F401  staff audit trail
     import backend.app.models.push  # noqa: F401  devices / push messages

@@ -43,7 +43,7 @@ from backend.app.admin.roles import (AUDITED_READ_TIERS, Role, Tier,
                                      can_read, can_write)
 from backend.app.models import account, adaptive_learning, auth, billing, daily_challenge
 from backend.app.models import admin_audit, notification, progress, push, roadmaps, tutor
-from backend.app.models import app_release, tutor_attachment
+from backend.app.models import app_release, tutor_attachment, tutor_voice
 from backend.app.models import final_exam
 from backend.app.models import marketing
 from backend.app.admin.winback_dashboard import WinbackDashboardView
@@ -1475,6 +1475,8 @@ def build_views() -> list:
             # on, tagged now so that plane arrives already gated.
             ReadOnlyView(tutor_attachment.TutorAttachment, menu_label="تصاویر ارسالی",
                          display_name="تصویر", tier=Tier.PRIVATE_DOCS),
+            ReadOnlyView(tutor_voice.TutorVoice, menu_label="ویس‌های ارسالی",
+                         display_name="ویس", tier=Tier.PRIVATE_DOCS),
         ]),
         DropDown("مسیر یادگیری", icon="fa fa-route", views=[
             ReadOnlyView(roadmaps.Roadmap, menu_label="مسیرها",

@@ -22,7 +22,10 @@ import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
 import { ImageReadingCard } from './ImageReadingCard'
 import { useVoiceInput } from '../../shared/voice/useVoiceInput'
+import type { RecordedAudio } from '../../shared/voice/audioRecorder'
+import { routeTranscript } from '../../shared/voice/transcript'
 import { VoiceComposerBar, VoiceMicButton } from './components/VoiceComposerBar'
+import { VoiceMessageBubble } from './components/VoiceMessageBubble'
 import {
   fetchSubjects,
   listSessions,
@@ -31,6 +34,7 @@ import {
   streamSessionMessage,
   sendMessage,
   uploadTutorImage,
+  uploadTutorVoice,
   confirmReading,
   skipReading,
 } from '../../shared/api/tutorApi'
@@ -60,7 +64,21 @@ import chatEmptyIcon from '../../assets/img/Timer/chat.webp'
  * a time for those, so only live-session messages show a clock. `phase` is
  * the stream's latest `status` (e.g. `searching`), shown until the first token.
  */
-type UiMsg = ChatMessage & { streaming?: boolean; sentAt?: string; phase?: string }
+interface VoiceRetryState {
+  capture: RecordedAudio
+  image: TutorUpload | null
+  voiceId?: string
+  transcript?: string
+}
+
+type UiMsg = ChatMessage & {
+  streaming?: boolean
+  sentAt?: string
+  phase?: string
+  localId?: string
+  voiceError?: string | null
+  voiceRetry?: VoiceRetryState | null
+}
 
 /** How the connection badge reads for each real connection state. */
 const STATUS_META = {
@@ -177,13 +195,28 @@ export function TutorPage() {
     [sessionId],
   )
 
+  const blobUrlsRef = useRef<Set<string>>(new Set())
+  const registerBlobUrl = useCallback((blob: Blob): string => {
+    const url = URL.createObjectURL(blob)
+    blobUrlsRef.current.add(url)
+    return url
+  }, [])
+  const revokeBlobUrl = useCallback((url?: string | null) => {
+    if (!url || !blobUrlsRef.current.has(url)) return
+    URL.revokeObjectURL(url)
+    blobUrlsRef.current.delete(url)
+  }, [])
+  const revokeAllBlobUrls = useCallback(() => {
+    for (const url of blobUrlsRef.current) URL.revokeObjectURL(url)
+    blobUrlsRef.current.clear()
+  }, [])
+
+  useEffect(() => revokeAllBlobUrls, [revokeAllBlobUrls])
+
   const voice = useVoiceInput({
     enabled: !!sessionId && !sending,
     offline,
-    hasImage: !!pendingImage,
-    send: (text) => send(text),
-    sendImage: (text) => sendImage(text),
-    updateDraft,
+    onCaptured: (capture) => void sendVoice(capture),
     toast: (message) => toast.show(message),
   })
 
@@ -446,6 +479,220 @@ export function TutorPage() {
     } finally {
       // A stream that closed without `done`/`error` keeps every word it sent.
       if (!settled) typer.flush()
+      setSending(false)
+    }
+  }
+
+  function removeFailedVoice(msg: UiMsg) {
+    revokeBlobUrl(msg.voice_url)
+    if (msg.voiceRetry?.image && !pendingImage) {
+      setPendingImage(msg.voiceRetry.image)
+    }
+    setMessages((prev) => prev.filter((m) => (msg.localId ? m.localId !== msg.localId : m !== msg)))
+  }
+
+  /**
+   * Telegram-style voice turn: shows the voice bubble + AI «در حال درک سؤال…»
+   * immediately on release, while local tinyasr transcription and compressed
+   * audio upload run silently in parallel behind the scenes.
+   */
+  async function sendVoice(
+    capture: RecordedAudio,
+    retry?: { localId: string; image: TutorUpload | null; voiceId?: string; transcript?: string },
+  ) {
+    if (!sessionId || sending) return
+    if (offline) {
+      setSending(true)
+      try {
+        const raw = await voice.transcribe(capture.pcm)
+        const route = routeTranscript({ text: raw, online: false, hasImage: !!pendingImage })
+        if (route.kind === 'empty') {
+          toast.show('صدایی تشخیص داده نشد.')
+        } else {
+          updateDraft(route.text)
+          toast.show('متن ذخیره شد؛ با وصل شدن اینترنت ارسال کنید.')
+        }
+      } catch {
+        toast.show('تبدیل صدا ناموفق بود.')
+      } finally {
+        setSending(false)
+      }
+      return
+    }
+
+    const image = retry ? retry.image : pendingImage
+    if (!retry && image) setPendingImage(null)
+
+    const hadPendingReading = messages.some((m) => m.image_reading?.status === 'pending')
+    const localId = retry?.localId ?? `v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    const streamId = `s-${Date.now()}`
+    const localBlobUrl = !retry && capture.audioBlob ? registerBlobUrl(capture.audioBlob) : null
+
+    const aiMsg: UiMsg = {
+      author: 'ai',
+      text: '',
+      streaming: true,
+      phase: 'understanding',
+      session_id: streamId,
+    }
+    if (retry) {
+      setMessages((prev) => [
+        ...prev.map((m) =>
+          m.localId === localId ? { ...m, voiceError: null, voiceRetry: null } : m,
+        ),
+        aiMsg,
+      ])
+    } else {
+      const userMsg: UiMsg = {
+        author: 'user',
+        localId,
+        text: '',
+        attachment_url: image?.url ?? null,
+        voice_url: localBlobUrl,
+        voice_duration_ms: capture.durationMs,
+        voice_waveform: capture.waveform,
+        sentAt: new Date().toISOString(),
+      }
+      setMessages((prev) => [...prev, userMsg, aiMsg])
+    }
+
+    setSending(true)
+    const patchUser = (fn: (m: UiMsg) => UiMsg) =>
+      setMessages((prev) => prev.map((m) => (m.localId === localId ? fn(m) : m)))
+    const patchAi = (fn: (m: UiMsg) => UiMsg) =>
+      setMessages((prev) => prev.map((m) => (m.session_id === streamId ? fn(m) : m)))
+    const failBubble = (message: string, retryState: VoiceRetryState | null) => {
+      setMessages((prev) =>
+        prev
+          .filter((m) => m.session_id !== streamId)
+          .map((m) =>
+            m.localId === localId ? { ...m, voiceError: message, voiceRetry: retryState } : m,
+          ),
+      )
+    }
+
+    let cleanText = retry?.transcript ?? ''
+    let voiceId = retry?.voiceId
+    try {
+      const [transcribeRes, uploadRes] = await Promise.allSettled([
+        cleanText ? Promise.resolve(cleanText) : voice.transcribe(capture.pcm),
+        voiceId
+          ? Promise.resolve({ voice_id: voiceId, url: null as string | null })
+          : capture.audioBlob
+            ? uploadTutorVoice(capture.audioBlob, capture.durationMs, capture.waveform)
+            : Promise.resolve(null),
+      ])
+
+      if (uploadRes.status === 'fulfilled' && uploadRes.value) {
+        voiceId = uploadRes.value.voice_id
+      }
+      if (transcribeRes.status === 'rejected') {
+        failBubble('تبدیل صدا ناموفق بود.', { capture, image, voiceId })
+        return
+      }
+      const route = routeTranscript({
+        text: transcribeRes.value,
+        online: true,
+        hasImage: !!image,
+      })
+      if (route.kind === 'empty') {
+        failBubble('صدایی تشخیص داده نشد.', null)
+        return
+      }
+      cleanText = route.text
+      patchUser((m) => ({ ...m, text: cleanText }))
+
+      if (uploadRes.status === 'rejected') {
+        const err = uploadRes.reason
+        const nonRetryable =
+          err instanceof ApiError &&
+          (err.status === 402 || err.code === 'PLAN_REQUIRED' || err.code === 'QUOTA_EXCEEDED')
+        failBubble(
+          errorMessage(err, 'آپلود ویس ناموفق بود.'),
+          nonRetryable ? null : { capture, image, transcript: cleanText },
+        )
+        return
+      }
+
+      if (image) {
+        try {
+          await sendMessage(sessionId, cleanText, image.attachment_id, voiceId)
+          await reloadMessages()
+          setHistoryKey((k) => k + 1)
+        } catch (e: unknown) {
+          const nonRetryable = e instanceof ApiError && e.status === 402
+          failBubble(
+            errorMessage(e, 'ارسال پیام صوتی ناموفق بود.'),
+            nonRetryable ? null : { capture, image, voiceId, transcript: cleanText },
+          )
+        }
+        return
+      }
+
+      const typer = createTypewriter((chunk) => patchAi((m) => ({ ...m, text: m.text + chunk })))
+      let finalized: Promise<void> | null = null
+      let settled = false
+      try {
+        await streamSessionMessage(
+          sessionId,
+          cleanText,
+          {
+            onStatus: (phase) => patchAi((m) => ({ ...m, phase })),
+            onToken: (delta) => typer.push(delta),
+            onDone: ({ user, ai }) => {
+              settled = true
+              patchUser((m) => ({
+                ...m,
+                id: user.id ?? m.id,
+                text: user.text || m.text,
+                // Keep the in-memory blob URL during this session so active
+                // playback never glitches; history reloads use user.voice_url.
+                voice_url: m.voice_url ?? user.voice_url ?? null,
+                voice_duration_ms: user.voice_duration_ms ?? m.voice_duration_ms,
+                voice_waveform: user.voice_waveform ?? m.voice_waveform,
+              }))
+              finalized = typer.finish().then(() => {
+                patchAi((m) => ({
+                  ...ai,
+                  session_id: ai.session_id ?? m.session_id,
+                  streaming: false,
+                  sentAt: new Date().toISOString(),
+                  suggested_roadmap: ai.suggested_roadmap
+                    ? {
+                        ...ai.suggested_roadmap,
+                        status: ai.suggested_roadmap.status ?? 'pending',
+                      }
+                    : null,
+                }))
+                refreshBambooBalance()
+                if (
+                  ai.id &&
+                  ai.suggested_roadmap?.reason_code === 'user_request' &&
+                  (ai.suggested_roadmap.status ?? 'pending') === 'pending'
+                ) {
+                  setCostSheetFor(ai.id)
+                }
+                setHistoryKey((k) => k + 1)
+                if (hadPendingReading) void reloadMessages()
+              })
+            },
+            onError: (msg, code) => {
+              settled = true
+              typer.stop()
+              const nonRetryable = code === 'PLAN_REQUIRED' || code === 'QUOTA_EXCEEDED'
+              failBubble(
+                msg,
+                nonRetryable ? null : { capture, image, voiceId, transcript: cleanText },
+              )
+            },
+          },
+          { voiceId },
+        )
+        await finalized
+      } finally {
+        if (!settled) typer.flush()
+      }
+    } finally {
       setSending(false)
     }
   }
@@ -829,7 +1076,7 @@ export function TutorPage() {
                               // against a picture the student can actually read.
                               display: 'block', maxWidth: '100%', maxHeight: 360,
                               borderRadius: '10px',
-                              mb: m.text ? '8px' : 0,
+                              mb: m.text || m.voice_url || m.voiceError ? '8px' : 0,
                             }}
                           />
                         ) : wasImageMessage(i) ? (
@@ -837,17 +1084,39 @@ export function TutorPage() {
                           // reading and its answer stay.
                           <Typography
                             sx={{
-                              m: 0, mb: m.text ? '8px' : 0, fontSize: 11.5,
-                              fontStyle: 'italic', opacity: 0.75,
+                              m: 0, mb: m.text || m.voice_url || m.voiceError ? '8px' : 0,
+                              fontSize: 11.5, fontStyle: 'italic', opacity: 0.75,
                             }}
                           >
                             تصویر پس از ۳۰ روز حذف شده است.
                           </Typography>
                         ) : null}
-                        {m.text && (
-                          <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
-                            {m.text}
-                          </Typography>
+                        {m.voice_url || m.voiceError ? (
+                          <VoiceMessageBubble
+                            url={m.voice_url}
+                            durationMs={m.voice_duration_ms}
+                            waveform={m.voice_waveform}
+                            transcript={m.text}
+                            error={m.voiceError}
+                            onRetry={
+                              m.voiceRetry && m.localId
+                                ? () =>
+                                    void sendVoice(m.voiceRetry!.capture, {
+                                      localId: m.localId!,
+                                      image: m.voiceRetry!.image,
+                                      voiceId: m.voiceRetry!.voiceId,
+                                      transcript: m.voiceRetry!.transcript,
+                                    })
+                                : undefined
+                            }
+                            onDelete={m.voiceError ? () => removeFailedVoice(m) : undefined}
+                          />
+                        ) : (
+                          m.text && (
+                            <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
+                              {m.text}
+                            </Typography>
+                          )
                         )}
                       </>
                     )}

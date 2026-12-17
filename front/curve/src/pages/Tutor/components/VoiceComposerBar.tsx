@@ -84,11 +84,11 @@ export function VoiceMicButton({
 
 /**
  * Minimal recording strip shown above the Tutor composer:
- * download progress, live recording (hold/locked) with cancel + send, and
- * the short transcription status. Colours come only from design tokens.
+ * download progress and live recording (hold/locked) with cancel + send.
+ * Transcription runs silently behind the AI bubble's «در حال درک سؤال…» state.
  */
 export function VoiceComposerBar({ voice }: { voice: VoiceInputController }) {
-  if (!voice.supported || voice.phase === 'idle') return null
+  if (!voice.supported || voice.phase === 'idle' || voice.phase === 'transcribing') return null
 
   if (voice.phase === 'downloading') {
     return (
@@ -146,26 +146,6 @@ export function VoiceComposerBar({ voice }: { voice: VoiceInputController }) {
         >
           <AppIcon name="close" sx={{ '& svg': { width: 14, height: 14 } }} />
         </Box>
-      </Box>
-    )
-  }
-
-  if (voice.phase === 'transcribing') {
-    return (
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          px: '12px',
-          py: '8px',
-          borderRadius: '10px',
-          backgroundColor: tokens.accentSoft,
-        }}
-      >
-        <Typography sx={{ m: 0, fontSize: 12, fontWeight: 700, color: tokens.accent }}>
-          {voice.transcribingLabel ?? 'در حال تبدیل صدا…'}
-        </Typography>
       </Box>
     )
   }

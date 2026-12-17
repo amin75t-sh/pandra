@@ -79,6 +79,8 @@ ROUTE_GATING: dict[tuple[str, str], object] = {
     # their mind should not pay, but one with no image entitlement at all should
     # be told here rather than after the upload
     ("POST", f"{_TUTOR}/uploads"): CheckOnly(TUTOR_IMAGE_READ),
+    # check only, charged when the transcribed message is actually posted
+    ("POST", f"{_TUTOR}/voices"): CheckOnly(TUTOR_MESSAGE),
     ("POST", f"{_TUTOR}/sessions/{{session_id}}/messages/{{message_id}}/accept-roadmap"):
         ROADMAP_GENERATE,
 
@@ -174,6 +176,8 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     # anything gated; the read that matters (the vision call) already
     # happened at upload/confirm time
     ("GET", "/api/app/tutor/attachments/{attachment_id}"),
+    # serves a previously-stored voice clip by signed URL — no LLM, no billing
+    ("GET", "/api/app/tutor/voices/{voice_id}"),
     # skip_reading only flips image_reading_status to "skipped" — terminal,
     # no answer is generated
     ("POST", "/api/app/tutor/sessions/{session_id}/messages/{message_id}/skip-reading"),

@@ -138,6 +138,9 @@ class ChatMessage(BaseModel):
     quiz: Optional[QuizQuestion] = None
     attachment_url: Optional[str] = None
     image_reading: Optional[ImageReading] = None
+    voice_url: Optional[str] = None
+    voice_duration_ms: Optional[int] = None
+    voice_waveform: Optional[List[int]] = None
 
 
 class MessagesResponse(BaseModel):
@@ -147,6 +150,7 @@ class MessagesResponse(BaseModel):
 class PostMessageRequest(BaseModel):
     text: str = ""
     attachment_id: Optional[str] = None
+    voice_id: Optional[str] = None
 
     @model_validator(mode="after")
     def _needs_text_or_image(self):
@@ -166,3 +170,10 @@ class UploadResponse(BaseModel):
     url: str
     width: int
     height: int
+
+
+class VoiceUploadResponse(BaseModel):
+    voice_id: str
+    url: str
+    duration_ms: int
+    waveform: List[int] = Field(default_factory=list)
