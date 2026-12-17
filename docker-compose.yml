@@ -97,6 +97,9 @@ services:
       CAFEBAZAAR_PACKAGE_NAME: ${CAFEBAZAAR_PACKAGE_NAME:-ir.pandra.bot}
       BAZAAR_API_SECRET: ${BAZAAR_API_SECRET:-}
       BAZAAR_RSA_PUBLIC_KEY: ${BAZAAR_RSA_PUBLIC_KEY:-}
+      CAFEBAZAAR_DISCOUNT_KEY: ${CAFEBAZAAR_DISCOUNT_KEY:-}
+      BAZAAR_DISCOUNT_KEY: ${BAZAAR_DISCOUNT_KEY:-}
+      DISCOUNT_CODES_ENABLED: ${DISCOUNT_CODES_ENABLED:-true}
       # Myket in-app billing (backend/app/services/billing/gateways.py).
       # The private access token is created in Myket's developer panel under
       # access-token management. Keep it only in the repo-root .env / secret
