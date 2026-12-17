@@ -21,6 +21,8 @@ import { refreshBambooBalance } from '../../shared/hooks/useBambooBalance'
 import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
 import { ImageReadingCard } from './ImageReadingCard'
+import { useVoiceInput } from '../../shared/voice/useVoiceInput'
+import { VoiceComposerBar, VoiceMicButton } from './components/VoiceComposerBar'
 import {
   fetchSubjects,
   listSessions,
@@ -174,6 +176,16 @@ export function TutorPage() {
     },
     [sessionId],
   )
+
+  const voice = useVoiceInput({
+    enabled: !!sessionId && !sending,
+    offline,
+    hasImage: !!pendingImage,
+    send: (text) => send(text),
+    sendImage: (text) => sendImage(text),
+    updateDraft,
+    toast: (message) => toast.show(message),
+  })
 
   const closeSources = useCallback(() => {
     setSourcesOpen(false)
@@ -1079,6 +1091,8 @@ export function TutorPage() {
 
         <Box sx={{ height: '1px', flexShrink: 0, backgroundColor: tokens.primaryLow }} />
 
+        <VoiceComposerBar voice={voice} />
+
         {pendingImage && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Box sx={{ position: 'relative', flex: 'none', lineHeight: 0 }}>
@@ -1163,74 +1177,87 @@ export function TutorPage() {
           >
             <AppIcon name="camera" sx={{ '& svg': { width: 19, height: 19 } }} />
           </Box>
-          <InputBase
-            ref={draftBoxRef}
-            multiline
-            maxRows={COMPOSER_MAX_ROWS}
-            inputProps={{ 'aria-label': 'پیام', enterKeyHint: 'enter' }}
-            placeholder={
-              offline
-                ? 'اتصال قطع است — متن ذخیره می‌شود'
-                : !sessionId
-                  ? 'ابتدا یک درس انتخاب کنید'
-                  : pendingImage
-                    ? 'توضیح عکس (اختیاری)...'
-                    : 'اینجا بنویس...'
-            }
-            autoComplete="off"
-            value={draft}
-            // Typing stays enabled while offline: the draft is saved, so the
-            // student can keep writing and send once the connection returns.
-            disabled={!sessionId || sending}
-            onChange={(e) => updateDraft(e.target.value)}
-            onKeyDown={(e) => {
-              // On a phone Enter is a new line and the send button sends; with
-              // a keyboard Enter sends and Shift+Enter breaks the line. Never
-              // mid-composition (an IME's Enter only confirms the word).
-              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || isTouchKeyboard()) return
-              e.preventDefault()
-              composerFormRef.current?.requestSubmit()
-            }}
-            sx={{
-              minWidth: 0,
-              minHeight: COMPOSER_ROW_HEIGHT,
-              boxSizing: 'border-box',
-              border: `1px solid ${tokens.border}`,
-              borderRadius: '10px',
-              px: '17px',
-              py: '8px',
-              color: tokens.fg,
-              backgroundColor: tokens.surface,
-              fontFamily: 'inherit',
-              fontSize: 14,
-              lineHeight: '24px',
-              '& textarea': { p: 0, lineHeight: '24px' },
-              // Past the last allowed row the box stops growing and scrolls.
-              '& textarea::-webkit-scrollbar': { width: 0 },
-            }}
-          />
-          <Box
-            component="button"
-            type="submit"
-            aria-label="ارسال"
-            disabled={!sessionId || sending || offline || (!pendingImage && !draft.trim())}
-            sx={{
-              width: 42,
-              height: 42,
-              border: 0,
-              borderRadius: '10px',
-              display: 'grid',
-              placeItems: 'center',
-              color: tokens.accentOn,
-              backgroundColor: tokens.teal,
-              cursor: sessionId && !sending && !offline ? 'pointer' : 'not-allowed',
-              boxShadow: 'none',
-              opacity: sending || offline ? 0.7 : 1,
-              '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
-            }}
-          >
-            <AppIcon name="send" sx={{ '& svg': { width: 21, height: 21 } }} />
+          <Box sx={{ position: 'relative', minWidth: 0, width: '100%' }}>
+            <InputBase
+              ref={draftBoxRef}
+              multiline
+              maxRows={COMPOSER_MAX_ROWS}
+              inputProps={{ 'aria-label': 'پیام', enterKeyHint: 'enter' }}
+              placeholder={
+                offline
+                  ? 'اتصال قطع است — متن ذخیره می‌شود'
+                  : !sessionId
+                    ? 'ابتدا یک درس انتخاب کنید'
+                    : pendingImage
+                      ? 'توضیح عکس (اختیاری)...'
+                      : 'اینجا بنویس...'
+              }
+              autoComplete="off"
+              value={draft}
+              // Typing stays enabled while offline: the draft is saved, so the
+              // student can keep writing and send once the connection returns.
+              disabled={!sessionId || sending}
+              onChange={(e) => updateDraft(e.target.value)}
+              onKeyDown={(e) => {
+                // On a phone Enter is a new line and the send button sends; with
+                // a keyboard Enter sends and Shift+Enter breaks the line. Never
+                // mid-composition (an IME's Enter only confirms the word).
+                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || isTouchKeyboard()) return
+                e.preventDefault()
+                composerFormRef.current?.requestSubmit()
+              }}
+              sx={{
+                width: '100%',
+                minWidth: 0,
+                minHeight: COMPOSER_ROW_HEIGHT,
+                boxSizing: 'border-box',
+                border: `1px solid ${tokens.border}`,
+                borderRadius: '10px',
+                px: '17px',
+                ...(pendingImage && voice.supported ? { paddingInlineEnd: '46px' } : null),
+                py: '8px',
+                color: tokens.fg,
+                backgroundColor: tokens.surface,
+                fontFamily: 'inherit',
+                fontSize: 14,
+                lineHeight: '24px',
+                '& textarea': { p: 0, lineHeight: '24px' },
+                // Past the last allowed row the box stops growing and scrolls.
+                '& textarea::-webkit-scrollbar': { width: 0 },
+              }}
+            />
+            {pendingImage && voice.supported && (
+              <Box sx={{ position: 'absolute', insetInlineEnd: 6, bottom: 5, lineHeight: 0 }}>
+                <VoiceMicButton voice={voice} size={32} disabled={!sessionId || sending} />
+              </Box>
+            )}
           </Box>
+          {!draft.trim() && !pendingImage && voice.supported ? (
+            <VoiceMicButton voice={voice} disabled={!sessionId || sending} />
+          ) : (
+            <Box
+              component="button"
+              type="submit"
+              aria-label="ارسال"
+              disabled={!sessionId || sending || offline || (!pendingImage && !draft.trim())}
+              sx={{
+                width: 42,
+                height: 42,
+                border: 0,
+                borderRadius: '10px',
+                display: 'grid',
+                placeItems: 'center',
+                color: tokens.accentOn,
+                backgroundColor: tokens.teal,
+                cursor: sessionId && !sending && !offline ? 'pointer' : 'not-allowed',
+                boxShadow: 'none',
+                opacity: sending || offline ? 0.7 : 1,
+                '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
+              }}
+            >
+              <AppIcon name="send" sx={{ '& svg': { width: 21, height: 21 } }} />
+            </Box>
+          )}
         </Box>
       </Box>
     </Box>

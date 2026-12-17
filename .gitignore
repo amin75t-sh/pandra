@@ -28,5 +28,8 @@ front/curve/.env
 # Credentials mounted into the backend container (docker-compose.yml).
 /secrets/
 
+# On-device ASR binaries/models (fetched by front/curve/scripts/fetch-asr-assets.mjs)
+deploy/asr/
+
 # local backups of env files hold secrets
 **/.env.bak*

@@ -54,6 +54,8 @@ services:
       # keep the image's node_modules — the host copy is macOS/arm-specific and
       # would shadow it (or be missing entirely)
       - /app/node_modules
+      # ASR assets served by the dev plugin at /asr/ (nginx does this in prod).
+      - ./deploy/asr:/app/deploy-asr:ro
     depends_on:
       backend:
         condition: service_started

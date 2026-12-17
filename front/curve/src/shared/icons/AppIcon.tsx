@@ -38,6 +38,7 @@ export type IconName =
   | 'calendar'
   | 'flashlight'
   | 'camera'
+  | 'mic'
   | 'chevron'
   | 'chevronDown'
   | 'plus'
@@ -207,6 +208,12 @@ const ICONS: Record<IconName, React.ReactElement> = {
     <svg viewBox="0 0 24 24" strokeWidth={stroke.md} {...STROKE_DEFAULTS}>
       <path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z" />
       <circle cx="12" cy="14" r="4" />
+    </svg>
+  ),
+  mic: (
+    <svg viewBox="0 0 24 24" strokeWidth={stroke.md} {...STROKE_DEFAULTS}>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" />
     </svg>
   ),
   // Both arrows are `public/arrow-Icons.svg`: `chevron` is its path verbatim,

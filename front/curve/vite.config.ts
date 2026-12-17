@@ -2,6 +2,56 @@ import { defineConfig, loadEnv } from 'vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { createReadStream, existsSync, statSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+
+/**
+ * Dev-only mirror of nginx's `location /asr/`: serves the tinyasr assets from
+ * `web-pwa/deploy/asr` (or the compose dev mount at /app/deploy-asr) so
+ * `pnpm dev` can test voice input without bringing up nginx.
+ */
+function serveAsrAssets(): Plugin {
+  const dirs = [
+    fileURLToPath(new URL('../../deploy/asr', import.meta.url)),
+    '/app/deploy-asr',
+  ]
+  return {
+    name: 'serve-asr-assets',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = (req.url ?? '').split('?')[0]
+        if (!path.startsWith('/asr/')) return next()
+        const name = decodeURIComponent(path.slice('/asr/'.length))
+        if (!/^[\w.-]+$/.test(name)) {
+          res.statusCode = 404
+          res.end('not found')
+          return
+        }
+        const dir = dirs.find((candidate) => existsSync(join(candidate, name)))
+        if (!dir) {
+          res.statusCode = 404
+          res.end('not found')
+          return
+        }
+        const file = join(dir, name)
+        const contentType = name.endsWith('.json')
+          ? 'application/json'
+          : name.endsWith('.wasm')
+            ? 'application/wasm'
+            : 'application/octet-stream'
+        res.setHeader('Content-Type', contentType)
+        res.setHeader(
+          'Cache-Control',
+          name === 'manifest.json' ? 'no-cache' : 'public, max-age=31536000, immutable',
+        )
+        res.setHeader('Content-Length', statSync(file).size)
+        createReadStream(file).pipe(res)
+      })
+    },
+  }
+}
 
 /**
  * The build id: UTC timestamp first so plain string order is build order —
@@ -42,6 +92,7 @@ export default defineConfig(({ mode, command }) => {
     plugins: [
       react(),
       emitVersionFile(appVersion),
+      serveAsrAssets(),
       VitePWA({
         // A new build waits instead of taking over the open page: swapping the
         // worker under a running app strands its lazy chunks (the old hashed
@@ -107,7 +158,7 @@ export default defineConfig(({ mode, command }) => {
           // otherwise be answered from the precached shell. /media/ is textbook
           // figures: opening an image URL directly must reach nginx/backend, not
           // come back as the app shell.
-          navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//, /^\/media\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//, /^\/media\//, /^\/asr\//],
           // Deliberately no runtimeCaching: lesson content is user-scoped and
           // LLM-generated, and useOnlineStatus polls /health to distinguish
           // "offline" from "backend down" — a cached response there would make

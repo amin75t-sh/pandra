@@ -265,6 +265,9 @@ services:
       # A whole directory, not the single file: replacing a bind-mounted file
       # changes its inode, and the container would keep serving the old one.
       - ./deploy/well-known:/usr/share/nginx/html/.well-known:ro
+      # On-device speech recognition assets (tinyasr.wasm + models), fetched
+      # by front/curve/scripts/fetch-asr-assets.mjs and served from /asr/.
+      - ./deploy/asr:/usr/share/nginx/html/asr:ro
     depends_on:
       backend:
         condition: service_healthy
