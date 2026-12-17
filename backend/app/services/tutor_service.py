@@ -963,11 +963,12 @@ class TutorService:
         if meta.get("grounding_status") == "grounded":
             n_sources = len(meta.get("evidence", {}).get("sources") or [])
             full = self.rag.ensure_source_references(full, n_sources)
-            # Same rule as the non-streaming path (RAG-001): an answer that cites
-            # nothing is withheld. The learner saw it stream; the `done` event
-            # below carries the replacement and the frontend swaps the bubble.
+            # Same rule as the non-streaming path: an uncited non-empty reply is
+            # kept as `direct` with its sources cleared (never swapped out with
+            # «پیدا نکردم» mid-chat); only an empty reply falls back to
+            # `insufficient`.
             if not self.rag.has_source_reference(full, n_sources):
-                full, meta = self.rag.withhold_uncited(s.subject, meta)
+                full, meta = self.rag.demote_uncited(full, s.subject, meta)
             else:
                 # Figures are placed on the finished text: streaming cannot know
                 # where a paragraph ends when the figure's source is first cited.

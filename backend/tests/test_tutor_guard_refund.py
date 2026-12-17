@@ -158,15 +158,15 @@ def test_stream_message_refunds_bamboo_on_unrelated(monkeypatch):
     assert _balance(uid) == before
 
 
-def test_stream_message_refunds_bamboo_on_uncited_insufficient(monkeypatch):
-    def _uncited(self, *a, **k):
+def test_stream_message_refunds_bamboo_on_empty_uncited_insufficient(monkeypatch):
+    def _uncited_empty(self, *a, **k):
         return ({"grounding_status": "grounded", "sources": [{"content": "x"}],
                  "evidence": {"sources": [{"content": "x"}]},
                  "answer_meta": {"grounding_status": "grounded"}},
-                iter(["پاسخ بی‌ارجاع"]))
+                iter(["[منبع ۹]"]))
 
     def _events(self, *a, **k):
-        return _uncited(self, *a, **k)
+        return _uncited_empty(self, *a, **k)
         yield  # pragma: no cover
 
     monkeypatch.setattr(tutor_service_mod, "classify_intent",
@@ -182,6 +182,33 @@ def test_stream_message_refunds_bamboo_on_uncited_insufficient(monkeypatch):
     assert "event: done" in body
     assert '"grounding_status": "insufficient"' in body or '"grounding_status":"insufficient"' in body
     assert _balance(uid) == before
+
+
+def test_stream_message_keeps_nonempty_uncited_reply_as_direct_and_charges(monkeypatch):
+    def _uncited(self, *a, **k):
+        return ({"grounding_status": "grounded", "sources": [{"content": "x"}],
+                 "evidence": {"sources": [{"content": "x"}]},
+                 "answer_meta": {"grounding_status": "grounded"}},
+                iter(["پاسخ آموزشی بدون ارجاع"]))
+
+    def _events(self, *a, **k):
+        return _uncited(self, *a, **k)
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(tutor_service_mod, "classify_intent",
+                        lambda *a, **k: {"intent": "rag_question", "standalone_query": "x"})
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _events)
+    headers, uid = _login_and_auth("09984445567")
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=headers).json()["id"]
+    before = _balance(uid)
+    with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
+                       json={"text": "اسید چیه؟"}, headers=headers) as r:
+        assert r.status_code == 200
+        body = "".join(r.iter_text())
+    assert "event: done" in body
+    assert '"grounding_status": "direct"' in body or '"grounding_status":"direct"' in body
+    assert "پاسخ آموزشی بدون ارجاع" in body
+    assert _balance(uid) == before - 1
 
 
 def test_stream_message_still_charges_on_grounded_cited_answer(monkeypatch):

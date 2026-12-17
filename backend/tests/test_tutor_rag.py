@@ -165,6 +165,24 @@ def test_multi_reference_form_counts_as_a_citation():
     assert "[منبع 1، 2، 3]" in TutorRagService.ensure_source_references(text, 5)
 
 
+@pytest.mark.parametrize("raw,expected", [
+    ("پاسخ [منبع ۱ و ۲].", "پاسخ [منبع 1، 2]."),
+    ("پاسخ [منابع ۱ و ۲].", "پاسخ [منبع 1، 2]."),
+    ("پاسخ [منبع شماره ۱].", "پاسخ [منبع 1]."),
+    ("پاسخ (منبع ۱).", "پاسخ [منبع 1]."),
+    ("پاسخ (منبع ۱، منبع ۳).", "پاسخ [منبع 1، 3]."),
+    ("پاسخ [منبع ۱، ۲ و ۳].", "پاسخ [منبع 1، 2، 3]."),
+])
+def test_citation_variants_are_recognized_and_normalized(raw, expected):
+    assert TutorRagService.has_source_reference(raw, 5)
+    assert TutorRagService.ensure_source_references(raw, 5) == expected
+
+
+def test_mismatched_citation_delimiters_are_ignored():
+    assert not TutorRagService.has_source_reference("پاسخ [منبع ۱).", 5)
+    assert not TutorRagService.has_source_reference("پاسخ (منبع ۱].", 5)
+
+
 def test_out_of_range_reference_is_dropped():
     text = "ادعا [منبع ۹] است."
     assert not TutorRagService.has_source_reference(text, 5)
@@ -181,19 +199,31 @@ def test_uncited_answer_never_gets_a_fabricated_footer():
     assert not TutorRagService.has_source_reference(out, 5)
 
 
-def test_an_uncited_answer_is_withheld_not_shown(monkeypatch):
-    """RAG-002: an answer that cites nothing is replaced by the fixed «پیدا نشد»
-    text, not shown under a warning. Nothing it said reaches the learner or the
-    history later turns build on."""
+def test_an_uncited_answer_is_demoted_to_direct_without_sources(monkeypatch):
+    """A non-empty uncited educational answer is kept as `direct` (instead of
+    being wiped with «پیدا نکردم»), with sources cleared so no unverified
+    provenance is attached."""
     monkeypatch.setattr(retrieve_mod, "chat",
-                        lambda messages, *a, **k: "پاسخ بدون هیچ ارجاعی.")
+                        lambda messages, *a, **k: "پاسخ آموزشی بدون ارجاع.")
+    store = FakeStore([_chunk("c1", "شیمی", "اسید ترش‌مزه است.")])
+    out = TutorRagService(store=store).generate_reply("شیمی", "اسید چیست؟")
+    assert out["grounding_status"] == "direct"
+    assert out["text"] == "پاسخ آموزشی بدون ارجاع."
+    assert "پیدا نکردم" not in out["text"]
+    assert out["sources"] == [] and out["evidence"] == {"sources": []}
+    assert "withheld" not in out["answer_meta"]
+
+
+def test_an_empty_uncited_answer_is_still_withheld(monkeypatch):
+    """If stripping out-of-range citations leaves nothing usable, we still fall
+    back to the fixed `insufficient` message rather than delivering a blank."""
+    monkeypatch.setattr(retrieve_mod, "chat",
+                        lambda messages, *a, **k: "[منبع ۹]")
     store = FakeStore([_chunk("c1", "شیمی", "اسید ترش‌مزه است.")])
     out = TutorRagService(store=store).generate_reply("شیمی", "اسید چیست؟")
     assert out["grounding_status"] == "insufficient"
-    assert "پاسخ بدون هیچ ارجاعی" not in out["text"]
     assert "پیدا نکردم" in out["text"]
     assert out["sources"] == [] and out["evidence"] == {"sources": []}
-    # still distinguishable from "retrieval found nothing", for monitoring
     assert out["answer_meta"]["withheld"] == "no_citation"
 
 

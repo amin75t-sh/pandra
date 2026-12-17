@@ -671,16 +671,15 @@ def test_planner_outage_on_the_plain_route_is_a_503(monkeypatch):
     assert CALLS["reply"] == 0          # never fell through to a textbook search
 
 
-def test_an_uncited_streamed_answer_is_replaced_in_the_done_event(monkeypatch):
-    """RAG-001: the learner watched it stream, but the `done` event carries the
-    fixed «پیدا نشد» text and the frontend swaps the bubble to it (onDone replaces
-    the message with the persisted one). The uncited text is never saved."""
+def test_an_uncited_streamed_answer_is_kept_as_direct_in_the_done_event(monkeypatch):
+    """A non-empty streamed reply without `[منبع N]` stays intact (no mid-chat
+    swap to «پیدا نکردم»), degraded to `direct` with its sources cleared."""
     def _uncited(self, subject, text, role="student", history=None,
                  plan=None, original_text=None, **_kw):
         return ({"grounding_status": "grounded", "sources": [{"content": "x"}],
                  "evidence": {"sources": [{"content": "x"}]},
                  "answer_meta": {"grounding_status": "grounded"}},
-                iter(["پاسخی بی‌ارجاع ", "که از خودش ساخته."]))
+                iter(["پاسخی آموزشی ", "بدون ارجاع."]))
     monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_uncited))
     h = _auth(_login())
     sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
@@ -688,12 +687,33 @@ def test_an_uncited_streamed_answer_is_replaced_in_the_done_event(monkeypatch):
                        json={"text": "اسید چیه؟"}, headers=h) as r:
         body = "".join(r.iter_text())
     done = [e for e in _parse_sse(body) if e["event"] == "done"][0]["data"]["ai"]
-    assert "بی‌ارجاع" not in done["text"]
+    assert done["text"] == "پاسخی آموزشی بدون ارجاع."
+    assert "پیدا نکردم" not in done["text"]
+    assert done["answer_meta"]["grounding_status"] == "direct"
+    assert not (done.get("evidence") or {}).get("sources")
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
+    assert any("پاسخی آموزشی بدون ارجاع." in (m["text"] or "") for m in msgs)
+
+
+def test_an_empty_uncited_streamed_answer_falls_back_to_insufficient(monkeypatch):
+    """If stripping out-of-range references leaves nothing, the `done` event
+    replaces the blank bubble with the standard `insufficient` message."""
+    def _empty_uncited(self, subject, text, role="student", history=None,
+                       plan=None, original_text=None, **_kw):
+        return ({"grounding_status": "grounded", "sources": [{"content": "x"}],
+                 "evidence": {"sources": [{"content": "x"}]},
+                 "answer_meta": {"grounding_status": "grounded"}},
+                iter(["[منبع ۹]"]))
+    monkeypatch.setattr(TutorRagService, "generate_reply_events", _as_events(_empty_uncited))
+    h = _auth(_login())
+    sid = client.post("/api/app/tutor/sessions", json={"subject": "شیمی"}, headers=h).json()["id"]
+    with client.stream("POST", f"/api/app/tutor/sessions/{sid}/messages/stream",
+                       json={"text": "اسید چیه؟"}, headers=h) as r:
+        body = "".join(r.iter_text())
+    done = [e for e in _parse_sse(body) if e["event"] == "done"][0]["data"]["ai"]
     assert "پیدا نکردم" in done["text"]
     assert done["answer_meta"]["grounding_status"] == "insufficient"
     assert not (done.get("evidence") or {}).get("sources")
-    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages", headers=h).json()["messages"]
-    assert not any("بی‌ارجاع" in (m["text"] or "") for m in msgs)
 
 
 def _tutor_messages_used(h) -> int:

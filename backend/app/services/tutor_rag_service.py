@@ -158,18 +158,26 @@ def _figure_entries(sources: List[dict]) -> List[dict]:
     return list(by_path.values())
 
 
+def _ref_indices(match: re.Match) -> List[int]:
+    """Extract 1-based source numbers from a single `_SOURCE_REF_RE` match."""
+    body = match.group(1) or match.group(2) or ""
+    found: List[int] = []
+    for part in _REF_SPLIT_RE.split(body):
+        part = _REF_WORD_RE.sub("", part.strip())
+        if not part:
+            continue
+        try:
+            found.append(int(part.translate(_PERSIAN_DIGITS)))
+        except ValueError:
+            continue
+    return found
+
+
 def _cited_indices(block: str) -> set:
     """Source numbers cited in one paragraph, ASCII or Persian digits."""
     found = set()
     for match in _SOURCE_REF_RE.finditer(block):
-        for part in _REF_SPLIT_RE.split(match.group(1)):
-            part = _REF_WORD_RE.sub("", part.strip())
-            if not part:
-                continue
-            try:
-                found.add(int(part.translate(_PERSIAN_DIGITS)))
-            except ValueError:
-                continue
+        found.update(_ref_indices(match))
     return found
 
 
@@ -205,16 +213,21 @@ def _insert_figures(text: str, entries: List[dict]) -> str:
     return "\n\n".join(out)
 
 
-# The model writes «[منبع ۳]», «[منبع ۱، ۲، ۳]», AND — just as often — repeats
-# the word per number: «[منبع ۱، منبع ۴]». Matching only the bare-number form
-# made the guard below believe a fully-cited answer had no citations at all,
-# which is how the fabricated «این پاسخ بر اساس …» footer used to appear (and
-# how a genuinely grounded answer got mislabeled `unsupported`).
+# The model writes «[منبع ۳]», «[منبع ۱، ۲، ۳]», «[منبع ۱، منبع ۴]»,
+# «[منبع ۱ و ۲]», «[منابع ۱ و ۲]», «[منبع شماره ۱]», and occasionally
+# parentheses «(منبع ۱)». Matching only the bare bracket/comma form caused
+# validly cited answers to look uncited and drop their sources (or get
+# withheld). Every accepted variant is normalized back to «[منبع 1، 2]» so the
+# frontend superscript renderer always recognizes it.
+_REF_BODY = (
+    r"(?:منبع|منابع)\s*(?:شمارهٔ?\s*)?"
+    r"([0-9۰-۹]+(?:\s*(?:[،,]|و)\s*(?:(?:منبع|شمارهٔ?)\s*)?[0-9۰-۹]+)*)"
+)
 _SOURCE_REF_RE = re.compile(
-    r"\[منبع\s*([0-9۰-۹]+(?:\s*[،,]\s*(?:منبع\s*)?[0-9۰-۹]+)*)\]")
-_REF_SPLIT_RE = re.compile(r"[،,]")
-# Strips a repeated leading "منبع" from one split part before int-parsing it.
-_REF_WORD_RE = re.compile(r"^منبع\s*")
+    rf"(?:\[\s*{_REF_BODY}\s*\]|\(\s*{_REF_BODY}\s*\))")
+_REF_SPLIT_RE = re.compile(r"(?:[،,]|\s*و\s*)")
+# Strips repeated leading "منبع" / "شماره" words from one split part before int-parsing.
+_REF_WORD_RE = re.compile(r"^(?:(?:منبع|شمارهٔ?)\s*)+")
 
 
 # ---- quiz grounding guard ---------------------------------------------------
@@ -467,10 +480,14 @@ class TutorRagService:
         meta = {"grounding_status": "grounded", "sources": sources,
                 "evidence": {"sources": sources},
                 "answer_meta": self._answer_meta(plan, "grounded")}
-        # An answer that cites nothing is an answer the books did not support:
-        # withheld, never shown with a fake attribution or under a warning.
+        # An answer that cites nothing still carries no verified book provenance:
+        # keep a non-empty educational reply as `direct` (clearing sources so no
+        # unverified citations or figure cards are attached), and only fall back
+        # to the fixed «پیدا نشد» text when nothing usable remains.
         if not self.has_source_reference(reply, len(sources)):
-            text, meta = self.withhold_uncited(subject, meta)
+            text, meta = self.demote_uncited(reply, subject, meta)
+            if tail and meta.get("grounding_status") == "direct":
+                text = f"{text}\n\n{tail}"
             return {"text": text, **meta}
         reply = self.attach_figures(reply, sources)
         if tail:
@@ -928,23 +945,45 @@ class TutorRagService:
         return out
 
     @staticmethod
+    def demote_uncited(text: str, subject: str,
+                       meta: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+        """Degrade an uncited answer to `direct` instead of wiping it.
+
+        When retrieval returned textbook chunks and the model produced a real
+        answer (for example, a Persian grammar breakdown or an exercise hint)
+        without emitting `[منبع N]`, replacing the already-streamed reply with
+        «در کتاب پیدا نکردم» breaks trust. Instead we keep the text, mark the
+        turn `direct`, and clear `sources`/`evidence` so no unverified textbook
+        attribution or figure cards are shown — mirroring
+        `generate_image_teaching_reply`.
+
+        If nothing usable remains after stripping invalid citations (empty text),
+        delegate to `withhold_uncited` so the learner never receives a blank
+        bubble and gets the standard `insufficient` fallback (and refund).
+
+        Shared by the plain and streaming paths so the two cannot drift.
+        """
+        cleaned = re.sub(r"[ \t]{2,}", " ", (text or "")).strip()
+        if not cleaned:
+            return TutorRagService.withhold_uncited(subject, meta)
+        meta = dict(meta)
+        meta["grounding_status"] = "direct"
+        meta["sources"] = []
+        meta["evidence"] = {"sources": []}
+        answer_meta = dict(meta.get("answer_meta") or {})
+        answer_meta["grounding_status"] = "direct"
+        meta["answer_meta"] = answer_meta
+        log.info("tutor answer delivered directly: no valid citation (subject=%s)", subject)
+        return cleaned, meta
+
+    @staticmethod
     def withhold_uncited(subject: str, meta: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
-        """Replace an answer that cites nothing with the fixed «پیدا نشد» text.
+        """Replace an empty/unusable uncited answer with the fixed «پیدا نشد» text.
 
-        RAG-001/002. The check it follows (`has_source_reference`) only proves the
-        model cited *something*; an answer citing *nothing* was written from the
-        model's own knowledge, whatever the retrieved chunks said. It used to be
-        shown in full under a small warning, saved, and fed back as history. Now
-        the learner gets the same honest text as a turn where retrieval found
-        nothing, and the sources are cleared — showing the chunks under a reply
-        that did not use them would imply provenance that does not exist.
-
-        `answer_meta["withheld"]` keeps the two cases apart for monitoring; the
-        status is `insufficient` so every consumer (UI warning, next-action chips,
-        quiz-from-evidence) treats it exactly as a no-answer turn.
-
-        Returns (text, meta). Shared by the plain and streaming paths so the two
-        cannot drift; the stream swaps its bubble on `done`.
+        Sets status `insufficient` and clears `sources`/`evidence` so every
+        consumer (UI warning, next-action chips, billing refund, quiz-from-evidence)
+        treats it as a no-answer turn. `answer_meta["withheld"]` keeps it
+        countable apart from zero-hit retrieval.
         """
         meta = dict(meta)
         meta["grounding_status"] = "insufficient"
@@ -959,32 +998,26 @@ class TutorRagService:
 
     @staticmethod
     def ensure_source_references(text: str, source_count: int) -> str:
-        """Drop reference ids the API never returned. Keeps valid ones untouched.
+        """Drop reference ids the API never returned. Normalizes valid ones.
 
         The answer prompt normally emits inline citations. This deterministic
         guard prevents a malformed model response from pointing at a source the
-        API did not return. In streaming, TutorService applies it once more to
-        the accumulated final text before persistence/the `done` event.
+        API did not return, and normalizes accepted Persian variants (such as
+        «(منبع ۱)» or «[منابع ۱ و ۲]») into canonical «[منبع 1، 2]» form. In
+        streaming, TutorService applies it once more to the accumulated final
+        text before persistence/the `done` event.
 
-        It deliberately does NOT add a citation when the model emitted none: an
-        answer with no citation is an answer the books did not support, and
-        stapling «این پاسخ بر اساس [منبع ۱]…» underneath it asserts a provenance
-        that does not exist. `has_source_reference` reports that case instead, so
-        the caller can withhold the answer (`withhold_uncited`).
+        It deliberately does NOT add a citation when the model emitted none:
+        stapling «این پاسخ بر اساس [منبع ۱]…» underneath an uncited answer
+        asserts provenance that does not exist. `has_source_reference` reports
+        that case instead, so the caller can demote it (`demote_uncited`).
         """
         if not text or source_count < 1:
             return text
 
         def replace(match):
             kept = []
-            for part in _REF_SPLIT_RE.split(match.group(1)):
-                part = _REF_WORD_RE.sub("", part.strip())
-                if not part:
-                    continue
-                try:
-                    index = int(part.translate(_PERSIAN_DIGITS))
-                except ValueError:
-                    continue
+            for index in _ref_indices(match):
                 if 1 <= index <= source_count and index not in kept:
                     kept.append(index)
             if not kept:
@@ -999,14 +1032,7 @@ class TutorRagService:
         if not text or source_count < 1:
             return False
         for match in _SOURCE_REF_RE.finditer(text):
-            for part in _REF_SPLIT_RE.split(match.group(1)):
-                part = _REF_WORD_RE.sub("", part.strip())
-                if not part:
-                    continue
-                try:
-                    index = int(part.translate(_PERSIAN_DIGITS))
-                except ValueError:
-                    continue
+            for index in _ref_indices(match):
                 if 1 <= index <= source_count:
                     return True
         return False
