@@ -383,6 +383,7 @@ def build_index(units: Iterable, target: Path, embedder, *,
                 pages: Optional[Iterable] = None,
                 catalog: Optional[Iterable] = None,
                 qa: Optional[Dict] = None,
+                figure_assets_dir: Optional[Path] = None,
                 cache_dir: Optional[Path] = None,
                 batch_size: int = 64,
                 rules_version: str = RULES_VERSION,
@@ -425,6 +426,18 @@ def build_index(units: Iterable, target: Path, embedder, *,
         _write_jsonl(temp_dir / "units.jsonl", unit_records)
         _write_jsonl(temp_dir / "pages.jsonl", page_records)
         _write_jsonl(temp_dir / "figures" / "figures.jsonl", figure_records)
+        figure_assets = 0
+        if figure_assets_dir is not None:
+            assets = Path(figure_assets_dir)
+            if assets.is_dir():
+                for fig in figure_records:
+                    fid = fig.get("figure_id")
+                    if not fid:
+                        continue
+                    src = assets / f"{fid}.png"
+                    if src.is_file():
+                        shutil.copy2(src, temp_dir / "figures" / f"{fid}.png")
+                        figure_assets += 1
         (temp_dir / "catalog.json").write_text(
             json.dumps({"books": catalog_records}, ensure_ascii=False, indent=2),
             encoding="utf-8")
@@ -460,6 +473,7 @@ def build_index(units: Iterable, target: Path, embedder, *,
             "books": books,
             "books_ready": books,
             "collections": collections,
+            "figure_assets": figure_assets,
             "data_hashes": data_hashes,
             "source": {"source_sha256": sorted(
                 {r.get("source_sha256") for r in unit_records if r.get("source_sha256")})},

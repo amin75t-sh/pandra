@@ -476,14 +476,64 @@ def _project_root(args):
     return Path(getattr(args, "project_root", None) or Path(__file__).resolve().parents[2])
 
 
+def _ensure_figure_assets(figures, catalog, staging: Path) -> int:
+    """Render approved referenced figure regions into staging/figures_assets/*.png."""
+    import fitz
+    assets_dir = staging / "figures_assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    docs = {}
+    created = 0
+    for fig in figures:
+        fid = fig.get("figure_id")
+        if not fid or not fig.get("unit_ids"):
+            continue
+        if fig.get("review_status") == "needs_review":
+            continue
+        target = assets_dir / f"{fid}.png"
+        if target.exists() and target.stat().st_size > 0:
+            continue
+        code = str(fig.get("book_id") or "").rsplit("_", 1)[-1]
+        book = catalog.get(code)
+        if book is None:
+            continue
+        bbox = fig.get("bbox") or [0.0, 0.0, 1.0, 1.0]
+        try:
+            if code not in docs:
+                docs[code] = fitz.open(book.path)
+            pg = docs[code][int(fig.get("pdf_page") or 1) - 1]
+            w, h = pg.rect.width, pg.rect.height
+            clip = fitz.Rect(w * max(0.0, float(bbox[0])), h * max(0.0, float(bbox[1])),
+                             w * min(1.0, float(bbox[2])), h * min(1.0, float(bbox[3])))
+            if clip.is_empty or clip.width < 2 or clip.height < 2:
+                continue
+            pix = pg.get_pixmap(clip=clip, dpi=140, colorspace=fitz.csRGB)
+            pix.save(str(target))
+            created += 1
+        except Exception:  # noqa: BLE001 -- one bad crop must not stop the build
+            continue
+    for doc in docs.values():
+        try:
+            doc.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return created
+
+
 def cmd_build(args) -> int:
     _require_remote_flags(args)
     out_root, staging, catalog, pages, units_by_book = _load_run(args)
-    units = [u for _, _, us in units_by_book.values() for u in us]
+    staged_units = _read_jsonl(staging / "units.jsonl")
+    if staged_units:
+        units = staged_units
+    else:
+        units = [u for _, _, us in units_by_book.values() for u in us]
     figures_path = staging / "figures.jsonl"
     if not figures_path.exists():
         figures_path = staging / "figures" / "figures.jsonl"
     figures = _read_jsonl(figures_path)
+    assets_created = _ensure_figure_assets(figures, catalog, staging)
+    if assets_created:
+        print(json.dumps({"figure_assets_created": assets_created}, ensure_ascii=False))
     qa_path = staging / "qa.json"
     qa = json.loads(qa_path.read_text(encoding="utf-8")) if qa_path.exists() else None
     model = args.embed_model or "bge-m3"
@@ -497,6 +547,7 @@ def cmd_build(args) -> int:
     report = build_index(
         units, target, embedder, figures=figures, pages=pages,
         catalog=[b.to_dict() for b in catalog.values()], qa=qa,
+        figure_assets_dir=staging / "figures_assets",
         cache_dir=out_root / "cache" / "embeddings",
         batch_size=int(args.batch_size or 64))
     payload = {**report.to_dict(), "run_id": args.run_id}
