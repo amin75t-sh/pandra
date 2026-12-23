@@ -52,6 +52,8 @@ def normalize_title(raw: Optional[str]) -> Dict[str, Optional[str]]:
     original = str(raw)
     text = _DIACRITICS.sub("", original)
     text = text.translate(_FOLD)
+    # Common Persian PDF extraction artifact: «کلاس» -> «کالس» (lam-alef reorder).
+    text = re.sub(r"(^|\s)کالس(?=\s|$)", r"\1کلاس", text)
     text = _undouble_persian(text)
     text = re.sub(r"\s+", " ", text).strip()
     return {"raw": original, "display": text, "search": text}
