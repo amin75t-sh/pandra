@@ -45,6 +45,8 @@ class MarketingFlow(Base):
     # Set when mode becomes live; the auto-pause guard needs an age to judge.
     live_since: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     paused_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Audience template this legacy flow maps to in the campaign vocabulary.
+    template_key: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 

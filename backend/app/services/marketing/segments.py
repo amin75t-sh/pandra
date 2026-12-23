@@ -68,6 +68,20 @@ def _flow_filters(flow_key: str, cutoff: datetime, now: datetime) -> list:
     raise ValueError(f"unknown marketing flow: {flow_key}")
 
 
+def _campaign_holdout_subquery(db: Session):
+    """Users in a campaign holdout group must never receive the legacy flows
+    either; returns None when the campaign tables do not exist yet (old DBs)."""
+    try:
+        from sqlalchemy import inspect as sa_inspect
+        from backend.app.models.campaigns import CampaignMembership
+        if not db.get_bind().dialect.has_table(db.connection(), "campaign_memberships"):
+            return None
+        return select(CampaignMembership.user_id).where(
+            CampaignMembership.cohort == "holdout")
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def eligible_user_ids(db: Session, flow_key: str, step_index: int,
                       delay_days: int, now: datetime) -> list[str]:
     """User ids that may receive this step now, exclusions applied."""
@@ -82,4 +96,7 @@ def eligible_user_ids(db: Session, flow_key: str, step_index: int,
             .where(*_common_filters(now), *_flow_filters(flow_key, cutoff, now))
             .where(~User.id.in_(already_sent))
             .order_by(User.id))
+    holdout = _campaign_holdout_subquery(db)
+    if holdout is not None:
+        stmt = stmt.where(~User.id.in_(holdout))
     return [uid for (uid,) in db.execute(stmt).all()]

@@ -21,7 +21,7 @@ import { BambooChip } from '../../shared/components/BambooChip'
 import {
   refreshBambooBalance, useBambooBalance, useBambooPrice,
 } from '../../shared/hooks/useBambooBalance'
-import { trackEvent } from '../../shared/api/analyticsApi'
+import { submitAnswerFeedback, trackEvent } from '../../shared/api/analyticsApi'
 import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
 import { ImageReadingCard } from './ImageReadingCard'
@@ -184,6 +184,8 @@ export function TutorPage() {
   // bumped after each sent message so the sheet refetches in the new order
   const [historyKey, setHistoryKey] = useState(0)
   const [gotAnswerFor, setGotAnswerFor] = useState<string | null>(null)
+  const [feedbackFor, setFeedbackFor] = useState<string | null>(null)
+  const [feedbackBusy, setFeedbackBusy] = useState(false)
   const bambooBalance = useBambooBalance()
   const messagePrice = useBambooPrice('tutor.message')
   const imagePrice = useBambooPrice('tutor.image_read')
@@ -1415,6 +1417,53 @@ export function TutorPage() {
                       >
                         {gotAnswerFor === m.id ? 'جوابم رو گرفتم ✓' : 'جوابم رو گرفتم'}
                       </Box>
+                    )}
+                    {m.id && gotAnswerFor === m.id && feedbackFor !== m.id && (
+                      <Box
+                        className="ta-answer-feedback"
+                        sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px', width: '100%' }}
+                      >
+                        <Typography component="span" sx={{ fontSize: 11, color: tokens.muted, width: '100%' }}>
+                          بعد از جواب اولت چی شد؟ (اختیاری)
+                        </Typography>
+                        {[
+                          ['text_hard', 'متن سخت خونده می‌شد'],
+                          ['not_helpful', 'جواب کمک نکرد'],
+                          ['not_enough_bamboo', 'بامبو کافی نبود'],
+                          ['saw_error', 'خطا دیدم'],
+                        ].map(([reason, label]) => (
+                          <Box
+                            key={reason}
+                            component="button"
+                            type="button"
+                            disabled={feedbackBusy}
+                            onClick={() => {
+                              if (!m.id || feedbackBusy) return
+                              setFeedbackBusy(true)
+                              submitAnswerFeedback(reason, {
+                                session_id: sessionId ?? undefined,
+                                message_id: m.id,
+                              })
+                                .then(() => { setFeedbackFor(m.id!) })
+                                .catch(() => { toast.show('ثبت بازخورد ناموفق بود.') })
+                                .finally(() => setFeedbackBusy(false))
+                            }}
+                            sx={{
+                              px: '9px', py: '5px', borderRadius: '999px',
+                              border: `1px solid ${tokens.border}`,
+                              bgcolor: tokens.surface, color: tokens.muted,
+                              fontFamily: 'inherit', fontSize: 11, cursor: 'pointer',
+                            }}
+                          >
+                            {label}
+                          </Box>
+                        ))}
+                      </Box>
+                    )}
+                    {m.id && feedbackFor === m.id && (
+                      <Typography component="span" sx={{ fontSize: 11, color: tokens.teal }}>
+                        ممنون از بازخوردت!
+                      </Typography>
                     )}
                   </Box>
                 ) : null}

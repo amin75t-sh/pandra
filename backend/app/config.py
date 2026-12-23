@@ -262,6 +262,7 @@ class Settings(BaseSettings):
     FREE_CREDIT_MONTHLY: int = 10
     # Batch size / pause for the catch-up job (resumable from the last cursor).
     FREE_CREDIT_BATCH_SIZE: int = 200
+    FREE_CREDIT_INTERNAL_TOKEN: str = ""
 
     # --- campaign engine (activation-retention C1/C2/L1/L2/R1) ----------------
     # "simulated" never sends real SMS; empty/"none" makes SMS unavailable and
@@ -276,6 +277,12 @@ class Settings(BaseSettings):
     CAMPAIGN_FREQ_WINDOW_DAYS: int = 30
     CAMPAIGN_FREQ_MAX: int = 3
     CAMPAIGN_FREQ_SPACING_HOURS: int = 72
+    CAMPAIGN_INTERNAL_TOKEN: str = ""
+    # Optional independent HTTP marketing SMS provider (never the OTP sender).
+    CAMPAIGN_SMS_API_URL: str = ""
+    CAMPAIGN_SMS_API_KEY: str = ""
+    CAMPAIGN_SMS_SENDER: str = ""
+    CAMPAIGN_SMS_TIMEOUT_SECONDS: int = 15
 
     @model_validator(mode="after")
     def _bazaar_aliases(self):

@@ -89,7 +89,7 @@ export interface BillingMe {
     policy_version: string
     policy_enabled: boolean
     monthly_credits: number
-    welcome: { granted: boolean; amount: number }
+    welcome: { granted: boolean; amount: number; seen?: boolean }
     monthly: { granted: boolean; amount: number; ref: string | null; month: string }
   }
 }

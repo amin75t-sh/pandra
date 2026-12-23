@@ -45,6 +45,7 @@ class Tier(str, Enum):
 class Role(str, Enum):
     OWNER = "owner"       # the whole panel, including handing out roles
     SUPPORT = "support"   # answers users: identity + billing, never chat content
+    MARKETING = "marketing"  # campaigns: create/edit drafts; never activate
     CONTENT = "content"   # curriculum work: no learner data of any kind
     QUALITY = "quality"   # reads transcripts to judge answer quality; audited
 
@@ -75,6 +76,10 @@ _MATRIX: dict[Role, tuple[frozenset[Tier], frozenset[Tier]]] = {
         frozenset({Tier.OPERATIONAL, Tier.LEARNER_CONTENT, Tier.PRIVATE_DOCS}),
         frozenset(),
     ),
+    Role.MARKETING: (
+        frozenset({Tier.OPERATIONAL}),
+        frozenset({Tier.OPERATIONAL}),
+    ),
 }
 
 # Tiers whose every read is worth a row in the audit log. A `quality` reviewer
@@ -88,6 +93,7 @@ ROLE_LABELS: dict[Role, str] = {
     Role.SUPPORT: "پشتیبانی",
     Role.CONTENT: "محتوا",
     Role.QUALITY: "کیفیت",
+    Role.MARKETING: "مارکتینگ",
 }
 
 

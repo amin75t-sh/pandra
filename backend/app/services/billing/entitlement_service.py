@@ -502,6 +502,7 @@ class EntitlementService:
         only when this Jalali month's grant was really recorded."""
         from sqlalchemy import select
         from backend.app.models.billing import CreditLedgerEntry, CreditLot
+        from backend.app.models.analytics import AnalyticsEvent
         from backend.app.config import settings
 
         version = settings.FREE_CREDIT_POLICY_VERSION
@@ -533,6 +534,12 @@ class EntitlementService:
         month_granted = bool(
             month_lot is not None and month_lot.amount > 0
             and month_entry is not None)
+        from backend.app.services.analytics.events import pseudonym
+        welcome_seen = self.db.execute(
+            select(AnalyticsEvent.id).where(
+                AnalyticsEvent.user_key == pseudonym(user_id),
+                AnalyticsEvent.event_type == "welcome_gift_seen")
+        ).first() is not None
         return {
             "policy_version": version,
             "policy_enabled": bool(settings.FREE_CREDIT_POLICY_ENABLED),
@@ -540,6 +547,7 @@ class EntitlementService:
             "welcome": {
                 "granted": policy_welcome,
                 "amount": int(welcome_lot.amount) if policy_welcome and welcome_lot else 0,
+                "seen": welcome_seen,
             },
             "monthly": {
                 "granted": month_granted,

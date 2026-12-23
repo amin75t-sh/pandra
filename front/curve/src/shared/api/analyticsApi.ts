@@ -41,3 +41,23 @@ export function submitAnswerFeedback(reason: string, opts: {
     body: JSON.stringify({ reason, ...opts }),
   })
 }
+
+
+/** Independent marketing-SMS consent (never implied by phone login). */
+export function getSmsConsent(): Promise<{
+  status: boolean
+  consented_at?: string | null
+  revoked_at?: string | null
+}> {
+  return apiFetch('/api/app/marketing/sms-consent', {
+    headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+  })
+}
+
+export function setSmsConsent(status: boolean): Promise<{ status: boolean; updated: boolean }> {
+  return apiFetch('/api/app/marketing/sms-consent', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+    body: JSON.stringify({ status, source: 'settings' }),
+  })
+}

@@ -22,7 +22,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse
 from starlette_admin import CustomView, route
 
-from backend.app.admin.roles import Tier, can_read, can_write
+from backend.app.admin.roles import Role, Tier, can_read, can_write, parse_role
 from backend.app.database import SessionLocal
 from backend.app.models.auth import User
 from backend.app.models.campaigns import (
@@ -183,8 +183,17 @@ class CampaignsView(CustomView):
     def is_accessible(self, request: Request) -> bool:
         return can_read(_role(request), self.tier)
 
+    def _role_enum(self, request: Request):
+        raw = _role(request)
+        if isinstance(raw, Role):
+            return raw
+        return parse_role(raw) if isinstance(raw, str) else None
+
     def _can_write(self, request: Request) -> bool:
-        return can_write(_role(request), self.tier)
+        return can_write(self._role_enum(request), self.tier)
+
+    def _can_activate(self, request: Request) -> bool:
+        return self._role_enum(request) is Role.OWNER
 
     @route("")
     async def index(self, request: Request):
@@ -222,6 +231,25 @@ class CampaignsView(CustomView):
                     return _json(400, {"error": str(exc)})
                 return _json(200, {"ok": True, "campaign": _campaign_dict(c),
                                    "steps": [_step_dict(s) for s in cs.get_steps(db, c)]})
+            finally:
+                if own:
+                    db.close()
+        return await run_in_threadpool(run)
+
+    @route("/api/{campaign_id}/duplicate", methods=["POST"])
+    async def api_duplicate(self, request: Request):
+        if not self._can_write(request):
+            return _json(403, {"error": "دسترسی ساخت کمپین را نداری."})
+        campaign_id = request.path_params["campaign_id"]
+
+        def run():
+            db, own = _session(request)
+            try:
+                try:
+                    c = cs.duplicate_campaign(db, campaign_id, actor=_actor(request))
+                except ValueError as exc:
+                    return _json(404, {"error": str(exc)})
+                return JSONResponse({"ok": True, "campaign": _campaign_dict(c)})
             finally:
                 if own:
                     db.close()
@@ -304,7 +332,7 @@ class CampaignsView(CustomView):
 
     @route("/api/{campaign_id}/publish", methods=["POST"])
     async def api_publish(self, request: Request):
-        if not self._can_write(request):
+        if not self._can_activate(request):
             return _json(403, {"error": "دسترسی انتشار کمپین را نداری."})
         campaign_id = request.path_params["campaign_id"]
 
@@ -323,7 +351,7 @@ class CampaignsView(CustomView):
 
     @route("/api/{campaign_id}/activate", methods=["POST"])
     async def api_activate(self, request: Request):
-        if not self._can_write(request):
+        if not self._can_activate(request):
             return _json(403, {"error": "دسترسی فعال‌سازی کمپین را نداری."})
         campaign_id = request.path_params["campaign_id"]
 
@@ -342,7 +370,7 @@ class CampaignsView(CustomView):
 
     @route("/api/{campaign_id}/pause", methods=["POST"])
     async def api_pause(self, request: Request):
-        if not self._can_write(request):
+        if not self._can_activate(request):
             return _json(403, {"error": "دسترسی توقف کمپین را نداری."})
         campaign_id = request.path_params["campaign_id"]
         reason = "توقف دستی از پنل"
@@ -367,7 +395,7 @@ class CampaignsView(CustomView):
 
     @route("/api/{campaign_id}/resume", methods=["POST"])
     async def api_resume(self, request: Request):
-        if not self._can_write(request):
+        if not self._can_activate(request):
             return _json(403, {"error": "دسترسی ازسرگیری کمپین را نداری."})
         campaign_id = request.path_params["campaign_id"]
 
@@ -401,7 +429,7 @@ class CampaignsView(CustomView):
 
     @route("/api/pause-all", methods=["POST"])
     async def api_pause_all(self, request: Request):
-        if not self._can_write(request):
+        if not self._can_activate(request):
             return _json(403, {"error": "دسترسی توقف سراسری را نداری."})
 
         def run():
@@ -479,12 +507,13 @@ _PAGE = r"""<!doctype html>
  .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;background:#e5e7eb}
  .card{background:#fff;border-radius:12px;padding:14px;margin:12px 0;box-shadow:0 1px 3px rgba(0,0,0,.08)}
  pre{background:#111827;color:#f9fafb;border-radius:10px;padding:12px;font-size:11.5px;overflow:auto;direction:ltr;text-align:left}
- .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+ .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
  label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:#4b5563}
  #out{margin-top:12px}
+ textarea{width:100%;min-height:150px;direction:ltr;font-family:monospace}
 </style></head><body>
 <h1>کمپین‌ها</h1>
-<div class="muted">ساخت، پیش‌نمایش، شبیه‌سازی، انتشار، توقف و گزارش کمپین‌های فعال‌سازی و بازگشت</div>
+<div class="muted">ساخت، ویرایش پیش‌نویس، پیش‌نمایش موبایل، شبیه‌سازی، انتشار، توقف/ازسرگیری و گزارش</div>
 <div class="bar">
  <button onclick="openCreate()">کمپین جدید</button>
  <input id="q" placeholder="جست‌وجو" oninput="load()">
@@ -507,15 +536,44 @@ _PAGE = r"""<!doctype html>
     <option value="profile_incomplete">پروفایل ناقص</option>
   </select></label>
   <label>هدف قابل سنجش<input id="c-goal" value="ارسال اولین سؤال درسی"></label>
+  <label>رویداد خروج<input id="c-exit" value="first_question"></label>
   <label>مهلت خروج (ساعت)<input id="c-deadline" type="number" value="168"></label>
   <label>اولویت<input id="c-priority" type="number" value="10"></label>
   <label>سهم گروه شاهد ٪<input id="c-holdout" type="number" value="10"></label>
   <label>سهم اجرا ٪<input id="c-rollout" type="number" value="100"></label>
-  <label>اپراتور<input id="c-sms" type="checkbox" checked></label>
+  <label>ساعت شروع تهران<input id="c-ws" type="number" value="17"></label>
+  <label>ساعت پایان تهران<input id="c-we" type="number" value="21"></label>
+  <label>شروع زمان‌بندی (اختیاری)<input id="c-start" dir="ltr" placeholder="2026-12-20T10:00:00"></label>
+  <label>پایان کمپین (اختیاری)<input id="c-end" dir="ltr"></label>
+  <label>پیامک فعال<input id="c-sms" type="checkbox" checked></label>
  </div>
  <div class="bar">
   <button onclick="createCampaign()">ذخیرهٔ پیش‌نویس</button>
   <button class="ghost" onclick="document.getElementById('create-box').style.display='none'">بستن</button>
+ </div>
+</div>
+<div id="edit-box" class="card" style="display:none">
+ <h3 style="margin:0 0 8px">ویرایش کمپین <span id="e-key"></span></h3>
+ <div class="grid">
+  <label>نام<input id="e-title"></label>
+  <label>هدف<input id="e-goal"></label>
+  <label>رویداد خروج<input id="e-exit"></label>
+  <label>اولویت<input id="e-priority" type="number"></label>
+  <label>سهم شاهد ٪<input id="e-holdout" type="number"></label>
+  <label>سهم اجرا ٪<input id="e-rollout" type="number"></label>
+  <label>مهلت (ساعت)<input id="e-deadline" type="number"></label>
+  <label>ساعت شروع<input id="e-ws" type="number"></label>
+  <label>ساعت پایان<input id="e-we" type="number"></label>
+  <label>شروع زمان‌بندی<input id="e-start" dir="ltr"></label>
+  <label>پایان<input id="e-end" dir="ltr"></label>
+  <label>پیامک فعال<input id="e-sms" type="checkbox"></label>
+ </div>
+ <label style="margin-top:8px">مرحله‌ها (JSON آرایه‌ای؛ step_index/channel/delay_hours/title/body/path/sms_text)
+  <textarea id="e-steps"></textarea>
+ </label>
+ <div class="bar">
+  <button onclick="saveEdit()">ذخیرهٔ پیش‌نویس</button>
+  <button class="ghost" onclick="document.getElementById('edit-box').style.display='none'">بستن</button>
  </div>
 </div>
 <table><thead><tr>
@@ -525,6 +583,7 @@ _PAGE = r"""<!doctype html>
 <div id="out"></div>
 <script>
 const BASE = location.pathname.replace(/\/+$/, '');
+let editingId = null;
 const csrf = () => decodeURIComponent(
   (document.cookie.match(/(?:^|;\s*)starlette_admin_csrftoken=([^;]+)/) || [,''])[1]);
 const esc = (v) => String(v ?? '—').replace(/[&<>"']/g,
@@ -543,10 +602,15 @@ async function createCampaign(){
     title_fa: document.getElementById('c-title').value,
     template_key: document.getElementById('c-template').value,
     goal: document.getElementById('c-goal').value,
+    exit_event: document.getElementById('c-exit').value,
     deadline_hours: Number(document.getElementById('c-deadline').value),
     priority: Number(document.getElementById('c-priority').value),
     holdout_percent: Number(document.getElementById('c-holdout').value),
     rollout_percent: Number(document.getElementById('c-rollout').value),
+    window_start_hour: Number(document.getElementById('c-ws').value),
+    window_end_hour: Number(document.getElementById('c-we').value),
+    start_at: document.getElementById('c-start').value || null,
+    end_at: document.getElementById('c-end').value || null,
     sms_enabled: document.getElementById('c-sms').checked,
   };
   const data = await api('create', {method:'POST', body:JSON.stringify(body)});
@@ -565,7 +629,7 @@ async function load(){
   }
   document.getElementById('rows').innerHTML = data.campaigns.map(c => `
     <tr>
-      <td>${esc(c.title_fa)}<br><span class="muted">${esc(c.key)} · ${esc(c.template_label_fa)}</span></td>
+      <td>${esc(c.title_fa)}<br><span class="muted">${esc(c.key)} · ${esc(c.template_label_fa)} · v${esc(c.version)}${c.draft_version!=c.version?' (پیش‌نویس v'+esc(c.draft_version)+')':''}</span></td>
       <td>${esc(c.goal)}</td>
       <td><span class="pill">${esc(c.status)}</span>${c.paused_reason?'<br><span class="muted">'+esc(c.paused_reason)+'</span>':''}</td>
       <td>${esc(c.eligible_estimate)}</td>
@@ -573,10 +637,14 @@ async function load(){
       <td>${esc(c.sent_count)}</td>
       <td>${esc(c.goal_rate_pct)}٪</td>
       <td>
+        <button class="ghost" onclick="edit('${c.id}')">ویرایش</button>
         <button class="ghost" onclick="preview('${c.id}')">پیش‌نمایش</button>
         <button class="ghost" onclick="simulate('${c.id}')">شبیه‌سازی</button>
         <button class="ghost" onclick="activate('${c.id}')">فعال‌سازی</button>
         <button class="ghost" onclick="pause('${c.id}')">توقف</button>
+        <button class="ghost" onclick="resume('${c.id}')">ازسرگیری</button>
+        <button class="ghost" onclick="duplicate('${c.id}')">تکثیر</button>
+        <button class="ghost" onclick="testSend('${c.id}')">تست</button>
         <button class="ghost" onclick="report('${c.id}')">گزارش</button>
       </td>
     </tr>`).join('');
@@ -586,8 +654,54 @@ async function preview(id){ show(await api(id+'/preview',{method:'POST'})); }
 async function simulate(id){ show(await api(id+'/simulate',{method:'POST'})); }
 async function activate(id){ show(await api(id+'/activate',{method:'POST'})); load(); }
 async function pause(id){ show(await api(id+'/pause',{method:'POST',body:'{}'})); load(); }
+async function resume(id){ show(await api(id+'/resume',{method:'POST'})); load(); }
+async function duplicate(id){ show(await api(id+'/duplicate',{method:'POST',body:'{}'})); load(); }
+async function testSend(id){ show(await api(id+'/test-send',{method:'POST',body:'{}'})); }
 async function report(id){ show(await api(id+'/report',{method:'GET'})); }
 async function act(name){ show(await api(name,{method:'POST',body:'{}'})); load(); }
+async function edit(id){
+  const d = await api(id,{method:'GET'});
+  const c = d.campaign; editingId = id;
+  document.getElementById('e-key').textContent = c.key + ' · v' + c.version + (c.draft_version!==c.version?' → پیش‌نویس v'+c.draft_version:'');
+  document.getElementById('e-title').value = c.title_fa || '';
+  document.getElementById('e-goal').value = c.goal || '';
+  document.getElementById('e-exit').value = c.exit_event || '';
+  document.getElementById('e-priority').value = c.priority;
+  document.getElementById('e-holdout').value = c.holdout_percent;
+  document.getElementById('e-rollout').value = c.rollout_percent;
+  document.getElementById('e-deadline').value = c.deadline_hours || '';
+  document.getElementById('e-ws').value = c.window_start_hour;
+  document.getElementById('e-we').value = c.window_end_hour;
+  document.getElementById('e-start').value = c.start_at || '';
+  document.getElementById('e-end').value = c.end_at || '';
+  document.getElementById('e-sms').checked = !!c.sms_enabled;
+  document.getElementById('e-steps').value = JSON.stringify(d.steps, null, 2);
+  document.getElementById('edit-box').style.display='block';
+}
+async function saveEdit(){
+  if(!editingId) return;
+  let steps;
+  try { steps = JSON.parse(document.getElementById('e-steps').value || '[]'); }
+  catch { alert('JSON مرحله‌ها نامعتبر است.'); return; }
+  const body = {
+    title_fa: document.getElementById('e-title').value,
+    goal: document.getElementById('e-goal').value,
+    exit_event: document.getElementById('e-exit').value,
+    priority: Number(document.getElementById('e-priority').value),
+    holdout_percent: Number(document.getElementById('e-holdout').value),
+    rollout_percent: Number(document.getElementById('e-rollout').value),
+    deadline_hours: Number(document.getElementById('e-deadline').value) || null,
+    window_start_hour: Number(document.getElementById('e-ws').value),
+    window_end_hour: Number(document.getElementById('e-we').value),
+    start_at: document.getElementById('e-start').value || null,
+    end_at: document.getElementById('e-end').value || null,
+    sms_enabled: document.getElementById('e-sms').checked,
+    steps,
+  };
+  const data = await api(editingId, {method:'PUT', body:JSON.stringify(body)});
+  show({saved:true, errors:data.errors});
+  load();
+}
 load();
 </script></body></html>"""
 

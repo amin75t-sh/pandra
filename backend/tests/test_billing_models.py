@@ -43,7 +43,8 @@ def test_seeded_free_plan_grants_chat_and_roadmap_only():
     plan = seed_free_plan(db)
     assert set(plan.limits) == {"tutor.message", "roadmap.generate", "roadmap.node"}
     for caps in plan.limits.values():
-        assert set(caps) == {"daily", "monthly"}
+        assert caps == {}  # bamboo mode: gates open, paid from bamboo
+    assert plan.welcome_credits == 30 and plan.period_credits == 10
     db.close()
 
 

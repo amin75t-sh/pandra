@@ -13,12 +13,14 @@ from sqlalchemy.orm import Session
 from backend.app.config import settings
 from backend.app.models.account import UserSettings
 from backend.app.models.auth import User
+from backend.app.models.analytics import ActivationFeedback
 from backend.app.models.billing import Payment, Subscription
 from backend.app.models.campaigns import (
     Campaign, CampaignAudit, CampaignDelivery, CampaignEvent, CampaignMembership,
     CampaignStep, CampaignVersion, SmsConsent)
 from backend.app.models.final_exam import FinalExamAttempt
 from backend.app.models.tutor import TutorSession
+from backend.app.services.analytics.events import pseudonym
 from backend.app.services.marketing import campaign_service as cs
 
 
@@ -46,9 +48,11 @@ def campaign_report(db: Session, campaign_id: str,
     cohort_counts = {"treatment": 0, "holdout": 0}
     status_counts = {"active": 0, "exited": 0, "completed": 0, "expired": 0}
     exit_reasons: dict[str, int] = defaultdict(int)
+    entry_reasons: dict[str, int] = defaultdict(int)
     for m in memberships:
         cohort_counts[m.cohort] = cohort_counts.get(m.cohort, 0) + 1
         status_counts[m.status] = status_counts.get(m.status, 0) + 1
+        entry_reasons[m.entry_reason or "unknown"] += 1
         if m.exit_reason:
             exit_reasons[m.exit_reason] += 1
 
@@ -96,6 +100,29 @@ def campaign_report(db: Session, campaign_id: str,
         if d.channel == "sms" and d.status == "sent":
             entry["cost_rials"] += int(settings.CAMPAIGN_SMS_COST_RIALS)
 
+    # Attribute membership goal/optout outcomes to each membership's last
+    # sent delivery step/channel (so the performance tab shows per-step goals).
+    last_sent: dict[str, tuple[int, str]] = {}
+    by_membership: dict[str, list[CampaignDelivery]] = defaultdict(list)
+    for d in deliveries:
+        by_membership[d.membership_id].append(d)
+    for mid, rows in by_membership.items():
+        sent = [r for r in rows if r.status == "sent"]
+        if sent:
+            last = max(sent, key=lambda r: (_naive(r.sent_at) or _naive(r.created_at)
+                                             or datetime.min, r.step_index))
+            last_sent[mid] = (last.step_index, last.channel)
+    goal_by_step: dict[tuple[int, str], set[str]] = defaultdict(set)
+    optout_by_step: dict[tuple[int, str], set[str]] = defaultdict(set)
+    for m in memberships:
+        key = last_sent.get(m.id)
+        if key is None:
+            continue
+        if m.status == "completed":
+            goal_by_step[key].add(m.user_id)
+        if m.exit_reason == "optout":
+            optout_by_step[key].add(m.user_id)
+
     steps_payload = []
     for (step_index, channel), entry in sorted(by_step.items()):
         steps_payload.append({
@@ -107,6 +134,8 @@ def campaign_report(db: Session, campaign_id: str,
             "failed": len(entry["failed"]),
             "skipped": len(entry["skipped"]),
             "clicked": len(entry["clicked"]),
+            "goal_achieved_users": len(goal_by_step.get((step_index, channel), set())),
+            "optouts": len(optout_by_step.get((step_index, channel), set())),
             "errors": dict(entry["errors"]),
             "cost_rials": entry["cost_rials"],
         })
@@ -120,6 +149,8 @@ def campaign_report(db: Session, campaign_id: str,
             "version": v.version, "published_at": v.published_at.isoformat() if v.published_at else None,
             "created_by": v.created_by, "immutable": v.published_at is not None,
             "steps": v.snapshot.get("steps", []) if isinstance(v.snapshot, dict) else [],
+            "audience_at_publish": (v.snapshot.get("audience_at_publish")
+                                     if isinstance(v.snapshot, dict) else None),
         })
     audits = [{
         "at": a.created_at.isoformat() if a.created_at else None,
@@ -143,6 +174,7 @@ def campaign_report(db: Session, campaign_id: str,
             "treatment": cohort_counts["treatment"],
             "holdout": cohort_counts["holdout"],
             "statuses": status_counts,
+            "entry_reasons": dict(entry_reasons),
             "exit_reasons": dict(exit_reasons),
         },
         "steps": steps_payload,
@@ -243,6 +275,29 @@ def r1_report(db: Session, campaign_id: str,
     t, h = buckets["treatment"], buckets["holdout"]
     t_rate = pct(t["outcomes"], t["assigned"])
     h_rate = pct(h["outcomes"], h["assigned"])
+    # Dissatisfaction / one-answer feedback by cohort (pseudonymous join).
+    cohort_keys = {"treatment": set(), "holdout": set()}
+    for m in memberships:
+        cohort = "holdout" if m.cohort == "holdout" else "treatment"
+        cohort_keys[cohort].add(pseudonym(m.user_id))
+    feedback_rows = list(db.execute(select(ActivationFeedback)).scalars())
+    fb = {"treatment": {"responses": 0, "not_helpful": 0, "text_hard": 0,
+                        "got_answer": 0, "not_enough_bamboo": 0, "saw_error": 0},
+          "holdout": {"responses": 0, "not_helpful": 0, "text_hard": 0,
+                      "got_answer": 0, "not_enough_bamboo": 0, "saw_error": 0}}
+    for row in feedback_rows:
+        for cohort, keys in cohort_keys.items():
+            if row.user_key in keys:
+                bucket = fb[cohort]
+                bucket["responses"] += 1
+                if row.reason in bucket:
+                    bucket[row.reason] += 1
+                break
+    t_dissat = fb["treatment"]["not_helpful"] + fb["treatment"]["text_hard"]
+    h_dissat = fb["holdout"]["not_helpful"] + fb["holdout"]["text_hard"]
+    t_dissat_pct = pct(t_dissat, t["assigned"])
+    h_dissat_pct = pct(h_dissat, h["assigned"])
+    quality_drop = (t_dissat_pct - h_dissat_pct) > 5.0
     uplift_pp = round(t_rate - h_rate, 2)
     deliveries = list(db.execute(
         select(CampaignDelivery).where(
@@ -258,12 +313,14 @@ def r1_report(db: Session, campaign_id: str,
     if insufficient or h["assigned"] == 0:
         decision = "collect_more_data"
         decision_fa = "نمونهٔ ناکافی — نتیجه نامطمئن است؛ نمونه را تکمیل کنید."
-    elif uplift_pp > 0 and optout_diff_pp <= 0.5:
+    elif uplift_pp > 0 and optout_diff_pp <= 0.5 and not quality_drop:
         decision = "limited_expand"
         decision_fa = "بهبود قابل اتکا؛ گسترش محدود با پایش کیفیت."
     else:
         decision = "stop_or_review"
-        decision_fa = "بدون بهبود کافی یا با افت کیفیت؛ متوقف و علت بررسی شود."
+        decision_fa = ("افت کیفیت (نارضایتی/لغو) در گروه آزمایش؛ متوقف و بررسی شود."
+                       if quality_drop else
+                       "بدون بهبود کافی یا با افت کیفیت؛ متوقف و علت بررسی شود.")
     return {
         "campaign_id": campaign.id, "template_key": campaign.template_key,
         "title_fa": campaign.title_fa, "window_days": 7,
@@ -279,6 +336,16 @@ def r1_report(db: Session, campaign_id: str,
                                        else None),
         "optouts": optouts,
         "optout_diff_pp": round(optout_diff_pp, 2),
+        "dissatisfaction": {
+            "treatment": t_dissat, "holdout": h_dissat,
+            "treatment_pct": t_dissat_pct, "holdout_pct": h_dissat_pct,
+        },
+        "solved_with_one_answer": {
+            "treatment": fb["treatment"]["got_answer"],
+            "holdout": fb["holdout"]["got_answer"],
+        },
+        "feedback": fb,
+        "quality_drop": quality_drop,
         "delivery_errors": errors,
         "insufficient_sample": insufficient,
         "uncertain": insufficient,

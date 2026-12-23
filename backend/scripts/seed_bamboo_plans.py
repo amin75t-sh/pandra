@@ -41,7 +41,7 @@ BASE_GATES = (F.TUTOR_MESSAGE, F.TUTOR_IMAGE_READ, F.ROADMAP_GENERATE,
 
 REMINDER = """\
 Reminder (not done by this script): when Zarinpal is live, edit the free plan —
-set welcome_credits=70 and period_credits=20, clear its quota caps — and
+set welcome_credits=30 and period_credits=10, clear its quota caps — and
 unarchive the six new plans. Until then they stay archived."""
 
 

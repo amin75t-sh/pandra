@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from backend.app.models.billing import FeatureCreditPrice
 from backend.app.models.marketing import MarketingFlow, MarketingStep
 from backend.app.services.marketing.copy import FLOW_SEEDS
+from backend.app.services.marketing.campaign_service import LEGACY_TEMPLATE_MAP
 
 
 def _credits_per_tutor_message(db: Session) -> int:
@@ -21,6 +22,7 @@ def _credits_per_tutor_message(db: Session) -> int:
 def seed_marketing_flows(db: Session) -> list[str]:
     """Create missing flows/steps; return the human-readable actions taken."""
     actions: list[str] = []
+    changed = False
     per_question = _credits_per_tutor_message(db)
 
     for spec in FLOW_SEEDS:
@@ -28,10 +30,14 @@ def seed_marketing_flows(db: Session) -> list[str]:
         if flow is None:
             flow = MarketingFlow(
                 key=spec["key"], title_fa=spec["title_fa"],
-                priority=spec["priority"], mode="off")
+                priority=spec["priority"], mode="off",
+                template_key=LEGACY_TEMPLATE_MAP.get(spec["key"]))
             db.add(flow)
             db.flush()
             actions.append(f"flow {spec['key']}: created")
+        elif not flow.template_key:
+            flow.template_key = LEGACY_TEMPLATE_MAP.get(spec["key"])
+            changed = True
 
         for step_spec in spec["steps"]:
             exists = (db.query(MarketingStep)
@@ -52,6 +58,6 @@ def seed_marketing_flows(db: Session) -> list[str]:
             ))
             actions.append(f"flow {spec['key']} step {step_spec['step_index']}: created")
 
-    if actions:
+    if actions or changed:
         db.commit()
     return actions

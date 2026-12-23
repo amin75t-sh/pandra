@@ -152,6 +152,18 @@ def _bucket(key: str, user_id: str, salt: str) -> int:
     return int(digest, 16) % 100
 
 
+LEGACY_TEMPLATE_MAP = {
+    "never_chatted": "first_question",
+    "lapsed": "lapsed_return",
+    "profile_incomplete": "profile_incomplete",
+    "expired_paid": "purchase",
+}
+
+
+def template_for_legacy_flow(flow_key: str) -> Optional[str]:
+    return LEGACY_TEMPLATE_MAP.get(flow_key)
+
+
 def template(key: str) -> dict[str, Any]:
     if key not in TEMPLATES:
         raise ValueError(f"unknown campaign template: {key!r}")
@@ -281,8 +293,8 @@ def evaluate_entry(db: Session, template_key: str, user: User,
             return {"eligible": False, "reason": "not_due", "anchor_at": anchor}
         if now >= deadline:
             return {"eligible": False, "reason": "deadline_passed", "anchor_at": anchor}
-        return {"eligible": True, "anchor_at": anchor, "entry_at": entry_at,
-                "deadline_at": deadline}
+        return {"eligible": True, "reason": "signup_48h_no_question",
+                "anchor_at": anchor, "entry_at": entry_at, "deadline_at": deadline}
 
     if template_key == "lapsed_return":
         last = _naive(user.last_learning_at)
@@ -297,8 +309,8 @@ def evaluate_entry(db: Session, template_key: str, user: User,
             return {"eligible": False, "reason": "not_due", "anchor_at": anchor}
         if now >= deadline:
             return {"eligible": False, "reason": "deadline_passed", "anchor_at": anchor}
-        return {"eligible": True, "anchor_at": anchor, "entry_at": entry_at,
-                "deadline_at": deadline}
+        return {"eligible": True, "reason": "inactivity_7d",
+                "anchor_at": anchor, "entry_at": entry_at, "deadline_at": deadline}
 
     if template_key == "purchase":
         if _active_subscription(db, user.id, now) is not None:
@@ -319,8 +331,8 @@ def evaluate_entry(db: Session, template_key: str, user: User,
             return {"eligible": False, "reason": "not_due", "anchor_at": anchor}
         if now >= deadline:
             return {"eligible": False, "reason": "deadline_passed", "anchor_at": anchor}
-        return {"eligible": True, "anchor_at": anchor, "entry_at": entry_at,
-                "deadline_at": deadline}
+        return {"eligible": True, "reason": "failed_payment_24h",
+                "anchor_at": anchor, "entry_at": entry_at, "deadline_at": deadline}
 
     if template_key == "profile_incomplete":
         if _profile_complete(user):
@@ -332,8 +344,8 @@ def evaluate_entry(db: Session, template_key: str, user: User,
             return {"eligible": False, "reason": "not_due", "anchor_at": anchor}
         if now >= deadline:
             return {"eligible": False, "reason": "deadline_passed", "anchor_at": anchor}
-        return {"eligible": True, "anchor_at": anchor, "entry_at": entry_at,
-                "deadline_at": deadline}
+        return {"eligible": True, "reason": "profile_incomplete_24h",
+                "anchor_at": anchor, "entry_at": entry_at, "deadline_at": deadline}
 
     return {"eligible": False, "reason": "unknown_template"}
 
@@ -635,6 +647,33 @@ def create_campaign(db: Session, data: dict, actor: str = "system",
     return campaign
 
 
+def duplicate_campaign(db: Session, campaign_id: str, actor: str = "system") -> Campaign:
+    source = db.get(Campaign, campaign_id)
+    if source is None:
+        raise ValueError("campaign not found")
+    key = f"{source.key[:60]}-copy-{uuid4().hex[:6]}"
+    data = {
+        "key": key,
+        "template_key": source.template_key,
+        "title_fa": (source.title_fa + " (کپی)")[:160],
+        "goal": source.goal, "exit_event": source.exit_event,
+        "priority": source.priority,
+        "holdout_percent": source.holdout_percent,
+        "rollout_percent": source.rollout_percent,
+        "window_start_hour": source.window_start_hour,
+        "window_end_hour": source.window_end_hour,
+        "deadline_hours": source.deadline_hours,
+        "sms_enabled": bool(source.sms_enabled),
+        "steps": [
+            {"step_index": s.step_index, "channel": s.channel,
+             "delay_hours": s.delay_hours, "title": s.title, "body": s.body,
+             "path": s.path, "sms_text": s.sms_text}
+            for s in get_steps(db, source, source.draft_version)
+        ],
+    }
+    return create_campaign(db, data, actor=actor)
+
+
 def update_campaign(db: Session, campaign_id: str, data: dict,
                     actor: str = "system") -> Campaign:
     campaign = db.get(Campaign, campaign_id)
@@ -729,6 +768,16 @@ def publish_campaign(db: Session, campaign_id: str, actor: str,
         return {"ok": False, "errors": errors}
     new_version = campaign.draft_version
     snapshot = _snapshot(campaign, steps)
+    preview = preview_audience(
+        db, campaign.template_key, key=campaign.key,
+        holdout_percent=campaign.holdout_percent or 0,
+        rollout_percent=campaign.rollout_percent or 100,
+        deadline_hours=campaign.deadline_hours, now=now)
+    snapshot["audience_at_publish"] = {
+        "eligible_now": preview["eligible_now"],
+        "treatment": preview["treatment"], "holdout": preview["holdout"],
+        "excluded": preview["excluded"],
+    }
     version_row = db.execute(
         select(CampaignVersion).where(CampaignVersion.campaign_id == campaign.id,
                                       CampaignVersion.version == new_version)
@@ -767,7 +816,10 @@ def publish_campaign(db: Session, campaign_id: str, actor: str,
         campaign.status = "active"
     campaign.paused_reason = None
     _audit(db, campaign.id, actor, "published",
-           {"from_version": old_version, "to_version": new_version})
+           {"from_version": old_version, "to_version": new_version,
+            "eligible": preview["eligible_now"],
+            "excluded": preview["excluded"],
+            "excluded_count": sum(preview["excluded"].values())})
     db.commit()
     return {"ok": True, "version": new_version, "status": campaign.status}
 
@@ -812,12 +864,17 @@ def pause_campaign(db: Session, campaign_id: str, actor: str,
     campaign.status = "paused"
     campaign.paused_reason = reason
     campaign.paused_at = now
-    db.query(CampaignDelivery).filter(
+    cancelled = db.query(CampaignDelivery).filter(
         CampaignDelivery.campaign_id == campaign.id,
         CampaignDelivery.status.in_(("queued", "sending")),
     ).update({CampaignDelivery.status: "skipped",
               CampaignDelivery.error: "campaign_paused"}, synchronize_session=False)
-    _audit(db, campaign.id, actor, "paused", {"reason": reason})
+    active_members = db.query(CampaignMembership).filter(
+        CampaignMembership.campaign_id == campaign.id,
+        CampaignMembership.status == "active").count()
+    _audit(db, campaign.id, actor, "paused",
+           {"reason": reason, "queued_cancelled": int(cancelled or 0),
+            "active_members": int(active_members)})
     db.commit()
     return {"ok": True, "status": "paused", "reason": reason}
 
@@ -855,6 +912,16 @@ def resume_campaign(db: Session, campaign_id: str, actor: str,
 def pause_all_campaigns(db: Session, actor: str, reason: str = "توقف سراسری",
                         now: Optional[datetime] = None) -> int:
     now = _naive(now) or _now()
+    # Global emergency stop covers the legacy win-back flows too.
+    try:
+        from backend.app.models.marketing import MarketingFlow
+        for flow in db.execute(select(MarketingFlow)).scalars():
+            if flow.mode != "off":
+                flow.mode = "off"
+                flow.live_since = None
+                flow.paused_reason = reason
+    except Exception:  # noqa: BLE001 - legacy table may be absent in old DBs
+        log.exception("campaigns: could not pause legacy flows")
     rows = list(db.execute(
         select(Campaign).where(Campaign.status.in_(("active", "scheduled")))
     ).scalars())
@@ -891,6 +958,22 @@ def _cap_allows(db: Session, user_id: str, now: datetime,
         moment = row.sent_at or row.created_at
         if moment is not None and moment >= window_start:
             attempts.append(moment)
+    try:
+        from sqlalchemy import inspect as sa_inspect
+        from backend.app.models.marketing import MarketingSend
+        if db.get_bind().dialect.has_table(db.connection(), "marketing_sends"):
+            legacy_rows = list(db.execute(
+                select(MarketingSend).where(
+                    MarketingSend.user_id == user_id,
+                    MarketingSend.status.in_(("queued", "sending", "sent")),
+                    MarketingSend.created_at >= window_start)
+            ).scalars())
+            for row in legacy_rows:
+                moment = _naive(row.sent_at) or _naive(row.created_at)
+                if moment is not None and moment >= window_start:
+                    attempts.append(moment)
+    except Exception:  # noqa: BLE001 - legacy tables may be absent in old DBs
+        log.exception("campaigns: could not read legacy frequency history")
     if len(attempts) >= int(settings.CAMPAIGN_FREQ_MAX):
         return False
     if any(m >= spacing_start for m in attempts):
@@ -955,10 +1038,42 @@ def _record_goal(db: Session, campaign: Campaign, membership: CampaignMembership
                              occurred_at=now, meta={"exit_event": goal_event}))
 
 
+def _requeue_overdue(db: Session, now: datetime, queue, summary: dict) -> None:
+    """Re-enqueue queued deliveries whose timer was lost and recover stale
+    inbox+push claims (a crashed worker committed nothing but the claim)."""
+    stale_cut = now - timedelta(minutes=15)
+    stale = list(db.execute(
+        select(CampaignDelivery).where(
+            CampaignDelivery.channel == "inbox_push",
+            CampaignDelivery.status == "sending",
+            CampaignDelivery.notification_id.is_(None),
+            CampaignDelivery.updated_at <= stale_cut)
+    ).scalars())
+    for row in stale:
+        row.status = "queued"
+        row.error = "recovered_stale_claim"
+        row.updated_at = now
+    overdue = list(db.execute(
+        select(CampaignDelivery).where(
+            CampaignDelivery.status == "queued",
+            CampaignDelivery.scheduled_for.isnot(None),
+            CampaignDelivery.scheduled_for <= now)
+    ).scalars())
+    for row in overdue:
+        campaign = db.get(Campaign, row.campaign_id)
+        if campaign is None or campaign.status not in ("active", "scheduled"):
+            continue
+        _enqueue(queue, timedelta(0), row.id, summary)
+    if stale or overdue:
+        summary["requeued"] = len(overdue) + len(stale)
+
+
 def tick(db: Session, now: Optional[datetime] = None, queue=None) -> dict[str, Any]:
     now = _naive(now) or _now()
     summary: dict[str, Any] = {"campaigns": {}, "scheduled": 0, "goals": 0,
-                               "exits": 0, "skipped_cap": 0, "enqueue_errors": 0}
+                               "exits": 0, "skipped_cap": 0, "enqueue_errors": 0,
+                               "requeued": 0}
+    _requeue_overdue(db, now, queue, summary)
     campaigns = list(db.execute(
         select(Campaign).where(Campaign.status.in_(("active", "scheduled")))
         .order_by(Campaign.priority, Campaign.key)
@@ -995,8 +1110,9 @@ def tick(db: Session, now: Optional[datetime] = None, queue=None) -> dict[str, A
                 membership = CampaignMembership(
                     campaign_id=campaign.id, user_id=user.id,
                     version=campaign.version, cohort=cohort,
-                    anchor_at=entry["anchor_at"], entered_at=now,
-                    status="active")
+                    anchor_at=entry["anchor_at"],
+                    entry_reason=entry.get("reason"),
+                    entered_at=now, status="active")
                 db.add(membership)
                 try:
                     with db.begin_nested():

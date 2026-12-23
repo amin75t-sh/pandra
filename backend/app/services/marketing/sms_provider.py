@@ -13,6 +13,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
+import socket
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
@@ -58,6 +62,72 @@ class SimulatedSmsProvider:
         return "sent" if idempotency_key in self.sent else "not_found"
 
 
+class HttpMarketingSmsProvider:
+    """Generic independent HTTP marketing-SMS provider.
+
+    Expects POST JSON `{to, text, sender, idempotency_key}` answered with
+    `{id: ...}` (2xx). A network timeout is reported as `timeout` (accepted by
+    the provider OR not — `status()` reconciles before any retry). Never used
+    for OTP codes.
+    """
+
+    def __init__(self, url: str, api_key: str = "", sender: str = "",
+                 timeout: int = 15):
+        self.url = url.rstrip("/")
+        self.api_key = api_key
+        self.sender = sender
+        self.timeout = timeout
+
+    def send(self, phone: str, text: str, idempotency_key: str) -> SmsResult:
+        payload = json.dumps({"to": phone, "text": text, "sender": self.sender,
+                              "idempotency_key": idempotency_key}).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        req = urllib.request.Request(self.url, data=payload, headers=headers,
+                                     method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                body = resp.read().decode("utf-8", "replace")
+                data = {}
+                try:
+                    data = json.loads(body) if body else {}
+                except ValueError:
+                    data = {}
+                msg_id = str(data.get("id") or data.get("message_id") or "")
+                if resp.status >= 300:
+                    return SmsResult("failed", error=f"http_{resp.status}")
+                return SmsResult("sent", provider_message_id=msg_id or None)
+        except (socket.timeout, TimeoutError):
+            return SmsResult("timeout", error="timeout")
+        except urllib.error.HTTPError as exc:
+            return SmsResult("failed", error=f"http_{exc.code}")
+        except urllib.error.URLError as exc:
+            if "timed out" in str(exc).lower():
+                return SmsResult("timeout", error="timeout")
+            return SmsResult("failed", error=str(exc)[:200])
+        except Exception as exc:  # noqa: BLE001
+            return SmsResult("failed", error=str(exc)[:200])
+
+    def status(self, idempotency_key: str) -> str:
+        url = f"{self.url}/status?idempotency_key={idempotency_key}"
+        headers = {}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        try:
+            req = urllib.request.Request(url, headers=headers, method="GET")
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8", "replace") or "{}")
+                state = str(data.get("status") or "").lower()
+                if state in ("sent", "delivered", "accepted"):
+                    return "sent"
+                if state in ("failed", "rejected"):
+                    return "failed"
+                return "unknown"
+        except Exception:  # noqa: BLE001 - keep unknown, never resend blindly
+            return "unknown"
+
+
 _simulated = SimulatedSmsProvider()
 
 
@@ -65,6 +135,10 @@ def get_sms_provider():
     name = (settings.CAMPAIGN_SMS_PROVIDER or "").strip().lower()
     if name in ("simulated", "sim"):
         return _simulated
+    if name in ("http", "webhook") and settings.CAMPAIGN_SMS_API_URL:
+        return HttpMarketingSmsProvider(
+            settings.CAMPAIGN_SMS_API_URL, settings.CAMPAIGN_SMS_API_KEY,
+            settings.CAMPAIGN_SMS_SENDER, settings.CAMPAIGN_SMS_TIMEOUT_SECONDS)
     return None
 
 
