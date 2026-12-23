@@ -94,6 +94,158 @@ def run(snapshot: Path, run_id: str, out_root: Optional[Path] = None,
     return report
 
 
+
+# ---- T08: pilot comparison and report --------------------------------------
+
+def load_cases(path: Optional[Path] = None):
+    from ai.primary.evaluation import split_cases
+    default = Path(__file__).resolve().parents[2] / "ai" / "tests" / "fixtures" / "primary" / "cases.json"
+    data = json.loads(Path(path or default).read_text(encoding="utf-8"))
+    return data
+
+
+def compare(release_id: str, run_id: str, out_root: Optional[Path] = None,
+            *, cases_path: Optional[Path] = None, query_embedder=None) -> Dict:
+    """Evaluate a sealed release against tuning + blind acceptance cases."""
+    from ai.primary.evaluation import gate, score, split_cases
+    from ai.primary.query import parse_query  # noqa: F401 -- parsing exercised via search
+    from ai.primary.release import open_release
+    from ai.primary.retrieve import search
+    from ai.primary.scope import Scope
+
+    validate_run_id(run_id)
+    out = _guard_out_root(out_root)
+    release = open_release(release_id, root=out)
+    cases = load_cases(cases_path)
+    results_by_id = {}
+    retrieval_errors = 0
+    for case in cases:
+        cid = str(case["case_id"])
+        scope = Scope(
+            grade=str(case["grade"]),
+            book_id=f"primary_1405_{case['book_code']}",
+            subject_id=str(case["subject_id"]),
+            release_id=release.release_id,
+        )
+        try:
+            result = search(release, scope, case["prompt"],
+                            query_embedder=query_embedder)
+            row = result.to_dict()
+            row["case_id"] = cid
+            if row.get("reason") and "dense_unavailable" in str(row.get("reason")):
+                row["dense_unavailable"] = True
+        except Exception as exc:  # noqa: BLE001 -- record as a failed case
+            retrieval_errors += 1
+            row = {"case_id": cid, "action": "error", "hits": [], "context": [],
+                   "reason": f"error: {type(exc).__name__}: {exc}"}
+        results_by_id[cid] = row
+
+    baseline_path = out / "reports" / run_id / "baseline.json"
+    if baseline_path.exists():
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8")).get("fingerprint") or {}
+    else:
+        baseline = {"missing": True}
+
+    split_metrics = {}
+    split_gates = {}
+    all_failures = []
+    dense_unavailable = 0
+    for split in ("tuning", "acceptance"):
+        split_cases_list = split_cases(cases, split)
+        split_results = [results_by_id[c["case_id"]] for c in split_cases_list
+                         if c["case_id"] in results_by_id]
+        dense_unavailable += sum(1 for r in split_results if r.get("dense_unavailable"))
+        metrics = score(split_cases_list, split_results, baseline=None
+                        if baseline.get("missing") else dict(baseline))
+        split_metrics[split] = metrics.to_dict()
+        split_gates[split] = bool(gate(metrics, baseline=None
+                                       if baseline.get("missing") else dict(baseline)))
+        for fail in metrics.failures:
+            all_failures.append({"split": split, **fail})
+
+    metrics_payload = {
+        "schema_version": 1,
+        "release_id": release_id,
+        "run_id": run_id,
+        "baseline": baseline,
+        "splits": split_metrics,
+        "gates": split_gates,
+        "expansion_allowed": bool(split_gates.get("acceptance")
+                                  and split_gates.get("tuning")),
+        "retrieval_errors": retrieval_errors,
+    }
+    costs = {
+        "schema_version": 1, "run_id": run_id, "release_id": release_id,
+        "provider_calls": 0,
+        "retrieval_calls": len(results_by_id),
+        "dense_unavailable_cases": dense_unavailable,
+        "estimated_cost": None,
+        "note": "offline retrieval comparison; no paid OCR/LLM/embedding call billed",
+    }
+    coverage = {}
+    qa_path = release.path / "qa.json"
+    if qa_path.exists():
+        try:
+            coverage = json.loads(qa_path.read_text(encoding="utf-8")).get("coverage", {})
+        except Exception:  # noqa: BLE001
+            coverage = {}
+    report_dir = out / "reports" / run_id
+    _write_json(report_dir / "metrics.json", metrics_payload)
+    _write_json(report_dir / "failures.json",
+                {"schema_version": 1, "run_id": run_id, "items": all_failures})
+    _write_json(report_dir / "costs.json", costs)
+    if baseline.get("missing"):
+        _write_json(report_dir / "baseline.json",
+                    {"schema_version": 1, "run_id": run_id, "missing": True,
+                     "note": "no V1 baseline supplied for this run"})
+    if coverage:
+        _write_json(report_dir / "coverage.json",
+                    {"schema_version": 1, "run_id": run_id, **coverage})
+    return metrics_payload
+
+
+def report(run_id: str, out_root: Optional[Path] = None) -> Dict:
+    """Summarize the report artifacts for a run and write rollback notes."""
+    validate_run_id(run_id)
+    out = _guard_out_root(out_root)
+    report_dir = out / "reports" / run_id
+    if not report_dir.is_dir():
+        raise FileNotFoundError(f"no reports for run {run_id}")
+    summary: Dict = {"run_id": run_id, "files": sorted(p.name for p in report_dir.iterdir())}
+    metrics_path = report_dir / "metrics.json"
+    if metrics_path.exists():
+        metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+        summary["release_id"] = metrics.get("release_id")
+        summary["gates"] = metrics.get("gates")
+        summary["expansion_allowed"] = metrics.get("expansion_allowed")
+        for split in ("tuning", "acceptance"):
+            m = (metrics.get("splits") or {}).get(split) or {}
+            summary[split] = {k: m.get(k) for k in (
+                "answerable_cases", "negative_cases", "top5_before_parent",
+                "exact_first", "visual_accuracy", "cross_scope_hits",
+                "cross_level_hits", "required_figure_missing", "empty_answers")}
+    lines = [f"# Primary V2 report — run {run_id}", ""]
+    if "release_id" in summary:
+        lines.append(f"- release: `{summary['release_id']}`")
+        lines.append(f"- expansion_allowed: `{summary.get('expansion_allowed')}`")
+    for split in ("tuning", "acceptance"):
+        if split in summary:
+            lines.append(f"- {split}: {json.dumps(summary[split], ensure_ascii=False)}")
+    write_root = out
+    rollback = (
+        "# Rollback — Primary V2\n\n"
+        "1. Set PRIMARY_V2_ENABLED=false (and PRIMARY_V2_LEARNING_ENABLED=false) in both API and worker, then restart both.\n"
+        "2. Keep the previous release directory under ai/output/primary_v2/releases/ for history; do not delete data.\n"
+        "3. V1 collections and ai/output/chroma_db are never modified by V2; V1 requests continue unchanged.\n"
+        "4. Pending V2 generation jobs must be cancelled or refunded through the existing billing release path.\n"
+        "5. Verify: V1 baseline fingerprint unchanged; primary history still readable; no new V2 charges.\n"
+    )
+    if not (report_dir / "rollback.md").exists():
+        (report_dir / "rollback.md").write_text(rollback, encoding="utf-8")
+    (report_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    summary["report_dir"] = str(report_dir)
+    return summary
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="eval_primary_v2")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -104,11 +256,36 @@ def main(argv=None) -> int:
     p_base.add_argument("--out-root", type=Path, default=None)
     p_base.add_argument("--scenarios", type=Path, default=None)
 
+    p_cmp = sub.add_parser("compare", help="evaluate a sealed release against cases")
+    p_cmp.add_argument("--release", required=True)
+    p_cmp.add_argument("--run-id", required=True)
+    p_cmp.add_argument("--out-root", type=Path, default=None)
+    p_cmp.add_argument("--cases", type=Path, default=None)
+
+    p_rep = sub.add_parser("report", help="summarize run reports")
+    p_rep.add_argument("--run-id", required=True)
+    p_rep.add_argument("--out-root", type=Path, default=None)
+
     args = parser.parse_args(argv)
     if args.command == "baseline":
-        report = run(args.snapshot, args.run_id, args.out_root, args.scenarios)
-        print(json.dumps({"run_id": args.run_id, "fingerprint": report["fingerprint"]},
+        result = run(args.snapshot, args.run_id, args.out_root, args.scenarios)
+        print(json.dumps({"run_id": args.run_id, "fingerprint": result["fingerprint"]},
                          ensure_ascii=False))
+        return 0
+    if args.command == "compare":
+        payload = compare(args.release, args.run_id, args.out_root, cases_path=args.cases)
+        print(json.dumps({
+            "run_id": args.run_id, "release_id": args.release,
+            "gates": payload["gates"],
+            "expansion_allowed": payload["expansion_allowed"],
+            "acceptance": {k: payload["splits"]["acceptance"].get(k) for k in (
+                "answerable_cases", "top5_before_parent", "exact_first",
+                "visual_accuracy", "cross_scope_hits")},
+        }, ensure_ascii=False))
+        return 0 if payload["expansion_allowed"] else 1
+    if args.command == "report":
+        summary = report(args.run_id, args.out_root)
+        print(json.dumps(summary, ensure_ascii=False))
         return 0
     return 2
 
