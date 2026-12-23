@@ -34,6 +34,7 @@ from backend.app.services import attachment_store, voice_store
 from backend.app.services.image_reading_service import ImageUnreadable
 from backend.app.services.roadmap_suggestion_service import RoadmapSuggestionService
 from backend.app.services.tutor_service import TutorService
+from backend.app.services.analytics import events as analytics_events
 from backend.app.schemas.tutor import (
     SubjectsResponse, SessionsResponse, ChatSession, CreateSessionRequest,
     MessagesResponse, PostMessageRequest, PostMessageResponse, UploadResponse,
@@ -60,6 +61,50 @@ def _service(db: Session) -> TutorService:
     return TutorService(TutorRepository(db))
 
 
+def _analytics_error(db: Session, user_id: str, session_id: str | None,
+                     code: str) -> None:
+    """Record a failed send. Analytics must never change the learner's response."""
+    try:
+        analytics_events.record_event(
+            db, user_id, "send_error", session_id=session_id,
+            meta={"error_code": code}, commit=True)
+    except Exception:  # noqa: BLE001
+        log.exception("analytics: send_error did not record")
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _analytics_attempt(db: Session, user_id: str, session_id: str | None) -> None:
+    try:
+        analytics_events.record_event(
+            db, user_id, "send_attempt", session_id=session_id,
+            meta={"channel": "api"}, commit=True)
+    except Exception:  # noqa: BLE001
+        log.exception("analytics: send_attempt did not record")
+
+
+def _analytics_turn(db: Session, user_id: str, session_id: str, user_msg,
+                    ai_msg, *, has_image: bool = False, has_voice: bool = False,
+                    record_question: bool = True) -> None:
+    try:
+        ai_id = getattr(ai_msg, "id", None) if not isinstance(ai_msg, dict) \
+            else ai_msg.get("id")
+        has_prev = analytics_events.previous_real_answer_exists(
+            db, session_id, exclude_message_id=ai_id)
+        analytics_events.note_turn(
+            db, user_id, session_id, user_msg, ai_msg,
+            has_previous_answer=has_prev, record_question=record_question,
+            has_image=has_image, has_voice=has_voice, commit=True)
+    except Exception:  # noqa: BLE001
+        log.exception("analytics: turn events did not record")
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 # ---- 1. subjects ------------------------------------------------------------
 @router.get("/subjects", response_model=SubjectsResponse)
 def list_subjects(user=Depends(get_current_user), db: Session = Depends(get_db)):
@@ -83,7 +128,14 @@ def list_sessions(subject: str | None = None, q: str | None = None,
 def create_session(req: CreateSessionRequest, user=Depends(get_current_user),
                    db: Session = Depends(get_db)):
     svc = _service(db)
-    return svc.session_out(svc.open_session(user, req.subject))
+    session = svc.open_session(user, req.subject)
+    try:
+        analytics_events.record_event(
+            db, user.id, "subject_selected", session_id=session.id,
+            meta={"source": "api"}, commit=True)
+    except Exception:  # noqa: BLE001
+        log.exception("analytics: subject_selected did not record")
+    return svc.session_out(session)
 
 
 # ---- 3b. delete a conversation (204 is safe for the client: apiFetch reads
@@ -134,6 +186,7 @@ def post_message(session_id: str, req: PostMessageRequest,
     feature = (billing_features.TUTOR_IMAGE_READ if req.attachment_id
               else billing_features.TUTOR_MESSAGE)
     svc = _service(db)
+    _analytics_attempt(db, user.id, session_id)
     # Charged before the answer is generated (and saved), refunded if it
     # fails: checking first and charging after let concurrent requests all
     # get an answer for one unit.
@@ -143,22 +196,31 @@ def post_message(session_id: str, req: PostMessageRequest,
                 user, session_id, req.text, attachment_id=req.attachment_id,
                 voice_id=req.voice_id, background_tasks=background_tasks)
         except RateLimitError:
+            _analytics_error(db, user.id, session_id, "RATE_LIMITED")
             raise rate_limited(_RATE_LIMIT_MSG)
         except AnswerIncomplete as e:
+            _analytics_error(db, user.id, session_id, "INCOMPLETE_ANSWER")
             raise _incomplete(e)
         except URLError as e:
+            _analytics_error(db, user.id, session_id, "RETRIEVER_UNAVAILABLE")
             raise retriever_error(f"retriever/LLM provider unreachable: {e}")
         except ImageUnreadable as e:
+            _analytics_error(db, user.id, session_id, "IMAGE_UNREADABLE")
             raise HTTPException(status_code=422,
                                 detail={"code": "IMAGE_UNREADABLE", "message": e.message})
         except VisionError as e:
+            _analytics_error(db, user.id, session_id, "VISION_ERROR")
             raise llm_error(f"vision read failed: {e}",
                             user_message="خواندن تصویر ناموفق بود. لطفاً دوباره تلاش کنید.")
         except (ValueError, TypeError) as e:
+            _analytics_error(db, user.id, session_id, "GENERATION_FAILED")
             raise llm_error(f"tutor answer generation failed: {e}")
         if (feature == billing_features.TUTOR_MESSAGE
                 and _grounding_status_of(ai_msg) in _NON_BILLABLE_GROUNDING_STATUSES):
             billing.release(user.id, charge)
+    _analytics_turn(db, user.id, session_id, user_msg, ai_msg,
+                    has_image=bool(req.attachment_id),
+                    has_voice=bool(req.voice_id))
     _record_learning_day(db, user.id)
     return PostMessageResponse(user=user_msg, ai=ai_msg)
 
@@ -179,13 +241,19 @@ def confirm_reading(session_id: str, message_id: str,
         user_msg, ai_msg = svc.confirm_reading(
             user, session_id, message_id, background_tasks=background_tasks)
     except RateLimitError:
+        _analytics_error(db, user.id, session_id, "RATE_LIMITED")
         raise rate_limited(_RATE_LIMIT_MSG)
     except AnswerIncomplete as e:
+        _analytics_error(db, user.id, session_id, "INCOMPLETE_ANSWER")
         raise _incomplete(e)
     except URLError as e:
+        _analytics_error(db, user.id, session_id, "RETRIEVER_UNAVAILABLE")
         raise retriever_error(f"retriever/LLM provider unreachable: {e}")
     except (ValueError, TypeError) as e:
+        _analytics_error(db, user.id, session_id, "GENERATION_FAILED")
         raise llm_error(f"tutor answer generation failed: {e}")
+    _analytics_turn(db, user.id, session_id, user_msg, ai_msg,
+                    has_image=True, record_question=False)
     return PostMessageResponse(user=user_msg, ai=ai_msg)
 
 
@@ -302,7 +370,8 @@ def _record_learning_day(db: Session, user_id: str) -> None:
         log.exception("progress: recording a tutor learning day failed")
 
 
-def _stream_message(gen, on_error=None, on_success=None, on_non_billable=None):
+def _stream_message(gen, on_error=None, on_success=None, on_non_billable=None,
+                    on_done=None):
     """Wrap the service's semantic events as SSE; map provider failures to a
     terminal `error` event (nothing was persisted).
 
@@ -314,17 +383,24 @@ def _stream_message(gen, on_error=None, on_success=None, on_non_billable=None):
     `on_non_billable` runs after a clean `done` frame whose grounding_status is
     a guard refusal / insufficient-context reply, returning the upfront unit."""
     done_status = ""
+    done_payload = None
     try:
         for ev in gen:
             event_name = ev.pop("event")
             if event_name == "done":
                 done_status = _grounding_status_of(ev.get("ai"))
+                done_payload = ev
             yield _sse(event_name, ev)
         if done_status in _NON_BILLABLE_GROUNDING_STATUSES and on_non_billable is not None:
             try:
                 on_non_billable()
             except Exception:  # noqa: BLE001 - a failed refund must not break the stream
                 log.exception("billing: refund after non-billable tutor stream did not apply")
+        if on_done is not None and done_payload is not None:
+            try:
+                on_done(done_payload)
+            except Exception:  # noqa: BLE001 - analytics must not break the stream
+                log.exception("analytics: stream done events did not record")
         if on_success is not None:
             on_success()
         return
@@ -375,6 +451,7 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
     # Captured once and charged on: a stream that fails after local midnight
     # must refund the day it was charged on (see EntitlementService.refund).
     charge_day = billing_windows.tehran_today()
+    _analytics_attempt(db, user.id, session_id)
     billing.consume(user.id, billing_features.TUTOR_MESSAGE, ref=charge_ref,
                     day=charge_day)
     gen = _service(db).post_message_stream(
@@ -385,8 +462,17 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
         billing.refund(user.id, billing_features.TUTOR_MESSAGE, day=charge_day,
                        ref=charge_ref)
 
-    return StreamingResponse(_stream_message(gen, on_error=_refund,
+    def _on_error():
+        _analytics_error(db, user.id, session_id, "STREAM_ERROR")
+        _refund()
+
+    def _on_done(payload: dict):
+        _analytics_turn(db, user.id, session_id, payload.get("user"),
+                        payload.get("ai"), has_voice=bool(req.voice_id))
+
+    return StreamingResponse(_stream_message(gen, on_error=_on_error,
                                              on_non_billable=_refund,
+                                             on_done=_on_done,
                                              on_success=lambda: _record_learning_day(db, user.id)),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

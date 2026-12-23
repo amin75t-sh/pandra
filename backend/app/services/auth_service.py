@@ -114,6 +114,16 @@ class AuthService:
             user = self.repo.create_user(phone)
         self.repo.touch_last_login(user, now)
         token = self._issue_token(user.id, now)
+        if is_new:
+            # Welcome bamboo only after identity is verified; written in this
+            # same transaction (no commit inside) and idempotent by ref, so a
+            # later access-path check can complete a partial grant safely.
+            try:
+                from backend.app.services.billing.free_credit_policy import (
+                    grant_welcome)
+                grant_welcome(self.repo.db, user, now=now, commit=False)
+            except Exception:  # noqa: BLE001 - signup must not fail on credit
+                log.exception("auth: welcome grant failed user=%s", user.id)
         self.repo.commit()
         log.info("otp_verified phone=%s user=%s new=%s", phone, user.id, is_new)
         return VerifyOtpResponse(token=token, is_new_user=is_new, user=_user_public(user))

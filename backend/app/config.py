@@ -226,6 +226,45 @@ class Settings(BaseSettings):
     # lesson job never delays a ten-minute timer that is ready to fire.
     NOTIFICATION_QUEUE_NAME: str = "notifications"
 
+    # --- activation / retention analytics (docs/plans/activation-retention) ---
+    # Salt for the pseudonymous user key stored on analytics events. Changing it
+    # breaks joins with history, so it is a constant in practice; kept here so a
+    # deployment can rotate it deliberately rather than silently.
+    ANALYTICS_PSEUDONYM_SALT: str = "pandrabot-activation-v1"
+    # Documented test accounts excluded from the A1 funnel denominator, as a
+    # comma-separated list of phone numbers. Admin accounts are excluded too.
+    ANALYTICS_TEST_PHONES: str = ""
+    # Shared secret for the internal read-only activation report endpoint.
+    ANALYTICS_INTERNAL_TOKEN: str = ""
+
+    # --- free credit policy v2 (activation-retention B1) ---------------------
+    # Versioned and disable-able. The boundary instant is the UTC moment the new
+    # policy starts: accounts created before it keep their balance, get no new
+    # welcome gift, and start receiving the monthly 10 in the Jalali month after
+    # the boundary month. New accounts get 30 on first verified login and the
+    # monthly 10 from the Jalali month after first login.
+    FREE_CREDIT_POLICY_ENABLED: bool = True
+    FREE_CREDIT_POLICY_VERSION: str = "v2"
+    FREE_CREDIT_POLICY_STARTED_AT: str = "2026-12-23T00:00:00+00:00"
+    FREE_CREDIT_WELCOME: int = 30
+    FREE_CREDIT_MONTHLY: int = 10
+    # Batch size / pause for the catch-up job (resumable from the last cursor).
+    FREE_CREDIT_BATCH_SIZE: int = 200
+
+    # --- campaign engine (activation-retention C1/C2/L1/L2/R1) ----------------
+    # "simulated" never sends real SMS; empty/"none" makes SMS unavailable and
+    # blocks activation of any campaign that has an SMS step.
+    CAMPAIGN_SMS_PROVIDER: str = "simulated"
+    CAMPAIGN_SMS_SIGNING_SECRET: str = "dev-campaign-sms-secret"
+    # Cost estimate per SMS (rials) for the panel's report; 0 = unknown/no cost.
+    CAMPAIGN_SMS_COST_RIALS: int = 0
+    # Base URL for links inside message copy; empty falls back to PUBLIC_BASE_URL.
+    CAMPAIGN_LINK_BASE_URL: str = ""
+    # Global frequency cap shared by every campaign.
+    CAMPAIGN_FREQ_WINDOW_DAYS: int = 30
+    CAMPAIGN_FREQ_MAX: int = 3
+    CAMPAIGN_FREQ_SPACING_HOURS: int = 72
+
     @model_validator(mode="after")
     def _bazaar_aliases(self):
         """CAFEBAZAAR_* take precedence; BAZAAR_* is the legacy spelling."""

@@ -11,6 +11,7 @@ import { FinalExamCard } from './components/FinalExamCard'
 import { PlanList } from './components/PlanList'
 import { RoadmapTeaser } from './components/RoadmapTeaser'
 import { NotificationPermissionSheet } from './components/NotificationPermissionSheet'
+import { FreeCreditNotice } from './components/FreeCreditNotice'
 import { useHomeData } from './useHomeData'
 import { HomeSkeleton } from '../../shared/components/Skeletons'
 import { toFa } from '../../utils/faDigits'
@@ -33,6 +34,7 @@ export function HomePage() {
   return (
     <Box className="ta-stagger">
       <HomeHeader />
+      <FreeCreditNotice />
       <HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} />
       {home.status === 'loading' && (
         <Box aria-busy="true"><HomeSkeleton /></Box>

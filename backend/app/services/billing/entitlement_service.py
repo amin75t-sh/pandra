@@ -25,7 +25,7 @@ keys. Any other open feature without a price is refused (fail closed).
 import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Iterator, Optional
 from uuid import uuid4
 
@@ -90,17 +90,32 @@ class EntitlementService:
         return Governance(False, free.limits or {}, free.period_credits is not None)
 
     def _govern(self, user_id: str) -> Governance:
-        """`_resolve`, after handing out any free bamboo now due (welcome
-        once, the monthly top-up). Skipped when the free plan carries none."""
+        """`_resolve`, after handing out any free bamboo now due.
+
+        Before the v2 policy boundary the legacy top-up path still runs; from
+        the boundary on, the versioned ledger policy owns free grants (welcome
+        30 once for new accounts, full monthly 10 from the next Jalali month).
+        Disabling the policy stops grants entirely — it never falls back to the
+        old top-up-to-cap path.
+        """
         free = self.repo.free_plan()
         if free is not None and (free.welcome_credits is not None
                                  or free.period_credits is not None):
-            sub = self.repo.active_subscription(user_id)
-            # A legacy (quota) subscriber still gets the free top-up, per spec.
-            eligible = sub is None or sub.period_credits_snapshot is None
-            CreditService(self.db).ensure_free_grants(
-                user_id, free, eligible_for_monthly=eligible,
-                today=windows.tehran_today())
+            from backend.app.services.billing.free_credit_policy import (
+                ensure_free_credit_state, policy_active, policy_start)
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            if policy_active() and now >= policy_start():
+                ensure_free_credit_state(
+                    self.db, user_id, today=windows.tehran_today())
+            elif policy_active() and now < policy_start():
+                # Historical behaviour before the boundary instant (used by
+                # legacy tests and pre-deployment environments).
+                sub = self.repo.active_subscription(user_id)
+                # A legacy (quota) subscriber still gets the free top-up, per spec.
+                eligible = sub is None or sub.period_credits_snapshot is None
+                CreditService(self.db).ensure_free_grants(
+                    user_id, free, eligible_for_monthly=eligible,
+                    today=windows.tehran_today())
         return self._resolve(user_id)
 
     def limits_for(self, user_id: str) -> dict:
@@ -481,6 +496,59 @@ class EntitlementService:
                           charge.ref, user_id)
 
     # ---- reporting -------------------------------------------------------
+    def _free_credit_snapshot(self, user_id: str) -> dict:
+        """Real ledger facts for the B2 UI (read-only). The welcome message is
+        shown only when a policy grant actually exists, and the monthly notice
+        only when this Jalali month's grant was really recorded."""
+        from sqlalchemy import select
+        from backend.app.models.billing import CreditLedgerEntry, CreditLot
+        from backend.app.config import settings
+
+        version = settings.FREE_CREDIT_POLICY_VERSION
+        note = f"policy:{version}"
+        welcome_entry = self.db.execute(
+            select(CreditLedgerEntry).where(
+                CreditLedgerEntry.user_id == user_id,
+                CreditLedgerEntry.kind == "welcome",
+                CreditLedgerEntry.ref == f"welcome:{user_id}")
+        ).scalars().first()
+        welcome_lot = self.db.execute(
+            select(CreditLot).where(CreditLot.ref == f"welcome:{user_id}")
+        ).scalar_one_or_none()
+        policy_welcome = bool(
+            welcome_entry is not None and welcome_lot is not None
+            and (welcome_entry.note or "").startswith("policy:"))
+        today = windows.tehran_today()
+        jy, jm = windows.jalali_year_month(today)
+        month_ref = f"free:{user_id}:{jy:04d}{jm:02d}"
+        month_lot = self.db.execute(
+            select(CreditLot).where(CreditLot.ref == month_ref)
+        ).scalar_one_or_none()
+        month_entry = self.db.execute(
+            select(CreditLedgerEntry).where(
+                CreditLedgerEntry.user_id == user_id,
+                CreditLedgerEntry.kind == "free_monthly",
+                CreditLedgerEntry.ref == month_ref)
+        ).scalars().first()
+        month_granted = bool(
+            month_lot is not None and month_lot.amount > 0
+            and month_entry is not None)
+        return {
+            "policy_version": version,
+            "policy_enabled": bool(settings.FREE_CREDIT_POLICY_ENABLED),
+            "monthly_credits": int(settings.FREE_CREDIT_MONTHLY),
+            "welcome": {
+                "granted": policy_welcome,
+                "amount": int(welcome_lot.amount) if policy_welcome and welcome_lot else 0,
+            },
+            "monthly": {
+                "granted": month_granted,
+                "amount": int(month_lot.amount) if month_granted and month_lot else 0,
+                "ref": month_ref if month_granted else None,
+                "month": f"{jy:04d}{jm:02d}",
+            },
+        }
+
     def snapshot(self, user_id: str) -> dict:
         """What `GET /billing/me` returns: enough for the UI to show a lock
         *before* the learner walks into a 402. A subscriber is shown no bamboo
@@ -488,7 +556,9 @@ class EntitlementService:
         `_snapshot_bamboo`)."""
         gov = self._govern(user_id)
         if gov.bamboo:
-            return self._snapshot_bamboo(user_id, gov.subscribed, gov.limits)
+            snap = self._snapshot_bamboo(user_id, gov.subscribed, gov.limits)
+            snap["free_credit"] = self._free_credit_snapshot(user_id)
+            return snap
         subscribed, limits = gov.subscribed, gov.limits
         credits = CreditService(self.db)
         day = windows.tehran_today()
@@ -509,4 +579,5 @@ class EntitlementService:
                 "credit_price": price,
             }
         return {"plan": self.plan_label(user_id), "features": features,
-                "credits": credits.breakdown(user_id)}
+                "credits": credits.breakdown(user_id),
+                "free_credit": self._free_credit_snapshot(user_id)}

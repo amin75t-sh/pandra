@@ -82,6 +82,16 @@ export interface BillingMe {
     free?: number
     purchased?: number
   }
+  /** Real ledger facts from the free-credit policy v2 (welcome gift + the
+   *  current Jalali month's grant). The UI shows messages only when these say
+   *  a grant was actually recorded. */
+  free_credit?: {
+    policy_version: string
+    policy_enabled: boolean
+    monthly_credits: number
+    welcome: { granted: boolean; amount: number }
+    monthly: { granted: boolean; amount: number; ref: string | null; month: string }
+  }
 }
 
 /** A store-app discount code checked against one plan or bamboo pack. */
