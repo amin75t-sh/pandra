@@ -7,6 +7,7 @@ Remote work requires an explicit `--allow-remote --max-requests N`.
 """
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from ai.primary.paths import (
 )
 from ai.primary.segment import segment
 from ai.primary.units import write_units_jsonl
-from ai.primary.visual import estimate_extraction, review_regions
+from ai.primary.visual import estimate_extraction, review_regions, select_ocr_regions
 from ai.primary.quality import build_qa, write_qa_json
 from ai.primary.index import build_index, verify_build, seal_build
 
@@ -50,13 +51,73 @@ def _require_remote_flags(args) -> None:
         raise SystemExit("--allow-remote requires --max-requests N (N > 0)")
 
 
-def _remote_provider():
-    """Return a paid vision/OCR provider only if one is configured; else None.
+OCR_PROMPT = """این تصویر یک صفحه از کتاب درسی دبستان است. متن صفحه را کامل و دقیق به زبان اصلی (فارسی/عربی) بنویس.
+قواعد:
+- فقط متن صفحه را برگردان؛ هیچ توضیح، مقدمه، ترجمه یا علامت‌گذاری markdown اضافه نکن.
+- ترتیب خواندن از بالا به پایین و راست به چپ رعایت شود.
+- عنوان‌ها، شماره تمرین‌ها (مثل 1-)، شماره صفحه را حفظ کن.
+- کسرها را به شکل a/b بنویس (مثلاً 1/2) و ترتیب صورت و مخرج را حفظ کن.
+- متن آیات و کلمات را عیناً و بدون تغییر یا ساخت بنویس.
+- اگر بخشی ناخواناست همان‌جا بنویس [ناخوانا].
+"""
 
-    This offline implementation has no provider credentials and never makes a
-    network call by itself; a deployment can inject one here.
+
+class _RemoteOCRProvider:
+    """Server-side OCR adapter over the shared 9Router OCR client.
+
+    Uses the production vision/OCR model (`PRIMARY_OCR_MODEL`, default
+    apx/deepseek-v4.1-flash-1214) through ai.rag.clients.ocr_image. Never used
+    unless --allow-remote --max-requests N is passed.
     """
-    return None
+    name = "primary-ocr"
+
+    def __init__(self, catalog):
+        self.catalog = catalog or {}
+        self.model = os.environ.get("PRIMARY_OCR_MODEL", "apx/deepseek-v4.1-flash-1214")
+        self.retries = 0
+        self._docs = {}
+
+    def _doc(self, book):
+        import fitz
+        if book.code not in self._docs:
+            self._docs[book.code] = fitz.open(book.path)
+        return self._docs[book.code]
+
+    def read_region(self, page, region, prompt_version="v1"):
+        import base64
+        import fitz
+        from ai.rag.clients import ocr_image
+        code = str(page.book_id).rsplit("_", 1)[-1]
+        book = self.catalog.get(code)
+        if book is None:
+            raise ValueError(f"unknown book for OCR: {page.book_id}")
+        doc = self._doc(book)
+        pg = doc[int(page.pdf_page) - 1]
+        w, h = pg.rect.width, pg.rect.height
+        x0, y0, x1, y1 = region.get("bbox") or [0.0, 0.0, 1.0, 1.0]
+        clip = fitz.Rect(w * max(0.0, x0), h * max(0.0, y0),
+                         w * min(1.0, x1), h * min(1.0, y1))
+        if clip.is_empty or clip.width <= 0 or clip.height <= 0:
+            clip = pg.rect
+        dpi = int(os.environ.get("PRIMARY_OCR_DPI", "170"))
+        pix = pg.get_pixmap(clip=clip, dpi=dpi, colorspace=fitz.csRGB)
+        try:
+            jpeg = pix.tobytes("jpeg", jpg_quality=85)
+        except TypeError:
+            jpeg = pix.tobytes("jpeg")
+        b64 = base64.b64encode(jpeg).decode("ascii")
+        text = ocr_image(
+            b64, OCR_PROMPT, self.model,
+            max_tokens=int(os.environ.get("PRIMARY_OCR_MAX_TOKENS", "3500")),
+            timeout=int(os.environ.get("PRIMARY_OCR_TIMEOUT", "180")),
+            attempts=2,
+        )
+        return {"text": text, "confidence": 0.9, "model": self.model}
+
+
+def _remote_provider(catalog=None):
+    """Return the configured OCR provider; only used with --allow-remote."""
+    return _RemoteOCRProvider(catalog)
 
 
 def cmd_inspect(args) -> int:
@@ -136,23 +197,18 @@ def cmd_estimate(args) -> int:
     return 0
 
 
-def cmd_extract(args) -> int:
+def _cmd_extract_offline(args) -> int:
+    """Original offline extract path (tests/zero-cost): figures + pending regions."""
     _require_remote_flags(args)
     out_root, staging, catalog, pages, units_by_book = _load_run(args)
-    provider = _remote_provider() if args.allow_remote else None
-    budget_total = int(args.max_requests or 0) if args.allow_remote and provider else 0
+    provider = None
     cache_dir = out_root / "cache" / "ocr"
-    all_units = []
-    all_figures = []
-    all_regions = []
-    all_failures = []
-    calls = 0
-    cache_hits = 0
+    all_units, all_figures, all_regions, all_failures = [], [], [], []
+    calls = cache_hits = 0
     for code, (book, book_pages, units) in units_by_book.items():
         all_units.extend(units)
         for page in book_pages:
-            remaining = max(0, budget_total - calls)
-            result = review_regions(page, units, provider=provider, budget=remaining,
+            result = review_regions(page, units, provider=provider, budget=0,
                                     cache_dir=cache_dir)
             calls += result.provider_calls
             cache_hits += result.cache_hits
@@ -179,6 +235,154 @@ def cmd_extract(args) -> int:
     }, ensure_ascii=False))
     return 0
 
+
+def _ocr_text_block(text: str):
+    lines = [ln.strip() for ln in str(text or "").replace("```", "").splitlines() if ln.strip()]
+    if not lines:
+        return None
+    n = len(lines)
+    y0, y1 = 0.04, 0.96
+    height = max(0.012, min(0.03, (y1 - y0) / max(n, 1)))
+    line_boxes = []
+    cur = y0
+    for line in lines:
+        h = height if cur + height <= y1 else max(0.005, y1 - cur)
+        line_boxes.append({"text": line, "bbox": [0.05, cur, 0.95, cur + h], "size": 11.0})
+        cur += h
+    return {
+        "text": "\n".join(lines), "lines": lines, "kind": "text",
+        "bbox": [0.05, y0, 0.95, max(cur, y0 + height)],
+        "column_id": "main", "reading_order": 0, "direction": "rtl",
+        "is_heading": False, "font_size": 11.0, "warnings": [], "errors": [],
+        "line_boxes": line_boxes,
+    }
+
+
+def _apply_ocr_row(row: dict, region: dict, model: str) -> dict:
+    from ai.primary.review import structural_page
+    updated = dict(row)
+    original_blocks = list(row.get("blocks") or [])
+    images = [b for b in original_blocks if b.get("kind") == "image"]
+    text_block = _ocr_text_block(region.get("ocr_text") or "")
+    if text_block is None:
+        return updated
+    updated["blocks"] = [text_block] + images
+    code = str(row.get("book_id") or "").rsplit("_", 1)[-1]
+    is_structural = False
+    try:
+        from ai.primary.review import load_page_map
+        is_structural = structural_page(int(row.get("pdf_page") or 0), load_page_map(code))
+    except Exception:  # noqa: BLE001
+        is_structural = False
+    updated["status"] = "structural" if is_structural else "content"
+    updated["method"] = "ocr"
+    updated["reasons"] = ["ocr_applied"]
+    updated["review_status"] = "auto"
+    updated["ocr"] = {
+        "original_reasons": list(row.get("reasons") or []),
+        "original_method": row.get("method"),
+        "region_id": region.get("region_id"),
+        "model": model,
+        "confidence": region.get("confidence"),
+        "prompt_version": region.get("prompt_version"),
+    }
+    return updated
+
+
+def _cmd_extract_remote(args, catalog, provider) -> int:
+    """OCR-backed extract: transcribe review pages, replace their text layer,
+    re-segment, bind figures and write the QA report."""
+    out_root = Path(args.out_root)
+    staging = safe_run_dir("staging", args.run_id, out_root)
+    pages_path = staging / "pages.jsonl"
+    rows = [r for r in read_pages_jsonl(pages_path)
+            if r.get("book_id") in {b.book_id for b in catalog.values()}]
+    pre_ocr = staging / "pages_pre_ocr.jsonl"
+    if not pre_ocr.exists():
+        with open(pre_ocr, "w", encoding="utf-8") as fh:
+            for row in rows:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    cache_dir = out_root / "cache" / "ocr"
+    budget_total = int(args.max_requests or 0)
+    calls = cache_hits = retries = 0
+    all_regions = []
+    all_failures = []
+    pages_ocr_applied = 0
+    for idx, row in enumerate(rows):
+        page = _page_objects([row])[0]
+        if not select_ocr_regions(page, []):
+            continue
+        remaining = max(0, budget_total - calls)
+        result = review_regions(page, [], provider=provider, budget=remaining,
+                                cache_dir=cache_dir)
+        calls += result.provider_calls
+        cache_hits += result.cache_hits
+        retries += result.retries
+        all_failures.extend(result.failures)
+        all_regions.extend(result.regions)
+        ok_regions = [r for r in result.regions
+                      if r.get("status") == "ok" and (r.get("ocr_text") or "").strip()]
+        if ok_regions:
+            rows[idx] = _apply_ocr_row(row, ok_regions[0], provider.model)
+            pages_ocr_applied += 1
+    with open(pages_path, "w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    pages = _page_objects(rows)
+    units_by_book = {}
+    all_units = []
+    for code, book in catalog.items():
+        book_pages = [p for p in pages if p.book_id == book.book_id]
+        units = segment(book_pages, book)
+        units_by_book[code] = (book, book_pages, units)
+        all_units.extend(units)
+    seen_region_ids = {r.get("region_id") for r in all_regions}
+    all_figures = []
+    for code, (book, book_pages, units) in units_by_book.items():
+        for page in book_pages:
+            result = review_regions(page, units, provider=None, budget=0,
+                                    cache_dir=cache_dir)
+            all_figures.extend(result.figures)
+            for region in result.regions:
+                if region.get("region_id") not in seen_region_ids:
+                    all_regions.append(region)
+                    seen_region_ids.add(region.get("region_id"))
+            all_failures.extend(result.failures)
+    write_units_jsonl(all_units, staging / "units.jsonl")
+    with open(staging / "figures.jsonl", "w", encoding="utf-8") as fh:
+        for fig in all_figures:
+            fh.write(json.dumps(fig, ensure_ascii=False) + "\n")
+    with open(staging / "ocr_regions.jsonl", "w", encoding="utf-8") as fh:
+        for region in all_regions:
+            fh.write(json.dumps(region, ensure_ascii=False) + "\n")
+    qa = build_qa([b for b, _, _ in units_by_book.values()], pages, all_units,
+                  all_figures, ocr_regions=all_regions, failures=all_failures)
+    qa["cost"] = {"provider_calls": calls, "cache_hits": cache_hits,
+                  "retries": retries, "remote_allowed": True,
+                  "provider": provider.name, "model": provider.model,
+                  "pages_ocr_applied": pages_ocr_applied}
+    write_qa_json(qa, staging / "qa.json")
+    print(json.dumps({
+        "run_id": args.run_id, "units": len(all_units), "figures": len(all_figures),
+        "ocr_regions": len(all_regions), "pages_ocr_applied": pages_ocr_applied,
+        "provider_calls": calls, "cache_hits": cache_hits, "qa": str(staging / "qa.json"),
+    }, ensure_ascii=False))
+    return 0
+
+
+def cmd_extract(args) -> int:
+    _require_remote_flags(args)
+    out_root = Path(args.out_root)
+    staging = safe_run_dir("staging", args.run_id, out_root)
+    pages_path = staging / "pages.jsonl"
+    if not pages_path.exists():
+        raise SystemExit(f"missing pages.jsonl for run {args.run_id}: {pages_path}")
+    if not args.allow_remote:
+        return _cmd_extract_offline(args)
+    codes = _parse_codes(args.codes)
+    catalog = load_catalog(Path(args.root), codes=codes)
+    provider = _remote_provider(catalog)
+    return _cmd_extract_remote(args, catalog, provider)
 
 
 class _OfflineCacheOnlyEmbedder:

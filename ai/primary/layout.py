@@ -172,44 +172,57 @@ def extract_page_layout(page) -> LayoutResult:
                       if lb["bbox"][2] > 0.48 and lb["bbox"][0] < 0.52]
     is_multi = False
     column_count = 1
-    if len(left_lines) >= 2 and len(right_lines) >= 2:
+    genuine_two_column = False
+    if len(line_records) >= 8 and len(left_lines) >= 3 and len(right_lines) >= 3:
+        straddle_ratio = len(straddle_lines) / len(line_records)
+        left_max_x = max(lb["bbox"][2] for _, lb in left_lines)
+        right_min_x = min(lb["bbox"][0] for _, lb in right_lines)
+        ly0 = min(lb["bbox"][1] for _, lb in left_lines)
+        ly1 = max(lb["bbox"][3] for _, lb in left_lines)
+        ry0 = min(lb["bbox"][1] for _, lb in right_lines)
+        ry1 = max(lb["bbox"][3] for _, lb in right_lines)
+        vertical_overlap = min(ly1, ry1) - max(ly0, ry0)
+        if (straddle_ratio <= 0.35 and right_min_x - left_max_x >= 0.02
+                and vertical_overlap > 0.1):
+            genuine_two_column = True
+    if genuine_two_column:
+        is_multi = True
+        column_count = 2
+        warnings.append("multi_column")
+
+        def _from_lines(cid, records):
+            records = sorted(records, key=lambda r: r[1]["bbox"][1])
+            text = "\n".join(lb["text"] for _, lb in records)
+            parents = [block for block, _ in records]
+            b_warnings: List[str] = []
+            b_errors: List[str] = []
+            for parent in parents:
+                for w in parent.warnings:
+                    if w not in b_warnings:
+                        b_warnings.append(w)
+                for e in parent.errors:
+                    if e not in b_errors:
+                        b_errors.append(e)
+            return LayoutBlock(
+                text=text, lines=[lb["text"] for _, lb in records],
+                bbox=_union_bbox([lb["bbox"] for _, lb in records]),
+                column_id=cid, reading_order=0, kind="text",
+                direction=detect_direction(text),
+                is_heading=any(p.is_heading for p in parents),
+                font_size=max((lb.get("size") or 0) for _, lb in records),
+                warnings=b_warnings, errors=b_errors,
+                line_boxes=[lb for _, lb in records],
+            )
+
+        ordered = []
         if straddle_lines:
-            warnings.append("multi_column_ambiguous")
-        else:
-            is_multi = True
-            column_count = 2
-            warnings.append("multi_column")
-
-            def _from_lines(cid, records):
-                records = sorted(records, key=lambda r: r[1]["bbox"][1])
-                text = "\n".join(lb["text"] for _, lb in records)
-                parents = [block for block, _ in records]
-                b_warnings: List[str] = []
-                b_errors: List[str] = []
-                for parent in parents:
-                    for w in parent.warnings:
-                        if w not in b_warnings:
-                            b_warnings.append(w)
-                    for e in parent.errors:
-                        if e not in b_errors:
-                            b_errors.append(e)
-                return LayoutBlock(
-                    text=text, lines=[lb["text"] for _, lb in records],
-                    bbox=_union_bbox([lb["bbox"] for _, lb in records]),
-                    column_id=cid, reading_order=0, kind="text",
-                    direction=detect_direction(text),
-                    is_heading=any(p.is_heading for p in parents),
-                    font_size=max((lb.get("size") or 0) for _, lb in records),
-                    warnings=b_warnings, errors=b_errors,
-                    line_boxes=[lb for _, lb in records],
-                )
-
-            ordered = [_from_lines("col_right", right_lines),
-                       _from_lines("col_left", left_lines)]
-            images = [b for b in blocks if b.kind == "image"]
-            for b in images:
-                b.column_id = "image"
-            blocks = ordered + sorted(images, key=lambda b: b.bbox[1])
+            ordered.append(_from_lines("main", straddle_lines))
+        ordered.extend([_from_lines("col_right", right_lines),
+                        _from_lines("col_left", left_lines)])
+        images = [b for b in blocks if b.kind == "image"]
+        for b in images:
+            b.column_id = "image"
+        blocks = ordered + sorted(images, key=lambda b: b.bbox[1])
     if not is_multi:
         def _key(block):
             return (round(block.bbox[1], 2), -block.bbox[2], 0 if block.kind == "text" else 1)
@@ -219,18 +232,43 @@ def extract_page_layout(page) -> LayoutResult:
     for i, b in enumerate(blocks):
         b.reading_order = i
 
-    # Broken fraction: a pure-digit line directly above/below another pure-digit
-    # line on the same x-center (numerator and denominator split by layout).
+    # Broken fraction: stacked pure-digit lines (numerator/denominator) inside
+    # the content area; page-margin answer lists and sequential numbered lists
+    # are NOT fractions.
+    _fa = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
     digit_lines = []
     for b in blocks:
         if b.kind != "text":
             continue
         for lb in b.line_boxes:
-            if PURE_DIGITS_RE.match(lb["text"].strip()):
-                digit_lines.append(lb)
-    digit_lines.sort(key=lambda lb: lb["bbox"][1])
-    for i in range(len(digit_lines) - 1):
-        a, b = digit_lines[i], digit_lines[i + 1]
+            raw = lb["text"].strip()
+            if PURE_DIGITS_RE.match(raw):
+                bb = lb["bbox"]
+                if bb[0] > 0.70 or bb[2] < 0.15:
+                    continue
+                digit_lines.append((int(raw.translate(_fa)), lb))
+    digit_lines.sort(key=lambda item: item[1]["bbox"][1])
+    kept = []
+    i = 0
+    while i < len(digit_lines):
+        j = i
+        while j + 1 < len(digit_lines):
+            a_val, a_bb = digit_lines[j]
+            b_val, b_bb = digit_lines[j + 1]
+            acx = (a_bb["bbox"][0] + a_bb["bbox"][2]) / 2
+            bcx = (b_bb["bbox"][0] + b_bb["bbox"][2]) / 2
+            if b_val == a_val + 1 and abs(acx - bcx) < 0.12:
+                j += 1
+            else:
+                break
+        if j - i + 1 >= 3:
+            pass  # sequential answer/list numbering
+        else:
+            kept.extend(digit_lines[i:j + 1])
+        i = j + 1
+    for idx in range(len(kept) - 1):
+        _, a = kept[idx]
+        _, b = kept[idx + 1]
         ax = (a["bbox"][0] + a["bbox"][2]) / 2
         bx = (b["bbox"][0] + b["bbox"][2]) / 2
         ha = max(a["bbox"][3] - a["bbox"][1], 0.005)

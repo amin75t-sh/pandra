@@ -219,18 +219,12 @@ def select_ocr_regions(page, units: List) -> List[Dict]:
         triggered.append("page_review")
     if not triggered:
         return []
-    # an extraction method name alone never decides OCR (not "text_pdf" vs "ocr")
+    # an extraction method name alone never decides OCR ("text_pdf" vs "ocr").
+    # A review-triggered page is OCR'd as the whole page so the transcription can
+    # replace the broken text layer for downstream segmentation.
     page_no = int(_get(page, "pdf_page"))
-    page_units = [u for u in units
-                  if _unit_spans_on_page(u, page_no) and _get(u, "book_id") == _get(page, "book_id")]
-    bboxes = [bb for bb in (_unit_bbox_on_page(u, page_no) for u in page_units) if bb]
-    if bboxes and "image_only" not in triggered:
-        bbox = [min(b[0] for b in bboxes), min(b[1] for b in bboxes),
-                max(b[2] for b in bboxes), max(b[3] for b in bboxes)]
-        scope = "page_unions"
-    else:
-        bbox = [0.0, 0.0, 1.0, 1.0]
-        scope = "page"
+    bbox = [0.0, 0.0, 1.0, 1.0]
+    scope = "page"
     return [{
         "region_id": f"{_get(page, 'book_id')}_{page_no}_p1",
         "book_id": _get(page, "book_id"),
