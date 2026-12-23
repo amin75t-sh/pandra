@@ -226,6 +226,18 @@ class Settings(BaseSettings):
     # lesson job never delays a ten-minute timer that is ready to fire.
     NOTIFICATION_QUEUE_NAME: str = "notifications"
 
+    # --- Primary education V2 (grades 3–6) ------------------------------------
+    # All flags default off. Both the API and the worker read the same settings;
+    # changing them requires a coordinated restart of both services.
+    PRIMARY_V2_ENABLED: bool = False
+    PRIMARY_V2_RELEASE: str = ""
+    PRIMARY_V2_GRADES: str = ""
+    PRIMARY_V2_USER_IDS: str = ""
+    PRIMARY_V2_LEARNING_ENABLED: bool = False
+    # Optional override for the isolated V2 output root (defaults to
+    # ai/output/primary_v2 when empty). Never points at the V1 Chroma store.
+    PRIMARY_V2_OUTPUT_ROOT: str = ""
+
     @model_validator(mode="after")
     def _bazaar_aliases(self):
         """CAFEBAZAAR_* take precedence; BAZAAR_* is the legacy spelling."""
