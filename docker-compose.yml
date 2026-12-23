@@ -35,6 +35,12 @@ services:
     environment:
       # Absolute so the DB never depends on the process working directory.
       DATABASE_URL: sqlite:////app/output/roadmaps.db
+      # Primary education V2 (all off by default; API + worker must share the same release)
+      PRIMARY_V2_ENABLED: ${PRIMARY_V2_ENABLED:-false}
+      PRIMARY_V2_RELEASE: ${PRIMARY_V2_RELEASE:-}
+      PRIMARY_V2_GRADES: ${PRIMARY_V2_GRADES:-}
+      PRIMARY_V2_USER_IDS: ${PRIMARY_V2_USER_IDS:-}
+      PRIMARY_V2_LEARNING_ENABLED: ${PRIMARY_V2_LEARNING_ENABLED:-false}
       # Absolute Chroma path, read by ai/index/vector_store.py, so the store
       # location never depends on __file__ resolution. Must sit under the
       # ./ai/output bind mount below.
@@ -176,6 +182,12 @@ services:
       - ./ai/.env
     environment:
       DATABASE_URL: sqlite:////app/output/roadmaps.db
+      # Primary education V2 (all off by default; API + worker must share the same release)
+      PRIMARY_V2_ENABLED: ${PRIMARY_V2_ENABLED:-false}
+      PRIMARY_V2_RELEASE: ${PRIMARY_V2_RELEASE:-}
+      PRIMARY_V2_GRADES: ${PRIMARY_V2_GRADES:-}
+      PRIMARY_V2_USER_IDS: ${PRIMARY_V2_USER_IDS:-}
+      PRIMARY_V2_LEARNING_ENABLED: ${PRIMARY_V2_LEARNING_ENABLED:-false}
       CHROMA_PERSIST_DIR: /app/ai/output/chroma_db
       CHAT_URL: ${CHAT_URL:-http://host.docker.internal:20128/v1/chat/completions}
       REDIS_URL: redis://redis:6379/0

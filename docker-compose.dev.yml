@@ -22,6 +22,13 @@ services:
     # for free).
     environment:
       PAYMENT_MOCK_ENABLED: "true"
+      # Primary education V2 (all off by default; API + worker must share the same release)
+      PRIMARY_V2_ENABLED: ${PRIMARY_V2_ENABLED:-false}
+      PRIMARY_V2_RELEASE: ${PRIMARY_V2_RELEASE:-}
+      PRIMARY_V2_GRADES: ${PRIMARY_V2_GRADES:-}
+      PRIMARY_V2_USER_IDS: ${PRIMARY_V2_USER_IDS:-}
+      PRIMARY_V2_LEARNING_ENABLED: ${PRIMARY_V2_LEARNING_ENABLED:-false}
+
     # !override REPLACES the base service's volume list instead of merging into
     # it. Without this, base's `./ai/output:/app/ai/output` survives the merge and
     # sits *nested* inside `./ai:/app/ai` below — a bind mount inside a bind mount,
