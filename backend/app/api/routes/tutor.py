@@ -106,7 +106,7 @@ def get_messages(session_id: str, user=Depends(get_current_user),
 # the upfront bamboo reservation is released so a learner is never charged for
 # «در کتاب پیدا نشد», a wrong-subject redirect, or a greeting/unrelated reply.
 _NON_BILLABLE_GROUNDING_STATUSES = frozenset({
-    "insufficient", "quiz_unavailable", "off_subject", "unrelated",
+    "insufficient", "quiz_unavailable", "off_subject", "unrelated", "clarify",
 })
 
 
@@ -134,6 +134,9 @@ def post_message(session_id: str, req: PostMessageRequest,
     feature = (billing_features.TUTOR_IMAGE_READ if req.attachment_id
               else billing_features.TUTOR_MESSAGE)
     svc = _service(db)
+    # Ownership + primary scope are validated BEFORE reserving credit, so a
+    # disabled/mismatched scope never charges the learner.
+    svc.validate_session_access(user, session_id)
     # Charged before the answer is generated (and saved), refunded if it
     # fails: checking first and charging after let concurrent requests all
     # get an answer for one unit.
@@ -367,6 +370,9 @@ def post_message_stream(session_id: str, req: PostMessageRequest,
     if req.attachment_id:
         raise bad_request("ارسال عکس در حالت جاری‌سازی پیام پشتیبانی نمی‌شود.",
                           {"field": "attachment_id"})
+    # Scope/ownership before charging: a primary mismatch is a plain error,
+    # never a billed turn.
+    _service(db).validate_session_access(user, session_id)
     # Charge BEFORE the stream opens, not after: once StreamingResponse is
     # returned, the only channel left is an SSE error frame, which the
     # frontend's manual reader never sees as a normal error response. A spent

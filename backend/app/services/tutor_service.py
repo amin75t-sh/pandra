@@ -26,6 +26,7 @@ from backend.app.services.tutor_title_service import fallback_title, generate_ti
 import re
 
 import ai.config as CFG
+from backend.app.config import settings
 from ai.config.grades import is_learner_subject, mentioned_grade, normalize_grade
 from ai.rag.intent_router import PlannerUnavailable, classify as classify_intent
 
@@ -200,10 +201,15 @@ def _opener(subject: str) -> str:
 
 class TutorService:
     def __init__(self, repo: TutorRepository, rag: Optional[TutorRagService] = None,
-                 memory: Optional[TutorMemory] = None):
+                 memory: Optional[TutorMemory] = None, *,
+                 primary_provider=None, primary_search_fn=None,
+                 primary_query_embedder=None):
         self.repo = repo
         self.rag = rag or TutorRagService()
         self.memory = memory or get_tutor_memory(repo)
+        self.primary_provider = primary_provider
+        self.primary_search_fn = primary_search_fn
+        self.primary_query_embedder = primary_query_embedder
 
     # ---- subjects -----------------------------------------------------------
     def subjects(self, user: Optional[User] = None) -> List[SubjectInfo]:
@@ -241,6 +247,20 @@ class TutorService:
         per subject. Reusing the empty one keeps «گفتگوی جدید» idempotent, so
         three curious taps don't leave three blank rows in the history list.
         """
+        from backend.app.services.primary.access import (
+            primary_grade_of, resolve_scope, SUBJECT_LABELS,
+        )
+        if primary_grade_of(user) is not None:
+            scope = resolve_scope(user, subject_token)
+            label = SUBJECT_LABELS.get(scope.subject_id, scope.subject_id)
+            scoped = scope.to_dict()
+            empty = self.repo.latest_empty_session(
+                user.id, label, primary_scope=scoped)
+            if empty is not None:
+                return empty
+            return self.repo.create_session(
+                user_id=user.id, subject=label, subject_en=scope.subject_id,
+                primary_scope=scoped)
         rec = self._resolve_subject(subject_token)
         empty = self.repo.latest_empty_session(user.id, rec["subject"])
         if empty is not None:
@@ -284,6 +304,119 @@ class TutorService:
         self.repo.set_title(session.id, fallback_title(text))
         if background_tasks is not None:
             background_tasks.add_task(generate_title, session.id, text)
+
+    # ---- Primary V2 isolation ------------------------------------------------
+    def _primary_scope_for_session(self, user: User, s: TutorSession):
+        """Return the validated Primary scope for a primary session, None for V1.
+
+        Mirrors «profile/scope changed -> old chat readable, continuation needs
+        a fresh chat»: mismatches raise 409 before any planner/memory/retrieval
+        or billing work.
+        """
+        from backend.app.services.primary.access import (
+            PrimaryDomainError, primary_grade_of, resolve_scope, user_allowed,
+        )
+        stored = s.primary_scope
+        user_grade = primary_grade_of(user)
+        if stored is not None:
+            if user_grade is None:
+                raise APIError(409, "PRIMARY_SCOPE_MISMATCH",
+                               "این گفتگو مربوط به پایه دبستان است؛ لطفاً گفتگوی تازه باز کن.")
+            current = resolve_scope(user, stored.get("subject_id"))
+            current_dict = current.to_dict() if current is not None else None
+            expected = {k: stored.get(k) for k in
+                        ("grade", "book_id", "subject_id", "release_id")}
+            if current_dict != expected:
+                raise APIError(409, "PRIMARY_SCOPE_MISMATCH",
+                               "پایه یا کتاب تغییر کرده است؛ لطفاً گفتگوی تازه باز کن.")
+            return current
+        if user_grade is not None:
+            if not settings.PRIMARY_V2_ENABLED:
+                raise PrimaryDomainError("PRIMARY_DISABLED", 403,
+                                         "قابلیت پایه‌های دبستان در حال حاضر فعال نیست.")
+            raise APIError(409, "PRIMARY_SCOPE_MISMATCH",
+                           "این گفتگو مربوط به دبیرستان است؛ لطفاً گفتگوی تازه باز کن.")
+        return None
+
+    def validate_session_access(self, user: User, session_id: str):
+        """Ownership + scope check used by routes BEFORE reserving any credit."""
+        s = self._owned_session(user, session_id)
+        scope = self._primary_scope_for_session(user, s)
+        return s, scope
+
+    def _make_primary_tutor(self, scope, *, learning_enabled: bool):
+        from backend.app.services.primary.access import load_primary_release
+        from backend.app.services.primary.tutor import PrimaryTutor
+        release = load_primary_release()
+        return PrimaryTutor(
+            release, provider=self.primary_provider,
+            search_fn=self.primary_search_fn,
+            query_embedder=self.primary_query_embedder,
+            learning_enabled=bool(learning_enabled and settings.PRIMARY_V2_LEARNING_ENABLED),
+        )
+
+    def _primary_history(self, session_id: str):
+        rows = self.repo.list_messages(session_id) or []
+        return [{"author": r.author, "text": r.text} for r in rows[-12:]]
+
+    def _persist_primary_answer(self, user, s, scope, clean, ans, voice_id,
+                                background_tasks):
+        from backend.app.services.primary.access import SUBJECT_LABELS
+        learning = bool(settings.PRIMARY_V2_LEARNING_ENABLED)
+        suggestion = None
+        suggestion_status = None
+        if learning and ans.roadmap_suggestion:
+            suggestion = dict(ans.roadmap_suggestion)
+            suggestion["subject"] = suggestion.get("subject") or SUBJECT_LABELS.get(
+                scope.subject_id, scope.subject_id)
+            suggestion["status"] = "pending"
+            suggestion_status = "pending"
+        user_row = self.repo.add_message(
+            session_id=s.id, author="user", text=clean)
+        self._link_voice_if_set(voice_id, user_row)
+        self._ensure_title(s, clean, None)
+        ai_row = self.repo.add_message(
+            session_id=s.id, author="ai", text=ans.text,
+            grounding_status=ans.grounding_status,
+            answer_meta=ans.answer_meta, evidence=ans.evidence,
+            next_actions=ans.next_actions,
+            roadmap_suggestion=suggestion,
+            roadmap_suggestion_status=suggestion_status)
+        return self._msg_out(user_row), self._msg_out(ai_row)
+
+    def _post_primary_message(self, user, s, scope, clean, voice_id,
+                              background_tasks, attachment_id=None):
+        if attachment_id:
+            raise bad_request("ارسال عکس در گفتگوی دبستان در این نسخه فعال نیست.",
+                              {"field": "attachment_id"})
+        if not clean:
+            raise bad_request("پیام خالی است.", {"field": "text"})
+        self._validate_voice(user, voice_id)
+        tutor = self._make_primary_tutor(
+            scope, learning_enabled=settings.PRIMARY_V2_LEARNING_ENABLED)
+        ans = tutor.answer(scope, {"text": clean,
+                                   "history": self._primary_history(s.id)})
+        return self._persist_primary_answer(user, s, scope, clean, ans,
+                                            voice_id, background_tasks)
+
+    def _post_primary_stream(self, user, s, scope, clean, voice_id,
+                             background_tasks):
+        if not clean:
+            yield {"event": "done", "user": None, "ai": None}
+            return
+        self._validate_voice(user, voice_id)
+        yield {"event": "status", "phase": "understanding"}
+        tutor = self._make_primary_tutor(
+            scope, learning_enabled=settings.PRIMARY_V2_LEARNING_ENABLED)
+        # buffered: answer() completes retrieval + citation validation first
+        ans = tutor.answer(scope, {"text": clean,
+                                   "history": self._primary_history(s.id)})
+        yield {"event": "status", "phase": "writing"}
+        user_out, ai_out = self._persist_primary_answer(
+            user, s, scope, clean, ans, voice_id, background_tasks)
+        yield {"event": "token", "delta": ans.text}
+        yield {"event": "done", "user": user_out.model_dump(),
+               "ai": ai_out.model_dump()}
 
     # ---- messages -----------------------------------------------------------
     def list_messages(self, user: User, session_id: str) -> List[ChatMessage]:
@@ -537,6 +670,11 @@ class TutorService:
         Its `reason_code` is «user_request» so the frontend opens the price
         sheet straight away instead of asking «do you want one?» again."""
         s = self._owned_session(user, session_id)
+        primary_scope = self._primary_scope_for_session(user, s)
+        if primary_scope is not None:
+            return self._post_primary_message(
+                user, s, primary_scope, text.strip(), voice_id, background_tasks,
+                attachment_id=attachment_id)
         self._validate_voice(user, voice_id)
         clean = text.strip()
         if attachment_id:
@@ -915,6 +1053,11 @@ class TutorService:
         like post_message. For a roadmap request the background build is
         scheduled after the ack is fully streamed."""
         s = self._owned_session(user, session_id)
+        primary_scope = self._primary_scope_for_session(user, s)
+        if primary_scope is not None:
+            yield from self._post_primary_stream(
+                user, s, primary_scope, text.strip(), voice_id, background_tasks)
+            return
         self._validate_voice(user, voice_id)
         clean = text.strip()
         # An open quiz claims the next message BEFORE any classification: the
@@ -1190,6 +1333,7 @@ class TutorService:
         preview = " ".join((last_text or "").split())[:80]
         return ChatSession(
             id=s.id, subject=s.subject, subject_en=s.subject_en, title=s.title,
+            primary_scope=getattr(s, "primary_scope", None),
             created_at=s.created_at.isoformat() if s.created_at else None,
             updated_at=s.updated_at.isoformat() if s.updated_at else None,
             message_count=message_count, last_message_preview=preview)

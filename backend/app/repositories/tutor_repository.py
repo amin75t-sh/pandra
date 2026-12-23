@@ -33,11 +33,13 @@ class TutorRepository:
                        subject_en: Optional[str] = None,
                        title: Optional[str] = None,
                        final_exam_attempt_id: Optional[str] = None,
-                       final_exam_question_id: Optional[str] = None) -> TutorSession:
+                       final_exam_question_id: Optional[str] = None,
+                       primary_scope: Optional[dict] = None) -> TutorSession:
         s = TutorSession(user_id=user_id, subject=subject,
                          subject_en=subject_en, title=title,
                          final_exam_attempt_id=final_exam_attempt_id,
-                         final_exam_question_id=final_exam_question_id)
+                         final_exam_question_id=final_exam_question_id,
+                         primary_scope=primary_scope)
         self.db.add(s)
         self.db.commit()
         self.db.refresh(s)
@@ -100,8 +102,8 @@ class TutorRepository:
                 .order_by(TutorSession.created_at.desc()))
         return self.db.scalars(stmt).first()
 
-    def latest_empty_session(self, user_id: str,
-                            subject: str) -> Optional[TutorSession]:
+    def latest_empty_session(self, user_id: str, subject: str,
+                            *, primary_scope: Optional[dict] = None) -> Optional[TutorSession]:
         """The user's newest conversation in this subject that has no *user*
         message yet, or None.
 
@@ -120,7 +122,15 @@ class TutorRepository:
                        TutorSession.final_exam_question_id.is_(None),
                        no_user_msg)
                 .order_by(TutorSession.created_at.desc()))
-        return self.db.scalars(stmt).first()
+        # Scope match is checked in Python so SQLite/PostgreSQL JSON equality
+        # quirks cannot mix V1 (NULL scope) with a Primary V2 conversation.
+        for session in self.db.scalars(stmt).all():
+            if primary_scope is None:
+                if session.primary_scope is None:
+                    return session
+            elif session.primary_scope == primary_scope:
+                return session
+        return None
 
     def delete_session(self, session: TutorSession) -> None:
         """Delete a conversation and its messages.

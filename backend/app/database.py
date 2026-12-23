@@ -61,7 +61,9 @@ _LEGACY_TUTOR_UNIQUE = "uq_tutor_session_user_subject"
 # `INSERT ... SELECT *` would silently corrupt data the moment the model's
 # column order diverges from the old table's.
 _TUTOR_SESSION_COLUMNS = (
-    "id", "user_id", "subject", "subject_en", "title", "created_at", "updated_at")
+    "id", "user_id", "subject", "subject_en", "title",
+    "final_exam_attempt_id", "final_exam_question_id", "primary_scope",
+    "created_at", "updated_at")
 
 
 def _drop_legacy_tutor_session_unique(bind) -> None:
@@ -109,6 +111,9 @@ def _drop_legacy_tutor_session_unique(bind) -> None:
                 ' "subject" VARCHAR(80),'
                 ' "subject_en" VARCHAR(40),'
                 ' "title" VARCHAR(120),'
+                ' "final_exam_attempt_id" VARCHAR(36),'
+                ' "final_exam_question_id" VARCHAR(36),'
+                ' "primary_scope" JSON,'
                 ' "created_at" DATETIME,'
                 ' "updated_at" DATETIME)')
             conn.exec_driver_sql(

@@ -30,6 +30,7 @@ class ChatSession(BaseModel):
     subject: str
     subject_en: Optional[str] = None
     title: Optional[str] = None
+    primary_scope: Optional[dict] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
     # derived summary for the history list

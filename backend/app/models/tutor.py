@@ -39,6 +39,10 @@ class TutorSession(Base):
     # an attempt must not take the chat with it.
     final_exam_attempt_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     final_exam_question_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    # Fixed Primary V2 identity for this conversation: JSON
+    # {grade, book_id, subject_id, release_id}. NULL belongs to V1 only and
+    # must never be mixed with a primary conversation.
+    primary_scope: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
