@@ -14,7 +14,7 @@ from hashlib import sha256
 from typing import Optional
 
 from backend.app.config import settings
-from backend.app.errors import bad_request, sms_error, unauthorized, too_many_requests
+from backend.app.errors import APIError, bad_request, sms_error, unauthorized, too_many_requests
 from backend.app.models.auth import User
 from backend.app.repositories.auth_repository import AuthRepository
 from backend.app.schemas.auth import RequestOtpResponse, VerifyOtpResponse, UserPublic
@@ -41,10 +41,21 @@ def _hash_token(token: str) -> str:
 
 
 def profile_complete(user: User) -> bool:
-    """Name, grade and field are all filled in (the onboarding-finished rule)."""
-    return all(
-        isinstance(value, str) and bool(value.strip())
-        for value in (user.display_name, user.grade, user.field)
+    """Onboarding is finished: name + grade, and field only for high-school.
+
+    Primary learners have no رشته; completeness is independent of the current
+    feature flag/access, so existing primary profiles stay complete when V2 is
+    switched off.
+    """
+    from backend.app.services.primary.access import normalize_primary_grade
+
+    if not isinstance(user.display_name, str) or not user.display_name.strip():
+        return False
+    if normalize_primary_grade(user.grade) is not None:
+        return True
+    return (
+        isinstance(user.grade, str) and bool(user.grade.strip())
+        and isinstance(user.field, str) and bool(user.field.strip())
     )
 
 
@@ -130,10 +141,41 @@ class AuthService:
             return None
         return user
 
-    def update_profile(self, user: User, *, display_name: str,
-                       grade: str, field: str) -> UserPublic:
+    def update_profile(self, user: User, *, display_name: Optional[str],
+                       grade: str, field: Optional[str]) -> UserPublic:
+        from ai.config.grades import normalize_grade
+        from backend.app.services.primary.access import normalize_primary_grade
+
+        grade_clean = (grade or "").strip()
+        if not grade_clean:
+            raise APIError(422, "VALIDATION_ERROR", "پایه تحصیلی الزامی است.",
+                           {"field": "grade"})
+        primary_grade = normalize_primary_grade(grade_clean)
+        if primary_grade is not None:
+            stored_grade = grade_clean
+            stored_field = None  # رشته is always cleared on primary grades
+        else:
+            hs_grade = normalize_grade(grade_clean)
+            if hs_grade not in ("10", "11", "12"):
+                raise APIError(422, "INVALID_GRADE", "پایه تحصیلی نامعتبر است.",
+                               {"field": "grade"})
+            field_clean = (field or "").strip() if field is not None else ""
+            if not field_clean:
+                raise APIError(422, "VALIDATION_ERROR",
+                               "رشته تحصیلی برای پایه دبیرستان الزامی است.",
+                               {"field": "field"})
+            stored_grade = grade_clean
+            stored_field = field_clean
+
+        if display_name is not None:
+            dn = display_name.strip()
+            if not dn:
+                raise APIError(422, "VALIDATION_ERROR", "نام نمایشی الزامی است.",
+                               {"field": "display_name"})
+        else:
+            dn = user.display_name
         self.repo.update_profile(
-            user, display_name=display_name, grade=grade, field=field)
+            user, display_name=dn, grade=stored_grade, field=stored_field)
         self.repo.commit()
         return _user_public(user)
 

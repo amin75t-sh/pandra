@@ -39,8 +39,8 @@ class AuthRepository:
     def get_user(self, user_id: str) -> Optional[User]:
         return self.db.get(User, user_id)
 
-    def update_profile(self, user: User, *, display_name: str,
-                       grade: str, field: str) -> None:
+    def update_profile(self, user: User, *, display_name: Optional[str],
+                       grade: str, field: Optional[str]) -> None:
         user.display_name = display_name
         user.grade = grade
         user.field = field

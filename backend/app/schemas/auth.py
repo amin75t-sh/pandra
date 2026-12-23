@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Pydantic schemas for phone/OTP authentication (requests + responses)."""
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -17,17 +17,27 @@ class VerifyOtpRequest(BaseModel):
 
 
 class UpdateMeRequest(BaseModel):
-    display_name: str = Field(max_length=80)
+    # `field` is optional at the schema level so primary learners (who have no
+    # رشته) are valid; AuthService enforces it for high-school grades.
+    display_name: Optional[str] = Field(default=None, max_length=80)
     grade: str = Field(max_length=40)
-    field: str = Field(max_length=40)
+    field: Optional[str] = Field(default=None, max_length=40)
 
-    @field_validator("display_name", "grade", "field")
+    @field_validator("grade")
     @classmethod
-    def strip_and_require_value(cls, value: str) -> str:
+    def strip_and_require_grade(cls, value: str) -> str:
         value = value.strip()
         if not value:
             raise ValueError("این فیلد الزامی است.")
         return value
+
+    @field_validator("display_name", "field")
+    @classmethod
+    def strip_optional(cls, value):
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
 
 
 # ---- responses --------------------------------------------------------------
@@ -52,3 +62,9 @@ class VerifyOtpResponse(BaseModel):
     token: str
     is_new_user: bool
     user: UserPublic
+
+
+class CapabilitiesResponse(BaseModel):
+    primary_grades: List[str] = Field(default_factory=list)
+    primary_active: bool = False
+    primary_learning: bool = False

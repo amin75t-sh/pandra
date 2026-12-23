@@ -17,7 +17,8 @@ from backend.app.repositories.auth_repository import AuthRepository
 from backend.app.services.auth_service import AuthService, _user_public
 from backend.app.schemas.auth import (
     RequestOtpRequest, RequestOtpResponse, VerifyOtpRequest, VerifyOtpResponse,
-    UpdateMeRequest, UserPublic)
+    UpdateMeRequest, UserPublic, CapabilitiesResponse)
+from backend.app.services.primary.access import capabilities as primary_capabilities
 
 log = logging.getLogger("auth")
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -81,3 +82,9 @@ def update_me(req: UpdateMeRequest, user=Depends(get_current_user),
         grade=req.grade,
         field=req.field,
     )
+
+
+@router.get("/capabilities", response_model=CapabilitiesResponse)
+def get_capabilities(user=Depends(get_current_user)):
+    """Effective Primary V2 capabilities; the client only mirrors server state."""
+    return CapabilitiesResponse(**primary_capabilities(user))
