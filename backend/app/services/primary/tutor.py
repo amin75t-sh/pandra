@@ -158,6 +158,7 @@ class PrimaryTutor:
                 continue  # a scientific citation needs a verified printed page
             sources.append({
                 "chunk_id": hit.unit_id,
+                "book_id": scope.book_id,
                 "subject": SUBJECT_LABELS.get(scope.subject_id, scope.subject_id),
                 "book": scope.book_id,
                 "source_kind": "official_textbook",

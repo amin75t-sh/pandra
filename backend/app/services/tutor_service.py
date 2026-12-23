@@ -384,14 +384,137 @@ class TutorService:
             roadmap_suggestion_status=suggestion_status)
         return self._msg_out(user_row), self._msg_out(ai_row)
 
+    def _post_primary_image_message(self, user, s, scope, clean, attachment_id,
+                                    background_tasks, voice_id=None):
+        from backend.app.services.image_reading_service import ImageReadingService
+        attachment = self.repo.get_attachment(attachment_id)
+        if attachment is None or attachment.user_id != user.id:
+            raise APIError(404, "ATTACHMENT_NOT_FOUND", "فایل تصویر یافت نشد.")
+        if attachment.message_id is not None:
+            raise APIError(409, "ATTACHMENT_ALREADY_USED", "این تصویر قبلاً ارسال شده است.")
+        self._validate_voice(user, voice_id)
+        reading = ImageReadingService().read_primary(attachment, scope, clean)
+        user_row = self.repo.add_message(session_id=s.id, author="user", text=clean)
+        self.repo.link_attachment(attachment_id, user_row.id)
+        self._link_voice_if_set(voice_id, user_row)
+        self._ensure_title(s, clean or reading.get("reading") or "", None)
+        if reading.get("action") == "clarify":
+            ai_row = self.repo.add_message(
+                session_id=s.id, author="ai",
+                text="این تصویر به نظر مربوط به پایه یا درس دیگری است. "
+                     "لطفاً تصویری از کتاب پایه و درس همین گفتگو بفرست.",
+                grounding_status="clarify",
+                answer_meta={"question_type": "image", "depth": "brief",
+                             "grounding_status": "clarify", "mode": "primary_image"},
+                evidence={"sources": []},
+                image_reading=reading, image_reading_status="skipped")
+            return self._msg_out(user_row), self._msg_out(ai_row)
+        ai_row = self.repo.add_message(
+            session_id=s.id, author="ai",
+            text=self._reading_card_text(reading),
+            image_reading=reading, image_reading_status="pending")
+        return self._msg_out(user_row), self._msg_out(ai_row)
+
+    def _answer_primary_from_reading(self, user, s, scope, reading, user_row,
+                                     background_tasks, *, caption_text="",
+                                     focus_instruction=""):
+        from backend.app.services.primary.access import SUBJECT_LABELS
+        from backend.app.services.primary.tutor import PrimaryTutor
+        parts = []
+        if caption_text.strip():
+            parts.append(caption_text.strip())
+        if focus_instruction.strip():
+            parts.append(focus_instruction.strip())
+        parts.append(f"محتوای تصویر: {reading.get('reading', '')}")
+        if reading.get("query"):
+            parts.append(str(reading.get("query")))
+        quoted = "، ".join(reading.get("verbatim") or [])
+        if quoted:
+            parts.append(f"داده‌های تصویر: {quoted}")
+        question = "\n".join(p for p in parts if p)
+        if reading.get("action") == "clarify":
+            ai_row = self.repo.add_message(
+                session_id=s.id, author="ai",
+                text="خواندن تصویر با پایه یا درس این گفتگو هماهنگ نیست؛ "
+                     "لطفاً پایه و درس درست را مشخص کن.",
+                grounding_status="clarify",
+                answer_meta={"question_type": "image", "depth": "brief",
+                             "grounding_status": "clarify", "mode": "primary_image"},
+                evidence={"sources": []})
+            return self._msg_out(user_row), self._msg_out(ai_row)
+        history = [{"author": r.author, "text": r.text}
+                   for r in (self.repo.list_messages(s.id) or [])[-12:]
+                   if r.id != (user_row.id if user_row is not None else None)]
+        tutor = self._make_primary_tutor(
+            scope, learning_enabled=settings.PRIMARY_V2_LEARNING_ENABLED)
+        ans = tutor.answer(scope, {"text": question, "history": history})
+        learning = bool(settings.PRIMARY_V2_LEARNING_ENABLED)
+        suggestion = None
+        suggestion_status = None
+        if learning and ans.roadmap_suggestion:
+            suggestion = dict(ans.roadmap_suggestion)
+            suggestion["subject"] = suggestion.get("subject") or SUBJECT_LABELS.get(
+                scope.subject_id, scope.subject_id)
+            suggestion["status"] = "pending"
+            suggestion_status = "pending"
+        ai_row = self.repo.add_message(
+            session_id=s.id, author="ai", text=ans.text,
+            grounding_status=ans.grounding_status,
+            answer_meta={**(ans.answer_meta or {}), "mode": "primary_image"},
+            evidence=ans.evidence, next_actions=ans.next_actions,
+            roadmap_suggestion=suggestion,
+            roadmap_suggestion_status=suggestion_status)
+        return self._msg_out(user_row), self._msg_out(ai_row)
+
+    def _confirm_primary_reading(self, user, s, scope, message_id,
+                                 background_tasks):
+        from backend.app.services.image_reading_service import ImageReadingService
+        m = self.repo.get_message(message_id)
+        if m is None or m.session_id != s.id or not m.image_reading:
+            raise not_found("READING_NOT_FOUND", "خوانش تصویر یافت نشد.")
+        if m.image_reading_status != "pending":
+            raise APIError(409, "READING_NOT_PENDING",
+                           "این خوانش دیگر در انتظار تأیید نیست.")
+        if m.image_reading.get("action") == "clarify":
+            raise APIError(400, "IMAGE_READING_CONFLICT",
+                           "خوانش این تصویر با پایه یا درس گفتگو هماهنگ نیست.")
+        self.repo.set_image_reading(message_id, None, "confirmed")
+        caption = self._caption_for(s.id, m)
+        caption_text = caption.text if caption is not None else ""
+        return self._answer_primary_from_reading(
+            user, s, scope, m.image_reading, caption, background_tasks,
+            caption_text=caption_text)
+
     def _post_primary_message(self, user, s, scope, clean, voice_id,
                               background_tasks, attachment_id=None):
-        if attachment_id:
-            raise bad_request("ارسال عکس در گفتگوی دبستان در این نسخه فعال نیست.",
-                              {"field": "attachment_id"})
-        if not clean:
+        from backend.app.services.image_reading_service import ImageReadingService
+        if not clean and not attachment_id:
             raise bad_request("پیام خالی است.", {"field": "text"})
         self._validate_voice(user, voice_id)
+        if attachment_id:
+            return self._post_primary_image_message(
+                user, s, scope, clean, attachment_id, background_tasks,
+                voice_id=voice_id)
+        # a pending image card claims the next text reply (confirm or correct)
+        pending = self._pending_reading(s.id)
+        if pending is not None:
+            if _classify_pending_reading_reply(clean) == "confirm":
+                caption = self._caption_for(s.id, pending)
+                caption_text = caption.text if caption is not None else ""
+                self.repo.set_image_reading(pending.id, None, "confirmed")
+                user_row = self.repo.add_message(session_id=s.id, author="user", text=clean)
+                self._link_voice_if_set(voice_id, user_row)
+                return self._answer_primary_from_reading(
+                    user, s, scope, pending.image_reading, user_row,
+                    background_tasks, caption_text=caption_text,
+                    focus_instruction=clean)
+            revised = ImageReadingService().revise_primary(
+                pending.image_reading, clean, scope)
+            self.repo.set_image_reading(pending.id, revised, "corrected")
+            user_row = self.repo.add_message(session_id=s.id, author="user", text=clean)
+            self._link_voice_if_set(voice_id, user_row)
+            return self._answer_primary_from_reading(
+                user, s, scope, revised, user_row, background_tasks)
         tutor = self._make_primary_tutor(
             scope, learning_enabled=settings.PRIMARY_V2_LEARNING_ENABLED)
         ans = tutor.answer(scope, {"text": clean,
@@ -1014,6 +1137,10 @@ class TutorService:
                         background_tasks=None):
         """The student said the reading is right. Answer from it."""
         s = self._owned_session(user, session_id)
+        primary_scope = self._primary_scope_for_session(user, s)
+        if primary_scope is not None:
+            return self._confirm_primary_reading(
+                user, s, primary_scope, message_id, background_tasks)
         m = self.repo.get_message(message_id)
         if m is None or m.session_id != s.id or not m.image_reading:
             raise ValueError("reading not found")

@@ -70,6 +70,7 @@ class AnswerMeta(BaseModel):
 
 class EvidenceSource(BaseModel):
     chunk_id: Optional[str] = None
+    book_id: Optional[str] = None
     subject: Optional[str] = None
     book: Optional[str] = None
     # "official_textbook" | "supplementary"; the UI labels the latter کمک‌درسی.
@@ -125,6 +126,10 @@ class ImageReading(BaseModel):
     unclear: List[str] = Field(default_factory=list)
     # pending | confirmed | corrected | skipped
     status: str = "pending"
+    # primary vision: scope binding + conflict flag
+    source: Optional[dict] = None
+    action: Optional[str] = None
+    conflict: Optional[str] = None
 
 
 class ChatMessage(BaseModel):

@@ -489,3 +489,73 @@ def serve_voice(voice_id: str, exp: str | None = Query(default=None),
         raise HTTPException(status_code=404,
                             detail={"code": "NOT_FOUND", "message": "فایل صوتی یافت نشد."})
     return FileResponse(path, media_type=voice.mime)
+
+
+# ---- 11. authenticated primary textbook figure -------------------------------
+@router.get("/primary-figures/{release_id}/{figure_id}")
+def get_primary_figure(release_id: str, figure_id: str,
+                       user=Depends(get_current_user)):
+    """Serve an approved Primary V2 figure image to the current learner only.
+
+    The path is never built from a client-supplied file path: figure ids come
+    from the sealed release manifest and are validated as a single safe segment.
+    """
+    import re
+    from pathlib import Path
+    from backend.app.config import settings
+    from backend.app.services.primary.access import (
+        PrimaryDomainError, SUBJECT_SUFFIX, primary_grade_of, resolve_scope,
+        user_allowed,
+    )
+    from ai.primary.paths import PathEscapeError, safe_join
+    from ai.primary.release import open_release
+
+    safe_segment = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+    if not safe_segment.match(release_id or "") or not safe_segment.match(figure_id or ""):
+        raise HTTPException(status_code=404,
+                            detail={"code": "FIGURE_NOT_FOUND", "message": "شکل یافت نشد."})
+    if not settings.PRIMARY_V2_ENABLED or release_id != settings.PRIMARY_V2_RELEASE:
+        raise HTTPException(status_code=404,
+                            detail={"code": "FIGURE_NOT_FOUND", "message": "شکل یافت نشد."})
+    if primary_grade_of(user) is None or not user_allowed(user, settings):
+        raise HTTPException(status_code=404,
+                            detail={"code": "FIGURE_NOT_FOUND", "message": "شکل یافت نشد."})
+    root = settings.PRIMARY_V2_OUTPUT_ROOT or ""
+    try:
+        release = open_release(
+            release_id, root=Path(root) if root.strip() else None)
+        figure = release.figure(figure_id)
+    except Exception:  # noqa: BLE001 -- never leak filesystem errors
+        raise HTTPException(status_code=404,
+                            detail={"code": "FIGURE_NOT_FOUND", "message": "شکل یافت نشد."})
+    if figure is None:
+        raise HTTPException(status_code=404,
+                            detail={"code": "FIGURE_NOT_FOUND", "message": "شکل یافت نشد."})
+    if figure.get("review_status") == "needs_review":
+        raise HTTPException(status_code=404,
+                            detail={"code": "FIGURE_NOT_APPROVED", "message": "شکل تأیید نشده است."})
+    book_code = str(figure.get("book_id") or "")
+    suffix_to_subject = {v: k for k, v in SUBJECT_SUFFIX.items()}
+    code3 = book_code.rsplit("_", 1)[-1] if book_code.startswith("primary_1405_") else ""
+    subject = suffix_to_subject.get(code3[-2:]) if len(code3) == 3 else None
+    if subject is None:
+        raise HTTPException(status_code=404,
+                            detail={"code": "FIGURE_NOT_FOUND", "message": "شکل یافت نشد."})
+    try:
+        scope = resolve_scope(user, subject)
+    except PrimaryDomainError:
+        raise HTTPException(status_code=404,
+                            detail={"code": "FIGURE_NOT_FOUND", "message": "شکل یافت نشد."})
+    if scope is None or scope.release_id != release_id or scope.book_id != book_code:
+        raise HTTPException(status_code=404,
+                            detail={"code": "FIGURE_NOT_FOUND", "message": "شکل یافت نشد."})
+    try:
+        asset = safe_join(release.path / "figures", f"{figure_id}.png")
+    except PathEscapeError:
+        raise HTTPException(status_code=404,
+                            detail={"code": "FIGURE_NOT_FOUND", "message": "شکل یافت نشد."})
+    if not asset.exists() or not asset.is_file():
+        raise HTTPException(status_code=404,
+                            detail={"code": "FIGURE_ASSET_MISSING", "message": "فایل شکل یافت نشد."})
+    return FileResponse(str(asset), media_type="image/png",
+                        headers={"Cache-Control": "private, no-store"})

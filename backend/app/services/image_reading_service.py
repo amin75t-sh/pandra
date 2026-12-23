@@ -39,3 +39,12 @@ class ImageReadingService:
     def revise(self, previous: dict, correction: str, *, subject: str) -> dict:
         """Re-derive a reading from the student's correction. Text only."""
         return vision.revise_reading(previous, correction, subject=subject)
+
+    # ---- Primary V2 (independent prompt/scope; V1 methods above untouched) ----
+    def read_primary(self, attachment, scope, user_text: str) -> dict:
+        from backend.app.services.primary.vision import PrimaryVisionService
+        return PrimaryVisionService().read_primary(attachment, scope, user_text)
+
+    def revise_primary(self, previous: dict, correction: str, scope) -> dict:
+        from backend.app.services.primary.vision import PrimaryVisionService
+        return PrimaryVisionService().revise_primary(previous, correction, scope)
