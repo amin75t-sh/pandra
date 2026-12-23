@@ -11,14 +11,51 @@ import sys
 from pathlib import Path
 
 from ai.primary.catalog import inspect_catalog, load_catalog
-from ai.primary.pages import scan_book, write_pages_jsonl
+from ai.primary.pages import Page, read_pages_jsonl, scan_book, write_pages_jsonl
 from ai.primary.paths import (
     PILOT_CODES, PRIMARY_BOOKS_ROOT, PRIMARY_OUTPUT_ROOT, safe_run_dir,
+)
+from ai.primary.segment import segment
+from ai.primary.units import write_units_jsonl
+from ai.primary.visual import estimate_extraction, review_regions
+from ai.primary.quality import build_qa, write_qa_json
+
+_PAGE_FIELDS = (
+    "book_id", "pdf_page", "printed_page", "chapter_id", "lesson_id", "status",
+    "reasons", "method", "review_status", "blocks", "title_raw", "title_display",
+    "title_search", "source_sha256", "width", "height",
 )
 
 
 def _parse_codes(value: str):
     return [c.strip() for c in str(value).split(",") if c.strip()]
+
+
+def _page_objects(rows):
+    out = []
+    for row in rows:
+        data = {k: row.get(k) for k in _PAGE_FIELDS if k in row}
+        data.setdefault("status", "content")
+        data.setdefault("reasons", [])
+        data.setdefault("blocks", [])
+        data.setdefault("method", "text_pdf")
+        data.setdefault("review_status", "auto")
+        out.append(Page(**data))
+    return out
+
+
+def _require_remote_flags(args) -> None:
+    if getattr(args, "allow_remote", False) and int(getattr(args, "max_requests", 0) or 0) <= 0:
+        raise SystemExit("--allow-remote requires --max-requests N (N > 0)")
+
+
+def _remote_provider():
+    """Return a paid vision/OCR provider only if one is configured; else None.
+
+    This offline implementation has no provider credentials and never makes a
+    network call by itself; a deployment can inject one here.
+    """
+    return None
 
 
 def cmd_inspect(args) -> int:
@@ -57,6 +94,100 @@ def cmd_scan(args) -> int:
     return 0
 
 
+def _load_run(args):
+    out_root = Path(args.out_root)
+    staging = safe_run_dir("staging", args.run_id, out_root)
+    pages_path = staging / "pages.jsonl"
+    if not pages_path.exists():
+        raise SystemExit(f"missing pages.jsonl for run {args.run_id}: {pages_path}")
+    codes = _parse_codes(args.codes)
+    catalog = load_catalog(Path(args.root), codes=codes)
+    rows = [r for r in read_pages_jsonl(pages_path)
+            if r.get("book_id") in {b.book_id for b in catalog.values()}]
+    pages = _page_objects(rows)
+    units_by_book = {}
+    for code, book in catalog.items():
+        book_pages = [p for p in pages if p.book_id == book.book_id]
+        units_by_book[code] = (book, book_pages, segment(book_pages, book))
+    return out_root, staging, catalog, pages, units_by_book
+
+
+def cmd_estimate(args) -> int:
+    _require_remote_flags(args)
+    out_root, staging, catalog, pages, units_by_book = _load_run(args)
+    all_units = [u for _, _, units in units_by_book.values() for u in units]
+    estimate = estimate_extraction(
+        pages, all_units, allow_remote=bool(args.allow_remote),
+        max_requests=int(args.max_requests or 0))
+    payload = {
+        "run_id": args.run_id,
+        "books": len(catalog),
+        "pages": len(pages),
+        "units": len(all_units),
+        **estimate.to_dict(),
+    }
+    staging.mkdir(parents=True, exist_ok=True)
+    (staging / "estimate.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps({k: payload[k] for k in (
+        "run_id", "books", "pages", "planned_calls", "provider_calls",
+        "input_tokens", "output_tokens", "estimated_seconds")}, ensure_ascii=False))
+    return 0
+
+
+def cmd_extract(args) -> int:
+    _require_remote_flags(args)
+    out_root, staging, catalog, pages, units_by_book = _load_run(args)
+    provider = _remote_provider() if args.allow_remote else None
+    budget_total = int(args.max_requests or 0) if args.allow_remote and provider else 0
+    cache_dir = out_root / "cache" / "ocr"
+    all_units = []
+    all_figures = []
+    all_regions = []
+    all_failures = []
+    calls = 0
+    cache_hits = 0
+    for code, (book, book_pages, units) in units_by_book.items():
+        all_units.extend(units)
+        for page in book_pages:
+            remaining = max(0, budget_total - calls)
+            result = review_regions(page, units, provider=provider, budget=remaining,
+                                    cache_dir=cache_dir)
+            calls += result.provider_calls
+            cache_hits += result.cache_hits
+            all_figures.extend(result.figures)
+            all_regions.extend(result.regions)
+            all_failures.extend(result.failures)
+    write_units_jsonl(all_units, staging / "units.jsonl")
+    with open(staging / "figures.jsonl", "w", encoding="utf-8") as fh:
+        for fig in all_figures:
+            fh.write(json.dumps(fig, ensure_ascii=False) + "\n")
+    with open(staging / "ocr_regions.jsonl", "w", encoding="utf-8") as fh:
+        for region in all_regions:
+            fh.write(json.dumps(region, ensure_ascii=False) + "\n")
+    qa = build_qa([b for b, _, _ in units_by_book.values()], pages, all_units,
+                  all_figures, ocr_regions=all_regions, failures=all_failures)
+    qa["cost"] = {"provider_calls": calls, "cache_hits": cache_hits,
+                  "retries": 0, "remote_allowed": bool(args.allow_remote),
+                  "provider": "configured" if provider else "offline"}
+    write_qa_json(qa, staging / "qa.json")
+    print(json.dumps({
+        "run_id": args.run_id, "units": len(all_units), "figures": len(all_figures),
+        "ocr_regions": len(all_regions), "provider_calls": calls,
+        "cache_hits": cache_hits, "qa": str(staging / "qa.json"),
+    }, ensure_ascii=False))
+    return 0
+
+
+def _add_extract_common(p):
+    p.add_argument("--codes", default="306,405,503,607")
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--root", default=str(PRIMARY_BOOKS_ROOT))
+    p.add_argument("--out-root", default=str(PRIMARY_OUTPUT_ROOT))
+    p.add_argument("--allow-remote", action="store_true")
+    p.add_argument("--max-requests", type=int, default=0)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="primary_v2")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -74,6 +205,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out-root", default=str(PRIMARY_OUTPUT_ROOT))
     p.add_argument("--maps-dir", default=None)
     p.set_defaults(func=cmd_scan)
+
+    p = sub.add_parser("estimate", help="plan OCR/embedding cost without provider calls")
+    _add_extract_common(p)
+    p.set_defaults(func=cmd_estimate)
+
+    p = sub.add_parser("extract", help="bind figures, selective OCR and QA report")
+    _add_extract_common(p)
+    p.set_defaults(func=cmd_extract)
     return parser
 
 
