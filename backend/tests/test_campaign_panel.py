@@ -160,3 +160,20 @@ def test_test_send_only_allows_the_signed_in_admin_as_recipient(panel):
     r = panel.post(f"/admin/campaigns/api/{cid}/test-send",
                    json={"recipient_user_id": owner_id}, headers=h)
     assert r.status_code == 200 and r.json()["test_only"] is True
+
+
+def test_activation_dashboard_is_registered_and_read_only(panel):
+    _login(panel, OWNER_PHONE)
+    r = panel.get("/admin/activation")
+    assert r.status_code == 200
+    assert 'dir="rtl"' in r.text and "فعال‌سازی و بازگشت" in r.text
+    r = panel.get("/admin/activation/api/gift-funnel")
+    assert r.status_code == 200
+    assert "gift_funnel" in r.json() and "feedback" in r.json()
+    r = panel.get("/admin/activation/api/report",
+                  params={"start": "2026-11-01T00:00:00",
+                          "end": "2026-12-05T00:00:00",
+                          "data_cutoff": "2026-12-06T00:00:00"})
+    assert r.status_code == 200
+    assert r.json()["report"]["meta"]["report"] == "activation_funnel_v1"
+    assert "causes" in r.json()

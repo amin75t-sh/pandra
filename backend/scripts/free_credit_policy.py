@@ -22,7 +22,8 @@ from datetime import datetime, timezone
 
 from backend.app.database import SessionLocal
 from backend.app.services.billing.free_credit_policy import (
-    apply_monthly_batch, migration_report, reverse_policy_grants)
+    apply_free_plan_v2, apply_monthly_batch, migration_report,
+    reverse_policy_grants, run_resumable_monthly_batch)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,9 +35,13 @@ def main(argv: list[str] | None = None) -> int:
                     help="run one catch-up batch (resumable via --cursor)")
     ap.add_argument("--loop-monthly", action="store_true",
                     help="keep running batches until done")
+    ap.add_argument("--resumable", action="store_true",
+                    help="run the cron batch loop using the saved DB cursor")
     ap.add_argument("--batch-size", type=int, default=None)
     ap.add_argument("--cursor", default=None)
     ap.add_argument("--as-of", default=None, help="UTC ISO instant for the batch")
+    ap.add_argument("--apply-free-plan", action="store_true",
+                    help="align the free plan row to 30/10 open gates (needs --apply to write)")
     ap.add_argument("--rollback-version", action="store_true",
                     help="compensating rollback of unspent policy grants")
     ap.add_argument("--version", default=None)
@@ -55,6 +60,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.report:
             print(json.dumps(migration_report(db, as_of=as_of),
                              ensure_ascii=False, indent=2))
+            return 0
+        if args.apply_free_plan:
+            print(json.dumps(apply_free_plan_v2(db, dry_run=not args.apply),
+                             ensure_ascii=False, indent=2))
+            return 0
+        if args.resumable:
+            print(json.dumps(run_resumable_monthly_batch(db, as_of=as_of, batch_size=args.batch_size), ensure_ascii=False))
             return 0
         if args.apply_monthly or args.loop_monthly:
             cursor = args.cursor

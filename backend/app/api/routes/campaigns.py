@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """Learner-facing campaign endpoints: click tracking, SMS consent and the
 one-click opt-out link embedded in marketing SMS."""
+import hmac
 import logging
 from typing import Optional
 
@@ -65,8 +66,10 @@ def sms_opt_out(token: str = Query(default=""), db: Session = Depends(get_db)):
 def require_campaign_token(
         x_internal_token: Optional[str] = Header(default=None,
                                                   alias="X-Internal-Token")) -> None:
-    if (not settings.WINBACK_INTERNAL_TOKEN or x_internal_token is None
-            or x_internal_token != settings.WINBACK_INTERNAL_TOKEN):
+    token = settings.CAMPAIGN_INTERNAL_TOKEN or settings.WINBACK_INTERNAL_TOKEN
+    if (not token or x_internal_token is None
+            or not hmac.compare_digest(x_internal_token.encode("utf-8"),
+                                       token.encode("utf-8"))):
         raise forbidden("INVALID_INTERNAL_TOKEN", "Invalid or missing internal token.")
 
 

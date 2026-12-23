@@ -39,7 +39,7 @@ from sqlalchemy.orm import Session
 from backend.app.config import settings
 from backend.app.models.auth import User
 from backend.app.models.billing import (
-    CreditLedgerEntry, CreditLot, Plan, Subscription)
+    CreditLedgerEntry, CreditLot, Plan, PolicyJobCheckpoint, Subscription)
 from backend.app.repositories.billing_repository import BillingRepository
 from backend.app.services.billing import windows
 from backend.app.services.billing.credit_service import CreditService
@@ -308,6 +308,67 @@ def apply_monthly_batch(db: Session, as_of: Optional[datetime] = None,
             log.exception("billing: free-credit batch failed for user %s", user.id)
             summary["cursor"] = user.id
     return summary
+
+
+def run_resumable_monthly_batch(db: Session, as_of: Optional[datetime] = None,
+                                batch_size: Optional[int] = None,
+                                checkpoint_key: str = "free_credit_monthly") -> dict[str, Any]:
+    """Cron entrypoint: process batches from the saved cursor until done, then
+    reset the cursor so the next run re-checks everyone (idempotent by ref).
+    Safe to interrupt between batches and re-run."""
+    state = db.get(PolicyJobCheckpoint, checkpoint_key)
+    if state is None:
+        state = PolicyJobCheckpoint(key=checkpoint_key, cursor=None)
+        db.add(state)
+        db.commit()
+    cursor = state.cursor
+    total = {"processed": 0, "monthly_grants": 0, "welcome_granted": 0,
+             "excluded_months": 0, "ambiguous_months": 0, "errors": 0,
+             "batches": 0, "done": False}
+    while True:
+        summary = apply_monthly_batch(db, as_of=as_of, batch_size=batch_size,
+                                      cursor=cursor)
+        total["batches"] += 1
+        for key in ("processed", "monthly_grants", "welcome_granted",
+                    "excluded_months", "ambiguous_months", "errors"):
+            total[key] += summary.get(key, 0)
+        cursor = summary.get("cursor")
+        if summary.get("done"):
+            state.cursor = None
+            state.updated_at = _naive(datetime.now(timezone.utc))
+            db.commit()
+            total["done"] = True
+            return total
+        state.cursor = cursor
+        state.updated_at = _naive(datetime.now(timezone.utc))
+        db.commit()
+        if total["batches"] > 10000:  # defensive runaway guard
+            total["done"] = False
+            return total
+
+
+def apply_free_plan_v2(db: Session, *, dry_run: bool = True) -> dict[str, Any]:
+    """Align the live free plan row with policy v2 (30/10, open gates, no quota
+    ceilings). Dry-run by default; existing balances/lots are never touched."""
+    free = BillingRepository(db).free_plan()
+    if free is None:
+        return {"ok": False, "error": "free plan row not found"}
+    before = {"welcome_credits": free.welcome_credits,
+              "period_credits": free.period_credits,
+              "limits": free.limits}
+    target_limits = {key: {} for key in (free.limits or {})}
+    # Ensure the three free gates exist even if the row had none.
+    for key in ("tutor.message", "roadmap.generate", "roadmap.node"):
+        target_limits.setdefault(key, {})
+    if not dry_run:
+        free.welcome_credits = int(settings.FREE_CREDIT_WELCOME)
+        free.period_credits = int(settings.FREE_CREDIT_MONTHLY)
+        free.limits = target_limits
+        db.commit()
+    return {"ok": True, "dry_run": dry_run, "before": before,
+            "after": {"welcome_credits": int(settings.FREE_CREDIT_WELCOME),
+                      "period_credits": int(settings.FREE_CREDIT_MONTHLY),
+                      "limits": target_limits}}
 
 
 def migration_report(db: Session, as_of: Optional[datetime] = None) -> dict[str, Any]:

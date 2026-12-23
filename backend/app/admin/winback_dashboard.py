@@ -68,6 +68,11 @@ def pause_all_flows(db: Session) -> int:
         flow.mode = "off"
         flow.live_since = None
         flow.paused_reason = "توقف دستی از داشبورد"
+    try:
+        from backend.app.services.marketing.campaign_service import pause_all_campaigns
+        pause_all_campaigns(db, "admin", reason="توقف دستی از داشبورد")
+    except Exception:  # noqa: BLE001 - campaign tables may be absent on old DBs
+        log.exception("winback: global stop could not pause campaigns")
     db.commit()
     return len(flows)
 

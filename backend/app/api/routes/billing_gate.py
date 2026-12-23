@@ -307,6 +307,23 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     # AdaptationService.build_proposal (the route that creates it) is
     # deterministic rule-based scoring too, no LLM call anywhere in this file
     ("POST", "/api/adaptive-sessions/{session_id}/adaptation-proposals/{proposal_id}/apply"),
+
+    # -- activation analytics / feedback / campaigns: no LLM, aggregate or
+    #    learner's own consent/click; internal cron endpoints are token-gated --
+    ("POST", "/api/app/analytics/events"),
+    ("POST", "/api/app/feedback/after-first-answer"),
+    ("GET", "/api/app/marketing/sms-consent"),
+    ("POST", "/api/app/marketing/sms-consent"),
+    ("GET", "/api/app/marketing/sms-opt-out"),
+    ("POST", "/api/app/campaigns/click/{delivery_id}"),
+    ("GET", "/internal/analytics/activation-report"),
+    ("GET", "/internal/analytics/feedback-summary"),
+    ("GET", "/internal/analytics/gift-funnel"),
+    ("POST", "/internal/campaigns/tick"),
+    ("POST", "/internal/free-credit/monthly-batch"),
+    # -- primary education V2 static/capabilities reads (no generation) -------
+    ("GET", "/api/auth/capabilities"),
+    ("GET", "/api/app/tutor/primary-figures/{release_id}/{figure_id}"),
 })
 
 

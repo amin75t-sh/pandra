@@ -417,7 +417,8 @@ def test_snapshot_reports_real_welcome_and_monthly_grant_facts(db, monkeypatch):
     snap = EntitlementService(db).snapshot(user.id)
     fc = snap["free_credit"]
     assert fc["policy_enabled"] is True
-    assert fc["welcome"] == {"granted": True, "amount": 30}
+    assert fc["welcome"]["granted"] is True and fc["welcome"]["amount"] == 30
+    assert fc["welcome"]["seen"] is False
     # First login month has no monthly grant yet.
     assert fc["monthly"]["granted"] is False
     assert fc["monthly"]["amount"] == 0

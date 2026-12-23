@@ -316,3 +316,12 @@ class CreditLotDebit(Base):
     ledger_entry_id: Mapped[str] = mapped_column(String(36), index=True)
     lot_id: Mapped[str] = mapped_column(String(36), nullable=False)
     amount: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class PolicyJobCheckpoint(Base):
+    """Small durable cursor for resumable periodic policy jobs (e.g. the
+    monthly free-credit batch), so a restarted cron continues where it stopped."""
+    __tablename__ = "policy_job_checkpoints"
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    cursor: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)

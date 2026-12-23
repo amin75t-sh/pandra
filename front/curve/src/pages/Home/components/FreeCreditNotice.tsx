@@ -42,7 +42,8 @@ export function FreeCreditNotice() {
       return
     }
     const welcomeKey = `ta.welcomeGiftSeen.${uid}`
-    if (credit.welcome.granted && credit.welcome.amount > 0 && !safeGet(welcomeKey)) {
+    if (credit.welcome.granted && credit.welcome.amount > 0
+        && !credit.welcome.seen && !safeGet(welcomeKey)) {
       setShowWelcome(true)
       safeSet(welcomeKey, '1')
       trackEvent('welcome_gift_seen')

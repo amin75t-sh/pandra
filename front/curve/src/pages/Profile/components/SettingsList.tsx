@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Box, Switch, Typography } from '@mui/material'
 import { tokens, iconSize } from '../../../theme/tokens'
 import { Card } from '../../../shared/components/Card'
@@ -9,6 +9,7 @@ import { errorMessage } from '../../../shared/api/client'
 import { updateSettings } from '../../../shared/api/accountApi'
 import type { AppSettings } from '../../../shared/api/accountApi'
 import { toFa } from '../../../utils/faDigits'
+import { getSmsConsent, setSmsConsent } from '../../../shared/api/analyticsApi'
 
 const GOAL_STEPS = [30, 45, 60, 90, 120]
 
@@ -27,6 +28,28 @@ interface Props {
 export function SettingsList({ settings, onChange }: Props) {
   const toast = useToast()
   const [saving, setSaving] = useState(false)
+  const [smsConsent, setSmsConsentState] = useState(false)
+  const [smsSaving, setSmsSaving] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    getSmsConsent()
+      .then((r) => { if (alive) setSmsConsentState(Boolean(r.status)) })
+      .catch(() => { /* keep off until known */ })
+    return () => { alive = false }
+  }, [])
+
+  async function toggleSmsConsent(next: boolean) {
+    setSmsSaving(true)
+    try {
+      const r = await setSmsConsent(next)
+      setSmsConsentState(Boolean(r.status))
+    } catch (e: unknown) {
+      toast.show(errorMessage(e, 'ذخیرهٔ رضایت پیامکی ناموفق بود.'))
+    } finally {
+      setSmsSaving(false)
+    }
+  }
 
   async function patch(next: Partial<AppSettings>) {
     if (saving) return
@@ -102,6 +125,24 @@ export function SettingsList({ settings, onChange }: Props) {
           disabled={saving}
           onChange={(e) => void patch({ smartReminders: e.target.checked })}
           slotProps={{ input: { 'aria-label': 'یادآوری و پیشنهاد' } }}
+        />
+      </Box>
+
+      {/* Independent marketing SMS consent (verified login phone is not consent) */}
+      <Box component="label" sx={{ ...rowSx, cursor: 'pointer' }}>
+        {icon('bell')}
+        <Box component="span" sx={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <Box component="span">پیامک پیشنهادها و یادآوری‌ها</Box>
+          <Box component="span" sx={{ fontSize: 10.5, color: tokens.muted }}>
+            رضایت پیامکی جداست و هر زمان می‌تونی لغوش کنی.
+          </Box>
+        </Box>
+        <Switch
+          size="small"
+          checked={smsConsent}
+          disabled={smsSaving}
+          onChange={(e) => void toggleSmsConsent(e.target.checked)}
+          slotProps={{ input: { 'aria-label': 'رضایت پیامک بازاریابی' } }}
         />
       </Box>
 

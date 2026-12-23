@@ -100,6 +100,20 @@ class WinbackService:
                 .all())
         for user_id, status, sent_at, created_at in rows:
             self._history[user_id].append((sent_at or created_at, status))
+        try:
+            from sqlalchemy import inspect as sa_inspect
+            from backend.app.models.campaigns import CampaignDelivery
+            if self.db.get_bind().dialect.has_table(self.db.connection(), "campaign_deliveries"):
+                rows = (self.db.query(CampaignDelivery.user_id, CampaignDelivery.status,
+                                      CampaignDelivery.sent_at, CampaignDelivery.created_at)
+                        .filter(CampaignDelivery.created_at >= now - FREQUENCY_WINDOW,
+                                CampaignDelivery.status.in_(("queued", "sending", "sent")))
+                        .all())
+                for user_id, status, sent_at, created_at in rows:
+                    norm = "sent" if status == "sent" else "queued"
+                    self._history[user_id].append((sent_at or created_at, norm))
+        except Exception:  # noqa: BLE001
+            log.exception("winback: could not read campaign frequency history")
 
     def _recently_messaged(self, user_id: str, now: datetime) -> bool:
         recent_cut = now - FREQUENCY_SPACING

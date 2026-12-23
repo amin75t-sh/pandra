@@ -116,6 +116,7 @@ class CampaignMembership(Base):
     cohort: Mapped[str] = mapped_column(String(10), default="treatment", nullable=False)
     status: Mapped[str] = mapped_column(String(12), default="active", nullable=False)
     anchor_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    entry_reason: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
     entered_at: Mapped[datetime] = mapped_column(DateTime, default=_now, nullable=False)
     exited_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     exit_reason: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
