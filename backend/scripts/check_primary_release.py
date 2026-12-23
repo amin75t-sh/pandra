@@ -90,17 +90,28 @@ def check_primary_release(release_id: str, out_root: Optional[Path] = None,
 
     # figures: valid bbox and approved for publication
     figures = release.figures()
+    referenced_figure_ids = {
+        fid for unit in release.units() for fid in (unit.figure_ids or [])
+    }
     bad_figures = []
+    unreferenced_unapproved = 0
     for fig in figures:
         bbox = fig.get("bbox")
+        figure_id = fig.get("figure_id")
         if not isinstance(bbox, list) or len(bbox) != 4 or not all(
                 isinstance(v, (int, float)) and 0.0 <= float(v) <= 1.0 for v in bbox):
-            bad_figures.append(f"{fig.get('figure_id')}:bbox")
+            bad_figures.append(f"{figure_id}:bbox")
         elif fig.get("review_status") == "needs_review":
-            bad_figures.append(f"{fig.get('figure_id')}:unapproved")
+            if figure_id in referenced_figure_ids:
+                bad_figures.append(f"{figure_id}:unapproved")
+            else:
+                # Unassigned decorative region: never served (figure endpoint
+                # rejects needs_review) and no unit cites it.
+                unreferenced_unapproved += 1
     if bad_figures:
         errors.append("figure_invalid")
-    checks["figures"] = {"count": len(figures), "invalid": bad_figures}
+    checks["figures"] = {"count": len(figures), "invalid": bad_figures,
+                         "unreferenced_unapproved": unreferenced_unapproved}
 
     # at least one searchable unit per book
     searchable_books = {}

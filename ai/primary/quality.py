@@ -10,7 +10,7 @@ from typing import Dict, Iterable, List, Optional
 
 _REPLACEMENT = "\ufffd"
 _CONTROL_RE = re.compile(r"[\x00-\x06\x07\x08\x0b\x0c\x0e-\x1f]")
-_DUP_GLYPH_RE = re.compile(r"([\u0621-\u064A])\1{2,}")
+_DUP_GLYPH_RE = re.compile(r"([\u0621-\u063A\u0641-\u064A])\1{2,}")
 _PERSIAN_RE = re.compile(r"[\u0600-\u06FF]")
 FRACTION_HINT_RE = re.compile(r"(^|\n)\s*[0-9۰-۹]{1,2}\s*\n\s*[0-9۰-۹]{1,2}(\n|$)")
 

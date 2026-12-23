@@ -72,10 +72,12 @@ class _RemoteOCRProvider:
     name = "primary-ocr"
 
     def __init__(self, catalog):
+        import threading
         self.catalog = catalog or {}
         self.model = os.environ.get("PRIMARY_OCR_MODEL", "apx/deepseek-v4.1-flash-1214")
         self.retries = 0
         self._docs = {}
+        self._lock = threading.Lock()
 
     def _doc(self, book):
         import fitz
@@ -91,28 +93,62 @@ class _RemoteOCRProvider:
         book = self.catalog.get(code)
         if book is None:
             raise ValueError(f"unknown book for OCR: {page.book_id}")
-        doc = self._doc(book)
-        pg = doc[int(page.pdf_page) - 1]
-        w, h = pg.rect.width, pg.rect.height
-        x0, y0, x1, y1 = region.get("bbox") or [0.0, 0.0, 1.0, 1.0]
-        clip = fitz.Rect(w * max(0.0, x0), h * max(0.0, y0),
-                         w * min(1.0, x1), h * min(1.0, y1))
-        if clip.is_empty or clip.width <= 0 or clip.height <= 0:
-            clip = pg.rect
-        dpi = int(os.environ.get("PRIMARY_OCR_DPI", "170"))
-        pix = pg.get_pixmap(clip=clip, dpi=dpi, colorspace=fitz.csRGB)
+        bbox = list(region.get("bbox") or [0.0, 0.0, 1.0, 1.0])
+
+        def _render_jpeg(bx):
+            with self._lock:
+                doc = self._doc(book)
+                pg = doc[int(page.pdf_page) - 1]
+                w, h = pg.rect.width, pg.rect.height
+                x0, y0, x1, y1 = bx
+                clip = fitz.Rect(w * max(0.0, x0), h * max(0.0, y0),
+                                 w * min(1.0, x1), h * min(1.0, y1))
+                if clip.is_empty or clip.width <= 0 or clip.height <= 0:
+                    clip = pg.rect
+                dpi = int(os.environ.get("PRIMARY_OCR_DPI", "170"))
+                pix = pg.get_pixmap(clip=clip, dpi=dpi, colorspace=fitz.csRGB)
+                try:
+                    jpeg = pix.tobytes("jpeg", jpg_quality=85)
+                except TypeError:
+                    jpeg = pix.tobytes("jpeg")
+                return base64.b64encode(jpeg).decode("ascii")
+
+        def _ocr(bx):
+            b64 = _render_jpeg(bx)
+            prompt = OCR_PROMPT + os.environ.get("PRIMARY_OCR_PROMPT_SUFFIX", "")
+            return ocr_image(
+                b64, prompt, self.model,
+                max_tokens=int(os.environ.get("PRIMARY_OCR_MAX_TOKENS", "3500")),
+                timeout=int(os.environ.get("PRIMARY_OCR_TIMEOUT", "180")),
+                attempts=2,
+            )
+
+        page_key = f"{code}:{page.pdf_page}"
+        forced = {part.strip() for part in os.environ.get("PRIMARY_OCR_SPLIT_PAGES", "").split(",") if part.strip()}
+        is_full_page = (bbox[0] <= 0.05 and bbox[1] <= 0.05 and bbox[2] >= 0.95 and bbox[3] >= 0.95)
+        if page_key in forced and is_full_page:
+            parts = max(2, int(os.environ.get("PRIMARY_OCR_SPLIT_PARTS", "2")))
+            span = (bbox[3] - bbox[1]) / parts
+            overlap = 0.02
+            texts = []
+            for i in range(parts):
+                top_y = max(bbox[1], bbox[1] + i * span - (overlap if i > 0 else 0))
+                bot_y = min(bbox[3], bbox[1] + (i + 1) * span + (overlap if i < parts - 1 else 0))
+                texts.append(_ocr([bbox[0], top_y, bbox[2], bot_y]).strip())
+            return {"text": "\n".join(t for t in texts if t).strip(),
+                    "confidence": 0.9, "model": self.model}
         try:
-            jpeg = pix.tobytes("jpeg", jpg_quality=85)
-        except TypeError:
-            jpeg = pix.tobytes("jpeg")
-        b64 = base64.b64encode(jpeg).decode("ascii")
-        text = ocr_image(
-            b64, OCR_PROMPT, self.model,
-            max_tokens=int(os.environ.get("PRIMARY_OCR_MAX_TOKENS", "3500")),
-            timeout=int(os.environ.get("PRIMARY_OCR_TIMEOUT", "180")),
-            attempts=2,
-        )
-        return {"text": text, "confidence": 0.9, "model": self.model}
+            text = _ocr(bbox)
+            return {"text": text, "confidence": 0.9, "model": self.model}
+        except Exception:
+            if not is_full_page:
+                raise
+            # Long/dense pages can hit the model's output-length cap: retry as
+            # two overlapping vertical halves (top then bottom reading order).
+            top = _ocr([bbox[0], bbox[1], bbox[2], 0.53])
+            bottom = _ocr([bbox[0], 0.47, bbox[2], bbox[3]])
+            return {"text": (top.rstrip() + "\n" + bottom.lstrip()).strip(),
+                    "confidence": 0.9, "model": self.model}
 
 
 def _remote_provider(catalog=None):
@@ -308,13 +344,27 @@ def _cmd_extract_remote(args, catalog, provider) -> int:
     all_regions = []
     all_failures = []
     pages_ocr_applied = 0
+    pending = []
     for idx, row in enumerate(rows):
         page = _page_objects([row])[0]
-        if not select_ocr_regions(page, []):
-            continue
-        remaining = max(0, budget_total - calls)
-        result = review_regions(page, [], provider=provider, budget=remaining,
+        if select_ocr_regions(page, []):
+            pending.append((idx, row, page))
+    to_run = pending[:budget_total] if budget_total else []
+    concurrency = max(1, int(os.environ.get("PRIMARY_OCR_CONCURRENCY", "4")))
+
+    def _run_one(item):
+        idx, row, page = item
+        result = review_regions(page, [], provider=provider, budget=1,
                                 cache_dir=cache_dir)
+        return idx, row, result
+
+    from concurrent.futures import ThreadPoolExecutor
+    results = []
+    if to_run:
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            for item in pool.map(_run_one, to_run):
+                results.append(item)
+    for idx, row, result in results:
         calls += result.provider_calls
         cache_hits += result.cache_hits
         retries += result.retries
