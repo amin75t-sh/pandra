@@ -66,8 +66,10 @@ class GenerationQueue:
             # what strands a session on "queued" forever, so re-dispatch it.
             return self.ensure_dispatched(existing), False
 
+        primary_scope = payload.get("primary_scope") if isinstance(payload, dict) else None
         job = GenerationJob(owner_id=owner_id, session_id=session_id, kind=kind,
-                            status="queued", idempotency_key=idempotency_key, payload=payload)
+                            status="queued", idempotency_key=idempotency_key,
+                            payload=payload, primary_scope=primary_scope)
         self.db.add(job)
         try:
             self.db.commit()

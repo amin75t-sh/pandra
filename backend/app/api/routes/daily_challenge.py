@@ -21,6 +21,13 @@ from backend.app.api.routes.auth import get_current_user
 from backend.app.api.routes.billing_gate import gate
 from backend.app.services.billing import features as billing_features
 from backend.app.services.daily_challenge_service import DailyChallengeService
+from backend.app.services.primary.access import primary_grade_of
+
+
+def require_high_school_learner(user=Depends(get_current_user)) -> None:
+    if primary_grade_of(user) is not None:
+        raise not_found("PRIMARY_NOT_SUPPORTED",
+                        "چالش روزانه برای پایه‌های دبستان هنوز فعال نیست.")
 from backend.app.schemas.daily_challenge import (
     DailyChallengeOut, DailyChallengeAnswerRequest, DailyChallengeAnswerResponse,
     DailyChallengeGenerateResponse)
@@ -37,7 +44,8 @@ def require_daily_challenge_enabled() -> None:
 
 router = APIRouter(
     prefix="/api/daily-challenge", tags=["daily-challenge"],
-    dependencies=[Depends(get_current_user), Depends(require_daily_challenge_enabled)])
+    dependencies=[Depends(get_current_user), Depends(require_daily_challenge_enabled),
+                  Depends(require_high_school_learner)])
 
 
 @router.get("", response_model=DailyChallengeOut)

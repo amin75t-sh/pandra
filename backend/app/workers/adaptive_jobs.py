@@ -110,6 +110,27 @@ def run_generation_job(job_id: str) -> None:
         job = db.get(GenerationJob, job_id)
         if job is None:
             return
+        if job.primary_scope:
+            from backend.app.models.auth import User
+            from backend.app.services.primary.learning import PrimaryLearning
+            owner = db.get(User, job.owner_id)
+            try:
+                PrimaryLearning().validate_job(job, owner)
+            except Exception as exc:  # noqa: BLE001 -- stale/disabled scope
+                error_code = getattr(exc, "code", "PRIMARY_SCOPE_CHANGED")
+                job.status = "failed"
+                job.error_code = error_code
+                db.commit()
+                payload = dict(job.payload or {})
+                if not payload.get("primary_refunded"):
+                    payload["primary_refunded"] = True
+                    job.payload = payload
+                    db.commit()
+                    _refund_reserved_unit(job, db)
+                metrics.emit("generation_failed", job_id=job.id,
+                             session_id=job.session_id, kind=job.kind,
+                             error_code=error_code)
+                return
         # The lease was stamped when the job was *enqueued*, so a job that
         # waited in the queue can look expired while it is perfectly healthy.
         # Restamp it from pickup — that matches RQ's own job_timeout clock, and

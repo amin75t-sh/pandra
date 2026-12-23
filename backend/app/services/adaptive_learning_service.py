@@ -20,8 +20,9 @@ class AdaptiveLearningService:
     def __init__(self, repo: AdaptiveLearningRepository):
         self.repo = repo
 
-    def create_session(self, user_id: str, request: CreateSessionRequest) -> LearningSession:
-        return self.repo.create_session(user_id, request)
+    def create_session(self, user_id: str, request: CreateSessionRequest,
+                       primary_scope: Optional[dict] = None) -> LearningSession:
+        return self.repo.create_session(user_id, request, primary_scope=primary_scope)
 
     def get_owned_session(self, session_id: str, user_id: str) -> Optional[LearningSession]:
         return self.repo.get_owned_session(session_id, user_id)

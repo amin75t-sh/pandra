@@ -37,6 +37,8 @@ from backend.app.services.billing.entitlement_service import EntitlementService
 from backend.app.services.billing import features as billing_features
 from backend.app.services.diagnostic_service import DiagnosticService
 from backend.app.services.generation_queue import GenerationQueue
+from backend.app.services.primary.access import primary_grade_of
+from backend.app.services.primary.learning import PrimaryLearning
 from ai.rag.roadmap_planner import PlannerOutputError
 
 log = logging.getLogger("adaptive_learning")
@@ -68,6 +70,12 @@ def _session_resp(s: LearningSession) -> SessionResponse:
         declared_level=s.declared_level, status=s.status,
         current_roadmap_version_id=s.current_roadmap_version_id,
         roadmap_version=s.roadmap_version, created_at=s.created_at)
+
+
+def _primary_session_guard(user, session: LearningSession) -> None:
+    """Validate a primary session's scope before any reservation/work."""
+    if primary_grade_of(user) is not None or getattr(session, "primary_scope", None):
+        PrimaryLearning(user=user).validate_session(user, session)
 
 
 def _owned_session_or_404(repo: AdaptiveLearningRepository, session_id: str,
@@ -110,8 +118,12 @@ def create_session(req: CreateSessionRequest, db: Session = Depends(get_db),
     if (settings.ADAPTIVE_ALLOWED_TOPIC_IDS
             and req.topic_id not in settings.ADAPTIVE_ALLOWED_TOPIC_IDS):
         raise forbidden("TOPIC_NOT_IN_ROLLOUT", "This topic isn't available yet.")
+    primary_scope = None
+    if primary_grade_of(user) is not None:
+        scope = PrimaryLearning(user=user).scope_for_request(user, req)
+        primary_scope = scope.to_dict()
     svc = AdaptiveLearningService(AdaptiveLearningRepository(db))
-    session = svc.create_session(user.id, req)
+    session = svc.create_session(user.id, req, primary_scope=primary_scope)
     log.info("adaptive_session_created id=%s user=%s topic=%s", session.id, user.id,
              session.topic_id)
     metrics.emit("session_created", session_id=session.id, topic_id=session.topic_id,
@@ -141,6 +153,7 @@ def start_diagnostic(session_id: str, db: Session = Depends(get_db),
                      billing: EntitlementService = Depends(entitlements)):
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
+    _primary_session_guard(user, session)
     # Charged before generating and refunded on failure (see
     # EntitlementService.reserve): charging after let a refused charge keep
     # the diagnostic it had just generated, which the next call then hands
@@ -217,10 +230,14 @@ def generate_roadmap(session_id: str, db: Session = Depends(get_db),
                                                              alias="Idempotency-Key")):
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
+    _primary_session_guard(user, session)
     # No key from the caller means "no retry-dedup requested" — still safe,
     # just creates a fresh job instead of reusing one from an earlier retry.
+    payload = {}
+    if session.primary_scope:
+        payload["primary_scope"] = session.primary_scope
     job = _enqueue_charged(queue, billing, "roadmap", user.id, session.id,
-                           idempotency_key or str(uuid4()), {})
+                           idempotency_key or str(uuid4()), payload)
     # A job that failed to reach the broker is already terminal — moving the
     # session to "roadmap_generating" would claim work that will never start.
     if job.status != "failed":
@@ -304,6 +321,7 @@ def generate_node_lesson(session_id: str, node_id: str, db: Session = Depends(ge
                                                                  alias="Idempotency-Key")):
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
+    _primary_session_guard(user, session)
     node = repo.get_owned_node(node_id, user.id)
     if node is None:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap node not found.")
@@ -311,8 +329,11 @@ def generate_node_lesson(session_id: str, node_id: str, db: Session = Depends(ge
         raise conflict("ROADMAP_NODE_NOT_ACTIVE", "This node is not in the active roadmap.")
     if node.status == "locked":
         raise conflict("ROADMAP_NODE_LOCKED", "Complete the previous node first.")
+    payload = {"node_id": node.id}
+    if session.primary_scope:
+        payload["primary_scope"] = session.primary_scope
     job = _enqueue_charged(queue, billing, "lesson_stage", user.id, session.id,
-                           idempotency_key or str(uuid4()), {"node_id": node.id})
+                           idempotency_key or str(uuid4()), payload)
     log.info("adaptive_lesson_job_enqueued session=%s node=%s job=%s",
              session.id, node.id, job.id)
     return _job_resp(job)
@@ -405,6 +426,7 @@ def generate_adaptation_proposal(session_id: str, db: Session = Depends(get_db),
         raise not_found("ADAPTATION_DISABLED", "Adaptation proposals aren't available right now.")
     repo = AdaptiveLearningRepository(db)
     session = _owned_session_or_404(repo, session_id, user.id)
+    _primary_session_guard(user, session)
     try:
         proposal = AdaptationService(repo).build_proposal(session)
     except NoActiveRoadmap:

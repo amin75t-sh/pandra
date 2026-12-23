@@ -78,16 +78,28 @@ class AnchoredLessonContextService:
 
         chunks = [_anchor_to_chunk(anchor) for anchor in anchors]
         seen = {chunk["chunk_id"] for chunk in chunks}
-        try:
-            secondary_context = self.secondary_rag.retrieve(
-                node.rag_task or {},
-                content_types=node.content_types_to_retrieve,
-                top_k=top_k,
-            )
-        except Exception as exc:  # optional enrichment must not discard valid anchors
-            log.warning("secondary lesson retrieval skipped: %s: %s",
-                        type(exc).__name__, exc)
+        is_primary = False
+        getter = getattr(self.repository, "get_roadmap", None)
+        if callable(getter):
+            try:
+                roadmap = getter(roadmap_id)
+                is_primary = bool(getattr(roadmap, "primary_scope", None))
+            except Exception:  # noqa: BLE001
+                is_primary = False
+        if is_primary:
+            # primary roadmaps never use the general/V1 secondary retrieval
             secondary_context = {"chunks": []}
+        else:
+            try:
+                secondary_context = self.secondary_rag.retrieve(
+                    node.rag_task or {},
+                    content_types=node.content_types_to_retrieve,
+                    top_k=top_k,
+                )
+            except Exception as exc:  # optional enrichment must not discard valid anchors
+                log.warning("secondary lesson retrieval skipped: %s: %s",
+                            type(exc).__name__, exc)
+                secondary_context = {"chunks": []}
         for chunk in secondary_context.get("chunks", []):
             chunk_id = chunk.get("chunk_id")
             if not chunk_id or chunk_id in seen:

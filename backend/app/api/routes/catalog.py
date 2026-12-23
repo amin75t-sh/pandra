@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends
 
 from backend.app.api.routes.auth import get_current_user
 from backend.app.schemas.catalog import CatalogBook, CatalogChapter, CatalogResponse
+from backend.app.services.primary.access import primary_grade_of
+from backend.app.services.primary.learning import PrimaryLearning
 from ai.config.books import get_books_meta
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"],
@@ -20,7 +22,7 @@ router = APIRouter(prefix="/api/catalog", tags=["catalog"],
 
 
 @router.get("/books", response_model=CatalogResponse)
-def list_catalog_books():
+def list_catalog_books(user=Depends(get_current_user)):
     """Only books with verified chapter structure.
 
     The wizard requires a chapter before a session can be created, so a book
@@ -28,6 +30,11 @@ def list_catalog_books():
     stays empty, and both submit buttons stay disabled with no way forward.
     Offering only what can be completed is the honest listing — a book joins it
     as soon as its chapters are extracted into `ai/config/books.py`."""
+    if primary_grade_of(user) is not None:
+        # Primary learners only ever see ready books of their own grade, and
+        # nothing at all while primary learning is switched off.
+        primary_books = PrimaryLearning(user=user).catalog_books()
+        return CatalogResponse(books=[CatalogBook(**b) for b in primary_books])
     books = [
         CatalogBook(
             book_id=b["book_id"], book=b["book"], subject=b["subject"],

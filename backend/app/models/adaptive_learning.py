@@ -41,6 +41,7 @@ class LearningSession(Base):
     target_date: Mapped[Optional[datetime]] = mapped_column(Date, nullable=True)
     declared_level: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     skill_blueprint: Mapped[list] = mapped_column(JSON, default=list)
+    primary_scope: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     # draft -> diagnostic -> roadmap_generating -> roadmap_review -> active ->
     # assessment -> adaptation_review -> completed, or action_required on error.
     status: Mapped[str] = mapped_column(String(24), default="draft")
@@ -227,6 +228,7 @@ class GenerationJob(Base):
     status: Mapped[str] = mapped_column(String(20), default="queued")
     idempotency_key: Mapped[str] = mapped_column(String(120))
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    primary_scope: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     progress_percent: Mapped[int] = mapped_column(Integer, default=0)
     error_code: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
     lease_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -237,3 +239,8 @@ class GenerationJob(Base):
         UniqueConstraint("owner_id", "idempotency_key",
                          name="generation_jobs_owner_idempotency_uq"),
     )
+
+    @property
+    def release_id(self):
+        scope = self.primary_scope or {}
+        return scope.get("release_id") if isinstance(scope, dict) else None

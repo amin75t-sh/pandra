@@ -21,6 +21,14 @@ from backend.app.schemas.final_exam import (
     AnswerOut, AttemptOut, CatalogOut, ChapterAttemptRequest, ExamChatOut, FlagsRequest,
     FreePickOut, GradesRequest, MyAttemptsOut, ReportOut, ReportRequest, ScoresRequest)
 from backend.app.services.final_exam_service import FinalExamService
+from backend.app.services.primary.access import primary_grade_of
+
+
+def require_high_school_learner(user=Depends(get_current_user)) -> None:
+    """Primary learners must not reach the high-school final-exam bank."""
+    if primary_grade_of(user) is not None:
+        raise not_found("PRIMARY_NOT_SUPPORTED",
+                        "این بخش برای پایه‌های دبستان در دسترس نیست.")
 
 
 def require_final_exam_enabled() -> None:
@@ -36,7 +44,8 @@ def _learner_grade(user) -> Optional[int]:
 
 router = APIRouter(
     prefix="/api/final-exams", tags=["final-exams"],
-    dependencies=[Depends(get_current_user), Depends(require_final_exam_enabled)])
+    dependencies=[Depends(get_current_user), Depends(require_final_exam_enabled),
+                  Depends(require_high_school_learner)])
 
 
 @router.get("/catalog", response_model=CatalogOut)

@@ -92,6 +92,15 @@ class EvidenceFirstRoadmapService:
                        "درس مربوط به این موضوع مشخص نشد.")
 
     def _discover(self, request) -> CoverageManifest:
+        primary_scope = getattr(request, "primary_scope", None)
+        if primary_scope:
+            from ai.primary.scope import Scope
+            from backend.app.services.primary.learning import PrimaryLearning
+            learning = PrimaryLearning()
+            manifest = learning.evidence(Scope(**primary_scope), request.user_request)
+            log.info("primary_roadmap_coverage_discovered anchors=%d groups=%d",
+                     len(manifest.anchors), len(manifest.evidence_groups))
+            return manifest
         manifest = self.coverage.discover(
             user_request=request.user_request,
             subject=self._resolve_subject(request),

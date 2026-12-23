@@ -34,13 +34,14 @@ class AdaptiveLearningRepository:
         self.db = db
 
     # ---- sessions -------------------------------------------------------
-    def create_session(self, user_id: str, request: CreateSessionRequest) -> LearningSession:
+    def create_session(self, user_id: str, request: CreateSessionRequest,
+                       primary_scope: Optional[dict] = None) -> LearningSession:
         session = LearningSession(
             user_id=user_id, book_id=request.book_id, chapter_id=request.chapter_id,
             topic_id=request.topic_id, goal=request.goal,
             time_budget_minutes=request.time_budget_minutes,
             target_date=request.target_date, declared_level=request.declared_level,
-            status="draft",
+            status="draft", primary_scope=primary_scope,
         )
         self.db.add(session)
         self.db.commit()

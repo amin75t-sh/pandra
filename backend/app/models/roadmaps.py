@@ -35,6 +35,7 @@ class Roadmap(Base):
     level: Mapped[str] = mapped_column(String(20), default="beginner")
     next_action_label: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     raw_llm_output: Mapped[dict] = mapped_column(JSON, default=dict)
+    primary_scope: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 

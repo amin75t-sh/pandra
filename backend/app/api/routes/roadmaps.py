@@ -29,6 +29,8 @@ from backend.app.services.roadmap_planner_service import roadmap_planner_service
 from backend.app.services.roadmap_lesson_service import RoadmapLessonService
 from backend.app.services.quiz_service import RoadmapQuizService
 from backend.app.services.roadmap_rag_context_service import RoadmapRagContextService
+from backend.app.services.primary.access import primary_grade_of
+from backend.app.services.primary.learning import PrimaryLearning
 from backend.app.services.evidence_first_roadmap_service import EvidenceFirstRoadmapService
 from backend.app.services import notification_dispatch
 from backend.app.config import settings
@@ -44,6 +46,22 @@ from ai.rag.roadmap_planner import (
 
 log = logging.getLogger("roadmaps")
 router = APIRouter(prefix="/api/roadmaps", tags=["roadmaps"])
+
+
+def _attach_primary_scope(user, req):
+    """Fixed primary scope for an authenticated primary learner (before reserve)."""
+    if user is not None and primary_grade_of(user) is not None:
+        scope = PrimaryLearning(user=user).scope_for_request(user, req)
+        req.primary_scope = scope.to_dict()
+        req.selected_book = scope.book_id
+        req.selected_grade = scope.grade
+    return req
+
+
+def _validate_primary_roadmap(user, rm) -> None:
+    if user is not None and (primary_grade_of(user) is not None
+                             or getattr(rm, "primary_scope", None)):
+        PrimaryLearning(user=user).validate_session(user, rm)
 
 
 def _notification_queue(request: Request):
@@ -246,6 +264,7 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
                      billing: EntitlementService = Depends(entitlements)):
     if user is not None:
         req.user_id = user.id          # associate with the authenticated user
+        _attach_primary_scope(user, req)
     # This route accepts unauthenticated (dev/legacy) callers via
     # get_optional_user, so gate()/consume can only run for a real user —
     # there is no account to check a quota against otherwise. Leaving
@@ -263,7 +282,7 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
     # concurrent requests all get one for a single unit.
     with _reserve(billing, user, billing_features.ROADMAP_GENERATE):
         try:
-            if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
+            if settings.ROADMAP_EVIDENCE_FIRST_ENABLED or req.primary_scope:
                 rm = _evidence_service(db).create(req, mode="full")
             else:
                 planner = roadmap_planner_service.generate(req)
@@ -400,6 +419,7 @@ def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(g
         # else: the dev/legacy escape hatch, off by default in production
     else:
         req.user_id = user.id
+        _attach_primary_scope(user, req)
         # Charge BEFORE the stream opens, here in the handler — never inside
         # _stream_roadmap. That function is a generator: it only starts
         # running once the response body is read, by which point the only
@@ -436,6 +456,7 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
                                notification_queue=Depends(_notification_queue)):
     if user is not None:
         req.user_id = user.id
+        _attach_primary_scope(user, req)
     # Same optional-auth shape as /generate: an anonymous caller is only
     # allowed through the flag-gated dev/legacy escape hatch, never silently.
     if user is None:
@@ -445,7 +466,7 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
     repo = RoadmapRepository(db)
     with _reserve(billing, user, billing_features.ROADMAP_GENERATE):
         try:
-            if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
+            if settings.ROADMAP_EVIDENCE_FIRST_ENABLED or req.primary_scope:
                 rm = _evidence_service(db).create(req, mode="structure")
             else:
                 structure = plan_roadmap_structure(
@@ -529,6 +550,7 @@ def rebuild_roadmap(roadmap_id: str, db: Session = Depends(get_db),
     legacy = repo.get_owned_roadmap(roadmap_id, user.id)
     if legacy is None:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
+    _validate_primary_roadmap(user, legacy)
     if not repo.roadmap_needs_rebuild(legacy):
         return RoadmapRebuildResponse(
             legacy_roadmap_id=legacy.id,
@@ -569,6 +591,7 @@ def rebuild_roadmap(roadmap_id: str, db: Session = Depends(get_db),
             selected_grade=legacy.selected_grade,
             session_id=legacy.session_id,
             metadata={"subject": legacy.detected_subject} if legacy.detected_subject else {},
+            primary_scope=getattr(legacy, "primary_scope", None),
         )
         request.user_id = user.id
         try:
