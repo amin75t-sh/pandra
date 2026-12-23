@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Box, CircularProgress, Dialog, Typography } from '@mui/material'
+import { Alert, Box, CircularProgress, Dialog, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { IconSvgElement } from '@hugeicons/react'
@@ -21,11 +21,15 @@ import { useAsync } from '../../shared/hooks/useAsync'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { getSettings } from '../../shared/api/accountApi'
-import { updateMe } from '../../shared/api/authApi'
+import { fetchCapabilities, updateMe } from '../../shared/api/authApi'
+import {
+  EMPTY_CAPABILITIES, clearPrimaryCaches, gradeOptions, isPrimaryGrade,
+  isPrimaryUser, profilePayload,
+} from '../../shared/primary'
 import { errorMessage } from '../../shared/api/client'
 import { NameField } from '../CompleteProfile/components/NameField'
 import { SelectField } from '../CompleteProfile/components/SelectField'
-import { FIELD_OPTIONS, GRADE_OPTIONS } from '../CompleteProfile/profileOptions'
+import { FIELD_OPTIONS } from '../CompleteProfile/profileOptions'
 import { avatarByIdOrDefault } from './personalizationCatalog'
 import { tokens } from '../../theme/tokens'
 import { toFa } from '../../utils/faDigits'
@@ -121,6 +125,10 @@ export function AccountPage() {
   const settingsRes = useAsync(useCallback(() => getSettings(), []), {
     fallbackMessage: 'دریافت آواتار ناموفق بود.',
   })
+  const capsRes = useAsync(useCallback(() => fetchCapabilities(), []), {
+    fallbackMessage: 'دریافت وضعیت پایه‌های دبستان ناموفق بود.',
+  })
+  const caps = capsRes.data ?? EMPTY_CAPABILITIES
   const avatar = avatarByIdOrDefault(settingsRes.data?.avatarId)
 
   const [editing, setEditing] = useState(false)
@@ -133,11 +141,12 @@ export function AccountPage() {
   if (!user) return null
 
   const draft = { display_name: displayName.trim(), grade: grade.trim(), field: field.trim() }
+  const primarySelected = isPrimaryGrade(draft.grade)
   const dirty =
     draft.display_name !== (user.display_name ?? '') ||
     draft.grade !== (user.grade ?? '') ||
-    draft.field !== (user.field ?? '')
-  const complete = Object.values(draft).every(Boolean)
+    (primarySelected ? (user.field ?? '') !== '' : draft.field !== (user.field ?? ''))
+  const complete = Boolean(draft.display_name && draft.grade) && (primarySelected || Boolean(draft.field))
   const canSave = editing && dirty && complete && !saving
 
   function startEdit() {
@@ -157,7 +166,9 @@ export function AccountPage() {
     if (!canSave) return
     setSaving(true)
     try {
-      setUser(await updateMe(draft))
+      setUser(await updateMe(profilePayload(draft)))
+      // Subject cache / last chat / temp image URLs belong to the old grade.
+      clearPrimaryCaches()
       setEditing(false)
       toast.show('اطلاعات حساب ذخیره شد')
     } catch (e) {
@@ -263,8 +274,33 @@ export function AccountPage() {
               onChange={setDisplayName}
               onEnter={() => void save()}
             />
-            <SelectField label="پایه" icon={BlendIcon} value={grade} onChange={setGrade} options={GRADE_OPTIONS} placeholder="پایه را انتخاب کن" />
-            <SelectField label="رشته" icon={BookmarkCheck02Icon} value={field} onChange={setField} options={FIELD_OPTIONS} placeholder="رشته را انتخاب کن" />
+            {capsRes.error && (
+              <Alert
+                severity="warning"
+                sx={{ mt: 1 }}
+                action={
+                  <SecondaryButton onClick={() => void capsRes.reload()}>
+                    تلاش مجدد
+                  </SecondaryButton>
+                }
+              >
+                دریافت وضعیت پایه‌های دبستان ناموفق بود. پایه‌های موجود فعلاً نمایش داده می‌شوند.
+              </Alert>
+            )}
+            <SelectField
+              label="پایه"
+              icon={BlendIcon}
+              value={grade}
+              onChange={(value) => {
+                setGrade(value)
+                if (isPrimaryGrade(value)) setField('')
+              }}
+              options={gradeOptions(caps, user)}
+              placeholder="پایه را انتخاب کن"
+            />
+            {!primarySelected && (
+              <SelectField label="رشته" icon={BookmarkCheck02Icon} value={field} onChange={setField} options={FIELD_OPTIONS} placeholder="رشته را انتخاب کن" />
+            )}
           </Box>
 
           <Box sx={{ display: 'grid', gap: '8px' }}>
@@ -317,7 +353,9 @@ export function AccountPage() {
           <Group>
             <InfoRow icon={UserIcon} label="نام نمایشی" value={user.display_name ?? ''} />
             <InfoRow icon={BlendIcon} label="پایه" value={user.grade ?? ''} />
-            <InfoRow icon={BookmarkCheck02Icon} label="رشته" value={user.field ?? ''} />
+            {!isPrimaryUser(user) && (
+              <InfoRow icon={BookmarkCheck02Icon} label="رشته" value={user.field ?? ''} />
+            )}
           </Group>
 
           {/* ── Login identity ───────────────────────────────────────── */}

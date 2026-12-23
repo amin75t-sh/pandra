@@ -12,6 +12,11 @@ const BY_LABEL: Record<string, SubjectGlyph> = {
   'ریاضیات گسسته': 'discrete_math', 'ریاضی و آمار': 'math_statistics', 'علوم و فنون ادبی': 'literary_sciences',
   'اقتصاد': 'economics', 'منطق': 'logic', 'فلسفه': 'philosophy', 'روان‌شناسی': 'psychology',
   'جامعه‌شناسی': 'sociology', 'تاریخ': 'humanities_history', 'تحلیل فرهنگی': 'cultural_analysis',
+  // Primary V2 subject ids and labels (reuse existing line glyphs).
+  'quran': 'religion', 'gifts': 'religion', 'science': 'lab',
+  'social_studies': 'geography', 'thinking_research': 'logic', 'work_technology': 'entrepreneurship',
+  'آموزش قرآن': 'religion', 'هدیه‌های آسمان': 'religion', 'علوم تجربی': 'lab',
+  'مطالعات اجتماعی': 'geography', 'تفکر و پژوهش': 'logic', 'کار و فناوری': 'entrepreneurship',
 }
 
 /** A subject's glyph from its `subject_en` code («physics»), its label («فیزیک»)

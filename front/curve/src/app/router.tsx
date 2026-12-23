@@ -10,6 +10,8 @@ import { BOTTOM_NAV_OFFSET } from '../theme/layout'
 import { AuthGuard } from '../shared/components/AuthGuard'
 import { GuestGuard } from '../shared/components/GuestGuard'
 import { ProfileCompletionGuard } from '../shared/components/ProfileCompletionGuard'
+import { useAuth } from '../shared/hooks/useAuth'
+import { isPrimaryUser } from '../shared/primary'
 // Splash is the first paint on a cold start, so it stays in the main bundle;
 // everything else is split so the onboarding flow doesn't ship the whole app.
 import { SplashPage } from '../pages/Splash/SplashPage'
@@ -62,6 +64,14 @@ function RouteFallback() {
 
 /** Each lazy element gets its own boundary so one slow chunk doesn't blank the shell. */
 const suspended = (node: ReactNode) => <Suspense fallback={<RouteFallback />}>{node}</Suspense>
+
+/** High-school-only destinations (final exams, daily challenge) stay closed to
+ * primary learners, even on a direct URL or an old history link. */
+function PrimaryBlocked({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  if (isPrimaryUser(user)) return <Navigate to="/app/home" replace />
+  return <>{children}</>
+}
 
 /**
  * Routes — the onboarding (auth) flow plus the authenticated app.
@@ -166,21 +176,21 @@ export const router = createBrowserRouter([
       // Daily Challenge is its own destination, not a nav-tab screen.
       {
         element: <AppLayout subtle pb="180px" />,
-        children: [{ path: '/app/daily-challenge', element: suspended(<DailyChallengePage />) }],
+        children: [{ path: '/app/daily-challenge', element: suspended(<PrimaryBlocked><DailyChallengePage /></PrimaryBlocked>) }],
       },
       // Final exam bank: its own destination, like the daily challenge.
       {
         element: <AppLayout noNav pb="32px" />,
-        children: [{ path: '/app/final-exams', element: suspended(<FinalExamsPage />) }],
+        children: [{ path: '/app/final-exams', element: suspended(<PrimaryBlocked><FinalExamsPage /></PrimaryBlocked>) }],
       },
       // Sitting, grading and going over an exam: full screen, each with its
       // own sticky header and footer, so no bottom nav and no extra padding.
       {
         element: <AppLayout noNav pb="0" />,
         children: [
-          { path: '/app/final-exams/attempts/:id', element: suspended(<FinalExamAttemptPage />) },
-          { path: '/app/final-exams/attempts/:id/chat', element: suspended(<ExamChatPage />) },
-          { path: '/app/final-exams/attempts/:id/chat/:questionId', element: suspended(<ExamChatPage />) },
+          { path: '/app/final-exams/attempts/:id', element: suspended(<PrimaryBlocked><FinalExamAttemptPage /></PrimaryBlocked>) },
+          { path: '/app/final-exams/attempts/:id/chat', element: suspended(<PrimaryBlocked><ExamChatPage /></PrimaryBlocked>) },
+          { path: '/app/final-exams/attempts/:id/chat/:questionId', element: suspended(<PrimaryBlocked><ExamChatPage /></PrimaryBlocked>) },
         ],
       },
       // Result hides the bottom nav entirely.

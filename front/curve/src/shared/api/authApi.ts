@@ -15,7 +15,14 @@ export interface UserPublic {
 export interface UpdateMeInput {
   display_name: string
   grade: string
-  field: string
+  /** null for primary learners (grades 3–6, no رشته). */
+  field: string | null
+}
+
+export interface Capabilities {
+  primary_grades: string[]
+  primary_active: boolean
+  primary_learning: boolean
 }
 
 export interface RequestOtpResponse {
@@ -55,5 +62,11 @@ export const updateMe = (profile: UpdateMeInput) =>
   apiFetch<UserPublic>('/api/auth/me', {
     method: 'PATCH',
     body: JSON.stringify(profile),
+    headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+  })
+
+/** Server-authoritative Primary V2 capabilities for the current learner. */
+export const fetchCapabilities = () =>
+  apiFetch<Capabilities>('/api/auth/capabilities', {
     headers: { Authorization: `Bearer ${getToken() ?? ''}` },
   })

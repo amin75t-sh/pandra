@@ -16,10 +16,14 @@ import { HomeSkeleton } from '../../shared/components/Skeletons'
 import { toFa } from '../../utils/faDigits'
 import { homeProgressSummary } from '../../shared/api/roadmapMappers'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+import { useAuth } from '../../shared/hooks/useAuth'
+import { isPrimaryUser } from '../../shared/primary'
 import heroBanner from '../../assets/mascot/hero-panda-banner.webp'
 
 export function HomePage() {
   const nav = useNavigate()
+  const { user } = useAuth()
+  const primaryUser = isPrimaryUser(user)
   const home = useHomeData()
   useDocumentTitle('خانه')
 
@@ -56,9 +60,11 @@ export function HomePage() {
             ساخت اولین درسنامه
           </PrimaryButton>
         </Box>
-        <Box sx={{ mt: '24px' }}>
-          <FinalExamCard />
-        </Box>
+        {!primaryUser && (
+          <Box sx={{ mt: '24px' }}>
+            <FinalExamCard />
+          </Box>
+        )}
         </>
       )}
 
@@ -71,9 +77,9 @@ export function HomePage() {
 
           <QuickTileGrid continueTo={continueTo} quizTo={quizTo} />
 
-          <DailyChallengeCard />
+          {!primaryUser && <DailyChallengeCard />}
 
-          <FinalExamCard />
+          {!primaryUser && <FinalExamCard />}
 
           {home.active && home.plan.length > 0 && (
             <Box sx={{ mb: '16px' }}>

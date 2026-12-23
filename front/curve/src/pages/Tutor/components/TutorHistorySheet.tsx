@@ -16,6 +16,8 @@ export interface TutorHistorySheetProps {
   /** `list` shows the history; `new` shows the subject picker. */
   mode: 'list' | 'new'
   subjects: SubjectInfo[]
+  /** True for primary learners: no field grouping, only ready primary subjects. */
+  primary?: boolean
   /** The learner's field (رشته): the new-chat picker lists its subjects first. */
   field?: string | null
   activeSessionId: string | null
@@ -55,7 +57,7 @@ function emptyHistoryMessage(query: string, subjectFilter: string | null): strin
  * because the list is one page of the user's own chats.
  */
 export function TutorHistorySheet({
-  open, mode, subjects, field, activeSessionId, onClose, onModeChange,
+  open, mode, subjects, field, primary = false, activeSessionId, onClose, onModeChange,
   onPickSession, onPickSubject, onDeleted, reloadKey,
 }: TutorHistorySheetProps) {
   const toast = useToast()
@@ -182,7 +184,7 @@ export function TutorHistorySheet({
           <Typography sx={{ color: tokens.muted, fontSize: 12.5, mb: '14px', lineHeight: 1.9 }}>
             درس این گفتگو را انتخاب کن. درس بعد از ساخت گفتگو ثابت می‌ماند.
           </Typography>
-          <SubjectGrid subjects={subjects} field={field} onPick={onPickSubject} />
+          <SubjectGrid subjects={subjects} field={field} primary={primary} onPick={onPickSubject} />
         </Box>
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>

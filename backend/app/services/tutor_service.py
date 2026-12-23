@@ -216,6 +216,29 @@ class TutorService:
         """All known subjects with an availability flag. `available` is true only
         when the corpus actually has >=1 book of that subject; `for_learner`
         when one of them is in `user`'s own grade and رشته."""
+        from backend.app.services.primary.access import (
+            SUBJECT_LABELS, primary_grade_of, subject_ready,
+        )
+        user_grade = primary_grade_of(user)
+        if user_grade is not None:
+            caps_info = None
+            try:
+                from backend.app.services.primary.access import (
+                    capabilities, load_primary_release,
+                )
+                caps_info = capabilities(user)
+                release = load_primary_release() if caps_info.get("primary_active") else None
+            except Exception:  # noqa: BLE001
+                release = None
+            if not caps_info or not caps_info.get("primary_active") or release is None:
+                return []
+            out = []
+            for subject_id, label in SUBJECT_LABELS.items():
+                ready = subject_ready(release, user_grade, subject_id)
+                if ready:
+                    out.append(SubjectInfo(subject=label, subject_en=subject_id,
+                                           available=True, for_learner=True))
+            return out
         avail = set(CFG.get_available_subjects())
         grade = getattr(user, "grade", None)
         field = getattr(user, "field", None)

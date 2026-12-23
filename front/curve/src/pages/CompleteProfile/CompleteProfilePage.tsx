@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Typography, CircularProgress } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { BlendIcon, BookmarkCheck02Icon, Chart03Icon } from '@hugeicons/core-free-icons'
-import { GRADE_OPTIONS, FIELD_OPTIONS } from './profileOptions'
+import { FIELD_OPTIONS } from './profileOptions'
 import { NameField } from './components/NameField'
 import { SelectField } from './components/SelectField'
 import { ReferralField, type ReferralStatus } from './components/ReferralField'
 import { PrimaryButton } from '../../shared/components/PrimaryButton'
 import { AuthMascotCard } from '../../shared/components/AuthMascotCard'
 import { tokens } from '../../theme/tokens'
-import { updateMe } from '../../shared/api/authApi'
+import { updateMe, fetchCapabilities } from '../../shared/api/authApi'
+import {
+  EMPTY_CAPABILITIES, clearPrimaryCaches, gradeOptions, isPrimaryGrade,
+  profilePayload, type PrimaryCapabilities,
+} from '../../shared/primary'
 import { errorMessage } from '../../shared/api/client'
 import { checkReferral, claimReferral } from '../../shared/api/referralApi'
 import { pendingReferralCode, clearReferralCode } from '../../shared/referral/referral'
@@ -49,6 +53,8 @@ export function CompleteProfilePage() {
   const [displayName, setDisplayName] = useState(user?.display_name ?? '')
   const [grade, setGrade] = useState(user?.grade ?? '')
   const [field, setField] = useState(user?.field ?? '')
+  const [caps, setCaps] = useState<PrimaryCapabilities>(EMPTY_CAPABILITIES)
+  const [capsStatus, setCapsStatus] = useState<'loading' | 'ok' | 'error'>('loading')
   const [level, setLevel] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -101,7 +107,24 @@ export function CompleteProfilePage() {
     if (code.length >= MIN_CODE_LENGTH && refStatus === 'idle') void runCheck(code)
   }
 
-  const canSubmit = [displayName, grade, field].every((value) => value.trim()) && !loading
+  const loadCapabilities = useCallback(async () => {
+    setCapsStatus('loading')
+    try {
+      setCaps(await fetchCapabilities())
+      setCapsStatus('ok')
+    } catch {
+      // Keep the current profile (including an existing primary grade) usable,
+      // but do not invent new primary options while capabilities are unknown.
+      setCapsStatus('error')
+    }
+  }, [])
+
+  useEffect(() => { void loadCapabilities() }, [loadCapabilities])
+
+  const primarySelected = isPrimaryGrade(grade)
+  const gradeSelectOptions = gradeOptions(caps, user)
+  const canSubmit = [displayName, grade, ...(primarySelected ? [] : [field])]
+    .every((value) => value.trim()) && !loading
 
   async function submit() {
     if (!canSubmit) return
@@ -118,12 +141,13 @@ export function CompleteProfilePage() {
         }
         await claimReferral(code)
       }
-      const updated = await updateMe({
-        display_name: displayName.trim(),
-        grade: grade.trim(),
-        field: field.trim(),
-      })
+      const updated = await updateMe(profilePayload({
+        display_name: displayName,
+        grade,
+        field,
+      }))
       setUser(updated)
+      clearPrimaryCaches()
       if (code) clearReferralCode()
       nav('/app/home', { replace: true })
     } catch (cause) {
@@ -152,6 +176,20 @@ export function CompleteProfilePage() {
         اطلاعاتت رو وارد کن تا شروع کنیم
       </Typography>
 
+      {capsStatus === 'error' && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 1 }}
+          action={
+            <Button size="small" onClick={() => void loadCapabilities()}>
+              تلاش مجدد
+            </Button>
+          }
+        >
+          دریافت وضعیت پایه‌های دبستان ناموفق بود. پایه‌های موجود فعلاً نمایش داده می‌شوند.
+        </Alert>
+      )}
+
       <NameField
         value={displayName}
         onChange={setDisplayName}
@@ -162,19 +200,24 @@ export function CompleteProfilePage() {
         label="پایه"
         icon={BlendIcon}
         value={grade}
-        onChange={setGrade}
-        options={GRADE_OPTIONS}
+        onChange={(value) => {
+          setGrade(value)
+          if (isPrimaryGrade(value)) setField('')
+        }}
+        options={gradeSelectOptions}
         placeholder="مثال: یازدهم "
       />
 
-      <SelectField
-        label="رشته"
-        icon={BookmarkCheck02Icon}
-        value={field}
-        onChange={setField}
-        options={FIELD_OPTIONS}
-        placeholder="مثال: ریاضی "
-      />
+      {!primarySelected && (
+        <SelectField
+          label="رشته"
+          icon={BookmarkCheck02Icon}
+          value={field}
+          onChange={setField}
+          options={FIELD_OPTIONS}
+          placeholder="مثال: ریاضی "
+        />
+      )}
 
       <SelectField
         label="سطح"

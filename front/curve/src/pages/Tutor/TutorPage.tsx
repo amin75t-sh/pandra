@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { Box, InputBase, Tooltip, Typography } from '@mui/material'
+import { Alert, Box, InputBase, Tooltip, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import {
@@ -41,6 +41,13 @@ import {
 import { ApiError, errorMessage } from '../../shared/api/client'
 import type { SubjectInfo, ChatMessage, EvidenceSource, TutorUpload } from '../../shared/api/tutorApi'
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus'
+import { useAuth } from '../../shared/hooks/useAuth'
+import { fetchCapabilities } from '../../shared/api/authApi'
+import {
+  EMPTY_CAPABILITIES, clearPrimaryCaches, isPrimaryUser, visibleSubjects,
+  type PrimaryCapabilities,
+} from '../../shared/primary'
+import { PrimaryButton } from '../../shared/components/Buttons'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { useAsync } from '../../shared/hooks/useAsync'
 import { getProfile } from '../../shared/api/accountApi'
@@ -121,6 +128,10 @@ function isTouchKeyboard(): boolean {
 export function TutorPage() {
   const nav = useNavigate()
   const toast = useToast()
+  const { user } = useAuth()
+  const primaryUser = isPrimaryUser(user)
+  const [caps, setCaps] = useState<PrimaryCapabilities>(EMPTY_CAPABILITIES)
+  const [capsStatus, setCapsStatus] = useState<'loading' | 'ok' | 'error'>('loading')
   const [subjects, setSubjects] = useState<SubjectInfo[]>([])
   const [selectedSubject, setSelectedSubject] = useState<string | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
@@ -166,20 +177,34 @@ export function TutorPage() {
 
   useDocumentTitle('چت')
 
-  // load subject list on mount
-  useEffect(() => {
-    let cancelled = false
-    fetchSubjects()
-      .then((r) => {
-        if (!cancelled) setSubjects(r.subjects)
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) toast.show(errorMessage(e, 'بارگذاری درس‌ها ناموفق بود.'))
-      })
-    return () => {
-      cancelled = true
+  // capabilities + subject list reload on account/grade change
+  const loadCapabilities = useCallback(async () => {
+    setCapsStatus('loading')
+    try {
+      setCaps(await fetchCapabilities())
+      setCapsStatus('ok')
+    } catch {
+      setCapsStatus('error')
+    }
+  }, [])
+  const loadSubjects = useCallback(async () => {
+    try {
+      const r = await fetchSubjects()
+      setSubjects(r.subjects)
+    } catch (e: unknown) {
+      toast.show(errorMessage(e, 'بارگذاری درس‌ها ناموفق بود.'))
     }
   }, [toast])
+  useEffect(() => { void loadCapabilities() }, [loadCapabilities, user?.id, user?.grade])
+  useEffect(() => { void loadSubjects() }, [loadSubjects, user?.id, user?.grade])
+  // a primary learner with capabilities unavailable/off must not start a new
+  // educational action; high-school V1 keeps working on a capabilities outage.
+  const primaryBlocked = primaryUser && (
+    capsStatus === 'error' || (capsStatus === 'ok' && !caps.primary_active)
+  )
+  const shownSubjects = primaryBlocked
+    ? []
+    : (primaryUser ? visibleSubjects(subjects, user) : subjects)
 
   // Restore whatever was left unsent for this session, and keep it saved as the
   // student types, so switching subjects or leaving the page never loses text.
@@ -212,6 +237,25 @@ export function TutorPage() {
   }, [])
 
   useEffect(() => revokeAllBlobUrls, [revokeAllBlobUrls])
+
+  // Account/grade switch: drop subject cache, remembered chat id, drafts and
+  // temporary image URLs so nothing from the old scope leaks into the new one.
+  const scopeKeyRef = useRef<string>('')
+  useEffect(() => {
+    const key = `${user?.id ?? ''}:${user?.grade ?? ''}`
+    if (scopeKeyRef.current && scopeKeyRef.current !== key) {
+      revokeAllBlobUrls()
+      clearLastTutorSession()
+      clearPrimaryCaches()
+      setSessionId(null)
+      setSelectedSubject(null)
+      setMessages([])
+      setPendingImage(null)
+      void loadCapabilities()
+      void loadSubjects()
+    }
+    scopeKeyRef.current = key
+  }, [user?.id, user?.grade, revokeAllBlobUrls, loadCapabilities, loadSubjects])
 
   const voice = useVoiceInput({
     enabled: !!sessionId && !sending,
@@ -339,6 +383,10 @@ export function TutorPage() {
 
   /** Start (or reuse the newest empty) conversation for a subject. */
   const startChat = useCallback(async (subject: string) => {
+    if (primaryBlocked) {
+      toast.show('امکانات پایه‌های دبستان برای این حساب در حال حاضر فعال نیست.')
+      return
+    }
     setLoadingSession(true)
     try {
       const session = await createSession(subject)
@@ -354,7 +402,7 @@ export function TutorPage() {
     } finally {
       setLoadingSession(false)
     }
-  }, [toast])
+  }, [toast, primaryBlocked])
 
   /** Refetch this session's messages from the server. Used after an action
    * whose effect on the transcript is easier to re-fetch than to patch onto
@@ -395,7 +443,7 @@ export function TutorPage() {
 
   async function send(text: string) {
     const clean = text.trim()
-    if (!clean || !sessionId || sending) return
+    if (!clean || !sessionId || sending || primaryBlocked) return
     if (offline) {
       toast.show('برای ارسال پیام باید آنلاین باشی.')
       return
@@ -702,7 +750,7 @@ export function TutorPage() {
    * `/messages/stream` rejects `attachment_id` outright. An empty caption is
    * valid: it means «توضیحش بده». */
   async function sendImage(text: string) {
-    if (!sessionId || !pendingImage || sending) return
+    if (!sessionId || !pendingImage || sending || primaryBlocked) return
     if (offline) {
       toast.show('برای ارسال پیام باید آنلاین باشی.')
       return
@@ -752,15 +800,22 @@ export function TutorPage() {
     ? [
         { label: 'از کجا شروع کنم؟', prompt: 'می‌خواهم این درس را بخوانم؛ از کجا شروع کنم؟' },
         { label: 'خلاصهٔ مهم‌ترین‌ها', prompt: 'یک خلاصهٔ کوتاه از مهم‌ترین مباحث این درس بده' },
-        { label: 'سؤال امتحانی بده', prompt: 'یک سؤال امتحان نهایی از این درس بده تا حل کنم' },
+        primaryUser
+          ? { label: 'یک سؤال کوتاه بپرس', prompt: 'یک سؤال کوتاه از همین درس از من بپرس' }
+          : { label: 'سؤال امتحانی بده', prompt: 'یک سؤال امتحان نهایی از این درس بده تا حل کنم' },
       ]
     : lastAiHasActions
       ? []
-      : [
-          { label: 'مثال‌های بیشتر', prompt: 'مثال‌های بیشتری بزن' },
-          { label: 'ساده‌تر توضیح بده', prompt: 'ساده‌تر توضیح بده' },
-          { label: 'نمونه سؤال بده', prompt: 'یک نمونه سؤال از این مبحث بده' },
-        ]
+      : primaryUser
+        ? [
+            { label: 'مثال‌های بیشتر', prompt: 'مثال‌های بیشتری بزن' },
+            { label: 'ساده‌تر توضیح بده', prompt: 'ساده‌تر توضیح بده' },
+          ]
+        : [
+            { label: 'مثال‌های بیشتر', prompt: 'مثال‌های بیشتری بزن' },
+            { label: 'ساده‌تر توضیح بده', prompt: 'ساده‌تر توضیح بده' },
+            { label: 'نمونه سؤال بده', prompt: 'یک نمونه سؤال از این مبحث بده' },
+          ]
 
   // A user message carries no `image_reading` of its own — only the AI card
   // that follows it does. Detect "this user message had an image" from that
@@ -775,6 +830,24 @@ export function TutorPage() {
     // figure here, so this box was always at least 120px taller than the
     // viewport and forced a scrollbar even on an empty chat.
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 160px)' }}>
+      {primaryBlocked && (
+        <Alert
+          severity="warning"
+          sx={{ mb: '12px' }}
+          action={
+            <PrimaryButton
+              onClick={() => { void loadCapabilities(); void loadSubjects() }}
+              sx={{ minHeight: 34, px: '12px', fontSize: 12 }}
+            >
+              تلاش مجدد
+            </PrimaryButton>
+          }
+        >
+          {capsStatus === 'error'
+            ? 'دریافت وضعیت درس‌های دبستان ناموفق بود. برای ادامه دوباره تلاش کن.'
+            : 'امکانات پایه‌های دبستان برای این حساب در حال حاضر فعال نیست.'}
+        </Alert>
+      )}
       {/* Teacher identity header — flat, ChatGPT-like: one row, a circular
           avatar with presence, ghost icon controls, and the subject as a
           small picker chip beside the status instead of its own row. */}
@@ -1269,8 +1342,9 @@ export function TutorPage() {
       <TutorHistorySheet
         open={historyOpen}
         mode={historyMode}
-        subjects={subjects}
+        subjects={shownSubjects}
         field={profileRes.data?.field}
+        primary={primaryUser}
         activeSessionId={sessionId}
         reloadKey={historyKey}
         onClose={() => setHistoryOpen(false)}
@@ -1317,8 +1391,8 @@ export function TutorPage() {
           alignItems: 'center',
           gap: '12px',
           zIndex: 25,
-          opacity: sessionId ? 1 : 0.5,
-          pointerEvents: sessionId ? 'auto' : 'none',
+          opacity: sessionId && !primaryBlocked ? 1 : 0.5,
+          pointerEvents: sessionId && !primaryBlocked ? 'auto' : 'none',
           // Stretch every row to the padded measure; `alignItems: center` would
           // otherwise shrink them to their content width.
           '& > *': { width: '100%' },

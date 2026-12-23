@@ -1,3 +1,5 @@
+export { PRIMARY_GRADE_OPTIONS } from '../../shared/primary'
+
 export const GRADE_OPTIONS = [
   { value: 'دهم', label: 'دهم' },
   { value: 'یازدهم', label: 'یازدهم' },
