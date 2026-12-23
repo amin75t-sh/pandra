@@ -19,6 +19,7 @@ from ai.primary.segment import segment
 from ai.primary.units import write_units_jsonl
 from ai.primary.visual import estimate_extraction, review_regions
 from ai.primary.quality import build_qa, write_qa_json
+from ai.primary.index import build_index, verify_build, seal_build
 
 _PAGE_FIELDS = (
     "book_id", "pdf_page", "printed_page", "chapter_id", "lesson_id", "status",
@@ -179,6 +180,114 @@ def cmd_extract(args) -> int:
     return 0
 
 
+
+class _OfflineCacheOnlyEmbedder:
+    """Embedder used without --allow-remote: only pre-cached vectors succeed."""
+    def __init__(self, model="bge-m3", dimension=1024):
+        self.model = model
+        self.dimension = dimension
+
+    def embed(self, texts):
+        raise RuntimeError(
+            "embedding cache miss and remote embedding disabled; "
+            "pass --allow-remote --max-requests N")
+
+
+class _RemoteEmbedder:
+    """Adapter over the existing shared embedding client (BGE-M3)."""
+    def __init__(self, model="bge-m3", dimension=1024, max_requests=100000):
+        self.model = model
+        self.dimension = dimension
+        self.max_requests = max_requests
+        self.calls = 0
+
+    def embed(self, texts):
+        self.calls += 1
+        if self.calls > self.max_requests:
+            raise RuntimeError("embedding request budget exhausted")
+        from ai.rag.clients import embed_texts
+        return embed_texts(list(texts), batch=len(texts))
+
+
+def _read_jsonl(path: Path):
+    rows = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                rows.append(json.loads(line))
+    return rows
+
+
+def _project_root(args):
+    return Path(getattr(args, "project_root", None) or Path(__file__).resolve().parents[2])
+
+
+def cmd_build(args) -> int:
+    _require_remote_flags(args)
+    out_root, staging, catalog, pages, units_by_book = _load_run(args)
+    units = [u for _, _, us in units_by_book.values() for u in us]
+    figures_path = staging / "figures.jsonl"
+    if not figures_path.exists():
+        figures_path = staging / "figures" / "figures.jsonl"
+    figures = _read_jsonl(figures_path)
+    qa_path = staging / "qa.json"
+    qa = json.loads(qa_path.read_text(encoding="utf-8")) if qa_path.exists() else None
+    model = args.embed_model or "bge-m3"
+    dimension = int(args.embed_dim or 1024)
+    if args.allow_remote:
+        embedder = _RemoteEmbedder(model=model, dimension=dimension,
+                                   max_requests=int(args.max_requests))
+    else:
+        embedder = _OfflineCacheOnlyEmbedder(model=model, dimension=dimension)
+    target = staging / "build"
+    report = build_index(
+        units, target, embedder, figures=figures, pages=pages,
+        catalog=[b.to_dict() for b in catalog.values()], qa=qa,
+        cache_dir=out_root / "cache" / "embeddings",
+        batch_size=int(args.batch_size or 64))
+    payload = {**report.to_dict(), "run_id": args.run_id}
+    (staging / "build_report.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps({"run_id": args.run_id, "build_id": report.build_id,
+                      "target": str(target), "units": report.units,
+                      "embedded": report.embedded, "embed_calls": report.embed_calls},
+                     ensure_ascii=False))
+    return 0
+
+
+def _find_build_target(args, out_root: Path, staging: Path) -> Path:
+    candidate = staging / "build"
+    if candidate.is_dir():
+        return candidate
+    # if already sealed, verify the release directory named by --run-id
+    release_candidate = out_root / "releases" / args.run_id
+    if release_candidate.is_dir():
+        return release_candidate
+    raise SystemExit(f"no build found for run {args.run_id}")
+
+
+def cmd_verify(args) -> int:
+    out_root = Path(args.out_root)
+    staging = safe_run_dir("staging", args.run_id, out_root)
+    target = _find_build_target(args, out_root, staging)
+    result = verify_build(target)
+    print(json.dumps({"run_id": args.run_id, "target": str(target), **result},
+                     ensure_ascii=False))
+    return 0 if result["ok"] else 1
+
+
+def cmd_seal(args) -> int:
+    out_root = Path(args.out_root)
+    staging = safe_run_dir("staging", args.run_id, out_root)
+    target = staging / "build"
+    if not target.is_dir():
+        raise SystemExit(f"no staging build for run {args.run_id}")
+    release_id = seal_build(target, out_root / "releases")
+    print(json.dumps({"run_id": args.run_id, "release_id": release_id,
+                      "path": str(out_root / "releases" / release_id)},
+                     ensure_ascii=False))
+    return 0
+
 def _add_extract_common(p):
     p.add_argument("--codes", default="306,405,503,607")
     p.add_argument("--run-id", required=True)
@@ -213,6 +322,23 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("extract", help="bind figures, selective OCR and QA report")
     _add_extract_common(p)
     p.set_defaults(func=cmd_extract)
+
+    p = sub.add_parser("build", help="build isolated SQLite + Chroma index")
+    _add_extract_common(p)
+    p.add_argument("--embed-model", default="bge-m3")
+    p.add_argument("--embed-dim", type=int, default=1024)
+    p.add_argument("--batch-size", type=int, default=64)
+    p.set_defaults(func=cmd_build)
+
+    p = sub.add_parser("verify", help="verify a staging build")
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--out-root", default=str(PRIMARY_OUTPUT_ROOT))
+    p.set_defaults(func=cmd_verify)
+
+    p = sub.add_parser("seal", help="atomically seal a verified build into releases/")
+    p.add_argument("--run-id", required=True)
+    p.add_argument("--out-root", default=str(PRIMARY_OUTPUT_ROOT))
+    p.set_defaults(func=cmd_seal)
     return parser
 
 

@@ -1,0 +1,630 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Build, verify and seal isolated Primary V2 indexes.
+
+Every build writes a self-contained directory: SQLite context store (full
+records, parents, spans, figures), per-subject Chroma collections, static JSONL
+snapshots and a manifest. Embeddings are cached by (model, input text); parents
+are never embedded. No V1 store or collection is ever referenced.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional
+
+from ai.primary.paths import is_within
+from ai.primary.visual import PROMPT_VERSION
+
+FORMAT_VERSION = "primary_v2_1"
+RULES_VERSION = "units_v1"
+_SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def collection_name(subject_id: str) -> str:
+    subject = str(subject_id or "").strip()
+    if not re.fullmatch(r"[a-z_]+", subject):
+        raise ValueError(f"invalid primary subject_id: {subject_id!r}")
+    return f"primary_{subject}_books"
+
+
+def _get(obj, key, default=None):
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
+def _unit_record(unit) -> Dict:
+    if isinstance(unit, dict):
+        record = dict(unit)
+    else:
+        record = unit.to_dict() if hasattr(unit, "to_dict") else dict(vars(unit))
+    required = ("unit_id", "book_id", "subject_id", "kind")
+    for key in required:
+        if not record.get(key):
+            raise ValueError(f"unit missing required field {key}: {record!r}")
+    record.setdefault("parent_id", None)
+    record.setdefault("spans", [])
+    record.setdefault("figure_ids", [])
+    record.setdefault("search_text", record.get("raw_text") or "")
+    record.setdefault("grade", "")
+    record.setdefault("education_level", "primary")
+    record.setdefault("sequence", 0)
+    record.setdefault("pdf_page", 0)
+    record.setdefault("printed_page", None)
+    record.setdefault("requires_visual", False)
+    record.setdefault("content_hash", "")
+    return record
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _canonical_json(value) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _unit_digest_for_id(record: Dict) -> Dict:
+    return {
+        "unit_id": record.get("unit_id"),
+        "parent_id": record.get("parent_id"),
+        "content_hash": record.get("content_hash"),
+        "kind": record.get("kind"),
+        "exercise_no": record.get("exercise_no"),
+        "part": record.get("part"),
+        "search_text": record.get("search_text"),
+        "figure_ids": sorted(record.get("figure_ids") or []),
+    }
+
+
+def compute_build_id(unit_records: List[Dict], figures: List[Dict], pages: List[Dict],
+                     model: str, dimension: int, rules_version: str = RULES_VERSION,
+                     prompt_version: str = PROMPT_VERSION) -> str:
+    payload = {
+        "format_version": FORMAT_VERSION,
+        "rules_version": rules_version,
+        "prompt_version": prompt_version,
+        "embedding": {"model": model, "dimension": int(dimension)},
+        "units": sorted((_unit_digest_for_id(r) for r in unit_records),
+                        key=lambda r: r["unit_id"] or ""),
+        "figures": sorted(
+            ({"figure_id": f.get("figure_id"), "bbox": f.get("bbox"),
+              "unit_ids": sorted(f.get("unit_ids") or [])} for f in figures),
+            key=lambda f: str(f["figure_id"])),
+        "pages": len(pages),
+    }
+    return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()[:24]
+
+
+class EmbeddingCache:
+    """Content-addressed vector cache keyed by model + exact input text."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(str(self.path))
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS embeddings ("
+            " model TEXT NOT NULL, text_hash TEXT NOT NULL, dimension INTEGER NOT NULL,"
+            " vector TEXT NOT NULL, PRIMARY KEY (model, text_hash))")
+        self._db.commit()
+
+    @staticmethod
+    def _text_hash(text: str) -> str:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def get(self, model: str, text: str) -> Optional[List[float]]:
+        row = self._db.execute(
+            "SELECT dimension, vector FROM embeddings WHERE model=? AND text_hash=?",
+            (model, self._text_hash(text))).fetchone()
+        if not row:
+            return None
+        vector = json.loads(row[1])
+        if len(vector) != int(row[0]):
+            return None
+        return vector
+
+    def put(self, model: str, text: str, vector: List[float]) -> None:
+        self._db.execute(
+            "INSERT OR REPLACE INTO embeddings (model, text_hash, dimension, vector)"
+            " VALUES (?, ?, ?, ?)",
+            (model, self._text_hash(text), len(vector), json.dumps(list(vector))))
+        self._db.commit()
+
+    def close(self) -> None:
+        try:
+            self._db.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _call_embedder(embedder, texts: List[str]) -> List[List[float]]:
+    if hasattr(embedder, "embed"):
+        vectors = embedder.embed(texts)
+    elif callable(embedder):
+        vectors = embedder(texts)
+    else:
+        raise TypeError("embedder must provide embed(texts) or be callable")
+    if not isinstance(vectors, list) or len(vectors) != len(texts):
+        raise ValueError("embedder returned wrong batch size")
+    out: List[List[float]] = []
+    for vector in vectors:
+        if not isinstance(vector, (list, tuple)) or not vector:
+            raise ValueError("embedder returned an empty or invalid vector")
+        out.append([float(v) for v in vector])
+    return out
+
+
+def _embed_all(texts: List[str], embedder, model: str, cache: EmbeddingCache,
+               batch_size: int = 64):
+    expected_dim = getattr(embedder, "dimension", None)
+    if expected_dim is not None:
+        expected_dim = int(expected_dim)
+        if expected_dim <= 0:
+            raise ValueError("embedder dimension must be positive")
+    vectors: List[Optional[List[float]]] = [None] * len(texts)
+    missing_idx: List[int] = []
+    missing_texts: List[str] = []
+    cached = 0
+    for index, text in enumerate(texts):
+        cached_vec = cache.get(model, text)
+        if cached_vec is not None:
+            if expected_dim is not None and len(cached_vec) != expected_dim:
+                raise ValueError(
+                    f"cached vector dimension {len(cached_vec)} != expected {expected_dim}")
+            vectors[index] = cached_vec
+            cached += 1
+        else:
+            missing_idx.append(index)
+            missing_texts.append(text)
+
+    calls = 0
+    batch_size = max(1, int(batch_size or 64))
+    for start in range(0, len(missing_texts), batch_size):
+        batch = missing_texts[start:start + batch_size]
+        result = _call_embedder(embedder, batch)
+        calls += 1
+        for vector in result:
+            if expected_dim is None:
+                expected_dim = len(vector)
+            if len(vector) != expected_dim:
+                raise ValueError(
+                    f"vector dimension {len(vector)} != expected {expected_dim}")
+        for offset, vector in enumerate(result):
+            idx = missing_idx[start + offset]
+            vectors[idx] = vector
+            cache.put(model, missing_texts[start + offset], vector)
+    if expected_dim is None:
+        expected_dim = 0
+    return [v for v in vectors if v is not None], int(expected_dim), calls, cached
+
+
+def _sanitize_meta(value):
+    if value is None:
+        return None
+    if isinstance(value, (str, int, float, bool)):
+        return value
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _chroma_metadata(record: Dict, release_id: str) -> Dict:
+    meta = {}
+    for key in ("unit_id", "book_id", "grade", "subject_id", "kind", "content_hash",
+                "section", "exercise_no", "part", "chapter_id", "lesson_id"):
+        value = _sanitize_meta(record.get(key))
+        meta[key] = value if value is not None else ""
+    meta["parent_id"] = record.get("parent_id") or ""
+    meta["sequence"] = int(record.get("sequence") or 0)
+    meta["pdf_page"] = int(record.get("pdf_page") or 0)
+    printed = record.get("printed_page")
+    meta["printed_page"] = int(printed) if isinstance(printed, (int, float)) else -1
+    meta["requires_visual"] = bool(record.get("requires_visual"))
+    meta["release_id"] = release_id
+    meta["format_version"] = FORMAT_VERSION
+    return meta
+
+
+def _write_jsonl(path: Path, rows: Iterable[Dict]) -> int:
+    count = 0
+    with open(path, "w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            count += 1
+    return count
+
+
+def _create_context_db(db_path: Path, unit_records: List[Dict], figure_records: List[Dict],
+                       page_records: List[Dict], meta: Dict) -> None:
+    db = sqlite3.connect(str(db_path))
+    try:
+        db.executescript("""
+            CREATE TABLE units (
+                unit_id TEXT PRIMARY KEY,
+                parent_id TEXT,
+                book_id TEXT,
+                grade TEXT,
+                subject_id TEXT,
+                kind TEXT,
+                exercise_no TEXT,
+                part TEXT,
+                position INTEGER,
+                searchable INTEGER NOT NULL,
+                content_hash TEXT,
+                search_text TEXT,
+                raw_text TEXT,
+                record_json TEXT NOT NULL
+            );
+            CREATE TABLE figures (
+                figure_id TEXT PRIMARY KEY,
+                book_id TEXT,
+                pdf_page INTEGER,
+                record_json TEXT NOT NULL
+            );
+            CREATE TABLE pages (
+                book_id TEXT,
+                pdf_page INTEGER,
+                record_json TEXT NOT NULL,
+                PRIMARY KEY (book_id, pdf_page)
+            );
+            CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT);
+            CREATE INDEX idx_units_parent ON units(parent_id);
+            CREATE INDEX idx_units_book ON units(book_id);
+            CREATE INDEX idx_units_subject ON units(subject_id);
+        """)
+        for position, record in enumerate(unit_records):
+            searchable = 1 if record.get("kind") != "section" else 0
+            db.execute(
+                "INSERT INTO units (unit_id, parent_id, book_id, grade, subject_id, kind,"
+                " exercise_no, part, position, searchable, content_hash, search_text,"
+                " raw_text, record_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (record.get("unit_id"), record.get("parent_id"), record.get("book_id"),
+                 str(record.get("grade") or ""), record.get("subject_id"),
+                 record.get("kind"), record.get("exercise_no"), record.get("part"),
+                 position, searchable, record.get("content_hash"),
+                 record.get("search_text") or "", record.get("raw_text") or "",
+                 json.dumps(record, ensure_ascii=False)))
+        for fig in figure_records:
+            db.execute(
+                "INSERT OR REPLACE INTO figures (figure_id, book_id, pdf_page, record_json)"
+                " VALUES (?,?,?,?)",
+                (fig.get("figure_id"), fig.get("book_id"), int(fig.get("pdf_page") or 0),
+                 json.dumps(fig, ensure_ascii=False)))
+        for page in page_records:
+            db.execute(
+                "INSERT OR REPLACE INTO pages (book_id, pdf_page, record_json)"
+                " VALUES (?,?,?)",
+                (page.get("book_id"), int(page.get("pdf_page") or 0),
+                 json.dumps(page, ensure_ascii=False)))
+        for key, value in meta.items():
+            db.execute("INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
+                       (key, json.dumps(value, ensure_ascii=False)))
+        db.commit()
+    finally:
+        db.close()
+
+
+def _build_chroma(chroma_dir: Path, child_records: List[Dict], vectors: List[List[float]],
+                  release_id: str) -> Dict[str, Dict]:
+    import chromadb
+
+    chroma_dir.mkdir(parents=True, exist_ok=True)
+    client = chromadb.PersistentClient(path=str(chroma_dir))
+    by_subject: Dict[str, List[int]] = {}
+    for index, record in enumerate(child_records):
+        by_subject.setdefault(str(record.get("subject_id")), []).append(index)
+    collections: Dict[str, Dict] = {}
+    for subject_id in sorted(by_subject):
+        name = collection_name(subject_id)
+        col = client.create_collection(name=name, metadata={"hnsw:space": "cosine"})
+        indices = by_subject[subject_id]
+        for start in range(0, len(indices), 128):
+            chunk = indices[start:start + 128]
+            col.add(
+                ids=[child_records[i]["unit_id"] for i in chunk],
+                embeddings=[vectors[i] for i in chunk],
+                documents=[child_records[i].get("search_text") or "" for i in chunk],
+                metadatas=[_chroma_metadata(child_records[i], release_id) for i in chunk],
+            )
+        collections[subject_id] = {"name": name, "count": col.count()}
+    return collections
+
+
+@dataclass
+class BuildReport:
+    build_id: str
+    target: str
+    units: int
+    children: int
+    parents: int
+    embedded: int
+    figures: int
+    cached_embeddings: int
+    embed_calls: int
+    collections: Dict[str, Dict] = field(default_factory=dict)
+    embedding_model: str = ""
+    embedding_dimension: int = 0
+
+    def collection(self, subject_id: str) -> str:
+        return collection_name(subject_id)
+
+    def to_dict(self) -> Dict:
+        return {
+            "build_id": self.build_id, "target": self.target, "units": self.units,
+            "children": self.children, "parents": self.parents, "embedded": self.embedded,
+            "figures": self.figures, "cached_embeddings": self.cached_embeddings,
+            "embed_calls": self.embed_calls, "collections": self.collections,
+            "embedding_model": self.embedding_model,
+            "embedding_dimension": self.embedding_dimension,
+        }
+
+
+def _validate_target_path(target: Path) -> Path:
+    target = Path(target)
+    if ".." in target.parts:
+        raise ValueError(f"unsafe build target: {target}")
+    if target.exists():
+        raise FileExistsError(f"build target already exists: {target}")
+    return target
+
+
+def build_index(units: Iterable, target: Path, embedder, *,
+                figures: Optional[Iterable] = None,
+                pages: Optional[Iterable] = None,
+                catalog: Optional[Iterable] = None,
+                qa: Optional[Dict] = None,
+                cache_dir: Optional[Path] = None,
+                batch_size: int = 64,
+                rules_version: str = RULES_VERSION,
+                prompt_version: str = PROMPT_VERSION) -> BuildReport:
+    """Build a complete, unsealed release directory at `target`."""
+    target = _validate_target_path(target)
+    unit_records = [_unit_record(u) for u in units]
+    ids = [r.get("unit_id") for r in unit_records]
+    if len(ids) != len(set(ids)):
+        raise ValueError("duplicate unit_id in build input")
+    figure_records = [dict(f) if not hasattr(f, "to_dict") else f.to_dict()
+                      for f in (figures or [])]
+    page_records = [dict(p) if not hasattr(p, "to_dict") else p.to_dict()
+                    for p in (pages or [])]
+    catalog_records = [dict(c) if not hasattr(c, "to_dict") else c.to_dict()
+                       for c in (catalog or [])]
+    child_records = [r for r in unit_records if r.get("kind") != "section"]
+    parent_count = len(unit_records) - len(child_records)
+
+    model = str(getattr(embedder, "model", None) or getattr(embedder, "name", None)
+                or "primary-embedder")
+    cache_path = Path(cache_dir) / "embeddings.sqlite3" if cache_dir is not None else \
+        Path(__file__).resolve().parent.parent / "output" / "primary_v2" / "cache" / "embeddings.sqlite3"
+    cache = EmbeddingCache(cache_path)
+    try:
+        texts = [str(r.get("search_text") or r.get("raw_text") or "") for r in child_records]
+        vectors, dimension, embed_calls, cached_count = _embed_all(
+            texts, embedder, model, cache, batch_size=batch_size)
+    finally:
+        cache.close()
+    if not dimension and child_records:
+        raise ValueError("cannot determine embedding dimension")
+
+    build_id = compute_build_id(unit_records, figure_records, page_records, model,
+                                dimension, rules_version, prompt_version)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp_dir = Path(tempfile.mkdtemp(prefix=f".{target.name}.building-", dir=str(target.parent)))
+    try:
+        (temp_dir / "figures").mkdir(parents=True, exist_ok=True)
+        _write_jsonl(temp_dir / "units.jsonl", unit_records)
+        _write_jsonl(temp_dir / "pages.jsonl", page_records)
+        _write_jsonl(temp_dir / "figures" / "figures.jsonl", figure_records)
+        (temp_dir / "catalog.json").write_text(
+            json.dumps({"books": catalog_records}, ensure_ascii=False, indent=2),
+            encoding="utf-8")
+        qa_payload = qa if isinstance(qa, dict) else {"schema_version": 1}
+        (temp_dir / "qa.json").write_text(
+            json.dumps(qa_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        collections = _build_chroma(temp_dir / "chroma", child_records, vectors, build_id)
+        _create_context_db(
+            temp_dir / "context.sqlite3", unit_records, figure_records, page_records,
+            {"release_id": build_id, "embedding_model": model,
+             "embedding_dimension": dimension, "format_version": FORMAT_VERSION})
+
+        books = sorted({r.get("book_id") for r in unit_records if r.get("book_id")})
+        data_hashes = {}
+        for rel in ("catalog.json", "pages.jsonl", "units.jsonl",
+                    "figures/figures.jsonl", "qa.json", "context.sqlite3"):
+            data_hashes[rel] = _sha256_file(temp_dir / rel)
+        manifest = {
+            "schema_version": 1,
+            "format_version": FORMAT_VERSION,
+            "release_id": build_id,
+            "sealed": False,
+            "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "rules_version": rules_version,
+            "prompt_version": prompt_version,
+            "embedding": {"model": model, "dimension": int(dimension)},
+            "counts": {
+                "units": len(unit_records), "children": len(child_records),
+                "parents": parent_count, "figures": len(figure_records),
+                "pages": len(page_records), "embedded": len(child_records),
+            },
+            "books": books,
+            "books_ready": books,
+            "collections": collections,
+            "data_hashes": data_hashes,
+            "source": {"source_sha256": sorted(
+                {r.get("source_sha256") for r in unit_records if r.get("source_sha256")})},
+        }
+        (temp_dir / "release.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True),
+            encoding="utf-8")
+        os.replace(temp_dir, target)
+    except Exception:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+    return BuildReport(
+        build_id=build_id, target=str(target), units=len(unit_records),
+        children=len(child_records), parents=parent_count,
+        embedded=len(child_records), figures=len(figure_records),
+        cached_embeddings=cached_count, embed_calls=embed_calls,
+        collections=collections, embedding_model=model,
+        embedding_dimension=int(dimension))
+
+
+def verify_build(target: Path) -> Dict:
+    """Validate a built (or sealed) directory; returns `{ok, errors, build_id}`."""
+    target = Path(target)
+    errors: List[str] = []
+    result = {"ok": False, "errors": errors, "build_id": None, "counts": {}}
+    if not target.is_dir():
+        errors.append("build directory missing")
+        return result
+    manifest_path = target / "release.json"
+    if not manifest_path.exists():
+        errors.append("release.json missing")
+        return result
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"release.json unreadable: {exc}")
+        return result
+    result["build_id"] = manifest.get("release_id")
+    result["counts"] = manifest.get("counts", {})
+
+    required = ("context.sqlite3", "units.jsonl", "pages.jsonl", "qa.json",
+                "catalog.json", "figures/figures.jsonl", "chroma")
+    for rel in required:
+        if not (target / rel).exists():
+            errors.append(f"missing {rel}")
+    if errors:
+        return result
+
+    # static file hashes
+    for rel, expected in (manifest.get("data_hashes") or {}).items():
+        path = target / rel
+        if not path.exists():
+            errors.append(f"hashed file missing: {rel}")
+        elif _sha256_file(path) != expected:
+            errors.append(f"hash mismatch: {rel}")
+
+    # unit records + counts
+    try:
+        unit_rows = [json.loads(line) for line in
+                     (target / "units.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"units.jsonl unreadable: {exc}")
+        return result
+    counts = manifest.get("counts") or {}
+    if len(unit_rows) != int(counts.get("units", -1)):
+        errors.append(f"unit count {len(unit_rows)} != manifest {counts.get('units')}")
+    unit_ids = [r.get("unit_id") for r in unit_rows]
+    if len(unit_ids) != len(set(unit_ids)):
+        errors.append("duplicate unit_id")
+    id_set = set(unit_ids)
+    children = [r for r in unit_rows if r.get("kind") != "section"]
+    if len(children) != int(counts.get("children", -1)):
+        errors.append(f"children count {len(children)} != manifest {counts.get('children')}")
+    for record in unit_rows:
+        if record.get("parent_id") is not None and record["parent_id"] not in id_set:
+            errors.append(f"broken parent: {record.get('unit_id')} -> {record.get('parent_id')}")
+        if record.get("kind") != "section" and not (record.get("search_text") or "").strip():
+            errors.append(f"empty search_text: {record.get('unit_id')}")
+        for fig_id in record.get("figure_ids") or []:
+            pass  # checked against figures below
+    try:
+        figure_rows = [json.loads(line) for line in
+                       (target / "figures" / "figures.jsonl").read_text(encoding="utf-8").splitlines()
+                       if line.strip()]
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"figures unreadable: {exc}")
+        figure_rows = []
+    figure_ids = {f.get("figure_id") for f in figure_rows}
+    for record in unit_rows:
+        for fig_id in record.get("figure_ids") or []:
+            if fig_id not in figure_ids:
+                errors.append(f"broken figure: {record.get('unit_id')} -> {fig_id}")
+
+    # SQLite integrity and counts
+    db = sqlite3.connect(f"file:{target / 'context.sqlite3'}?mode=ro", uri=True)
+    try:
+        integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+        if integrity != "ok":
+            errors.append(f"sqlite integrity: {integrity}")
+        db_units = db.execute("SELECT COUNT(*) FROM units").fetchone()[0]
+        if db_units != len(unit_rows):
+            errors.append(f"sqlite unit count {db_units} != {len(unit_rows)}")
+        db_children = db.execute(
+            "SELECT COUNT(*) FROM units WHERE searchable=1").fetchone()[0]
+        if db_children != len(children):
+            errors.append(f"sqlite children count {db_children} != {len(children)}")
+        orphan = db.execute(
+            "SELECT COUNT(*) FROM units WHERE parent_id IS NOT NULL AND parent_id NOT IN"
+            " (SELECT unit_id FROM units)").fetchone()[0]
+        if orphan:
+            errors.append(f"sqlite broken parents: {orphan}")
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"sqlite unreadable: {exc}")
+    finally:
+        db.close()
+
+    # Chroma collections: existing only, count must match manifest
+    collections = manifest.get("collections") or {}
+    try:
+        import chromadb
+        client = chromadb.PersistentClient(path=str(target / "chroma"))
+        existing = {c.name for c in client.list_collections()}
+        for subject_id, info in collections.items():
+            name = info.get("name") if isinstance(info, dict) else info
+            if name not in existing:
+                errors.append(f"missing chroma collection: {name}")
+                continue
+            count = client.get_collection(name).count()
+            expected = info.get("count") if isinstance(info, dict) else None
+            if expected is not None and count != expected:
+                errors.append(f"chroma count {name}: {count} != {expected}")
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"chroma unreadable: {exc}")
+
+    result["ok"] = not errors
+    return result
+
+
+def seal_build(staging_target: Path, releases_root: Path) -> str:
+    """Verify, write seal.json and atomically move the build into releases/."""
+    staging_target = Path(staging_target)
+    releases_root = Path(releases_root)
+    if ".." in releases_root.parts:
+        raise ValueError(f"unsafe releases root: {releases_root}")
+    verification = verify_build(staging_target)
+    if not verification["ok"]:
+        raise ValueError("cannot seal invalid build: " + "; ".join(verification["errors"]))
+    release_id = verification["build_id"]
+    if not release_id or not _SAFE_ID.match(str(release_id)):
+        raise ValueError(f"invalid release id: {release_id!r}")
+    releases_root.mkdir(parents=True, exist_ok=True)
+    dest = releases_root / release_id
+    if dest.exists():
+        raise FileExistsError(f"release already exists: {release_id}")
+    manifest_path = staging_target / "release.json"
+    seal = {
+        "release_id": release_id,
+        "sealed": True,
+        "sealed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "manifest_sha256": _sha256_file(manifest_path),
+        "counts": verification.get("counts", {}),
+    }
+    seal_path = staging_target / "seal.json"
+    tmp = seal_path.with_name(seal_path.name + ".tmp")
+    tmp.write_text(json.dumps(seal, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, seal_path)
+    os.replace(staging_target, dest)
+    return release_id
