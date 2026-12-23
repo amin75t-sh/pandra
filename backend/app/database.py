@@ -234,6 +234,8 @@ def init_db() -> None:
     import backend.app.models.final_exam  # noqa: F401  final exam bank
     import backend.app.models.referral  # noqa: F401  referral codes / referrals
     import backend.app.models.marketing  # noqa: F401  win-back flows / sends / events
+    import backend.app.models.analytics  # noqa: F401  activation events / feedback
+    import backend.app.models.campaigns  # noqa: F401  campaign engine tables
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
     _ensure_winback_indexes(engine)

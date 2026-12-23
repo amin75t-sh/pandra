@@ -163,11 +163,13 @@ class CreditService:
 
     def add_granted_lot(self, user_id: str, source: str, amount: int, ref: str,
                         expires_at: Optional[datetime] = None,
-                        subscription_id: Optional[str] = None) -> bool:
+                        subscription_id: Optional[str] = None,
+                        note: Optional[str] = None) -> bool:
         """Create one lot and its ledger row (`kind=source`, `ref=ref`) in one
         SAVEPOINT. False — nothing written — when `ref` was already granted,
         including losing the race to a concurrent grant. Does NOT commit.
-        An amount of 0 still records the lot, so that month counts as done."""
+        An amount of 0 still records the lot, so that month counts as done.
+        `note` carries the policy version for versioned grants."""
         if self.repo.lot_by_ref(ref) is not None:
             return False
         try:
@@ -175,7 +177,8 @@ class CreditService:
                 self.repo.add_lot(user_id=user_id, source=source, amount=amount,
                                   expires_at=expires_at, subscription_id=subscription_id,
                                   ref=ref)
-                self.repo.add_entry(user_id=user_id, delta=amount, kind=source, ref=ref)
+                self.repo.add_entry(user_id=user_id, delta=amount, kind=source, ref=ref,
+                                    note=(note or None))
         except IntegrityError:
             log.warning("billing: bamboo lot not granted (ref already taken) "
                         "user_id=%s source=%s ref=%s", user_id, source, ref)

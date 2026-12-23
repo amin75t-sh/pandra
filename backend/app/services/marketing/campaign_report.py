@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""C2 performance report, version history and R1 holdout comparison."""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.app.config import settings
+from backend.app.models.account import UserSettings
+from backend.app.models.auth import User
+from backend.app.models.billing import Payment, Subscription
+from backend.app.models.campaigns import (
+    Campaign, CampaignAudit, CampaignDelivery, CampaignEvent, CampaignMembership,
+    CampaignStep, CampaignVersion, SmsConsent)
+from backend.app.models.final_exam import FinalExamAttempt
+from backend.app.models.tutor import TutorSession
+from backend.app.services.marketing import campaign_service as cs
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _naive(value: Optional[datetime]) -> Optional[datetime]:
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def campaign_report(db: Session, campaign_id: str,
+                    now: Optional[datetime] = None) -> dict[str, Any]:
+    now = _naive(now) or _now()
+    campaign = db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise ValueError("campaign not found")
+    memberships = list(db.execute(
+        select(CampaignMembership).where(
+            CampaignMembership.campaign_id == campaign.id)).scalars())
+    cohort_counts = {"treatment": 0, "holdout": 0}
+    status_counts = {"active": 0, "exited": 0, "completed": 0, "expired": 0}
+    exit_reasons: dict[str, int] = defaultdict(int)
+    for m in memberships:
+        cohort_counts[m.cohort] = cohort_counts.get(m.cohort, 0) + 1
+        status_counts[m.status] = status_counts.get(m.status, 0) + 1
+        if m.exit_reason:
+            exit_reasons[m.exit_reason] += 1
+
+    deliveries = list(db.execute(
+        select(CampaignDelivery).where(
+            CampaignDelivery.campaign_id == campaign.id)).scalars())
+    clicks: set[str] = set()
+    events = list(db.execute(
+        select(CampaignEvent).where(CampaignEvent.campaign_id == campaign.id)).scalars())
+    for event in events:
+        if event.event_name == "clicked" and event.delivery_id:
+            clicks.add(event.delivery_id)
+
+    by_step: dict[tuple[int, str], dict[str, Any]] = {}
+    for d in deliveries:
+        key = (d.step_index, d.channel)
+        entry = by_step.setdefault(key, {
+            "step_index": d.step_index, "channel": d.channel,
+            "unique_users": set(), "accepted_by_service": set(),
+            "delivered_proven": set(), "unknown": set(), "failed": set(),
+            "skipped": set(), "clicked": set(), "errors": defaultdict(int),
+            "cost_rials": 0,
+        })
+        entry["unique_users"].add(d.user_id)
+        if d.channel == "inbox_push":
+            if d.notification_id:
+                entry["accepted_by_service"].add(d.user_id)
+            if d.status == "sent":
+                entry["delivered_proven"].add(d.user_id)
+        else:
+            if d.provider_message_id:
+                entry["accepted_by_service"].add(d.user_id)
+            if d.status == "sent" and d.provider_message_id:
+                entry["delivered_proven"].add(d.user_id)
+        if d.status in ("sending", "queued"):
+            entry["unknown"].add(d.user_id)
+        elif d.status == "failed":
+            entry["failed"].add(d.user_id)
+            entry["errors"][d.error or "failed"] += 1
+        elif d.status == "skipped":
+            entry["skipped"].add(d.user_id)
+            entry["errors"][d.error or "skipped"] += 1
+        if d.id in clicks:
+            entry["clicked"].add(d.user_id)
+        if d.channel == "sms" and d.status == "sent":
+            entry["cost_rials"] += int(settings.CAMPAIGN_SMS_COST_RIALS)
+
+    steps_payload = []
+    for (step_index, channel), entry in sorted(by_step.items()):
+        steps_payload.append({
+            "step_index": step_index, "channel": channel,
+            "unique_users": len(entry["unique_users"]),
+            "accepted_by_service": len(entry["accepted_by_service"]),
+            "delivered_proven": len(entry["delivered_proven"]),
+            "unknown": len(entry["unknown"]),
+            "failed": len(entry["failed"]),
+            "skipped": len(entry["skipped"]),
+            "clicked": len(entry["clicked"]),
+            "errors": dict(entry["errors"]),
+            "cost_rials": entry["cost_rials"],
+        })
+    total_cost = sum(row["cost_rials"] for row in steps_payload)
+
+    versions = []
+    for v in db.execute(
+            select(CampaignVersion).where(CampaignVersion.campaign_id == campaign.id)
+            .order_by(CampaignVersion.version)).scalars():
+        versions.append({
+            "version": v.version, "published_at": v.published_at.isoformat() if v.published_at else None,
+            "created_by": v.created_by, "immutable": v.published_at is not None,
+            "steps": v.snapshot.get("steps", []) if isinstance(v.snapshot, dict) else [],
+        })
+    audits = [{
+        "at": a.created_at.isoformat() if a.created_at else None,
+        "actor": a.actor, "action": a.action, "detail": a.detail,
+    } for a in db.execute(
+        select(CampaignAudit).where(CampaignAudit.campaign_id == campaign.id)
+        .order_by(CampaignAudit.created_at)).scalars()]
+
+    return {
+        "campaign": {
+            "id": campaign.id, "key": campaign.key, "title_fa": campaign.title_fa,
+            "template_key": campaign.template_key, "goal": campaign.goal,
+            "status": campaign.status, "version": campaign.version,
+            "draft_version": campaign.draft_version,
+            "holdout_percent": campaign.holdout_percent,
+            "rollout_percent": campaign.rollout_percent,
+            "paused_reason": campaign.paused_reason,
+        },
+        "audience": {
+            "assigned": len(memberships),
+            "treatment": cohort_counts["treatment"],
+            "holdout": cohort_counts["holdout"],
+            "statuses": status_counts,
+            "exit_reasons": dict(exit_reasons),
+        },
+        "steps": steps_payload,
+        "goal_achieved_users": status_counts["completed"],
+        "cost_rials": total_cost,
+        "versions": versions,
+        "audit": audits,
+    }
+
+
+# ---- R1 holdout comparison --------------------------------------------------
+
+MIN_TREATMENT = 30
+MIN_HOLDOUT = 10
+
+
+def _membership_outcome(db: Session, campaign: Campaign,
+                        membership: CampaignMembership,
+                        window_end: datetime) -> bool:
+    entered = _naive(membership.entered_at)
+    if membership.status == "completed":
+        exited = _naive(membership.exited_at) if membership.exited_at else entered
+        if exited is None or exited <= window_end:
+            return True
+    if db.execute(select(CampaignEvent.id).where(
+            CampaignEvent.membership_id == membership.id,
+            CampaignEvent.event_name == "goal_achieved")).first():
+        return True
+    if entered > window_end:
+        return False
+    user_id = membership.user_id
+    template = campaign.template_key
+    if template == "first_question":
+        return cs.has_real_question(db, user_id, since=entered, until=window_end)
+    if template == "lapsed_return":
+        row = db.execute(select(User).where(User.id == user_id)).scalars().first()
+        if row is not None and row.last_learning_at is not None \
+                and entered <= _naive(row.last_learning_at) <= window_end:
+            return True
+        if db.execute(select(TutorSession.id).where(
+                TutorSession.user_id == user_id,
+                TutorSession.created_at >= entered,
+                TutorSession.created_at <= window_end)).first():
+            return True
+        return db.execute(select(FinalExamAttempt.id).where(
+            FinalExamAttempt.user_id == user_id,
+            FinalExamAttempt.started_at >= entered,
+            FinalExamAttempt.started_at <= window_end)).first() is not None
+    if template == "purchase":
+        if db.execute(select(Payment.id).where(
+                Payment.user_id == user_id, Payment.status == "paid",
+                Payment.created_at >= entered,
+                Payment.created_at <= window_end)).first():
+            return True
+        sub = db.execute(select(Subscription).where(
+            Subscription.user_id == user_id,
+            Subscription.starts_at >= entered,
+            Subscription.starts_at <= window_end)).scalars().first()
+        return sub is not None
+    if template == "profile_incomplete":
+        user = db.get(User, user_id)
+        return bool(user and all((v or "").strip() for v in
+                                  (user.display_name, user.grade, user.field)))
+    return membership.status == "completed"
+
+
+def r1_report(db: Session, campaign_id: str,
+              now: Optional[datetime] = None) -> dict[str, Any]:
+    """Separate treatment/holdout outcome with all assigned members in the
+    denominator, 7-day window from allocation, and a decision per experiment."""
+    now = _naive(now) or _now()
+    campaign = db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise ValueError("campaign not found")
+    memberships = list(db.execute(
+        select(CampaignMembership).where(
+            CampaignMembership.campaign_id == campaign.id)).scalars())
+    buckets = {"treatment": {"assigned": 0, "mature": 0, "outcomes": 0},
+               "holdout": {"assigned": 0, "mature": 0, "outcomes": 0}}
+    optouts = {"treatment": 0, "holdout": 0}
+    for m in memberships:
+        cohort = "holdout" if m.cohort == "holdout" else "treatment"
+        buckets[cohort]["assigned"] += 1
+        entered = _naive(m.entered_at)
+        window_end = entered + timedelta(days=7)
+        healthy_window_end = min(window_end, _naive(m.anchor_at) + timedelta(
+            hours=campaign.deadline_hours or 336))
+        if now >= window_end:
+            buckets[cohort]["mature"] += 1
+        if _membership_outcome(db, campaign, m, healthy_window_end):
+            buckets[cohort]["outcomes"] += 1
+        if m.exit_reason == "optout":
+            optouts[cohort] += 1
+
+    def pct(num: int, den: int) -> float:
+        return round(num / den * 100, 2) if den else 0.0
+
+    t, h = buckets["treatment"], buckets["holdout"]
+    t_rate = pct(t["outcomes"], t["assigned"])
+    h_rate = pct(h["outcomes"], h["assigned"])
+    uplift_pp = round(t_rate - h_rate, 2)
+    deliveries = list(db.execute(
+        select(CampaignDelivery).where(
+            CampaignDelivery.campaign_id == campaign.id)).scalars())
+    cost = sum(int(settings.CAMPAIGN_SMS_COST_RIALS)
+               for d in deliveries if d.channel == "sms" and d.status == "sent")
+    errors = sum(1 for d in deliveries if d.status == "failed")
+    incremental = (t["assigned"] * (t_rate - h_rate) / 100.0)
+    cost_per_incremental = (round(cost / incremental, 1)
+                            if incremental > 0 else None)
+    insufficient = (t["assigned"] < MIN_TREATMENT or h["assigned"] < MIN_HOLDOUT)
+    optout_diff_pp = pct(optouts["treatment"], t["assigned"]) - pct(optouts["holdout"], h["assigned"])
+    if insufficient or h["assigned"] == 0:
+        decision = "collect_more_data"
+        decision_fa = "نمونهٔ ناکافی — نتیجه نامطمئن است؛ نمونه را تکمیل کنید."
+    elif uplift_pp > 0 and optout_diff_pp <= 0.5:
+        decision = "limited_expand"
+        decision_fa = "بهبود قابل اتکا؛ گسترش محدود با پایش کیفیت."
+    else:
+        decision = "stop_or_review"
+        decision_fa = "بدون بهبود کافی یا با افت کیفیت؛ متوقف و علت بررسی شود."
+    return {
+        "campaign_id": campaign.id, "template_key": campaign.template_key,
+        "title_fa": campaign.title_fa, "window_days": 7,
+        "treatment": {"assigned": t["assigned"], "mature": t["mature"],
+                      "outcomes": t["outcomes"], "rate_pct": t_rate},
+        "holdout": {"assigned": h["assigned"], "mature": h["mature"],
+                    "outcomes": h["outcomes"], "rate_pct": h_rate},
+        "uplift_pp": uplift_pp,
+        "incremental_outcomes": round(incremental, 2),
+        "cost_rials": cost,
+        "cost_per_incremental_outcome": cost_per_incremental,
+        "cost_per_incremental_label": ("قابل محاسبه نیست" if cost_per_incremental is None
+                                       else None),
+        "optouts": optouts,
+        "optout_diff_pp": round(optout_diff_pp, 2),
+        "delivery_errors": errors,
+        "insufficient_sample": insufficient,
+        "uncertain": insufficient,
+        "decision": decision,
+        "decision_fa": decision_fa,
+    }
+
+
+def all_paths_r1_report(db: Session, now: Optional[datetime] = None) -> list[dict]:
+    rows = []
+    for campaign in db.execute(
+            select(Campaign).where(Campaign.status.in_(
+                ("active", "paused", "ended", "scheduled")))
+            .order_by(Campaign.priority, Campaign.key)).scalars():
+        rows.append(r1_report(db, campaign.id, now=now))
+    return rows

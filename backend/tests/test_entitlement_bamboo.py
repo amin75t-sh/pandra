@@ -10,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from backend.app.config import settings
 from backend.app.database import Base
 import backend.app.models.auth  # noqa: F401
 import backend.app.models.adaptive_learning  # noqa: F401
@@ -33,7 +34,11 @@ _GATES = {TUTOR_MESSAGE: {}, TUTOR_IMAGE_READ: {}, ROADMAP_GENERATE: {}, ROADMAP
 
 
 @pytest.fixture
-def db():
+def db(monkeypatch):
+    # These tests pin the historical (pre-policy-v2) top-up behaviour; keep the
+    # v2 boundary in the future so the legacy path is exercised.
+    monkeypatch.setattr(settings, "FREE_CREDIT_POLICY_STARTED_AT",
+                        "2099-01-01T00:00:00+00:00")
     Base.metadata.drop_all(_engine)
     Base.metadata.create_all(_engine)
     s = _Session()

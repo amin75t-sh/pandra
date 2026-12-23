@@ -15,9 +15,13 @@ import { useToast } from '../../shared/components/Toast'
 import { TutorHistorySheet } from './components/TutorHistorySheet'
 import { StreamStatus } from './components/StreamStatus'
 import { createTypewriter } from './typewriter'
+import { prepareTutorAnswer } from '../../shared/markdown/tutorReadability'
 import { RoadmapSuggestionCard } from './components/RoadmapSuggestionCard'
 import { BambooChip } from '../../shared/components/BambooChip'
-import { refreshBambooBalance } from '../../shared/hooks/useBambooBalance'
+import {
+  refreshBambooBalance, useBambooBalance, useBambooPrice,
+} from '../../shared/hooks/useBambooBalance'
+import { trackEvent } from '../../shared/api/analyticsApi'
 import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
 import { ImageReadingCard } from './ImageReadingCard'
@@ -119,6 +123,26 @@ function isTouchKeyboard(): boolean {
   }
 }
 
+/** A subject-matched editable starter for an empty chat (M1/B2). */
+function sampleQuestionFor(subject: string | null): string {
+  const s = subject ?? ''
+  const samples: Array<[RegExp, string]> = [
+    [/ادبیات|فارسی/, 'قرابت معنایی رو با یک مثال برام توضیح بده'],
+    [/ریاضی|حساب/, 'مشتق رو با یک مثال ساده برام توضیح بده'],
+    [/شیمی/, 'پیوند کووالانسی رو با یک مثال برام توضیح بده'],
+    [/فیزیک/, 'قانون دوم نیوتن رو با یک مثال برام توضیح بده'],
+    [/عربی/, 'قواعد این درس رو با یک مثال ساده توضیح بده'],
+    [/دینی|دین و زندگی|قرآن/, 'یک مفهوم کلیدی این درس رو ساده توضیح بده'],
+    [/زبان/, 'یک قاعدهٔ گرامری مهم این درس رو با مثال توضیح بده'],
+    [/زیست/, 'ساختار سلول رو ساده توضیح بده'],
+    [/زمین/, 'چرخهٔ سنگ‌ها رو ساده توضیح بده'],
+  ]
+  for (const [pattern, sample] of samples) {
+    if (pattern.test(s)) return sample
+  }
+  return 'یک سؤال از درس امروزت رو اینجا بنویس'
+}
+
 /**
  * AI Teacher chat — subject-scoped. The student picks a subject (شیمی/فیزیک/
  * ریاضی/...) and each subject is its own conversation. The selected subject
@@ -159,6 +183,10 @@ export function TutorPage() {
   const [historyMode, setHistoryMode] = useState<'list' | 'new'>('list')
   // bumped after each sent message so the sheet refetches in the new order
   const [historyKey, setHistoryKey] = useState(0)
+  const [gotAnswerFor, setGotAnswerFor] = useState<string | null>(null)
+  const bambooBalance = useBambooBalance()
+  const messagePrice = useBambooPrice('tutor.message')
+  const imagePrice = useBambooPrice('tutor.image_read')
   const areaRef = useRef<HTMLDivElement | null>(null)
   // The message box grows with what's typed (up to COMPOSER_MAX_ROWS lines);
   // whatever it adds over one line is added to the conversation's bottom
@@ -197,6 +225,8 @@ export function TutorPage() {
   }, [toast])
   useEffect(() => { void loadCapabilities() }, [loadCapabilities, user?.id, user?.grade])
   useEffect(() => { void loadSubjects() }, [loadSubjects, user?.id, user?.grade])
+  // Entering the tutor page is a funnel step for activation analytics.
+  useEffect(() => { trackEvent('tutor_entered') }, [])
   // a primary learner with capabilities unavailable/off must not start a new
   // educational action; high-school V1 keeps working on a capabilities outage.
   const primaryBlocked = primaryUser && (
@@ -469,16 +499,33 @@ export function TutorPage() {
     // message replaced the bubble. `sending` stays on until then.
     let finalized: Promise<void> | null = null
     let settled = false
+    let firstTokenAt: string | null = null
     try {
       await streamSessionMessage(sessionId, clean, {
         onStatus: (phase) => patch((m) => ({ ...m, phase })),
-        onToken: (delta) => typer.push(delta),
+        onToken: (delta) => {
+          if (!firstTokenAt) firstTokenAt = new Date().toISOString()
+          typer.push(delta)
+        },
         onDone: ({ ai }) => {
           settled = true
           // `done` lands right behind the last token: let the typewriter finish
           // that text first, then swap in the saved message (which may differ —
           // a withheld answer is replaced wholesale).
           finalized = typer.finish().then(() => {
+            const shownSession = ai.session_id ?? sessionId ?? undefined
+            if (ai.id) {
+              // Start/complete sighting of this exact answer; the server
+              // dedupes by (learner, message, phase), so history reloads and
+              // repeated renders never count it again.
+              trackEvent('answer_display_started', {
+                session_id: shownSession, message_id: ai.id,
+                ...(firstTokenAt ? { occurred_at: firstTokenAt } : {}),
+              })
+              trackEvent('answer_display_completed', {
+                session_id: shownSession, message_id: ai.id,
+              })
+            }
             patch((m) => ({
               ...ai,
               session_id: ai.session_id ?? m.session_id,
@@ -510,6 +557,10 @@ export function TutorPage() {
         onError: (msg, code) => {
           settled = true
           typer.stop()
+          trackEvent('send_error', {
+            session_id: sessionId ?? undefined,
+            meta: { error_code: code ?? 'STREAM_ERROR' },
+          })
           setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
           // Give the text back rather than losing it.
           updateDraft(clean)
@@ -668,6 +719,14 @@ export function TutorPage() {
           await reloadMessages()
           setHistoryKey((k) => k + 1)
         } catch (e: unknown) {
+          trackEvent('send_error', {
+            session_id: sessionId ?? undefined,
+            meta: {
+              error_code: e instanceof ApiError && e.details?.scope === 'credits'
+                ? 'INSUFFICIENT_CREDITS'
+                : (e instanceof ApiError ? e.code : 'SEND_ERROR'),
+            },
+          })
           const nonRetryable = e instanceof ApiError && e.status === 402
           failBubble(
             errorMessage(e, 'ارسال پیام صوتی ناموفق بود.'),
@@ -680,13 +739,17 @@ export function TutorPage() {
       const typer = createTypewriter((chunk) => patchAi((m) => ({ ...m, text: m.text + chunk })))
       let finalized: Promise<void> | null = null
       let settled = false
+      let firstTokenAt: string | null = null
       try {
         await streamSessionMessage(
           sessionId,
           cleanText,
           {
             onStatus: (phase) => patchAi((m) => ({ ...m, phase })),
-            onToken: (delta) => typer.push(delta),
+            onToken: (delta) => {
+              if (!firstTokenAt) firstTokenAt = new Date().toISOString()
+              typer.push(delta)
+            },
             onDone: ({ user, ai }) => {
               settled = true
               patchUser((m) => ({
@@ -700,6 +763,16 @@ export function TutorPage() {
                 voice_waveform: user.voice_waveform ?? m.voice_waveform,
               }))
               finalized = typer.finish().then(() => {
+                if (ai.id) {
+                  const shownSession = ai.session_id ?? sessionId ?? undefined
+                  trackEvent('answer_display_started', {
+                    session_id: shownSession, message_id: ai.id,
+                    ...(firstTokenAt ? { occurred_at: firstTokenAt } : {}),
+                  })
+                  trackEvent('answer_display_completed', {
+                    session_id: shownSession, message_id: ai.id,
+                  })
+                }
                 patchAi((m) => ({
                   ...ai,
                   session_id: ai.session_id ?? m.session_id,
@@ -727,6 +800,10 @@ export function TutorPage() {
             onError: (msg, code) => {
               settled = true
               typer.stop()
+              trackEvent('send_error', {
+                session_id: sessionId ?? undefined,
+                meta: { error_code: code ?? 'STREAM_ERROR' },
+              })
               const nonRetryable = code === 'PLAN_REQUIRED' || code === 'QUOTA_EXCEEDED'
               failBubble(
                 msg,
@@ -776,6 +853,14 @@ export function TutorPage() {
       await reloadMessages()
       setHistoryKey((k) => k + 1)
     } catch (e: unknown) {
+      trackEvent('send_error', {
+        session_id: sessionId ?? undefined,
+        meta: {
+          error_code: e instanceof ApiError && e.details?.scope === 'credits'
+            ? 'INSUFFICIENT_CREDITS'
+            : (e instanceof ApiError ? e.code : 'SEND_ERROR'),
+        },
+      })
       setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
       // Give the image and caption back rather than losing the upload.
       setPendingImage(image)
@@ -796,24 +881,21 @@ export function TutorPage() {
   const emptyChat = Boolean(sessionId) && messages.length === 0
   // One row of suggestions above the composer, never two: starters for an
   // empty chat, generic follow-ups only when the answer brought none.
-  const quickActions = emptyChat
+  const samplePrompt = sampleQuestionFor(selectedSubject)
+  const quickActions: Array<{ label: string; prompt: string; insertOnly?: boolean }> = emptyChat
     ? [
-        { label: 'از کجا شروع کنم؟', prompt: 'می‌خواهم این درس را بخوانم؛ از کجا شروع کنم؟' },
-        { label: 'خلاصهٔ مهم‌ترین‌ها', prompt: 'یک خلاصهٔ کوتاه از مهم‌ترین مباحث این درس بده' },
-        primaryUser
-          ? { label: 'یک سؤال کوتاه بپرس', prompt: 'یک سؤال کوتاه از همین درس از من بپرس' }
-          : { label: 'سؤال امتحانی بده', prompt: 'یک سؤال امتحان نهایی از این درس بده تا حل کنم' },
+        { label: `نمونه: ${samplePrompt}`, prompt: samplePrompt, insertOnly: true },
       ]
     : lastAiHasActions
       ? []
       : primaryUser
         ? [
-            { label: 'مثال‌های بیشتر', prompt: 'مثال‌های بیشتری بزن' },
-            { label: 'ساده‌تر توضیح بده', prompt: 'ساده‌تر توضیح بده' },
+            { label: 'یه مثال دیگه بزن', prompt: 'یه مثال دیگه بزن' },
+            { label: 'این بخش رو ساده‌تر بگو', prompt: 'این بخش رو ساده‌تر بگو' },
           ]
         : [
-            { label: 'مثال‌های بیشتر', prompt: 'مثال‌های بیشتری بزن' },
-            { label: 'ساده‌تر توضیح بده', prompt: 'ساده‌تر توضیح بده' },
+            { label: 'یه مثال دیگه بزن', prompt: 'یه مثال دیگه بزن' },
+            { label: 'این بخش رو ساده‌تر بگو', prompt: 'این بخش رو ساده‌تر بگو' },
             { label: 'نمونه سؤال بده', prompt: 'یک نمونه سؤال از این مبحث بده' },
           ]
 
@@ -1131,7 +1213,8 @@ export function TutorPage() {
                         }}
                       >
                         <MarkdownText citations sx={{ fontSize: 13 }}>
-                          {[m.text, m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
+                          {[prepareTutorAnswer(m.text, m.evidence?.sources?.length ?? 0),
+                            m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
                         </MarkdownText>
                       </Box>
                     ) : (
@@ -1265,7 +1348,8 @@ export function TutorPage() {
                     </Box>
                   </Box>
                 ) : null}
-                {m.author === 'ai' && !m.streaming && i === lastAiIndex && m.next_actions?.length ? (
+                {m.author === 'ai' && !m.streaming && i === lastAiIndex
+                  && !m.image_reading && m.answer_meta?.grounding_status !== 'unsupported' ? (
                   <Box
                     className="ta-message-actions"
                     sx={{
@@ -1278,7 +1362,7 @@ export function TutorPage() {
                       maxWidth: '86%',
                     }}
                   >
-                    {m.next_actions.slice(0, 2).map((action) => (
+                    {(m.next_actions ?? []).slice(0, 2).map((action) => (
                       <Box
                         key={`${m.id ?? i}-${action.type}`}
                         component="button"
@@ -1301,6 +1385,37 @@ export function TutorPage() {
                         {action.label}
                       </Box>
                     ))}
+                    {m.id && (
+                      <Box
+                        component="button"
+                        type="button"
+                        className="ta-got-answer"
+                        disabled={gotAnswerFor === m.id}
+                        onClick={() => {
+                          if (!m.id || gotAnswerFor === m.id) return
+                          setGotAnswerFor(m.id)
+                          trackEvent('got_answer', {
+                            session_id: sessionId ?? undefined,
+                            message_id: m.id,
+                          })
+                          toast.show('خوشحالم که کمکت کرد!')
+                        }}
+                        sx={{
+                          px: '11px', py: '7px',
+                          border: `1px solid ${tokens.primaryLow}`,
+                          borderRadius: '999px',
+                          backgroundColor: gotAnswerFor === m.id
+                            ? tokens.aquaSoft : tokens.surface,
+                          color: tokens.teal,
+                          fontFamily: 'inherit',
+                          fontSize: 11.5, fontWeight: 700,
+                          cursor: gotAnswerFor === m.id ? 'default' : 'pointer',
+                          opacity: gotAnswerFor === m.id ? 0.7 : 1,
+                        }}
+                      >
+                        {gotAnswerFor === m.id ? 'جوابم رو گرفتم ✓' : 'جوابم رو گرفتم'}
+                      </Box>
+                    )}
                   </Box>
                 ) : null}
                 {m.author === 'ai' && m.suggested_roadmap && m.id ? (
@@ -1409,7 +1524,13 @@ export function TutorPage() {
                 component="button"
                 type="button"
                 disabled={sending || offline}
-                onClick={() => send(qa.prompt)}
+                onClick={() => {
+                  if (qa.insertOnly) {
+                    updateDraft(qa.prompt)
+                    return
+                  }
+                  send(qa.prompt)
+                }}
                 className="ta-quick-action"
                 sx={{
                   flex: 'none',
@@ -1429,6 +1550,35 @@ export function TutorPage() {
                 {qa.label}
               </Box>
             ))}
+          </Box>
+        )}
+
+        {sessionId && (pendingImage ? imagePrice : messagePrice) != null && (
+          <Box
+            className="ta-chat-cost"
+            sx={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              gap: '10px', px: '2px', fontSize: 11, color: tokens.muted,
+            }}
+          >
+            <Typography component="span" sx={{ fontSize: 11, color: tokens.muted }}>
+              هزینهٔ این {pendingImage ? 'عکس' : 'پیام'}:{' '}
+              {toFa((pendingImage ? imagePrice : messagePrice) ?? 0)} بامبو
+            </Typography>
+            {bambooBalance != null && (
+              <Typography
+                component="span"
+                sx={{
+                  fontSize: 11,
+                  color: bambooBalance < ((pendingImage ? imagePrice : messagePrice) ?? 0)
+                    ? tokens.error : tokens.muted,
+                }}
+              >
+                مانده: {toFa(bambooBalance)} بامبو
+                {bambooBalance < ((pendingImage ? imagePrice : messagePrice) ?? 0)
+                  ? ' · بامبوی کافی نداری' : ''}
+              </Typography>
+            )}
           </Box>
         )}
 
