@@ -66,8 +66,8 @@ _EXERCISE_RE = re.compile(
     r"(?:تمرین|سؤال|سوال|پرسش|فعالیت|شماره|مورد|جزء|بند)\s*(?:شمارهٔ?\s*)?"
     r"(" + _NUMBER_TOKEN + r")(?![\u0600-\u06FF])")
 _CHAPTER_RE = re.compile(r"(?:فصل)\s*(" + _NUMBER_TOKEN + r")")
-_PAGE_RE = re.compile(r"(?:pdf|پی\s*دی\s*اف)\s*(?:صفحه\s*)?([0-9]{1,3})")
-_PAGE_FA_RE = re.compile(r"(?:صفحه|صفحهٔ|صفحه‌ی|ص)\s*[:\-]?\s*([0-9]{1,3})")
+_PAGE_RE = re.compile(r"(?:pdf|پی\s*دی\s*اف)\s*(?:صفحه\s*)?([0-9]{1,4})")
+_PAGE_FA_RE = re.compile(r"(?:صفحه|صفحهٔ|صفحه‌ی|ص)\s*[:\-]?\s*([0-9]{1,4})")
 _SUBJECT_GRADE_RE = re.compile(
     r"(" + "|".join(sorted(SUBJECT_KEYWORDS, key=len, reverse=True)) + r")"
     r"\s*(?:پایه|کلاس)?\s*(?:[:\-]?\s*)(سوم|چهارم|پنجم|ششم|[3-6])(?!\d)")

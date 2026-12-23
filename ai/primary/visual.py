@@ -93,6 +93,11 @@ def _link_figures(page, units: List, figure_records: List[Dict]) -> List[Dict]:
         bbox = _unit_bbox_on_page(unit, page_no)
         if bbox is not None:
             on_page.append((unit, bbox))
+    # Questions/activities own their figures; a section parent is only a
+    # fallback when the page has no child unit at all.
+    child_on_page = [(u, b) for u, b in on_page if _get(u, "kind") != "section"]
+    if child_on_page:
+        on_page = child_on_page
     for fig in figure_records:
         if fig["pdf_page"] != page_no:
             continue

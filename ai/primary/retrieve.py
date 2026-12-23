@@ -234,7 +234,7 @@ def _insufficient(scope, query, reason) -> SearchResult:
                         query=query, scope=scope)
 
 
-def search(release, scope: Scope, query: str) -> SearchResult:
+def search(release, scope: Scope, query: str, *, query_embedder=None) -> SearchResult:
     """Scoped exact-first hybrid retrieval. Returns action/hits/context/reason."""
     raw_query = str(query or "")
     errors = validate_scope(scope, release)
@@ -288,7 +288,7 @@ def search(release, scope: Scope, query: str) -> SearchResult:
     dense_results: List[Dict] = []
     dense_error = None
     try:
-        vector = embed_query(intent.normalized)
+        vector = (query_embedder or embed_query)(intent.normalized)
         dim = getattr(release, "embedding_dimension", 0) or 0
         if dim and len(vector) != dim:
             raise ValueError(f"query vector dimension {len(vector)} != {dim}")
