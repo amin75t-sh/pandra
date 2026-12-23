@@ -1,0 +1,29 @@
+{
+  "book_code": "405",
+  "printed_offset": -6,
+  "offset_evidence": "pdf 10->4, 20->14, 30->24, 48->42, 50->44, 80->74, 152->146 (footers verified 2026-12-23)",
+  "segments": [
+    {
+      "from_pdf": 10,
+      "to_pdf": 160,
+      "offset": -6
+    }
+  ],
+  "structural_pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "exceptions": {},
+  "blank_pages": [],
+  "reviewed_pages": [],
+  "chapters": [],
+  "lessons": [],
+  "titles": {}
+}

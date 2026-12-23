@@ -1,0 +1,18 @@
+{
+  "book_code": "307",
+  "printed_offset": -6,
+  "offset_evidence": "pdf 10->4, 20->14, 48->42, 50->44, 51->45, 52->46, 80->74, 100->94 (header numbers verified 2026-12-23)",
+  "segments": [
+    {
+      "from_pdf": 10,
+      "to_pdf": 104,
+      "offset": -6
+    }
+  ],
+  "exceptions": {},
+  "blank_pages": [],
+  "reviewed_pages": [],
+  "chapters": [],
+  "lessons": [],
+  "titles": {}
+}
