@@ -73,8 +73,8 @@ def campaign_report(db: Session, campaign_id: str,
             "step_index": d.step_index, "channel": d.channel,
             "unique_users": set(), "accepted_by_service": set(),
             "delivered_proven": set(), "unknown": set(), "failed": set(),
-            "skipped": set(), "clicked": set(), "errors": defaultdict(int),
-            "cost_rials": 0,
+            "skipped": set(), "simulated": set(), "clicked": set(),
+            "errors": defaultdict(int), "cost_rials": 0,
         })
         entry["unique_users"].add(d.user_id)
         if d.channel == "inbox_push":
@@ -83,10 +83,15 @@ def campaign_report(db: Session, campaign_id: str,
             if d.status == "sent":
                 entry["delivered_proven"].add(d.user_id)
         else:
+            provider = (getattr(d, "provider_name", None) or "").strip().lower()
             if d.provider_message_id:
                 entry["accepted_by_service"].add(d.user_id)
             if d.status == "sent" and d.provider_message_id:
-                entry["delivered_proven"].add(d.user_id)
+                if provider in ("simulated", "sim"):
+                    # Simulated sends are NEVER real delivery proof.
+                    entry["simulated"].add(d.user_id)
+                else:
+                    entry["delivered_proven"].add(d.user_id)
         if d.status in ("sending", "queued"):
             entry["unknown"].add(d.user_id)
         elif d.status == "failed":
@@ -130,6 +135,7 @@ def campaign_report(db: Session, campaign_id: str,
             "unique_users": len(entry["unique_users"]),
             "accepted_by_service": len(entry["accepted_by_service"]),
             "delivered_proven": len(entry["delivered_proven"]),
+            "simulated_sent": len(entry["simulated"]),
             "unknown": len(entry["unknown"]),
             "failed": len(entry["failed"]),
             "skipped": len(entry["skipped"]),
@@ -252,8 +258,10 @@ def r1_report(db: Session, campaign_id: str,
     memberships = list(db.execute(
         select(CampaignMembership).where(
             CampaignMembership.campaign_id == campaign.id)).scalars())
-    buckets = {"treatment": {"assigned": 0, "mature": 0, "outcomes": 0},
-               "holdout": {"assigned": 0, "mature": 0, "outcomes": 0}}
+    buckets = {"treatment": {"assigned": 0, "mature": 0, "outcomes": 0,
+                             "immature": 0, "early_outcomes": 0},
+               "holdout": {"assigned": 0, "mature": 0, "outcomes": 0,
+                           "immature": 0, "early_outcomes": 0}}
     optouts = {"treatment": 0, "holdout": 0}
     for m in memberships:
         cohort = "holdout" if m.cohort == "holdout" else "treatment"
@@ -262,10 +270,16 @@ def r1_report(db: Session, campaign_id: str,
         window_end = entered + timedelta(days=7)
         healthy_window_end = min(window_end, _naive(m.anchor_at) + timedelta(
             hours=campaign.deadline_hours or 336))
-        if now >= window_end:
+        if now >= healthy_window_end:
             buckets[cohort]["mature"] += 1
-        if _membership_outcome(db, campaign, m, healthy_window_end):
-            buckets[cohort]["outcomes"] += 1
+            if _membership_outcome(db, campaign, m, healthy_window_end):
+                buckets[cohort]["outcomes"] += 1
+        else:
+            buckets[cohort]["immature"] += 1
+            # Not counted in the 7-day rate yet; expose separately so early
+            # activity never biases a comparison before the window closes.
+            if _membership_outcome(db, campaign, m, min(now, healthy_window_end)):
+                buckets[cohort]["early_outcomes"] += 1
         if m.exit_reason == "optout":
             optouts[cohort] += 1
 
@@ -273,8 +287,10 @@ def r1_report(db: Session, campaign_id: str,
         return round(num / den * 100, 2) if den else 0.0
 
     t, h = buckets["treatment"], buckets["holdout"]
-    t_rate = pct(t["outcomes"], t["assigned"])
-    h_rate = pct(h["outcomes"], h["assigned"])
+    # Rates use MATURE windows only (7 days from allocation, or the campaign
+    # deadline if shorter); all assigned members remain visible in `assigned`.
+    t_rate = pct(t["outcomes"], t["mature"])
+    h_rate = pct(h["outcomes"], h["mature"])
     # Dissatisfaction / one-answer feedback by cohort (pseudonymous join).
     cohort_keys = {"treatment": set(), "holdout": set()}
     for m in memberships:
@@ -295,8 +311,8 @@ def r1_report(db: Session, campaign_id: str,
                 break
     t_dissat = fb["treatment"]["not_helpful"] + fb["treatment"]["text_hard"]
     h_dissat = fb["holdout"]["not_helpful"] + fb["holdout"]["text_hard"]
-    t_dissat_pct = pct(t_dissat, t["assigned"])
-    h_dissat_pct = pct(h_dissat, h["assigned"])
+    t_dissat_pct = pct(t_dissat, max(t["assigned"], 1))
+    h_dissat_pct = pct(h_dissat, max(h["assigned"], 1))
     quality_drop = (t_dissat_pct - h_dissat_pct) > 5.0
     uplift_pp = round(t_rate - h_rate, 2)
     deliveries = list(db.execute(
@@ -305,12 +321,13 @@ def r1_report(db: Session, campaign_id: str,
     cost = sum(int(settings.CAMPAIGN_SMS_COST_RIALS)
                for d in deliveries if d.channel == "sms" and d.status == "sent")
     errors = sum(1 for d in deliveries if d.status == "failed")
-    incremental = (t["assigned"] * (t_rate - h_rate) / 100.0)
+    incremental = (t["mature"] * (t_rate - h_rate) / 100.0)
     cost_per_incremental = (round(cost / incremental, 1)
                             if incremental > 0 else None)
-    insufficient = (t["assigned"] < MIN_TREATMENT or h["assigned"] < MIN_HOLDOUT)
-    optout_diff_pp = pct(optouts["treatment"], t["assigned"]) - pct(optouts["holdout"], h["assigned"])
-    if insufficient or h["assigned"] == 0:
+    insufficient = (t["mature"] < MIN_TREATMENT or h["mature"] < MIN_HOLDOUT)
+    optout_diff_pp = pct(optouts["treatment"], max(t["assigned"], 1)) - pct(
+        optouts["holdout"], max(h["assigned"], 1))
+    if insufficient or h["mature"] == 0:
         decision = "collect_more_data"
         decision_fa = "نمونهٔ ناکافی — نتیجه نامطمئن است؛ نمونه را تکمیل کنید."
     elif uplift_pp > 0 and optout_diff_pp <= 0.5 and not quality_drop:
@@ -325,8 +342,10 @@ def r1_report(db: Session, campaign_id: str,
         "campaign_id": campaign.id, "template_key": campaign.template_key,
         "title_fa": campaign.title_fa, "window_days": 7,
         "treatment": {"assigned": t["assigned"], "mature": t["mature"],
+                      "immature": t["immature"], "early_outcomes": t["early_outcomes"],
                       "outcomes": t["outcomes"], "rate_pct": t_rate},
         "holdout": {"assigned": h["assigned"], "mature": h["mature"],
+                    "immature": h["immature"], "early_outcomes": h["early_outcomes"],
                     "outcomes": h["outcomes"], "rate_pct": h_rate},
         "uplift_pp": uplift_pp,
         "incremental_outcomes": round(incremental, 2),

@@ -79,6 +79,29 @@ services:
       # Fail-closed like the tokens above; generate with
       #   export WINBACK_INTERNAL_TOKEN=$(openssl rand -hex 32)
       WINBACK_INTERNAL_TOKEN: ${WINBACK_INTERNAL_TOKEN:-}
+      # --- activation / retention (docs/plans/activation-retention) ---------
+      ANALYTICS_PSEUDONYM_SALT: ${ANALYTICS_PSEUDONYM_SALT:-pandrabot-activation-v1}
+      ANALYTICS_TEST_PHONES: ${ANALYTICS_TEST_PHONES:-}
+      ANALYTICS_INTERNAL_TOKEN: ${ANALYTICS_INTERNAL_TOKEN:-}
+      FREE_CREDIT_POLICY_ENABLED: ${FREE_CREDIT_POLICY_ENABLED:-true}
+      FREE_CREDIT_POLICY_VERSION: ${FREE_CREDIT_POLICY_VERSION:-v2}
+      FREE_CREDIT_POLICY_STARTED_AT: ${FREE_CREDIT_POLICY_STARTED_AT:-2026-12-23T00:00:00+00:00}
+      FREE_CREDIT_WELCOME: ${FREE_CREDIT_WELCOME:-30}
+      FREE_CREDIT_MONTHLY: ${FREE_CREDIT_MONTHLY:-10}
+      FREE_CREDIT_BATCH_SIZE: ${FREE_CREDIT_BATCH_SIZE:-200}
+      FREE_CREDIT_INTERNAL_TOKEN: ${FREE_CREDIT_INTERNAL_TOKEN:-}
+      CAMPAIGN_SMS_PROVIDER: ${CAMPAIGN_SMS_PROVIDER:-simulated}
+      CAMPAIGN_SMS_SIGNING_SECRET: ${CAMPAIGN_SMS_SIGNING_SECRET:-}
+      CAMPAIGN_SMS_API_URL: ${CAMPAIGN_SMS_API_URL:-}
+      CAMPAIGN_SMS_API_KEY: ${CAMPAIGN_SMS_API_KEY:-}
+      CAMPAIGN_SMS_SENDER: ${CAMPAIGN_SMS_SENDER:-}
+      CAMPAIGN_SMS_TIMEOUT_SECONDS: ${CAMPAIGN_SMS_TIMEOUT_SECONDS:-15}
+      CAMPAIGN_SMS_COST_RIALS: ${CAMPAIGN_SMS_COST_RIALS:-0}
+      CAMPAIGN_LINK_BASE_URL: ${CAMPAIGN_LINK_BASE_URL:-https://app.pandrabot.ir}
+      CAMPAIGN_FREQ_WINDOW_DAYS: ${CAMPAIGN_FREQ_WINDOW_DAYS:-30}
+      CAMPAIGN_FREQ_MAX: ${CAMPAIGN_FREQ_MAX:-3}
+      CAMPAIGN_FREQ_SPACING_HOURS: ${CAMPAIGN_FREQ_SPACING_HOURS:-72}
+      CAMPAIGN_INTERNAL_TOKEN: ${CAMPAIGN_INTERNAL_TOKEN:-}
       # Staff admin panel (backend/app/admin). Reachable at
       # http://<this service>:8000/admin only — nginx in the `frontend` service
       # proxies /api and nothing else, so the learner-facing origin on :8680
@@ -192,6 +215,29 @@ services:
       CHAT_URL: ${CHAT_URL:-http://host.docker.internal:20128/v1/chat/completions}
       REDIS_URL: redis://redis:6379/0
       FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-/app/secrets/firebase-service-account.json}
+      # --- activation / retention (docs/plans/activation-retention) ---------
+      ANALYTICS_PSEUDONYM_SALT: ${ANALYTICS_PSEUDONYM_SALT:-pandrabot-activation-v1}
+      ANALYTICS_TEST_PHONES: ${ANALYTICS_TEST_PHONES:-}
+      ANALYTICS_INTERNAL_TOKEN: ${ANALYTICS_INTERNAL_TOKEN:-}
+      FREE_CREDIT_POLICY_ENABLED: ${FREE_CREDIT_POLICY_ENABLED:-true}
+      FREE_CREDIT_POLICY_VERSION: ${FREE_CREDIT_POLICY_VERSION:-v2}
+      FREE_CREDIT_POLICY_STARTED_AT: ${FREE_CREDIT_POLICY_STARTED_AT:-2026-12-23T00:00:00+00:00}
+      FREE_CREDIT_WELCOME: ${FREE_CREDIT_WELCOME:-30}
+      FREE_CREDIT_MONTHLY: ${FREE_CREDIT_MONTHLY:-10}
+      FREE_CREDIT_BATCH_SIZE: ${FREE_CREDIT_BATCH_SIZE:-200}
+      FREE_CREDIT_INTERNAL_TOKEN: ${FREE_CREDIT_INTERNAL_TOKEN:-}
+      CAMPAIGN_SMS_PROVIDER: ${CAMPAIGN_SMS_PROVIDER:-simulated}
+      CAMPAIGN_SMS_SIGNING_SECRET: ${CAMPAIGN_SMS_SIGNING_SECRET:-}
+      CAMPAIGN_SMS_API_URL: ${CAMPAIGN_SMS_API_URL:-}
+      CAMPAIGN_SMS_API_KEY: ${CAMPAIGN_SMS_API_KEY:-}
+      CAMPAIGN_SMS_SENDER: ${CAMPAIGN_SMS_SENDER:-}
+      CAMPAIGN_SMS_TIMEOUT_SECONDS: ${CAMPAIGN_SMS_TIMEOUT_SECONDS:-15}
+      CAMPAIGN_SMS_COST_RIALS: ${CAMPAIGN_SMS_COST_RIALS:-0}
+      CAMPAIGN_LINK_BASE_URL: ${CAMPAIGN_LINK_BASE_URL:-https://app.pandrabot.ir}
+      CAMPAIGN_FREQ_WINDOW_DAYS: ${CAMPAIGN_FREQ_WINDOW_DAYS:-30}
+      CAMPAIGN_FREQ_MAX: ${CAMPAIGN_FREQ_MAX:-3}
+      CAMPAIGN_FREQ_SPACING_HOURS: ${CAMPAIGN_FREQ_SPACING_HOURS:-72}
+      CAMPAIGN_INTERNAL_TOKEN: ${CAMPAIGN_INTERNAL_TOKEN:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -237,6 +283,36 @@ services:
       WINBACK_URL: http://backend:8000/internal/winback/tick
       WINBACK_CRON_HOUR: "13"
       WINBACK_INTERNAL_TOKEN: ${WINBACK_INTERNAL_TOKEN:-}
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Periodic campaign planner tick (every 15 minutes).
+  campaign-cron:
+    build:
+      context: ./deploy/cron
+    image: sample-book-campaign-cron
+    restart: unless-stopped
+    entrypoint: ["/campaign.sh"]
+    environment:
+      CAMPAIGN_URL: http://backend:8000/internal/campaigns/tick
+      CAMPAIGN_INTERNAL_TOKEN: ${CAMPAIGN_INTERNAL_TOKEN:-}
+      CAMPAIGN_INTERVAL_SECONDS: "900"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Resumable monthly free-credit catch-up (every 6 hours).
+  free-credit-cron:
+    build:
+      context: ./deploy/cron
+    image: sample-book-free-credit-cron
+    restart: unless-stopped
+    entrypoint: ["/freecredit.sh"]
+    environment:
+      FREE_CREDIT_URL: http://backend:8000/internal/free-credit/monthly-batch
+      FREE_CREDIT_INTERNAL_TOKEN: ${FREE_CREDIT_INTERNAL_TOKEN:-}
+      FREE_CREDIT_INTERVAL_SECONDS: "21600"
     depends_on:
       backend:
         condition: service_healthy

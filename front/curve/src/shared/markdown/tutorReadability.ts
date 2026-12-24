@@ -49,6 +49,11 @@ function replaceBoldCitations(text: string, sourceCount: number): string {
   return text.replace(BOLD_NUMBER, (match, digits: string, offset: number) => {
     const index = toInt(digits)
     if (!Number.isInteger(index) || index < 1 || index > sourceCount) return match
+    // Legacy citation markers were glued to the phrase they cited
+    // («نزدیکن**۴**»). A spaced bold value like «فصل **۴**» or «مرحلهٔ **۲**»
+    // is ordinary emphasis and must stay untouched.
+    const attached = offset > 0 && !/\s/.test(text[offset - 1])
+    if (!attached) return match
     const before = text.slice(0, offset).replace(/\s+$/, '')
     const previousWord = before.split(/[\s\u200c]+/).pop() ?? ''
     if (NOT_A_CITATION_BEFORE.has(previousWord)) return match

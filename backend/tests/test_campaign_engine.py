@@ -382,7 +382,11 @@ def test_version_change_is_immutable_and_replaces_queued_work(db):
     result = cs.publish_campaign(db, campaign.id, "owner", now=NOW + timedelta(hours=1))
     assert result["ok"] and result["version"] == 2
     db.refresh(queued)
-    assert queued.status == "skipped" and queued.error == "version_replaced"
+    # The queued step still exists in v2, so it is migrated (never dropped and
+    # never duplicated).
+    assert queued.status == "queued" and queued.version == 2
+    assert queued.step_id == cs.get_steps(db, c, 2)[0].id
+    assert queued.error is None
     # Old version snapshot still has the old text; new version has the new one.
     hist = cr.campaign_report(db, campaign.id)
     v1 = next(v for v in hist["versions"] if v["version"] == 1)
@@ -460,13 +464,13 @@ def test_r1_reports_paths_separately_and_no_incremental_cost_when_no_uplift(db):
         u = _user(db, f"t{i}")
         db.add(CampaignMembership(
             campaign_id=campaign.id, user_id=u.id, version=1, cohort="treatment",
-            anchor_at=NOW - timedelta(days=2), entered_at=NOW - timedelta(days=2),
+            anchor_at=NOW - timedelta(days=9), entered_at=NOW - timedelta(days=9),
             status="completed" if i < 20 else "active"))
     for i in range(20):
         u = _user(db, f"h{i}")
         db.add(CampaignMembership(
             campaign_id=campaign.id, user_id=u.id, version=1, cohort="holdout",
-            anchor_at=NOW - timedelta(days=2), entered_at=NOW - timedelta(days=2),
+            anchor_at=NOW - timedelta(days=9), entered_at=NOW - timedelta(days=9),
             status="completed" if i < 10 else "active"))
     db.commit()
     rep = cr.r1_report(db, campaign.id, now=NOW)
