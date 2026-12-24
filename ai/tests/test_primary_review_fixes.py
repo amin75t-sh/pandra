@@ -611,3 +611,76 @@ def test_ocr_text_block_estimated_boxes_map_to_original_page():
     ys = [lb["bbox"][1] for lb in block["line_boxes"]]
     assert min(ys) >= 0.2 and max(ys) < 0.9
     assert block["source_page_bbox"] == [0.0, 0.5, 1.0, 1.0]
+
+
+def test_build_id_changes_for_structure_page_figure_and_asset(tmp_path):
+    from ai.primary.index import compute_build_id
+    unit = {"unit_id": "u1", "parent_id": None, "book_id": "book",
+            "grade": "4", "subject_id": "math", "chapter_id": None,
+            "lesson_id": None, "printed_page": 1, "spans": [],
+            "content_hash": "c", "kind": "exercise", "exercise_no": "1",
+            "part": None, "search_text": "x", "raw_text": "x",
+            "figure_ids": ["f1"], "requires_visual": True}
+    page = {"book_id": "book", "pdf_page": 1, "printed_page": 1,
+            "chapter_id": None, "lesson_id": None, "status": "content"}
+    fig = {"figure_id": "f1", "book_id": "book", "pdf_page": 1,
+           "printed_page": 1, "bbox": [0.1, 0.1, 0.2, 0.2], "unit_ids": ["u1"]}
+    base = compute_build_id([unit], [fig], [page], "m", 4)
+    # order independence
+    assert base == compute_build_id([dict(unit)], [dict(fig)], [dict(page)], "m", 4)
+    # independent metadata changes must change id
+    u2 = dict(unit, chapter_id="2"); assert compute_build_id([u2], [fig], [page], "m", 4) != base
+    u3 = dict(unit, lesson_id="l1"); assert compute_build_id([u3], [fig], [page], "m", 4) != base
+    p2 = dict(page, printed_page=5); assert compute_build_id([unit], [fig], [p2], "m", 4) != base
+    # figure asset bytes with same id/bbox must change id
+    assets = tmp_path / "assets"; assets.mkdir()
+    (assets / "f1.png").write_bytes(b"one")
+    id1 = compute_build_id([unit], [fig], [page], "m", 4, figure_assets_dir=assets)
+    (assets / "f1.png").write_bytes(b"two")
+    id2 = compute_build_id([unit], [fig], [page], "m", 4, figure_assets_dir=assets)
+    assert id1 != id2
+
+
+def test_repair_audit_plan_detects_outside_structural_and_corrupt_text(tmp_path):
+    from ai.primary.repair import audit_build, build_plan
+    from ai.primary.units import Unit
+    from ai.primary.quality import build_qa
+
+    root = tmp_path / "repair"
+    span = {"pdf_page": 2, "printed_page": 2, "order": 0, "bbox": [0.1, 0.1, 0.8, 0.2]}
+    units = [Unit(
+        unit_id="u1", parent_id=None, book_id="primary_1405_405",
+        education_level="primary", academic_year="1405-1406", grade="4",
+        subject_id="math", chapter_id="1", lesson_id=None, section="تمرین",
+        exercise_no="1", part=None, kind="exercise", sequence=0,
+        pdf_page=2, printed_page=2, bbox=[0.1, 0.1, 0.8, 0.2], spans=[span],
+        figure_ids=[], requires_visual=True, raw_text="1- � نصف؟",
+        search_text="نصف?", source_sha256="e" * 64, content_hash="f" * 64,
+        method="layout_rules", confidence=0.9, review_status="auto",
+    )]
+    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p,
+              "status": "content", "reasons": [], "method": "test", "blocks": [],
+              "review_status": "auto"} for p in range(1, 4)]
+    books = [SimpleNamespace(book_id="primary_1405_405", pages=3)]
+    qa = build_qa(books, pages, units, [])
+    target = root / "staging" / "build"
+    from ai.primary.index import build_index
+    build_index(units, target, _Embedder(), pages=pages, qa=qa,
+                catalog=[{"book_id": "primary_1405_405", "pages": 3}],
+                cache_dir=root / "cache")
+    maps = tmp_path / "maps"; maps.mkdir()
+    (maps / "405.json").write_text(json.dumps({
+        "segments": [{"from_pdf": 2, "to_pdf": 3, "offset": 0}],
+        "structural_pages": [1], "chapters": [], "lessons": []}), encoding="utf-8")
+    # force one page outside segments as structural in the build fixture
+    p_rows = [json.loads(l) for l in (target / "pages.jsonl").read_text(encoding="utf-8").split("\n") if l.strip()]
+    p_rows[0]["status"] = "structural"
+    (target / "pages.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in p_rows) + "\n", encoding="utf-8")
+    a = audit_build(target, maps_dir=maps)
+    assert a["totals"]["corrupt_text_units"] == 1
+    assert a["totals"]["structural_outside_range"] == 1
+    assert a["totals"]["requires_visual_without_figure"] == 1
+    plan = build_plan(target, a, maps_dir=maps)
+    issues = {r["issue"] for r in plan}
+    assert {"structural_outside_printed_range", "corrupt_text_unit",
+            "requires_visual_without_figure"} <= issues

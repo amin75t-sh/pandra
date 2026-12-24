@@ -81,30 +81,87 @@ def _unit_digest_for_id(record: Dict) -> Dict:
     return {
         "unit_id": record.get("unit_id"),
         "parent_id": record.get("parent_id"),
+        "book_id": record.get("book_id"),
+        "grade": str(record.get("grade") or ""),
+        "subject_id": record.get("subject_id"),
+        "chapter_id": record.get("chapter_id"),
+        "lesson_id": record.get("lesson_id"),
+        "printed_page": record.get("printed_page"),
+        "spans": record.get("spans") or [],
         "content_hash": record.get("content_hash"),
         "kind": record.get("kind"),
         "exercise_no": record.get("exercise_no"),
         "part": record.get("part"),
         "search_text": record.get("search_text"),
+        "raw_text_sha256": hashlib.sha256(
+            str(record.get("raw_text") or "").encode("utf-8")).hexdigest(),
         "figure_ids": sorted(record.get("figure_ids") or []),
+        "requires_visual": bool(record.get("requires_visual")),
+        "bbox_provenance": record.get("bbox_provenance") or "real",
     }
+
+
+def _page_digest_for_id(page: Dict) -> Dict:
+    return {
+        "book_id": page.get("book_id"),
+        "pdf_page": int(page.get("pdf_page") or 0),
+        "printed_page": page.get("printed_page"),
+        "chapter_id": page.get("chapter_id"),
+        "lesson_id": page.get("lesson_id"),
+        "status": page.get("status"),
+        "source_sha256": page.get("source_sha256"),
+    }
+
+
+def _figure_asset_hashes(figures: List[Dict], figure_assets_dir=None) -> Dict[str, str]:
+    assets = Path(figure_assets_dir) if figure_assets_dir is not None else None
+    hashes: Dict[str, str] = {}
+    for fig in figures:
+        fid = str(fig.get("figure_id") or "")
+        if not fid:
+            continue
+        digest = fig.get("asset_sha256") or fig.get("sha256")
+        if not digest and assets is not None:
+            candidate = assets / f"{fid}.png"
+            if candidate.is_file():
+                digest = _sha256_file(candidate)
+        if not digest:
+            digest = fig.get("sha256") or ""
+        hashes[fid] = str(digest or "")
+    return hashes
 
 
 def compute_build_id(unit_records: List[Dict], figures: List[Dict], pages: List[Dict],
                      model: str, dimension: int, rules_version: str = RULES_VERSION,
-                     prompt_version: str = PROMPT_VERSION) -> str:
+                     prompt_version: str = PROMPT_VERSION, *,
+                     figure_assets_dir=None, asset_hashes: Optional[Dict[str, str]] = None) -> str:
+    """Deterministic release id covering content, scope, page/map metadata and assets.
+
+    Any independent change to chapter/lesson/printed page mapping, unit text or
+    spans, figure box/link or figure asset bytes yields a different id. Input
+    order never affects the digest.
+    """
+    assets = dict(asset_hashes or {})
+    if figure_assets_dir is not None or not assets:
+        assets.update(_figure_asset_hashes(figures, figure_assets_dir))
     payload = {
         "format_version": FORMAT_VERSION,
         "rules_version": rules_version,
         "prompt_version": prompt_version,
         "embedding": {"model": model, "dimension": int(dimension)},
         "units": sorted((_unit_digest_for_id(r) for r in unit_records),
-                        key=lambda r: r["unit_id"] or ""),
+                        key=lambda r: str(r["unit_id"] or "")),
         "figures": sorted(
-            ({"figure_id": f.get("figure_id"), "bbox": f.get("bbox"),
-              "unit_ids": sorted(f.get("unit_ids") or [])} for f in figures),
+            ({"figure_id": f.get("figure_id"), "book_id": f.get("book_id"),
+              "pdf_page": f.get("pdf_page"), "printed_page": f.get("printed_page"),
+              "bbox": f.get("bbox"), "bbox_provenance": f.get("bbox_provenance") or "real",
+              "description": f.get("description") or "",
+              "review_status": f.get("review_status") or "auto",
+              "unit_ids": sorted(f.get("unit_ids") or []),
+              "asset_sha256": assets.get(str(f.get("figure_id") or ""), "")} for f in figures),
             key=lambda f: str(f["figure_id"])),
-        "pages": len(pages),
+        "pages": sorted((_page_digest_for_id(p) for p in pages),
+                        key=lambda p: (str(p["book_id"] or ""), int(p["pdf_page"] or 0))),
     }
     return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()[:24]
 
@@ -420,7 +477,8 @@ def build_index(units: Iterable, target: Path, embedder, *,
         raise ValueError("cannot determine embedding dimension")
 
     build_id = compute_build_id(unit_records, figure_records, page_records, model,
-                                dimension, rules_version, prompt_version)
+                                dimension, rules_version, prompt_version,
+                                figure_assets_dir=figure_assets_dir)
     target.parent.mkdir(parents=True, exist_ok=True)
     temp_dir = Path(tempfile.mkdtemp(prefix=f".{target.name}.building-", dir=str(target.parent)))
     try:
