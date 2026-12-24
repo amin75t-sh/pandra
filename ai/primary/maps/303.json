@@ -1,0 +1,30 @@
+{
+  "book_code": "303",
+  "printed_offset": 0,
+  "segments": [
+    {
+      "from_pdf": 2,
+      "to_pdf": 136,
+      "offset": 0
+    }
+  ],
+  "exceptions": {},
+  "structural_pages": [
+    1
+  ],
+  "blank_pages": [],
+  "reviewed_pages": [],
+  "chapters": [],
+  "lessons": [],
+  "titles": {},
+  "evidence": {
+    "method": "header_footer_numerals_v1",
+    "matched_pages": 127,
+    "score": 127,
+    "range": [
+      2,
+      136
+    ],
+    "total_pages": 136
+  }
+}

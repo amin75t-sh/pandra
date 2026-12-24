@@ -112,16 +112,19 @@ def resolve_printed_page(pdf_page: int, page_map: Optional[Dict]) -> Optional[in
         return int(value) if isinstance(value, int) and value >= 1 else None
     if isinstance(exceptions.get(pdf_page), int):
         return exceptions[pdf_page] if exceptions[pdf_page] >= 1 else None
-    for seg in page_map.get("segments") or []:
-        try:
-            if int(seg["from_pdf"]) <= pdf_page <= int(seg["to_pdf"]):
-                offset = seg.get("offset")
-                if offset is None:
-                    return None
-                result = pdf_page + int(offset)
-                return result if result >= 1 else None
-        except (KeyError, TypeError, ValueError):
-            continue
+    segments = page_map.get("segments") or []
+    if segments:
+        for seg in segments:
+            try:
+                if int(seg["from_pdf"]) <= pdf_page <= int(seg["to_pdf"]):
+                    offset = seg.get("offset")
+                    if offset is None:
+                        return None
+                    result = pdf_page + int(offset)
+                    return result if result >= 1 else None
+            except (KeyError, TypeError, ValueError):
+                continue
+        return None
     offset = page_map.get("printed_offset")
     if offset is None:
         return None

@@ -1,0 +1,33 @@
+{
+  "book_code": "305",
+  "printed_offset": 0,
+  "segments": [
+    {
+      "from_pdf": 4,
+      "to_pdf": 151,
+      "offset": 0
+    }
+  ],
+  "exceptions": {},
+  "structural_pages": [
+    1,
+    2,
+    3,
+    152
+  ],
+  "blank_pages": [],
+  "reviewed_pages": [],
+  "chapters": [],
+  "lessons": [],
+  "titles": {},
+  "evidence": {
+    "method": "header_footer_numerals_v1",
+    "matched_pages": 110,
+    "score": 410,
+    "range": [
+      4,
+      151
+    ],
+    "total_pages": 152
+  }
+}

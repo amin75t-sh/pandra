@@ -1,0 +1,35 @@
+{
+  "book_code": "606",
+  "printed_offset": -6,
+  "segments": [
+    {
+      "from_pdf": 7,
+      "to_pdf": 112,
+      "offset": -6
+    }
+  ],
+  "exceptions": {},
+  "structural_pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "blank_pages": [],
+  "reviewed_pages": [],
+  "chapters": [],
+  "lessons": [],
+  "titles": {},
+  "evidence": {
+    "method": "header_footer_numerals_v1",
+    "matched_pages": 92,
+    "score": 92,
+    "range": [
+      7,
+      112
+    ],
+    "total_pages": 112
+  }
+}

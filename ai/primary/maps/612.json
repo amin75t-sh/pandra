@@ -1,0 +1,30 @@
+{
+  "book_code": "612",
+  "printed_offset": 0,
+  "segments": [
+    {
+      "from_pdf": 1,
+      "to_pdf": 111,
+      "offset": 0
+    }
+  ],
+  "exceptions": {},
+  "structural_pages": [
+    112
+  ],
+  "blank_pages": [],
+  "reviewed_pages": [],
+  "chapters": [],
+  "lessons": [],
+  "titles": {},
+  "evidence": {
+    "method": "header_footer_numerals_v1",
+    "matched_pages": 101,
+    "score": 102,
+    "range": [
+      1,
+      111
+    ],
+    "total_pages": 112
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "book_code": "403",
+  "printed_offset": 0,
+  "segments": [
+    {
+      "from_pdf": 8,
+      "to_pdf": 152,
+      "offset": 0
+    }
+  ],
+  "exceptions": {},
+  "structural_pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "blank_pages": [],
+  "reviewed_pages": [],
+  "chapters": [],
+  "lessons": [],
+  "titles": {},
+  "evidence": {
+    "method": "header_footer_numerals_v1",
+    "matched_pages": 145,
+    "score": 147,
+    "range": [
+      8,
+      152
+    ],
+    "total_pages": 152
+  }
+}

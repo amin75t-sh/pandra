@@ -1,0 +1,43 @@
+{
+  "book_code": "501",
+  "printed_offset": -14,
+  "segments": [
+    {
+      "from_pdf": 15,
+      "to_pdf": 112,
+      "offset": -14
+    }
+  ],
+  "exceptions": {},
+  "structural_pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "blank_pages": [],
+  "reviewed_pages": [],
+  "chapters": [],
+  "lessons": [],
+  "titles": {},
+  "evidence": {
+    "method": "header_footer_numerals_v1",
+    "matched_pages": 96,
+    "score": 100,
+    "range": [
+      15,
+      112
+    ],
+    "total_pages": 112
+  }
+}

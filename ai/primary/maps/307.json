@@ -1,18 +1,35 @@
 {
   "book_code": "307",
   "printed_offset": -6,
-  "offset_evidence": "pdf 10->4, 20->14, 48->42, 50->44, 51->45, 52->46, 80->74, 100->94 (header numbers verified 2026-12-23)",
   "segments": [
     {
-      "from_pdf": 10,
+      "from_pdf": 7,
       "to_pdf": 104,
       "offset": -6
     }
   ],
   "exceptions": {},
+  "structural_pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
   "blank_pages": [],
   "reviewed_pages": [],
   "chapters": [],
   "lessons": [],
-  "titles": {}
+  "titles": {},
+  "evidence": {
+    "method": "header_footer_numerals_v1",
+    "matched_pages": 96,
+    "score": 98,
+    "range": [
+      7,
+      104
+    ],
+    "total_pages": 104
+  }
 }

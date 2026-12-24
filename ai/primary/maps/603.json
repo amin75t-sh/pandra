@@ -1,0 +1,28 @@
+{
+  "book_code": "603",
+  "printed_offset": 0,
+  "segments": [
+    {
+      "from_pdf": 1,
+      "to_pdf": 128,
+      "offset": 0
+    }
+  ],
+  "exceptions": {},
+  "structural_pages": [],
+  "blank_pages": [],
+  "reviewed_pages": [],
+  "chapters": [],
+  "lessons": [],
+  "titles": {},
+  "evidence": {
+    "method": "header_footer_numerals_v1",
+    "matched_pages": 128,
+    "score": 130,
+    "range": [
+      1,
+      128
+    ],
+    "total_pages": 128
+  }
+}

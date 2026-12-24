@@ -1,7 +1,6 @@
 {
   "book_code": "504",
   "printed_offset": 0,
-  "offset_evidence": "pdf 5->5, 10->10, 20->20, 40->40, 50->50, 80->80 (footers verified 2026-12-23)",
   "segments": [
     {
       "from_pdf": 5,
@@ -9,16 +8,27 @@
       "offset": 0
     }
   ],
+  "exceptions": {},
   "structural_pages": [
+    1,
+    2,
+    3,
+    4,
     67
   ],
-  "notes": {
-    "67": "chapter 5 opener is fully visual (empty text layer; see case 3 / acceptance B)"
-  },
-  "exceptions": {},
   "blank_pages": [],
   "reviewed_pages": [],
   "chapters": [],
   "lessons": [],
-  "titles": {}
+  "titles": {},
+  "evidence": {
+    "method": "header_footer_numerals_v1",
+    "matched_pages": 86,
+    "score": 86,
+    "range": [
+      5,
+      96
+    ],
+    "total_pages": 96
+  }
 }

@@ -85,6 +85,9 @@ class _Draft:
 def _live_lines(pages) -> List[_Line]:
     out: List[_Line] = []
     for page in pages:
+        # structural (cover/TOC) and blank pages carry no teaching units
+        if getattr(page, "status", "content") in ("structural", "blank"):
+            continue
         blocks = list(page.blocks or [])
         blocks.sort(key=lambda b: b.get("reading_order", 0))
         order = 0
@@ -447,8 +450,9 @@ class _Segmenter:
             key = (first_line.pdf_page, f"section-unit:{label}:{part or ''}")
             ordinal = self.page_counters.get(key, 0)
             self.page_counters[key] = ordinal + 1
+            first_span = first["spans"][0]
             parent_id = make_unit_id(
-                self.book.book_id, first_line.pdf_page, first["spans"][0]["order"],
+                self.book.book_id, first_span["pdf_page"], first_span["order"],
                 "section", None, part, ordinal)
             spans = []
             for child in group:

@@ -1,0 +1,37 @@
+{
+  "book_code": "605",
+  "printed_offset": -8,
+  "segments": [
+    {
+      "from_pdf": 9,
+      "to_pdf": 152,
+      "offset": -8
+    }
+  ],
+  "exceptions": {},
+  "structural_pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "blank_pages": [],
+  "reviewed_pages": [],
+  "chapters": [],
+  "lessons": [],
+  "titles": {},
+  "evidence": {
+    "method": "header_footer_numerals_v1",
+    "matched_pages": 138,
+    "score": 142,
+    "range": [
+      9,
+      152
+    ],
+    "total_pages": 152
+  }
+}

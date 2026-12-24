@@ -1,0 +1,38 @@
+{
+  "book_code": "406",
+  "printed_offset": -8,
+  "segments": [
+    {
+      "from_pdf": 9,
+      "to_pdf": 127,
+      "offset": -8
+    }
+  ],
+  "exceptions": {},
+  "structural_pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    128
+  ],
+  "blank_pages": [],
+  "reviewed_pages": [],
+  "chapters": [],
+  "lessons": [],
+  "titles": {},
+  "evidence": {
+    "method": "header_footer_numerals_v1",
+    "matched_pages": 106,
+    "score": 108,
+    "range": [
+      9,
+      127
+    ],
+    "total_pages": 128
+  }
+}
