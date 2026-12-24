@@ -119,9 +119,17 @@ test('bold number without source evidence stays ordinary emphasis', () => {
   assert.equal(prepareTutorAnswer('گزینه **۲** درست است', 4), 'گزینه **۲** درست است')
 })
 
-test('an out-of-range bold number stays bold, a valid one in range converts', () => {
+test('an out-of-range bold number stays bold, a valid attached one converts', () => {
   assert.equal(prepareTutorAnswer('نکته **۷**', 4), 'نکته **۷**')
-  assert.equal(prepareTutorAnswer('نکته **۴**', 4), 'نکته [منبع 4]')
+  assert.equal(prepareTutorAnswer('نکته **۴**', 4), 'نکته **۴**')
+  assert.equal(prepareTutorAnswer('نکته**۴**', 4), 'نکته[منبع 4]')
+})
+
+test('spaced bold values like chapter/page/step numbers are never citations', () => {
+  for (const text of ['فصل **۴** را بخوان', 'صفحهٔ **۲**', 'مرحلهٔ **۳** را انجام بده',
+    'در **۴** مورد']) {
+    assert.equal(prepareTutorAnswer(text, 4), text)
+  }
 })
 
 test('protected syntax is not touched: math, code, links, lists, quotes, decimals', () => {
@@ -146,8 +154,8 @@ test('protected syntax is not touched: math, code, links, lists, quotes, decimal
   assert.ok(out.includes('> نقل‌قول **۴**'))
   assert.ok(out.includes('[لینک](https://example.com)'))
   assert.ok(out.includes('1. اول\n2. دوم'))
-  // Only the plain-text bold 4 after «و» converted.
-  assert.ok(out.includes('و [منبع 4]'))
+  // The spaced bold 4 is ordinary emphasis, not a legacy citation.
+  assert.ok(out.includes('و **۴**'))
 })
 
 test('multi-source markers and raw entity-like text survive cleanly', () => {

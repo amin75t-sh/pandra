@@ -385,7 +385,9 @@ def _analyze_users(db: Session, users: list[User], cutoff: datetime) -> dict[str
 
     events_by_session: dict[str, list[AnalyticsEvent]] = defaultdict(list)
     event_session_ids: set[str] = set()
-    if session_ids:
+    has_event_table = db.get_bind().dialect.has_table(
+        db.connection(), "analytics_events")
+    if session_ids and has_event_table:
         for event in db.execute(
                 select(AnalyticsEvent).where(AnalyticsEvent.session_id.in_(session_ids))
         ).scalars():

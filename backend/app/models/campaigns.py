@@ -55,6 +55,9 @@ class Campaign(Base):
     sms_enabled: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=False)
     created_by: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     paused_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Pending edits to campaign-level fields while a published version is live.
+    # They never touch the live row until the next version is published.
+    draft_config: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     paused_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     published_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_simulated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -145,6 +148,7 @@ class CampaignDelivery(Base):
     scheduled_for: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     provider_message_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    provider_name: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
     notification_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     push_status: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     push_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

@@ -12,6 +12,7 @@ import hashlib
 import logging
 from collections import Counter
 from datetime import datetime, time, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 from uuid import uuid4
@@ -141,6 +142,20 @@ def _naive(value: Optional[datetime]) -> Optional[datetime]:
     if value.tzinfo is not None:
         return value.astimezone(timezone.utc).replace(tzinfo=None)
     return value
+
+
+def _parse_dt(value: Any) -> Optional[datetime]:
+    """Accept a datetime or an ISO string (panel JSON); never crash a 500."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return _naive(value)
+    if isinstance(value, str):
+        try:
+            return _naive(datetime.fromisoformat(value.strip().replace("Z", "+00:00")))
+        except ValueError as exc:
+            raise ValueError(f"invalid datetime: {value!r}") from exc
+    raise ValueError(f"invalid datetime: {value!r}")
 
 
 def _tz() -> ZoneInfo:
@@ -567,7 +582,42 @@ def validate_campaign(db: Session, campaign: Campaign,
     return errors
 
 
-def _snapshot(campaign: Campaign, steps: list[CampaignStep]) -> dict[str, Any]:
+DRAFT_FIELDS = ("title_fa", "goal", "exit_event", "priority", "holdout_percent",
+                "rollout_percent", "window_start_hour", "window_end_hour",
+                "start_at", "end_at", "deadline_hours", "sms_enabled")
+
+
+def _config_value(field: str, value: Any) -> Any:
+    if field in ("start_at", "end_at"):
+        return _parse_dt(value)
+    if field in ("priority", "holdout_percent", "rollout_percent",
+                 "window_start_hour", "window_end_hour"):
+        return int(value)
+    if field == "deadline_hours":
+        return int(value) if value not in (None, "") else None
+    if field == "sms_enabled":
+        return bool(value)
+    return value
+
+
+def _effective_campaign(campaign: Campaign) -> SimpleNamespace:
+    """The campaign as the NEXT draft sees it: live fields overlaid with the
+    pending draft_config (which never touches the live row before publish)."""
+    values: dict[str, Any] = {f: getattr(campaign, f) for f in DRAFT_FIELDS}
+    for field, raw in (campaign.draft_config or {}).items():
+        if field in DRAFT_FIELDS:
+            if field in ("start_at", "end_at") and isinstance(raw, str):
+                values[field] = _parse_dt(raw)
+            else:
+                values[field] = raw
+    ns = SimpleNamespace(**values)
+    ns.id = campaign.id
+    ns.key = campaign.key
+    ns.template_key = campaign.template_key
+    return ns
+
+
+def _snapshot(campaign: Any, steps: list[CampaignStep]) -> dict[str, Any]:
     return {
         "id": campaign.id, "key": campaign.key, "template_key": campaign.template_key,
         "title_fa": campaign.title_fa, "goal": campaign.goal,
@@ -633,8 +683,8 @@ def create_campaign(db: Session, data: dict, actor: str = "system",
         rollout_percent=int(data.get("rollout_percent", 100)),
         window_start_hour=int(data.get("window_start_hour", 17)),
         window_end_hour=int(data.get("window_end_hour", 21)),
-        start_at=_naive(data.get("start_at")) if data.get("start_at") else None,
-        end_at=_naive(data.get("end_at")) if data.get("end_at") else None,
+        start_at=_parse_dt(data.get("start_at")),
+        end_at=_parse_dt(data.get("end_at")),
         deadline_hours=int(data["deadline_hours"]) if data.get("deadline_hours") else tpl.get("deadline_hours"),
         sms_enabled=bool(data.get("sms_enabled", any(s["channel"] == "sms" for s in tpl["steps"]))),
         created_by=actor)
@@ -679,16 +729,21 @@ def update_campaign(db: Session, campaign_id: str, data: dict,
     campaign = db.get(Campaign, campaign_id)
     if campaign is None:
         raise ValueError("campaign not found")
-    editable = ("title_fa", "goal", "exit_event", "priority", "holdout_percent",
-                "rollout_percent", "window_start_hour", "window_end_hour",
-                "start_at", "end_at", "deadline_hours", "sms_enabled")
-    for field in editable:
-        if field in data:
-            value = data[field]
-            if field in ("start_at", "end_at"):
-                value = _naive(value) if value else None
+    editable = DRAFT_FIELDS
+    normalized = {field: _config_value(field, data[field])
+                  for field in editable if field in data}
+    draft_only = campaign.status not in ("draft", "simulated")
+    if not draft_only:
+        for field, value in normalized.items():
             setattr(campaign, field, value)
-    if campaign.status in ("draft", "simulated"):
+    else:
+        # Published versions stay immutable: scalar edits wait in draft_config
+        # and only become live when the next version is published.
+        cfg = dict(campaign.draft_config or {})
+        for field, value in normalized.items():
+            cfg[field] = value.isoformat() if isinstance(value, datetime) else value
+        campaign.draft_config = cfg
+    if not draft_only:
         version = campaign.draft_version
     else:
         next_version = campaign.version + 1
@@ -703,7 +758,9 @@ def update_campaign(db: Session, campaign_id: str, data: dict,
         version = campaign.draft_version
     if data.get("steps") is not None:
         _write_steps(db, campaign, version, data["steps"])
-    _audit(db, campaign.id, actor, "updated", {"draft_version": campaign.draft_version})
+    _audit(db, campaign.id, actor, "updated",
+           {"draft_version": campaign.draft_version,
+            "live_untouched": draft_only})
     db.commit()
     return campaign
 
@@ -716,12 +773,13 @@ def simulate_campaign(db: Session, campaign_id: str,
     if campaign is None:
         raise ValueError("campaign not found")
     steps = get_steps(db, campaign, campaign.draft_version)
-    errors = validate_campaign(db, campaign, steps, now=now, include_audience=True)
+    effective = _effective_campaign(campaign)
+    errors = validate_campaign(db, effective, steps, now=now, include_audience=True)
     preview = preview_audience(
         db, campaign.template_key, key=campaign.key,
-        holdout_percent=campaign.holdout_percent or 0,
-        rollout_percent=campaign.rollout_percent or 100,
-        deadline_hours=campaign.deadline_hours, now=now)
+        holdout_percent=effective.holdout_percent or 0,
+        rollout_percent=effective.rollout_percent or 100,
+        deadline_hours=effective.deadline_hours, now=now)
     sample_user = User(id="sample-user-id", phone="+989120000000")
     rendered = []
     for step in sorted(steps, key=lambda s: s.step_index):
@@ -763,16 +821,17 @@ def publish_campaign(db: Session, campaign_id: str, actor: str,
     if not _can_write_actor(actor):
         raise PermissionError("write permission required")
     steps = get_steps(db, campaign, campaign.draft_version)
-    errors = validate_campaign(db, campaign, steps, now=now, include_audience=True)
+    effective = _effective_campaign(campaign)
+    errors = validate_campaign(db, effective, steps, now=now, include_audience=True)
     if errors:
         return {"ok": False, "errors": errors}
     new_version = campaign.draft_version
-    snapshot = _snapshot(campaign, steps)
+    snapshot = _snapshot(effective, steps)
     preview = preview_audience(
         db, campaign.template_key, key=campaign.key,
-        holdout_percent=campaign.holdout_percent or 0,
-        rollout_percent=campaign.rollout_percent or 100,
-        deadline_hours=campaign.deadline_hours, now=now)
+        holdout_percent=effective.holdout_percent or 0,
+        rollout_percent=effective.rollout_percent or 100,
+        deadline_hours=effective.deadline_hours, now=now)
     snapshot["audience_at_publish"] = {
         "eligible_now": preview["eligible_now"],
         "treatment": preview["treatment"], "holdout": preview["holdout"],
@@ -795,22 +854,44 @@ def publish_campaign(db: Session, campaign_id: str, actor: str,
     elif version_row.snapshot != snapshot:
         return {"ok": False, "errors": ["نسخهٔ منتشرشده قابل تغییر نیست."]}
     old_version = campaign.version
+    # Promote the draft scalar config onto the live row only now.
+    if campaign.draft_config:
+        for field in DRAFT_FIELDS:
+            if field in campaign.draft_config:
+                raw = campaign.draft_config[field]
+                setattr(campaign, field, _parse_dt(raw)
+                        if field in ("start_at", "end_at") and isinstance(raw, str) else raw)
+        campaign.draft_config = None
     campaign.version = new_version
     campaign.draft_version = new_version
     campaign.published_at = now
     if new_version > 1:
-        # Replace queued old-version work; never run old and new together.
-        db.query(CampaignDelivery).filter(
+        # Never run old and new work at once, but do not lose a queued step
+        # that still exists in the new version: move that row onto the new
+        # step/version and keep it scheduled.
+        new_steps_by_key = {(s.step_index, s.channel): s for s in steps}
+        queued_old = list(db.query(CampaignDelivery).filter(
             CampaignDelivery.campaign_id == campaign.id,
             CampaignDelivery.status == "queued",
             CampaignDelivery.version != new_version,
-        ).update({CampaignDelivery.status: "skipped",
-                  CampaignDelivery.error: "version_replaced"}, synchronize_session=False)
+        ).all())
+        for row in queued_old:
+            replacement = new_steps_by_key.get((row.step_index, row.channel))
+            if replacement is None:
+                row.status = "skipped"
+                row.error = "version_replaced"
+                continue
+            row.version = new_version
+            row.step_id = replacement.id
+            row.idempotency_key = (
+                f"cmp:{campaign.id}:{row.membership_id}:{row.step_index}:"
+                f"{row.channel}:{new_version}")
+            row.error = None
         db.query(CampaignMembership).filter(
             CampaignMembership.campaign_id == campaign.id,
             CampaignMembership.status == "active",
         ).update({CampaignMembership.version: new_version}, synchronize_session=False)
-    if campaign.start_at and _naive(campaign.start_at) > now:
+    if effective.start_at and _naive(effective.start_at) > now:
         campaign.status = "scheduled"
     else:
         campaign.status = "active"
@@ -941,8 +1022,8 @@ def pause_all_campaigns(db: Session, actor: str, reason: str = "توقف سرا�
 
 # ---- global frequency cap --------------------------------------------------
 
-def _cap_allows(db: Session, user_id: str, now: datetime,
-                exclude_membership_id: Optional[str] = None) -> bool:
+def _cap_state(db: Session, user_id: str, now: datetime,
+               exclude_membership_id: Optional[str] = None) -> tuple[bool, Optional[datetime]]:
     window_start = now - timedelta(days=int(settings.CAMPAIGN_FREQ_WINDOW_DAYS))
     spacing_start = now - timedelta(hours=int(settings.CAMPAIGN_FREQ_SPACING_HOURS))
     rows = list(db.execute(
@@ -974,11 +1055,25 @@ def _cap_allows(db: Session, user_id: str, now: datetime,
                     attempts.append(moment)
     except Exception:  # noqa: BLE001 - legacy tables may be absent in old DBs
         log.exception("campaigns: could not read legacy frequency history")
-    if len(attempts) >= int(settings.CAMPAIGN_FREQ_MAX):
-        return False
-    if any(m >= spacing_start for m in attempts):
-        return False
-    return True
+    max_attempts = int(settings.CAMPAIGN_FREQ_MAX)
+    spacing = timedelta(hours=int(settings.CAMPAIGN_FREQ_SPACING_HOURS))
+    window = timedelta(days=int(settings.CAMPAIGN_FREQ_WINDOW_DAYS))
+    attempts = sorted(attempts)
+    next_at: Optional[datetime] = None
+    if len(attempts) >= max_attempts:
+        # The oldest excess attempt must age out of the window.
+        next_at = attempts[len(attempts) - max_attempts] + window
+    recent = [m for m in attempts if m >= spacing_start]
+    if recent:
+        spacing_next = max(recent) + spacing
+        next_at = spacing_next if next_at is None else max(next_at, spacing_next)
+    allowed = len(attempts) < max_attempts and not recent
+    return allowed, (None if allowed else max(next_at or now, now + timedelta(seconds=1)))
+
+
+def _cap_allows(db: Session, user_id: str, now: datetime,
+                exclude_membership_id: Optional[str] = None) -> bool:
+    return _cap_state(db, user_id, now, exclude_membership_id)[0]
 
 
 def _schedule_for(user_id: str, campaign: Campaign, now: datetime,
@@ -1258,9 +1353,17 @@ def deliver_delivery(db: Session, delivery_id: str,
         membership.exited_at = now
         db.commit()
         return _skip_delivery(db, delivery, state["reason"], now)
-    if not _cap_allows(db, user.id, now, exclude_membership_id=membership.id):
-        # A queued attempt counts as this attempt; check other attempts only.
-        pass
+    allowed, next_allowed = _cap_state(db, user.id, now,
+                                       exclude_membership_id=membership.id)
+    if not allowed:
+        # The learner hit the shared cap after this job was queued: never send;
+        # return it to the queue at the first allowed instant for a later tick.
+        delivery.status = "queued"
+        delivery.scheduled_for = next_allowed or now + timedelta(hours=1)
+        delivery.error = "frequency_cap"
+        delivery.updated_at = now
+        db.commit()
+        return
     if step.channel == "sms":
         if not _sms_consent_ok(db, user.id):
             return _skip_delivery(db, delivery, "no_consent", now)
@@ -1268,6 +1371,7 @@ def deliver_delivery(db: Session, delivery_id: str,
         if provider is None:
             return _skip_delivery(db, delivery, "provider_unavailable", now)
         text = sms.render_campaign_text(step.sms_text or "", user.id)
+        delivery.provider_name = (settings.CAMPAIGN_SMS_PROVIDER or "unknown").strip().lower()
         try:
             result = provider.send(user.phone, text, delivery.idempotency_key)
         except Exception as exc:  # noqa: BLE001 - timeout/connection: reconcile later

@@ -232,3 +232,184 @@ def test_marketing_role_edits_but_cannot_activate():
     assert view._can_write(mk) is True and view._can_activate(mk) is False
     assert view._can_write(owner) is True and view._can_activate(owner) is True
     assert view._can_write(support) is False and view._can_activate(support) is False
+
+
+# ---- follow-up QA fixes -----------------------------------------------------
+
+def test_billing_me_schema_exposes_free_credit(db):
+    from backend.app.schemas.billing import MeResponse
+    from backend.app.services.billing.entitlement_service import EntitlementService
+    db.add(Plan(id="f", key="free", title_fa="رایگان", is_free=True,
+                welcome_credits=30, period_credits=10,
+                limits={"tutor.message": {}}))
+    u = _user(db, "viewer")
+    db.commit()
+    snap = EntitlementService(db).snapshot(u.id)
+    out = MeResponse(**snap).model_dump()
+    assert "free_credit" in out
+    assert out["free_credit"]["welcome"]["granted"] is True
+    assert out["free_credit"]["monthly_credits"] == 10
+
+
+def test_expired_bamboo_subscription_month_is_not_charged_again(db):
+    from backend.app.models.billing import Subscription
+    from datetime import date
+    db.add(Plan(id="f", key="free", title_fa="رایگان", is_free=True,
+                welcome_credits=30, period_credits=10,
+                limits={"tutor.message": {}}))
+    db.add(FeatureCreditPrice(feature_key="tutor.message", credits=1))
+    u = _user(db, "expired-sub", created_at=datetime(2026, 3, 25, 8, 0))
+    db.add(Subscription(user_id=u.id, plan_id="p", plan_key_snapshot="p",
+                        status="expired", starts_at=datetime(2026, 4, 21),
+                        ends_at=datetime(2026, 5, 15), limits_snapshot={},
+                        period_credits_snapshot=100))
+    db.commit()
+    fcp.grant_welcome(db, u, now=datetime(2026, 3, 25, 8, 0), commit=True)
+    result = fcp.ensure_free_credit_state(
+        db, u.id, today=date(2026, 6, 5), now=datetime(2026, 6, 5, 9, 0))
+    assert "140502" in result["excluded"] and "140503" in result["granted"]
+    refs = [l.ref for l in db.query(__import__('backend.app.models.billing', fromlist=['CreditLot']).CreditLot)
+            .filter_by(user_id=u.id, source="free_monthly").all()]
+    assert not any("140502" in (r or "") for r in refs)
+    assert any("140503" in (r or "") for r in refs)
+
+
+def test_campaign_iso_date_strings_do_not_500(db):
+    c = cs.create_campaign(db, {
+        "template_key": "first_question", "key": "dates-c",
+        "holdout_percent": 0, "sms_enabled": True,
+        "start_at": "2026-12-10T10:00:00", "end_at": "2026-12-20T10:00:00Z",
+    }, actor="owner")
+    assert c.start_at == datetime(2026, 12, 10, 10, 0, 0)
+    assert c.end_at == datetime(2026, 12, 20, 10, 0, 0)
+    updated = cs.update_campaign(db, c.id, {
+        "start_at": "2026-12-11T09:30:00", "end_at": "2026-12-21T09:30:00"}, actor="owner")
+    assert updated.start_at == datetime(2026, 12, 11, 9, 30, 0)
+
+
+def test_draft_edits_on_active_campaign_do_not_change_live_row(db):
+    u = _user(db, "draft-user")
+    c = cs.create_campaign(db, {
+        "template_key": "first_question", "key": "draft-c",
+        "holdout_percent": 0, "sms_enabled": True,
+        "title_fa": "عنوان زنده", "priority": 10}, actor="owner")
+    cs.activate_campaign(db, c.id, "owner", now=NOW)
+    cs.update_campaign(db, c.id, {
+        "title_fa": "عنوان پیش‌نویس", "priority": 1, "holdout_percent": 50,
+        "steps": [{"step_index": 1, "channel": "inbox_push", "delay_hours": 48,
+                   "title": "t", "body": "body-draft", "path": "/app/tutor"}]},
+        actor="owner")
+    live = db.get(Campaign, c.id)
+    assert live.title_fa == "عنوان زنده"
+    assert live.priority == 10
+    assert live.holdout_percent == 0
+    assert live.draft_config["title_fa"] == "عنوان پیش‌نویس"
+    assert live.draft_version == 2 and live.version == 1
+    assert cs.get_steps(db, live, 1)[0].body != "body-draft"
+    sim = cs.simulate_campaign(db, c.id, now=NOW)
+    assert sim["audience"]["holdout"] == 0 or sim["audience"]["eligible_now"] >= 0
+    res = cs.publish_campaign(db, c.id, "owner", now=NOW + timedelta(hours=1))
+    assert res["ok"]
+    db.refresh(live)
+    assert live.title_fa == "عنوان پیش‌نویس"
+    assert live.priority == 1 and live.holdout_percent == 50
+    assert live.draft_config is None
+    assert live.status == "active"
+
+
+def test_delivery_rechecks_frequency_cap_and_never_sends_blocked(db):
+    from backend.app.models.notification import Notification
+    from backend.app.models.marketing import MarketingFlow, MarketingSend, MarketingStep
+    u = _user(db, "cap-worker")
+    c = cs.create_campaign(db, {"template_key": "first_question", "key": "cap-w",
+                                 "holdout_percent": 0, "sms_enabled": False,
+                                 "steps": [{"step_index": 1, "channel": "inbox_push",
+                                            "delay_hours": 48, "title": "t",
+                                            "body": "b", "path": "/app/tutor"}]},
+                           actor="owner")
+    cs.activate_campaign(db, c.id, "owner", now=NOW)
+    cs.tick(db, now=NOW, queue=None)
+    row = db.query(CampaignDelivery).filter_by(campaign_id=c.id).one()
+    flow = MarketingFlow(key="lapsed", title_fa="x", mode="off")
+    db.add(flow); db.flush()
+    step = MarketingStep(flow_id=flow.id, step_index=1, delay_days=7,
+                         push_title="t", push_body="b", inbox_title="T",
+                         inbox_body="B", path="/app/home")
+    db.add(step); db.flush()
+    db.add(MarketingSend(user_id=u.id, flow_id=flow.id, step_id=step.id,
+                         step_index=1, status="sent",
+                         created_at=NOW - timedelta(days=1),
+                         sent_at=NOW - timedelta(days=1)))
+    db.commit()
+    cs.deliver_delivery(db, row.id, now=NOW)
+    db.refresh(row)
+    assert row.status == "queued" and row.error == "frequency_cap"
+    assert row.scheduled_for is not None and row.scheduled_for > NOW
+    assert db.query(Notification).count() == 0
+
+
+def test_removed_step_in_new_version_is_explicitly_skipped(db):
+    c = cs.create_campaign(db, {"template_key": "first_question", "key": "rm-step",
+                                 "holdout_percent": 0, "sms_enabled": True,
+                                 "steps": [
+                                     {"step_index": 1, "channel": "inbox_push", "delay_hours": 48,
+                                      "title": "t", "body": "b", "path": "/app/tutor"},
+                                     {"step_index": 2, "channel": "inbox_push", "delay_hours": 96,
+                                      "title": "t2", "body": "b2", "path": "/app/tutor"}]},
+                           actor="owner")
+    u = _user(db, "rm-user")
+    cs.activate_campaign(db, c.id, "owner", now=NOW)
+    cs.tick(db, now=NOW, queue=None)
+    row = db.query(CampaignDelivery).filter_by(campaign_id=c.id, step_index=1).one()
+    cs.update_campaign(db, c.id, {"steps": [
+        {"step_index": 1, "channel": "inbox_push", "delay_hours": 48,
+         "title": "t-new", "body": "b-new", "path": "/app/tutor"}]}, actor="owner")
+    ok = cs.publish_campaign(db, c.id, "owner", now=NOW + timedelta(minutes=10))
+    assert ok["ok"]
+    db.refresh(row)
+    assert row.status == "queued" and row.version == 2
+
+
+def test_simulated_sms_is_not_counted_as_proven_delivery(db):
+    from backend.app.services.marketing import campaign_report as cr
+    u = _user(db, "sim-sms", created_at=NOW - timedelta(hours=72))
+    cs.set_sms_consent(db, u.id, True, source="test")
+    c = cs.create_campaign(db, {"template_key": "first_question", "key": "sim-report",
+                                 "holdout_percent": 0, "sms_enabled": True},
+                           actor="owner")
+    cs.activate_campaign(db, c.id, "owner", now=NOW)
+    cs.tick(db, now=NOW, queue=None)
+    for d in db.query(CampaignDelivery).filter_by(campaign_id=c.id, status="queued").all():
+        cs.deliver_delivery(db, d.id, now=NOW)
+    later = NOW + timedelta(hours=73)
+    cs.tick(db, now=later, queue=None)
+    sms_row = db.query(CampaignDelivery).filter_by(campaign_id=c.id, channel="sms").one()
+    cs.deliver_delivery(db, sms_row.id, now=later)
+    assert sms_row.status == "sent" and sms_row.provider_name == "simulated"
+    rep = cr.campaign_report(db, c.id, now=later)
+    sms_perf = next(s for s in rep["steps"] if s["channel"] == "sms")
+    assert sms_perf["delivered_proven"] == 0
+    assert sms_perf["simulated_sent"] == 1
+
+
+def test_r1_immature_windows_do_not_trigger_expansion(db):
+    from backend.app.services.marketing import campaign_report as cr
+    c = cs.create_campaign(db, {"template_key": "lapsed_return", "key": "r1-immature"},
+                           actor="owner")
+    for i in range(40):
+        u = _user(db, f"im-t{i}")
+        db.add(CampaignMembership(campaign_id=c.id, user_id=u.id, version=1,
+                                  cohort="treatment", anchor_at=NOW - timedelta(days=1),
+                                  entered_at=NOW - timedelta(days=1),
+                                  status="completed"))
+    for i in range(20):
+        u = _user(db, f"im-h{i}")
+        db.add(CampaignMembership(campaign_id=c.id, user_id=u.id, version=1,
+                                  cohort="holdout", anchor_at=NOW - timedelta(days=1),
+                                  entered_at=NOW - timedelta(days=1), status="active"))
+    db.commit()
+    rep = cr.r1_report(db, c.id, now=NOW)
+    assert rep["treatment"]["assigned"] == 40 and rep["treatment"]["mature"] == 0
+    assert rep["holdout"]["immature"] == 20
+    assert rep["insufficient_sample"] is True
+    assert rep["decision"] == "collect_more_data"

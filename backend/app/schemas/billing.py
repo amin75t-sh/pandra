@@ -82,6 +82,8 @@ class MeResponse(BaseModel):
     plan: dict
     features: dict
     credits: dict
+    # Real free-policy facts for the B2 UI (welcome 30 + monthly 10).
+    free_credit: Optional[dict] = None
 
 
 class BazaarVerifyRequest(BaseModel):

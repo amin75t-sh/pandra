@@ -151,8 +151,10 @@ def _is_bamboo_sub_month(subs: list[Subscription], month_start: datetime,
         starts, ends = _naive(sub.starts_at), _naive(sub.ends_at)
         if starts is None or ends is None or ends <= starts:
             return False, True
-        if sub.status != "active":
-            continue
+        # A historical row whose status is now "expired" was still the active
+        # bamboo subscription during its [starts_at, ends_at) window — that
+        # month must stay excluded so a renewal cannot trigger a duplicate
+        # free-monthly grant for an already-covered month.
         if starts < month_end and ends > month_start:
             return True, False
     return False, False
