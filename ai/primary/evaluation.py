@@ -116,7 +116,7 @@ def load_records(path: Path) -> List[Dict]:
                 if isinstance(data.get(key), list):
                     return [r for r in data[key] if isinstance(r, dict)]
     out: List[Dict] = []
-    for line in raw.splitlines():
+    for line in raw.split("\n"):
         line = line.strip()
         if line:
             out.append(json.loads(line))

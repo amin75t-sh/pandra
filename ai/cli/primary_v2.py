@@ -466,7 +466,9 @@ class _RemoteEmbedder:
 def _read_jsonl(path: Path):
     rows = []
     if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
+        # split on "\n" ONLY: OCR text can contain U+2028/U+2029 which
+        # str.splitlines() would treat as record breaks.
+        for line in path.read_text(encoding="utf-8").split("\n"):
             if line.strip():
                 rows.append(json.loads(line))
     return rows

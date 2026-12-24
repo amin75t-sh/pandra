@@ -533,7 +533,7 @@ def verify_build(target: Path) -> Dict:
     # unit records + counts
     try:
         unit_rows = [json.loads(line) for line in
-                     (target / "units.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+                     (target / "units.jsonl").read_text(encoding="utf-8").split("\n") if line.strip()]
     except Exception as exc:  # noqa: BLE001
         errors.append(f"units.jsonl unreadable: {exc}")
         return result
@@ -556,7 +556,7 @@ def verify_build(target: Path) -> Dict:
             pass  # checked against figures below
     try:
         figure_rows = [json.loads(line) for line in
-                       (target / "figures" / "figures.jsonl").read_text(encoding="utf-8").splitlines()
+                       (target / "figures" / "figures.jsonl").read_text(encoding="utf-8").split("\n")
                        if line.strip()]
     except Exception as exc:  # noqa: BLE001
         errors.append(f"figures unreadable: {exc}")
