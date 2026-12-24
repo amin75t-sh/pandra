@@ -43,6 +43,12 @@ class RoadmapLessonService:
                           top_k: Optional[int] = None) -> dict:
         if getattr(node, "coverage_version", 0) == 1:
             return self.anchored.build(roadmap.id, node, top_k=top_k)
+        if getattr(roadmap, "primary_scope", None):
+            from backend.app.services.primary.learning import PrimaryLearning
+            learning = PrimaryLearning()
+            scope = learning.session_scope(roadmap)
+            query = node.learning_goal or node.header or roadmap.user_request
+            return learning.rag_context(scope, query, top_k=top_k or 5)
         return self.rag.retrieve(node.rag_task or {},
                                  content_types=node.content_types_to_retrieve,
                                  top_k=top_k)

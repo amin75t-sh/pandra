@@ -73,6 +73,7 @@ class Unit:
     confidence: float
     review_status: str
     review_reason: Optional[str] = None
+    bbox_provenance: str = "real"
 
     def to_dict(self) -> Dict:
         return {
@@ -104,6 +105,7 @@ class Unit:
             "confidence": self.confidence,
             "review_status": self.review_status,
             "review_reason": self.review_reason,
+            "bbox_provenance": self.bbox_provenance,
         }
 
 

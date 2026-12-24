@@ -493,7 +493,7 @@ def chat_stream(messages: List[Dict], max_tokens: int = 700, temperature: float 
 
 
 def ocr_image(jpeg_b64: str, prompt: str, model: str, max_tokens: int = 3500,
-              timeout: int = 180, attempts: int = 4) -> str:
+              timeout: int = 180, attempts: int = 4, before_attempt=None) -> str:
     """Transcribe one page image with a vision model; the text, never a fragment.
 
     Streams (long pages outlast a buffered gateway response), with reasoning off
@@ -508,6 +508,10 @@ def ocr_image(jpeg_b64: str, prompt: str, model: str, max_tokens: int = 3500,
         {"type": "text", "text": prompt},
         {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{jpeg_b64}"}}]}]
     for attempt in range(1, attempts + 1):
+        if before_attempt is not None:
+            # Reserve the real request budget at the lowest send boundary.
+            # Callbacks raise their own non-retryable budget error.
+            before_attempt(attempt)
         try:
             return "".join(chat_stream(messages, max_tokens=max_tokens, temperature=0.0,
                                        timeout=timeout, model=model,

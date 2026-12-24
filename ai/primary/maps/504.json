@@ -10,10 +10,6 @@
   ],
   "exceptions": {},
   "structural_pages": [
-    1,
-    2,
-    3,
-    4,
     67
   ],
   "blank_pages": [],
@@ -29,6 +25,12 @@
       5,
       96
     ],
-    "total_pages": 96
+    "total_pages": 96,
+    "structural_removed_auto": [
+      1,
+      2,
+      3,
+      4
+    ]
   }
 }

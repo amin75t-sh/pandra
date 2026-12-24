@@ -125,6 +125,13 @@ def scan_page(fitz_page, book, pdf_page: int, page_map: Optional[Dict] = None,
         status = "structural"
     elif blank_page(pdf_page, page_map) and status != "error":
         status = "blank"
+    elif (printed is None and status == "content" and page_map is not None
+          and (page_map.get("segments") or page_map.get("printed_offset") is not None)):
+        # Outside the evidence-backed printed-page segments: the page may be
+        # real educational content (e.g. final lessons), so keep its blocks but
+        # mark it for review with no guessed printed number.
+        status = "review"
+        reasons = _dedupe(reasons + ["printed_page_unresolved"])
 
     if status in ("structural", "blank") and (structural_page(pdf_page, page_map)
                                               or blank_page(pdf_page, page_map)):

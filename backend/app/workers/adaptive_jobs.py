@@ -65,10 +65,23 @@ def _refund_reserved_unit(job: GenerationJob, db) -> None:
         log.exception("billing: refund failed for job %s", job.id)
 
 
+def _check_primary_job_session(job: GenerationJob, session) -> None:
+    session_scope = getattr(session, "primary_scope", None)
+    if session_scope and job.primary_scope != session_scope:
+        from backend.app.services.primary.access import PrimaryDomainError
+        raise PrimaryDomainError("PRIMARY_SCOPE_MISMATCH", 409,
+                                 "دامنه کار با نشست هم‌خوانی ندارد.")
+    if job.primary_scope and not session_scope:
+        from backend.app.services.primary.access import PrimaryDomainError
+        raise PrimaryDomainError("PRIMARY_SCOPE_MISMATCH", 409,
+                                 "کار دبستان بدون نشست دبستان پذیرفته نیست.")
+
+
 def _run_roadmap_job(db, repo: AdaptiveLearningRepository, job: GenerationJob) -> None:
     session = repo.get_owned_session(job.session_id, job.owner_id)
     if session is None:
         raise ValueError("session not found for job")
+    _check_primary_job_session(job, session)
     job.status = "retrieving_sources"
     db.commit()
     job.status = "generating"
@@ -81,6 +94,7 @@ def _run_lesson_stage_job(db, repo: AdaptiveLearningRepository, job: GenerationJ
     session = repo.get_owned_session(job.session_id, job.owner_id)
     if session is None:
         raise ValueError("session not found for job")
+    _check_primary_job_session(job, session)
     node_id = job.payload.get("node_id")
     node = repo.get_owned_node(node_id, job.owner_id) if node_id else None
     if node is None:
@@ -156,6 +170,10 @@ def run_generation_job(job_id: str) -> None:
         except Exception as exc:
             if isinstance(exc, PlannerOutputError):
                 error_code = exc.error_code
+                log.warning("generation_job_failed id=%s kind=%s code=%s",
+                            job.id, job.kind, error_code)
+            elif getattr(exc, "code", None):
+                error_code = str(exc.code)
                 log.warning("generation_job_failed id=%s kind=%s code=%s",
                             job.id, job.kind, error_code)
             else:

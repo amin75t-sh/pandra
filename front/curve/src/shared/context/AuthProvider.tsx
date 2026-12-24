@@ -10,6 +10,7 @@ import {
 import { AuthContext, type AuthState } from './auth-context'
 import { claimThisDevice, unlinkThisDevice } from '../push/deviceLink'
 import { invalidateBambooBalance } from '../hooks/useBambooBalance'
+import { clearPrimaryCaches } from '../primary'
 
 /** Holds auth state (phone in-flight, token, user) for the onboarding flow. */
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -25,6 +26,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const clearSession = useCallback(() => {
+    // Logout/expiry: old private drafts, last-chat id and subject caches must
+    // never be readable by the next account on this device.
+    clearPrimaryCaches()
     clearToken()
     // The header's cached balance belongs to the account that just left.
     invalidateBambooBalance()
@@ -89,6 +93,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser,
       hydrating,
       saveSession: (r) => {
+        // Any pre-existing session token means a different/previous account
+        // session may have left private drafts/history; clear before binding
+        // the new identity. A fresh first login has no previous token.
+        const hadPreviousSession = Boolean(getToken())
+        if (hadPreviousSession || (user?.id && r.user?.id && user.id !== r.user.id)) {
+          clearPrimaryCaches()
+        }
         saveToken(r.token)
         clearPendingPhone()   // verification finished; the number is no longer in flight
         setToken(r.token)

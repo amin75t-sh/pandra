@@ -67,7 +67,7 @@ class RoadmapRepository:
             level=structure.get("level", "beginner"),
             next_action_label=structure.get("next_action_label"),
             raw_llm_output=structure,
-            primary_scope=getattr(req, "primary_scope", None),
+            primary_scope=getattr(req, "_primary_scope", None),
         )
         try:
             self.db.add(roadmap)
@@ -141,7 +141,7 @@ class RoadmapRepository:
             level=planner.get("level", "beginner"),
             next_action_label=planner.get("next_action_label"),
             raw_llm_output=planner,
-            primary_scope=getattr(req, "primary_scope", None),
+            primary_scope=getattr(req, "_primary_scope", None),
         )
         self.db.add(rm)
         self.db.flush()  # assign rm.id
@@ -188,7 +188,7 @@ class RoadmapRepository:
             level=structure.get("level", "beginner"),
             next_action_label=structure.get("next_action_label"),
             raw_llm_output=structure,
-            primary_scope=getattr(req, "primary_scope", None),
+            primary_scope=getattr(req, "_primary_scope", None),
         )
         self.db.add(rm)
         self.db.flush()

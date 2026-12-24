@@ -138,9 +138,11 @@ def validate_candidate(candidate: RoadmapCandidate, budget: int) -> ValidatedRoa
 
 class AdaptiveRoadmapService:
     def __init__(self, repo: AdaptiveLearningRepository,
-                rag: Optional[RoadmapRagContextService] = None):
+                rag: Optional[RoadmapRagContextService] = None,
+                learning=None):
         self.repo = repo
         self.rag = rag or RoadmapRagContextService()
+        self.learning = learning
 
     def generate_version(self, session: LearningSession) -> RoadmapVersion:
         chunk_ids = self._grounding_chunk_ids(session)
@@ -166,6 +168,17 @@ class AdaptiveRoadmapService:
         """Chunk ids are assigned from retrieval, never from the LLM, so a
         roadmap node's source_chunk_ids can never cite something outside the
         session's book/topic — there is nothing to sanitize afterward."""
+        if getattr(session, "primary_scope", None):
+            # Primary sessions use only sealed V2 scoped retrieval; no V1
+            # retrieval, no free search, no fabricated fallback chunk id.
+            from backend.app.services.primary.learning import PrimaryLearning
+            learning = self.learning or PrimaryLearning()
+            scope = learning.session_scope(session)
+            rag_context = learning.rag_context(scope, session.topic_id)
+            chunk_ids = [c["chunk_id"] for c in rag_context.get("chunks", [])]
+            if not chunk_ids:
+                raise ValueError("primary roadmap evidence missing")
+            return chunk_ids
         rag_task = {
             "action": "explain_step_by_step",
             "retrieval_query": session.topic_id,

@@ -83,8 +83,12 @@ def build_book_map(book, *, existing: Optional[Dict] = None) -> Dict:
     if offset < 0:
         while start > 1 and (start - 1) + offset >= 1:
             start -= 1
-    outside = set(range(1, start)) | set(range(end + 1, n + 1))
-    structural = set(existing.get("structural_pages") or []) | outside
+    # Being outside the printed-page range is NOT evidence of structural
+    # (cover/TOC) status: many books carry educational content after the last
+    # numbered page. Only explicitly reviewed structural pages are kept; other
+    # pages outside the range get printed_page=None and a review status in
+    # scan_page (never a guessed number and never silently deleted).
+    structural = {int(p) for p in (existing.get("structural_pages") or [])}
     structural = sorted(p for p in structural if 1 <= p <= n)
     page_map = {
         "book_code": book.code,

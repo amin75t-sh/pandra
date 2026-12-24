@@ -65,13 +65,36 @@ def _math_units(figure_ids=None):
     return [parent, child1, child2]
 
 
+def _valid_pages_and_qa(units, figures):
+    from types import SimpleNamespace
+    from ai.primary.quality import build_qa
+    by_book = {}
+    for u in units:
+        by_book.setdefault(u.book_id, 0)
+    pages = []
+    for u in units:
+        by_book[u.book_id] = max(by_book[u.book_id], int(u.pdf_page))
+        for sp in (u.spans or []):
+            by_book[u.book_id] = max(by_book[u.book_id], int(sp.get("pdf_page") or 0))
+    for bid, n in sorted(by_book.items()):
+        for p in range(1, n + 1):
+            pages.append({"book_id": bid, "pdf_page": p, "printed_page": p,
+                          "status": "content", "reasons": [], "method": "test",
+                          "blocks": [], "review_status": "auto"})
+    books = [SimpleNamespace(book_id=bid, pages=n) for bid, n in sorted(by_book.items())]
+    qa = build_qa(books, pages, units, figures or [])
+    return pages, books, qa
+
+
 def _build(tmp_path, units, embedder=None, *, figures=None, name="b1", cache_dir=None):
     from ai.primary.index import build_index
 
     embedder = embedder or FakeEmbedder()
     target = tmp_path / "staging" / name
+    pages, books, qa = _valid_pages_and_qa(units, figures or [])
     report = build_index(units, target, embedder, figures=figures or [],
-                         cache_dir=cache_dir or (tmp_path / "cache"))
+                         pages=pages, catalog=[{"book_id": b.book_id, "pages": b.pages} for b in books],
+                         qa=qa, cache_dir=cache_dir or (tmp_path / "cache"))
     return report, target, embedder
 
 

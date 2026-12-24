@@ -216,6 +216,7 @@ def build_qa(books: Iterable, pages: Iterable, units: Iterable, figures: Iterabl
             "duplicate_pages_total": duplicate_pages_total,
             "coverage_pct": round(100.0 * total_seen / total_expected, 2) if total_expected else 0.0,
             "status_counts": dict(sorted(status_counts.items())),
+            "g1_pages_complete": missing_total == 0 and duplicate_pages_total == 0,
             "books": coverage_books,
         },
         "broken_links": {"count": len(broken), "items": broken},

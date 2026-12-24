@@ -76,7 +76,16 @@ def primary_release(tmp_path_factory):
         review_status="auto",
     )]
     target = root / "staging" / "build"
-    build_index(units, target, _FakeEmbedder(), cache_dir=root / "cache")
+    from types import SimpleNamespace
+    from ai.primary.quality import build_qa
+    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p,
+              "status": "content", "reasons": [], "method": "test", "blocks": [],
+              "review_status": "auto"} for p in range(1, 49)]
+    books = [SimpleNamespace(book_id="primary_1405_405", pages=48)]
+    qa = build_qa(books, pages, units, [])
+    build_index(units, target, _FakeEmbedder(), pages=pages, qa=qa,
+                catalog=[{"book_id": "primary_1405_405", "pages": 48}],
+                cache_dir=root / "cache")
     release_id = seal_build(target, releases_root=root / "releases")
     return root, release_id
 
@@ -252,7 +261,7 @@ def test_no_v1_secondary_evidence(primary_release, monkeypatch):
         def create_evidence_roadmap(self, *, req, structure, manifest, replacement=None):
             captured["manifest"] = manifest
             captured["structure"] = structure
-            return types.SimpleNamespace(id="rm-primary", primary_scope=req.primary_scope)
+            return types.SimpleNamespace(id="rm-primary", primary_scope=getattr(req, "_primary_scope", None))
 
     def fake_planner(user_request, role="student", selected_book=None,
                      selected_grade=None, coverage_manifest=None):
@@ -264,7 +273,8 @@ def test_no_v1_secondary_evidence(primary_release, monkeypatch):
 
     req = types.SimpleNamespace(
         user_request="کسر نصف شکل", role="student", selected_book="primary_1405_405",
-        selected_grade="4", metadata={}, primary_scope=scope.to_dict(), user_id="u1")
+        selected_grade="4", metadata={}, user_id="u1")
+    object.__setattr__(req, "_primary_scope", scope.to_dict())
     service = EvidenceFirstRoadmapService(DummyRepo(), structure_planner=fake_planner)
     result = service.create(req, mode="structure")
     assert result.primary_scope["release_id"] == release_id

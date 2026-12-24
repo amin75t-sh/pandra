@@ -23,6 +23,7 @@ _UNIT_FIELDS = (
     "part", "kind", "sequence", "pdf_page", "printed_page", "bbox", "spans",
     "figure_ids", "requires_visual", "raw_text", "search_text", "source_sha256",
     "content_hash", "method", "confidence", "review_status", "review_reason",
+    "bbox_provenance",
 )
 
 
@@ -170,7 +171,7 @@ class Release:
         return out
 
 
-def open_release(release_id: str, root: Optional[Path] = None) -> Release:
+def open_release(release_id: str, root: Optional[Path] = None, *, strict: bool = True) -> Release:
     """Open a sealed release by id; refuses traversal, unsealed or partial dirs."""
     if not isinstance(release_id, str) or not _SAFE_ID.match(release_id) or ".." in release_id:
         raise ValueError(f"invalid release id: {release_id!r}")
@@ -201,4 +202,35 @@ def open_release(release_id: str, root: Optional[Path] = None) -> Release:
         raise ValueError(f"release seal invalid: {release_id}")
     if manifest.get("release_id") != release_id:
         raise ValueError(f"release manifest id mismatch: {release_id}")
+    # Loader is part of the shared strict validation surface: the seal must
+    # cover the exact manifest and QA/G1 gates must not be invalid/omitted.
+    import hashlib
+    manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    if seal.get("manifest_sha256") and seal.get("manifest_sha256") != manifest_sha:
+        raise ValueError(f"release seal manifest hash mismatch: {release_id}")
+    if not strict:
+        return Release(release_id, release_dir, manifest, seal)
+    try:
+        qa_doc = json.loads((release_dir / "qa.json").read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"release qa unreadable: {exc}") from exc
+    coverage = qa_doc.get("coverage") if isinstance(qa_doc, dict) else None
+    gates = qa_doc.get("gates") if isinstance(qa_doc, dict) else None
+    if not isinstance(coverage, dict) or not isinstance(gates, dict):
+        raise ValueError(f"release qa incomplete: {release_id}")
+    if int(coverage.get("missing_pages_total", 1) or 0) != 0 or \
+            int(coverage.get("duplicate_pages_total", 1) or 0) != 0:
+        raise ValueError(f"release qa coverage invalid: {release_id}")
+    if gates.get("g1_pages_complete") is not True or coverage.get("g1_pages_complete") is False:
+        raise ValueError(f"release g1 pages incomplete: {release_id}")
+    for key in ("broken_links", "review_pages"):
+        block = qa_doc.get(key)
+        if not isinstance(block, dict) or int(block.get("count", 1) or 0) != 0:
+            raise ValueError(f"release {key} unresolved: {release_id}")
+    for key in ("pending", "pending_jobs"):
+        val = qa_doc.get(key)
+        if (isinstance(val, dict) and int(val.get("count", 0) or 0) > 0) or \
+                (isinstance(val, (int, float)) and int(val) > 0) or \
+                (isinstance(val, list) and val):
+            raise ValueError(f"release pending work: {release_id}")
     return Release(release_id, release_dir, manifest, seal)

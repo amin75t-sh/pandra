@@ -132,7 +132,6 @@ class GenerateRoadmapRequest(BaseModel):
     session_id: Optional[str] = None
     user_id: Optional[str] = None
     metadata: Dict[str, Any] = {}
-    primary_scope: Optional[Dict[str, Any]] = None
 
 class GenerateLessonRequest(BaseModel):
     regenerate: bool = False

@@ -50,8 +50,20 @@ def _make_release(tmp_path, units, figures=None, name="rel"):
     from ai.primary.release import open_release
 
     target = tmp_path / "staging" / name
+    from types import SimpleNamespace
+    from ai.primary.quality import build_qa
+    by_book = {}
+    for u in units:
+        by_book[u.book_id] = max(by_book.get(u.book_id, 0), int(u.pdf_page))
+    pages = [{"book_id": bid, "pdf_page": p, "printed_page": p, "status": "content",
+              "reasons": [], "method": "test", "blocks": [], "review_status": "auto"}
+             for bid, n in sorted(by_book.items()) for p in range(1, n + 1)]
+    books = [SimpleNamespace(book_id=bid, pages=n) for bid, n in sorted(by_book.items())]
+    qa = build_qa(books, pages, units, figures or [])
     report = build_index(units, target, FakeEmbedder(), figures=figures or [],
-                         cache_dir=tmp_path / "cache")
+                         pages=pages,
+                         catalog=[{"book_id": b.book_id, "pages": b.pages} for b in books],
+                         qa=qa, cache_dir=tmp_path / "cache")
     release_id = seal_build(target, releases_root=tmp_path / "releases")
     return open_release(release_id, root=tmp_path)
 

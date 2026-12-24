@@ -9,10 +9,7 @@
     }
   ],
   "exceptions": {},
-  "structural_pages": [
-    1,
-    112
-  ],
+  "structural_pages": [],
   "blank_pages": [],
   "reviewed_pages": [],
   "chapters": [],
@@ -26,6 +23,10 @@
       2,
       111
     ],
-    "total_pages": 112
+    "total_pages": 112,
+    "structural_removed_auto": [
+      1,
+      112
+    ]
   }
 }

@@ -92,12 +92,14 @@ class PrimaryLearning:
         book = _get(request, "book_id") or _get(request, "selected_book")
         metadata = _get(request, "metadata") or {}
         subject_token = None
-        if isinstance(metadata, dict):
-            subject_token = metadata.get("subject")
-        if not subject_token and book:
+        if book:
+            # The requested book is checked against the learner's fixed scope;
+            # client metadata never chooses another subject/grade.
             code = str(book).rsplit("_", 1)[-1]
             if len(code) == 3:
                 subject_token = _SUFFIX_TO_SUBJECT.get(code[-2:])
+        if not subject_token and isinstance(metadata, dict):
+            subject_token = metadata.get("subject")
         if not subject_token:
             subject_token = _request_text(request)
         scope = resolve_scope(user, subject_token, settings_obj=self.settings)
@@ -163,6 +165,121 @@ class PrimaryLearning:
             raise PrimaryDomainError("PRIMARY_SCOPE_MISMATCH", 409,
                                      "پایه یا کتاب تغییر کرده است.")
         return scope
+
+    # ---- retrieval-backed learning context (adaptive/quiz/lesson) --------
+    def _require_flags(self):
+        from backend.app.config import settings as default_settings
+        s = self.settings or default_settings
+        if not getattr(s, "PRIMARY_V2_ENABLED", False):
+            raise PrimaryDomainError("PRIMARY_DISABLED", 403,
+                                     "دسترسی دبستان فعال نیست.")
+        if not getattr(s, "PRIMARY_V2_LEARNING_ENABLED", False):
+            raise PrimaryDomainError("PRIMARY_LEARNING_DISABLED", 403,
+                                     "امکانات یادگیری دبستان فعال نیست.")
+        return self._require_release()
+
+    def session_scope(self, session) -> Optional[Scope]:
+        """Return a validated Scope for a stored primary session.
+
+        Returns None for non-primary sessions (so V1 paths stay unchanged).
+        For a primary scope, validates flags, stored release, grade/book/
+        subject and domain before any retrieval/generation/cost.
+        """
+        stored = getattr(session, "primary_scope", None)
+        if not stored:
+            return None
+        release = self._require_flags()
+        if not isinstance(stored, dict):
+            raise PrimaryDomainError("PRIMARY_SCOPE_INVALID", 409,
+                                     "دامنه دبستان معتبر نیست.")
+        if stored.get("release_id") != release.release_id:
+            raise PrimaryDomainError("PRIMARY_RELEASE_CHANGED", 409,
+                                     "نسخهٔ محتوای دبستان تغییر کرده است.")
+        scope = Scope(
+            grade=str(stored.get("grade") or ""),
+            book_id=str(stored.get("book_id") or ""),
+            subject_id=str(stored.get("subject_id") or ""),
+            release_id=release.release_id,
+        )
+        errors = validate_scope(scope, release)
+        if errors:
+            raise PrimaryDomainError("PRIMARY_SCOPE_INVALID", 403,
+                                     "دامنه دبستان معتبر نیست.")
+        return scope
+
+    def rag_context(self, scope: Scope, query: str, *, top_k: int = 5) -> Dict:
+        """Full primary chunks for lesson/quiz/roadmap generation.
+
+        Uses only the sealed V2 release scoped by fixed grade/book/subject/
+        release. Raises PRIMARY_EVIDENCE_MISSING before any model call when
+        no valid evidence exists; never falls back to V1 retrieval.
+        """
+        release = self._require_flags()
+        errors = validate_scope(scope, release)
+        if errors:
+            raise PrimaryDomainError("PRIMARY_SCOPE_INVALID", 403,
+                                     "دامنه دبستان معتبر نیست.")
+        text = str(query or "").strip()
+        if not text:
+            raise PrimaryDomainError("PRIMARY_EMPTY_REQUEST", 422,
+                                     "موضوع درخواست خالی است.")
+        if self.search_fn is not None:
+            result = self.search_fn(release, scope, text)
+        else:
+            result = primary_search(release, scope, text,
+                                    query_embedder=self.query_embedder)
+        if getattr(result, "action", None) != "answer" or not getattr(result, "hits", None):
+            reason = getattr(result, "reason", None) or "no_evidence"
+            raise PrimaryDomainError("PRIMARY_EVIDENCE_MISSING", 409,
+                                     f"شاهد معتبری در کتاب دبستان پیدا نشد ({reason}).")
+        chunks: List[Dict] = []
+        seen_ids = set()
+        for hit in result.hits[:top_k]:
+            if hit.unit_id in seen_ids:
+                continue
+            unit = release.unit(hit.unit_id)
+            if unit is None or unit.kind == "section":
+                continue
+            if (str(unit.grade) != scope.grade or unit.subject_id != scope.subject_id
+                    or (scope.book_id and unit.book_id != scope.book_id)):
+                continue
+            if unit.printed_page is None:
+                continue
+            seen_ids.add(unit.unit_id)
+            chunks.append({
+                "chunk_id": unit.unit_id,
+                "book": unit.book_id,
+                "book_id": unit.book_id,
+                "grade": str(unit.grade),
+                "subject": unit.subject_id,
+                "chapter": unit.chapter_id,
+                "lesson": unit.lesson_id,
+                "section_title": unit.section,
+                "page_start": unit.printed_page,
+                "page_end": unit.printed_page,
+                "type": unit.kind,
+                "source_kind": "primary_v2",
+                "authority_rank": 100,
+                "is_official": True,
+                "score": round(float(getattr(hit, "score", 0.0) or 0.0), 4),
+                "text": unit.raw_text or "",
+                "search_text": unit.search_text or "",
+                "figure_ids": list(unit.figure_ids or []),
+                "requires_visual": bool(unit.requires_visual),
+                "span_pdf_page": unit.pdf_page,
+                "printed_page": unit.printed_page,
+                "scope": scope.to_dict(),
+            })
+        if not chunks:
+            raise PrimaryDomainError("PRIMARY_EVIDENCE_MISSING", 409,
+                                     "شاهد معتبری در کتاب دبستان پیدا نشد.")
+        return {
+            "retrieval_status": "sufficient",
+            "retrieval_method": "primary_v2_hybrid",
+            "queries_used": [text],
+            "filters_used": {"scope": scope.to_dict(), "_mode": "primary_v2"},
+            "chunks": chunks,
+        }
 
     # ---- evidence / context ----------------------------------------------
     def evidence(self, scope: Scope, request) -> CoverageManifest:
@@ -272,15 +389,18 @@ class PrimaryLearning:
                 continue
             book_id = book_id_for(grade, subject_id)
             chapters_map: Dict[str, str] = {}
+            structure_error = None
             try:
                 for unit in release.units(book_id=book_id, subject_id=subject_id):
                     if unit.kind != "section" and unit.chapter_id:
                         chapters_map.setdefault(str(unit.chapter_id),
                                                 f"فصل {unit.chapter_id}")
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 -- never invent chapter 1
                 chapters_map = {}
-            if not chapters_map:
-                chapters_map = {"1": "فصل ۱"}
+                structure_error = type(exc).__name__
+            if structure_error:
+                # Catalog still lists the book, but has no fabricated chapter.
+                continue
             books.append({
                 "book_id": book_id, "book": label, "subject": label,
                 "grade": grade, "grade_label": GRADE_LABELS.get(grade, grade),

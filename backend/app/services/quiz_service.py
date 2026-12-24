@@ -22,8 +22,15 @@ class RoadmapQuizService:
         self.rag = rag or RoadmapRagContextService()
 
     def generate_for_node(self, roadmap: Roadmap, node: RoadmapNode) -> dict:
-        rag_context = self.rag.retrieve(node.rag_task or {},
-                                        content_types=node.content_types_to_retrieve)
+        if getattr(roadmap, "primary_scope", None):
+            from backend.app.services.primary.learning import PrimaryLearning
+            learning = PrimaryLearning()
+            scope = learning.session_scope(roadmap)
+            query = node.learning_goal or node.header or roadmap.user_request
+            rag_context = learning.rag_context(scope, query)
+        else:
+            rag_context = self.rag.retrieve(node.rag_task or {},
+                                            content_types=node.content_types_to_retrieve)
         payload = {
             "role": roadmap.role,
             "user_request": roadmap.user_request,

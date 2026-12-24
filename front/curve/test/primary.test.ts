@@ -9,6 +9,7 @@ import {
   isPrimaryUser,
   primaryGradeCode,
   profilePayload,
+  saveProfileWithCachePolicy,
   visibleSubjects,
 } from '../src/shared/primary'
 
@@ -97,4 +98,83 @@ test('clearPrimaryCaches removes subject cache, last chat id and temp image urls
   clearPrimaryCaches({ localStorage: local, sessionStorage: session })
   assert.deepEqual(local.remaining(), { 'auth.token': 'keep-me' })
   assert.deepEqual(session.remaining(), { 'keep': '1' })
+})
+
+test('profile save clears private caches only after confirmed account/grade change', async () => {
+  const makeStore = (initial) => {
+    const map = new Map(Object.entries(initial))
+    return {
+      get length() { return map.size },
+      key(i) { return [...map.keys()][i] ?? null },
+      removeItem(k) { map.delete(k) },
+      remaining() { return Object.fromEntries(map) },
+    }
+  }
+  const seed = () => ({
+    local: makeStore({
+      'tutor.draft.s1': 'draft',
+      'ta.tutor.lastSession': 's1',
+      'ta.primary.subjects': '["math"]',
+      'unrelated.key': 'keep',
+    }),
+    session: makeStore({
+      'tutor.draft.other': 'draft2',
+      'session.keep': 'yes',
+    }),
+  })
+  const save = (prev, draft, next) =>
+    saveProfileWithCachePolicy(prev, draft, async () => next, {
+      localStorage: env.local,
+      sessionStorage: env.session,
+    })
+
+  // name-only change: no clear
+  let env = seed()
+  let res = await save({ id: 'u1', grade: 'چهارم' },
+    { display_name: 'نام تازه', grade: 'چهارم', field: null },
+    { id: 'u1', display_name: 'نام تازه', grade: 'چهارم', field: null })
+  assert.equal(res.cleared, false)
+  assert.equal(env.local.remaining()['tutor.draft.s1'], 'draft')
+  assert.equal(env.local.remaining()['ta.tutor.lastSession'], 's1')
+  assert.equal(env.session.remaining()['tutor.draft.other'], 'draft2')
+
+  // failed save: throws and preserves everything
+  env = seed()
+  await assert.rejects(() => saveProfileWithCachePolicy(
+    { id: 'u1', grade: 'چهارم' }, { display_name: 'x', grade: 'چهارم', field: null },
+    async () => { throw new Error('network') },
+    { localStorage: env.local, sessionStorage: env.session }))
+  assert.equal(env.local.remaining()['tutor.draft.s1'], 'draft')
+  assert.equal(env.local.remaining()['ta.tutor.lastSession'], 's1')
+
+  // same grade: confirm no clear
+  env = seed()
+  res = await save({ id: 'u1', grade: 'چهارم' }, { display_name: 'سارا', grade: 'چهارم', field: null },
+    { id: 'u1', display_name: 'سارا', grade: 'چهارم', field: null })
+  assert.equal(res.cleared, false)
+  assert.equal(env.session.remaining()['tutor.draft.other'], 'draft2')
+
+  // grade change: clear both storages, preserve unrelated keys
+  env = seed()
+  res = await save({ id: 'u1', grade: 'چهارم' }, { display_name: 'سارا', grade: 'پنجم', field: null },
+    { id: 'u1', display_name: 'سارا', grade: 'پنجم', field: null })
+  assert.equal(res.cleared, true)
+  assert.deepEqual(env.local.remaining(), { 'unrelated.key': 'keep' })
+  assert.deepEqual(env.session.remaining(), { 'session.keep': 'yes' })
+
+  // account switch: clear
+  env = seed()
+  res = await save({ id: 'u1', grade: 'چهارم' }, { display_name: 'سارا', grade: 'چهارم', field: null },
+    { id: 'u2', display_name: 'سارا', grade: 'چهارم', field: null })
+  assert.equal(res.cleared, true)
+  assert.equal(env.local.remaining()['tutor.draft.s1'], undefined)
+  assert.equal(env.local.remaining()['ta.tutor.lastSession'], undefined)
+  assert.equal(env.session.remaining()['tutor.draft.other'], undefined)
+  assert.equal(env.local.remaining()['unrelated.key'], 'keep')
+
+  // logout / session clear removes private data from both storages
+  env = seed()
+  clearPrimaryCaches({ localStorage: env.local, sessionStorage: env.session })
+  assert.deepEqual(env.local.remaining(), { 'unrelated.key': 'keep' })
+  assert.deepEqual(env.session.remaining(), { 'session.keep': 'yes' })
 })

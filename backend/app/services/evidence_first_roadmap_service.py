@@ -92,7 +92,7 @@ class EvidenceFirstRoadmapService:
                        "درس مربوط به این موضوع مشخص نشد.")
 
     def _discover(self, request) -> CoverageManifest:
-        primary_scope = getattr(request, "primary_scope", None)
+        primary_scope = getattr(request, "_primary_scope", None)
         if primary_scope:
             from ai.primary.scope import Scope
             from backend.app.services.primary.learning import PrimaryLearning

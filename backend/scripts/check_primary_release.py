@@ -41,7 +41,7 @@ def check_primary_release(release_id: str, out_root: Optional[Path] = None,
     checks: Dict = {}
     root = Path(out_root) if out_root is not None else None
     try:
-        release = open_release(release_id, root=root)
+        release = open_release(release_id, root=root, strict=False)
     except Exception as exc:  # noqa: BLE001
         return {"ready": False, "release_id": release_id,
                 "errors": [f"release_unavailable: {type(exc).__name__}"], "checks": {}}

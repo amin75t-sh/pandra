@@ -18,7 +18,10 @@ from ai.primary.paths import (
 )
 from ai.primary.segment import segment
 from ai.primary.units import write_units_jsonl
-from ai.primary.visual import estimate_extraction, review_regions, select_ocr_regions
+from ai.primary.visual import (
+    BudgetExhausted, RequestBudget, estimate_extraction, review_regions,
+    select_ocr_regions,
+)
 from ai.primary.quality import build_qa, write_qa_json
 from ai.primary.index import build_index, verify_build, seal_build
 
@@ -71,11 +74,16 @@ class _RemoteOCRProvider:
     """
     name = "primary-ocr"
 
-    def __init__(self, catalog):
+    manages_budget = True
+
+    def __init__(self, catalog, budget=None):
         import threading
         self.catalog = catalog or {}
         self.model = os.environ.get("PRIMARY_OCR_MODEL", "apx/deepseek-v4.1-flash-1214")
         self.retries = 0
+        self.sends = 0
+        self.budget = budget if budget is not None else RequestBudget(0)
+        self._stats_lock = threading.Lock()
         self._docs = {}
         self._lock = threading.Lock()
 
@@ -113,6 +121,16 @@ class _RemoteOCRProvider:
                     jpeg = pix.tobytes("jpeg")
                 return base64.b64encode(jpeg).decode("ascii")
 
+        def _before_attempt(attempt):
+            # Reserve at the lowest actual-send boundary (after cache misses,
+            # for every failed attempt, retry, split and half-page call).
+            if not self.budget.try_acquire(1):
+                raise BudgetExhausted("OCR request budget exhausted")
+            with self._stats_lock:
+                self.sends += 1
+                if attempt > 1:
+                    self.retries += 1
+
         def _ocr(bx):
             b64 = _render_jpeg(bx)
             prompt = OCR_PROMPT + os.environ.get("PRIMARY_OCR_PROMPT_SUFFIX", "")
@@ -121,6 +139,7 @@ class _RemoteOCRProvider:
                 max_tokens=int(os.environ.get("PRIMARY_OCR_MAX_TOKENS", "3500")),
                 timeout=int(os.environ.get("PRIMARY_OCR_TIMEOUT", "180")),
                 attempts=2,
+                before_attempt=_before_attempt,
             )
 
         page_key = f"{code}:{page.pdf_page}"
@@ -131,29 +150,41 @@ class _RemoteOCRProvider:
             span = (bbox[3] - bbox[1]) / parts
             overlap = 0.02
             texts = []
+            part_boxes = []
             for i in range(parts):
                 top_y = max(bbox[1], bbox[1] + i * span - (overlap if i > 0 else 0))
                 bot_y = min(bbox[3], bbox[1] + (i + 1) * span + (overlap if i < parts - 1 else 0))
-                texts.append(_ocr([bbox[0], top_y, bbox[2], bot_y]).strip())
-            return {"text": "\n".join(t for t in texts if t).strip(),
+                box = [bbox[0], top_y, bbox[2], bot_y]
+                part_text = _ocr(box).strip()
+                if part_text:
+                    texts.append(part_text)
+                    part_boxes.append({"bbox": box, "text": part_text})
+            return {"text": "\n".join(texts).strip(), "parts": part_boxes,
                     "confidence": 0.9, "model": self.model}
         try:
             text = _ocr(bbox)
-            return {"text": text, "confidence": 0.9, "model": self.model}
+            return {"text": text, "confidence": 0.9, "model": self.model,
+                    "parts": [{"bbox": list(bbox), "text": text}]}
+        except BudgetExhausted:
+            raise
         except Exception:
             if not is_full_page:
                 raise
             # Long/dense pages can hit the model's output-length cap: retry as
             # two overlapping vertical halves (top then bottom reading order).
-            top = _ocr([bbox[0], bbox[1], bbox[2], 0.53])
-            bottom = _ocr([bbox[0], 0.47, bbox[2], bbox[3]])
+            top_box = [bbox[0], bbox[1], bbox[2], 0.53]
+            bottom_box = [bbox[0], 0.47, bbox[2], bbox[3]]
+            top = _ocr(top_box)
+            bottom = _ocr(bottom_box)
+            parts = [{"bbox": top_box, "text": top},
+                     {"bbox": bottom_box, "text": bottom}]
             return {"text": (top.rstrip() + "\n" + bottom.lstrip()).strip(),
-                    "confidence": 0.9, "model": self.model}
+                    "parts": parts, "confidence": 0.9, "model": self.model}
 
 
-def _remote_provider(catalog=None):
+def _remote_provider(catalog=None, budget=None):
     """Return the configured OCR provider; only used with --allow-remote."""
-    return _RemoteOCRProvider(catalog)
+    return _RemoteOCRProvider(catalog, budget=budget)
 
 
 def cmd_inspect(args) -> int:
@@ -272,36 +303,78 @@ def _cmd_extract_offline(args) -> int:
     return 0
 
 
-def _ocr_text_block(text: str):
+def _ocr_text_block(text: str, region_bbox=None, parts=None):
+    """Build a text block from OCR output.
+
+    OCR text has no real per-line coordinates. Boxes are distributed inside
+    the original page/region bbox (or each split part's original-page bbox)
+    and explicitly tagged `bbox_provenance="estimated"` so downstream figure
+    linking never treats them as real spatial evidence. Split-part boxes are
+    already expressed in original page coordinates by the provider.
+    """
     lines = [ln.strip() for ln in str(text or "").replace("```", "").splitlines() if ln.strip()]
     if not lines:
         return None
-    n = len(lines)
-    y0, y1 = 0.04, 0.96
-    height = max(0.012, min(0.03, (y1 - y0) / max(n, 1)))
+    block_boxes = []
     line_boxes = []
-    cur = y0
-    for line in lines:
-        h = height if cur + height <= y1 else max(0.005, y1 - cur)
-        line_boxes.append({"text": line, "bbox": [0.05, cur, 0.95, cur + h], "size": 11.0})
-        cur += h
+    part_list = []
+    for part in (parts or []):
+        if not isinstance(part, dict):
+            continue
+        pb = part.get("bbox")
+        ptext = [ln.strip() for ln in str(part.get("text") or "").splitlines() if ln.strip()]
+        if isinstance(pb, (list, tuple)) and len(pb) == 4 and ptext:
+            part_list.append((list(pb), ptext))
+    if not part_list:
+        rb = (list(region_bbox)
+              if isinstance(region_bbox, (list, tuple)) and len(region_bbox) == 4
+              else [0.0, 0.0, 1.0, 1.0])
+        part_list = [(rb, lines)]
+    for pb, plines in part_list:
+        x0, y0, x1, y1 = [float(v) for v in pb]
+        x0, x1 = max(0.0, min(x0, x1)), min(1.0, max(x0, x1))
+        y0, y1 = max(0.0, min(y0, y1)), min(1.0, max(y0, y1))
+        if x1 <= x0 or y1 <= y0:
+            x0, y0, x1, y1 = 0.0, 0.0, 1.0, 1.0
+        n = len(plines)
+        height = max(0.004, min(0.03, (y1 - y0) / max(n, 1)))
+        cur = y0
+        for line in plines:
+            h = height if cur + height <= y1 else max(0.002, y1 - cur)
+            box = [x0, cur, x1, cur + h]
+            line_boxes.append({"text": line, "bbox": box, "size": 11.0,
+                               "bbox_provenance": "estimated"})
+            cur += h
+        block_boxes.append([x0, y0, x1, max(cur, y0 + height)])
+    if not line_boxes:
+        return None
+    bbox = [min(b[0] for b in block_boxes), min(b[1] for b in block_boxes),
+            max(b[2] for b in block_boxes), max(b[3] for b in block_boxes)]
     return {
-        "text": "\n".join(lines), "lines": lines, "kind": "text",
-        "bbox": [0.05, y0, 0.95, max(cur, y0 + height)],
+        "text": "\n".join(lb["text"] for lb in line_boxes),
+        "lines": [lb["text"] for lb in line_boxes],
+        "kind": "text", "bbox": bbox,
         "column_id": "main", "reading_order": 0, "direction": "rtl",
         "is_heading": False, "font_size": 11.0, "warnings": [], "errors": [],
+        "bbox_provenance": "estimated", "bbox_source": "ocr_line_order",
+        "source_page_bbox": (list(region_bbox)
+                             if isinstance(region_bbox, (list, tuple)) and len(region_bbox) == 4
+                             else bbox),
         "line_boxes": line_boxes,
     }
-
 
 def _apply_ocr_row(row: dict, region: dict, model: str) -> dict:
     from ai.primary.review import structural_page
     updated = dict(row)
     original_blocks = list(row.get("blocks") or [])
     images = [b for b in original_blocks if b.get("kind") == "image"]
-    text_block = _ocr_text_block(region.get("ocr_text") or "")
+    text_block = _ocr_text_block(region.get("ocr_text") or "",
+                                 region_bbox=region.get("bbox"),
+                                 parts=region.get("ocr_parts"))
     if text_block is None:
         return updated
+    text_block["reading_order"] = min(
+        [int(b.get("reading_order", 0)) for b in original_blocks] or [0])
     updated["blocks"] = [text_block] + images
     code = str(row.get("book_id") or "").rsplit("_", 1)[-1]
     is_structural = False
@@ -325,22 +398,65 @@ def _apply_ocr_row(row: dict, region: dict, model: str) -> dict:
     return updated
 
 
+def _atomic_write_jsonl(path: Path, rows) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    os.replace(tmp, path)
+
+
+def _merge_by(existing, updated, key_fn):
+    """Merge updated rows by stable key, preserving untouched rows/order."""
+    updated_map = {}
+    for row in updated:
+        key = key_fn(row)
+        if key in updated_map:
+            raise ValueError(f"duplicate key during extract merge: {key!r}")
+        updated_map[key] = row
+    out = []
+    seen = set()
+    for row in existing:
+        key = key_fn(row)
+        if key in seen:
+            raise ValueError(f"duplicate existing key: {key!r}")
+        seen.add(key)
+        out.append(updated_map.get(key, row))
+    for row in updated:
+        key = key_fn(row)
+        if key not in seen:
+            out.append(row)
+            seen.add(key)
+    return out
+
+
 def _cmd_extract_remote(args, catalog, provider) -> int:
     """OCR-backed extract: transcribe review pages, replace their text layer,
     re-segment, bind figures and write the QA report."""
     out_root = Path(args.out_root)
     staging = safe_run_dir("staging", args.run_id, out_root)
     pages_path = staging / "pages.jsonl"
-    rows = [r for r in read_pages_jsonl(pages_path)
-            if r.get("book_id") in {b.book_id for b in catalog.values()}]
+    selected_ids = {b.book_id for b in catalog.values()}
+    all_existing_rows = read_pages_jsonl(pages_path)
+    # Processing is limited to selected books, but existing records of every
+    # other book in the same run are preserved and merged back on save.
+    rows = [r for r in all_existing_rows if r.get("book_id") in selected_ids]
     pre_ocr = staging / "pages_pre_ocr.jsonl"
     if not pre_ocr.exists():
-        with open(pre_ocr, "w", encoding="utf-8") as fh:
-            for row in rows:
-                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        _atomic_write_jsonl(pre_ocr, all_existing_rows)
     cache_dir = out_root / "cache" / "ocr"
     budget_total = int(args.max_requests or 0)
-    calls = cache_hits = retries = 0
+    # One shared atomic budget for the whole run (all workers, retries,
+    # splits, half-page fallbacks and figure calls).
+    shared_budget = RequestBudget(budget_total)
+    try:
+        provider.budget = shared_budget
+    except Exception:  # noqa: BLE001
+        pass
+    sends_before = int(getattr(provider, "sends", 0))
+    retries_before = int(getattr(provider, "retries", 0))
+    cache_hits = 0
     all_regions = []
     all_failures = []
     pages_ocr_applied = 0
@@ -349,12 +465,14 @@ def _cmd_extract_remote(args, catalog, provider) -> int:
         page = _page_objects([row])[0]
         if select_ocr_regions(page, []):
             pending.append((idx, row, page))
-    to_run = pending[:budget_total] if budget_total else []
+    # Even cached pages need checking; budget is enforced atomically at send
+    # time, so all pending pages may be visited but sends stop exactly at 0.
+    to_run = pending
     concurrency = max(1, int(os.environ.get("PRIMARY_OCR_CONCURRENCY", "4")))
 
     def _run_one(item):
         idx, row, page = item
-        result = review_regions(page, [], provider=provider, budget=1,
+        result = review_regions(page, [], provider=provider, budget=0,
                                 cache_dir=cache_dir)
         return idx, row, result
 
@@ -364,10 +482,9 @@ def _cmd_extract_remote(args, catalog, provider) -> int:
         with ThreadPoolExecutor(max_workers=concurrency) as pool:
             for item in pool.map(_run_one, to_run):
                 results.append(item)
+    pending_after = 0
     for idx, row, result in results:
-        calls += result.provider_calls
         cache_hits += result.cache_hits
-        retries += result.retries
         all_failures.extend(result.failures)
         all_regions.extend(result.regions)
         ok_regions = [r for r in result.regions
@@ -375,9 +492,16 @@ def _cmd_extract_remote(args, catalog, provider) -> int:
         if ok_regions:
             rows[idx] = _apply_ocr_row(row, ok_regions[0], provider.model)
             pages_ocr_applied += 1
-    with open(pages_path, "w", encoding="utf-8") as fh:
-        for row in rows:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        pending_after += sum(1 for r in result.regions if r.get("status") == "pending")
+    calls = max(shared_budget.spent,
+                int(getattr(provider, "sends", 0)) - sends_before)
+    retries = max(0, int(getattr(provider, "retries", 0)) - retries_before)
+    complete = pending_after == 0 and not all_failures and not any(
+        r.get("status") != "ok" for r in all_regions)
+    merged_pages = _merge_by(all_existing_rows, rows,
+                             lambda r: (r.get("book_id"), int(r.get("pdf_page") or 0)))
+    _atomic_write_jsonl(pages_path, merged_pages)
+    rows = [r for r in merged_pages if r.get("book_id") in selected_ids]
     pages = _page_objects(rows)
     units_by_book = {}
     all_units = []
@@ -398,26 +522,52 @@ def _cmd_extract_remote(args, catalog, provider) -> int:
                     all_regions.append(region)
                     seen_region_ids.add(region.get("region_id"))
             all_failures.extend(result.failures)
-    write_units_jsonl(all_units, staging / "units.jsonl")
-    with open(staging / "figures.jsonl", "w", encoding="utf-8") as fh:
-        for fig in all_figures:
-            fh.write(json.dumps(fig, ensure_ascii=False) + "\n")
-    with open(staging / "ocr_regions.jsonl", "w", encoding="utf-8") as fh:
-        for region in all_regions:
-            fh.write(json.dumps(region, ensure_ascii=False) + "\n")
-    qa = build_qa([b for b, _, _ in units_by_book.values()], pages, all_units,
-                  all_figures, ocr_regions=all_regions, failures=all_failures)
+    old_units = _read_jsonl(staging / "units.jsonl")
+    merged_units = [u for u in old_units if u.get("book_id") not in selected_ids] + all_units
+    write_units_jsonl(merged_units, staging / "units.jsonl")
+    old_figs = _read_jsonl(staging / "figures.jsonl")
+    merged_figs = [f for f in old_figs if f.get("book_id") not in selected_ids] + all_figures
+    _atomic_write_jsonl(staging / "figures.jsonl", merged_figs)
+    old_regions = _read_jsonl(staging / "ocr_regions.jsonl")
+    merged_regions = [x for x in old_regions if x.get("book_id") not in selected_ids] + all_regions
+    _atomic_write_jsonl(staging / "ocr_regions.jsonl", merged_regions)
+    old_failures = _read_jsonl(staging / "failures.jsonl")
+    merged_failures = [x for x in old_failures if x.get("book_id") not in selected_ids] + all_failures
+    _atomic_write_jsonl(staging / "failures.jsonl", merged_failures)
+    # QA is computed over the merged complete run, not only the selected books.
+    from types import SimpleNamespace
+    by_book_expected = {}
+    try:
+        prev_qa = json.loads((staging / "qa.json").read_text(encoding="utf-8"))
+        for bid, info in ((prev_qa.get("coverage") or {}).get("books") or {}).items():
+            by_book_expected[bid] = int(info.get("expected_pages") or 0)
+    except Exception:  # noqa: BLE001
+        pass
+    for r in merged_pages:
+        bid = r.get("book_id")
+        by_book_expected[bid] = max(by_book_expected.get(bid, 0), int(r.get("pdf_page") or 0))
+    qa_books = [SimpleNamespace(book_id=bid, pages=pages_n)
+                for bid, pages_n in sorted(by_book_expected.items())]
+    qa_pages = _page_objects(merged_pages)
+    qa = build_qa(qa_books, qa_pages, merged_units,
+                  merged_figs, ocr_regions=merged_regions, failures=merged_failures)
     qa["cost"] = {"provider_calls": calls, "cache_hits": cache_hits,
                   "retries": retries, "remote_allowed": True,
                   "provider": provider.name, "model": provider.model,
-                  "pages_ocr_applied": pages_ocr_applied}
+                  "pages_ocr_applied": pages_ocr_applied,
+                  "budget": budget_total, "budget_spent": shared_budget.spent,
+                  "pending_regions": pending_after, "complete": complete}
+    qa["pending"] = {"count": pending_after,
+                     "items": [r for r in all_regions if r.get("status") == "pending"]}
     write_qa_json(qa, staging / "qa.json")
     print(json.dumps({
         "run_id": args.run_id, "units": len(all_units), "figures": len(all_figures),
         "ocr_regions": len(all_regions), "pages_ocr_applied": pages_ocr_applied,
-        "provider_calls": calls, "cache_hits": cache_hits, "qa": str(staging / "qa.json"),
+        "provider_calls": calls, "retries": retries, "cache_hits": cache_hits,
+        "budget": budget_total, "pending_regions": pending_after,
+        "complete": complete, "qa": str(staging / "qa.json"),
     }, ensure_ascii=False))
-    return 0
+    return 0 if complete else 2
 
 
 def cmd_extract(args) -> int:
@@ -431,7 +581,7 @@ def cmd_extract(args) -> int:
         return _cmd_extract_offline(args)
     codes = _parse_codes(args.codes)
     catalog = load_catalog(Path(args.root), codes=codes)
-    provider = _remote_provider(catalog)
+    provider = _remote_provider(catalog, budget=RequestBudget(0))
     return _cmd_extract_remote(args, catalog, provider)
 
 

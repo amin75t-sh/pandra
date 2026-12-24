@@ -11,8 +11,8 @@ import { AuthMascotCard } from '../../shared/components/AuthMascotCard'
 import { tokens } from '../../theme/tokens'
 import { updateMe, fetchCapabilities } from '../../shared/api/authApi'
 import {
-  EMPTY_CAPABILITIES, clearPrimaryCaches, gradeOptions, isPrimaryGrade,
-  profilePayload, type PrimaryCapabilities,
+  EMPTY_CAPABILITIES, gradeOptions, isPrimaryGrade, saveProfileWithCachePolicy,
+  type PrimaryCapabilities,
 } from '../../shared/primary'
 import { errorMessage } from '../../shared/api/client'
 import { checkReferral, claimReferral } from '../../shared/api/referralApi'
@@ -141,13 +141,12 @@ export function CompleteProfilePage() {
         }
         await claimReferral(code)
       }
-      const updated = await updateMe(profilePayload({
-        display_name: displayName,
-        grade,
-        field,
-      }))
-      setUser(updated)
-      clearPrimaryCaches()
+      const result = await saveProfileWithCachePolicy(
+        user,
+        { display_name: displayName, grade, field },
+        updateMe,
+      )
+      setUser(result.user)
       if (code) clearReferralCode()
       nav('/app/home', { replace: true })
     } catch (cause) {

@@ -95,9 +95,19 @@ def primary_release(tmp_path_factory):
         "review_status": "needs_review",
     }]
     target = root / "staging" / "build"
-    build_index(units, target, _FakeEmbedder(), figures=figures,
-                cache_dir=root / "cache")
-    (target / "figures" / "fig-1.png").write_bytes(_png_bytes())
+    from types import SimpleNamespace
+    from ai.primary.quality import build_qa
+    pages = [{"book_id": b.book_id, "pdf_page": p, "printed_page": p,
+              "status": "content", "reasons": [], "method": "test", "blocks": [],
+              "review_status": "auto"} for b in units for p in range(1, 49)]
+    books = [SimpleNamespace(book_id=b.book_id, pages=48) for b in units]
+    qa = build_qa(books, pages, units, figures)
+    assets = root / "staging" / "assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    (assets / "fig-1.png").write_bytes(_png_bytes())
+    build_index(units, target, _FakeEmbedder(), figures=figures, pages=pages, qa=qa,
+                catalog=[{"book_id": b.book_id, "pages": 48} for b in books],
+                figure_assets_dir=assets, cache_dir=root / "cache")
     release_id = seal_build(target, releases_root=root / "releases")
     return root, release_id
 

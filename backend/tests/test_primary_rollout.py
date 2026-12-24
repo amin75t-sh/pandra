@@ -49,15 +49,18 @@ def rollout_release(tmp_path_factory):
         "printed_page": 42, "bbox": [0.5, 0.5, 0.9, 0.7], "unit_ids": ["u-405-2"],
         "review_status": "auto",
     }]
-    qa = {
-        "schema_version": 1,
-        "coverage": {"expected_pages_total": 0, "pages_seen_total": 0,
-                     "missing_pages_total": 0, "duplicate_pages_total": 0},
-        "broken_links": {"count": 0, "items": []},
-        "review_pages": {"count": 0, "items": []},
-    }
+    from types import SimpleNamespace
+    from ai.primary.quality import build_qa
+    pages = [{"book_id": f"primary_1405_{code}", "pdf_page": p,
+              "printed_page": p, "status": "content", "reasons": [],
+              "method": "test", "blocks": [], "review_status": "auto"}
+             for code in ("405", "505") for p in range(1, 49)]
+    books = [SimpleNamespace(book_id=f"primary_1405_{code}", pages=48)
+             for code in ("405", "505")]
+    qa = build_qa(books, pages, units, figures)
     target = root / "staging" / "build"
-    build_index(units, target, _FakeEmbedder(), figures=figures, qa=qa,
+    build_index(units, target, _FakeEmbedder(), figures=figures, pages=pages,
+                qa=qa, catalog=[{"book_id": b.book_id, "pages": 48} for b in books],
                 cache_dir=root / "cache")
     release_id = seal_build(target, releases_root=root / "releases")
     return root, release_id

@@ -122,6 +122,9 @@ def create_session(req: CreateSessionRequest, db: Session = Depends(get_db),
     if primary_grade_of(user) is not None:
         scope = PrimaryLearning(user=user).scope_for_request(user, req)
         primary_scope = scope.to_dict()
+    elif str(req.book_id or "").startswith("primary_1405_"):
+        raise forbidden("PRIMARY_NOT_SUPPORTED",
+                        "این کتاب فقط برای حساب‌های دبستان در دسترس است.")
     svc = AdaptiveLearningService(AdaptiveLearningRepository(db))
     session = svc.create_session(user.id, req, primary_scope=primary_scope)
     log.info("adaptive_session_created id=%s user=%s topic=%s", session.id, user.id,

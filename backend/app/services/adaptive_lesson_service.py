@@ -74,9 +74,11 @@ class StageTransition:
 
 class AdaptiveLessonService:
     def __init__(self, repo: AdaptiveLearningRepository,
-                rag: Optional[RoadmapRagContextService] = None):
+                rag: Optional[RoadmapRagContextService] = None,
+                learning=None):
         self.repo = repo
         self.rag = rag or RoadmapRagContextService()
+        self.learning = learning
 
     # ---- generation -----------------------------------------------------
     def prepare_lesson(self, session: LearningSession,
@@ -144,6 +146,12 @@ class AdaptiveLessonService:
                                           list(cited))
 
     def _retrieve(self, session: LearningSession, node: AdaptiveRoadmapNode) -> dict:
+        if getattr(session, "primary_scope", None):
+            from backend.app.services.primary.learning import PrimaryLearning
+            learning = self.learning or PrimaryLearning()
+            scope = learning.session_scope(session)
+            return learning.rag_context(
+                scope, node.learning_objective or session.topic_id)
         rag_task = {
             "action": "explain_step_by_step",
             "retrieval_query": node.learning_objective or session.topic_id,

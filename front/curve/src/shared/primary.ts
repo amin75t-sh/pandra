@@ -196,6 +196,7 @@ function clearStore(store?: StorageLike): void {
 /**
  * Clear subject cache, remembered tutor chat id, drafts and temporary image
  * URLs after an account/grade switch. Safe when browser storage is absent.
+ * Unrelated storage keys are preserved.
  */
 export function clearPrimaryCaches(env?: CacheEnv): void {
   const resolved: CacheEnv =
@@ -205,4 +206,48 @@ export function clearPrimaryCaches(env?: CacheEnv): void {
       : {})
   clearStore(resolved.localStorage)
   clearStore(resolved.sessionStorage)
+}
+
+/** Stable identity/grade part of the profile worth invalidating caches for. */
+export function profileScope(user: PrimaryUserLike | null | undefined): string {
+  if (!user) return ''
+  return `${user.id ?? ''}:${(user.grade ?? '').trim()}`
+}
+
+/**
+ * True only when the confirmed server profile represents a real account
+ * (id) change or a grade change. A name-only edit, cancel or failed save must
+ * preserve drafts and the last chat.
+ */
+export function shouldClearPrimaryCaches(
+  previous: PrimaryUserLike | null | undefined,
+  confirmed: PrimaryUserLike | null | undefined,
+): boolean {
+  if (!confirmed) return false
+  if (!previous) return true
+  const prevId = previous.id ?? ''
+  const nextId = confirmed.id ?? ''
+  if (prevId !== nextId) return true
+  return (previous.grade ?? '').trim() !== (confirmed.grade ?? '').trim()
+}
+
+export interface ProfileUpdateFn<T extends PrimaryUserLike = PrimaryUserLike> {
+  (payload: { display_name: string; grade: string; field: string | null }): Promise<T> | T
+}
+
+/**
+ * Persist a profile edit and only clear private caches after a successful
+ * server response that actually changed account identity or grade.
+ * Throws on save failure without touching storage.
+ */
+export async function saveProfileWithCachePolicy<T extends PrimaryUserLike>(
+  previous: T | null | undefined,
+  draft: ProfileDraft,
+  update: ProfileUpdateFn<T>,
+  env?: CacheEnv,
+): Promise<{ user: T; cleared: boolean }> {
+  const confirmed = await update(profilePayload(draft))
+  const cleared = shouldClearPrimaryCaches(previous, confirmed)
+  if (cleared) clearPrimaryCaches(env)
+  return { user: confirmed, cleared }
 }

@@ -66,6 +66,7 @@ class _Line:
     chapter_id: Optional[str]
     lesson_id: Optional[str]
     page_source_order: int
+    bbox_provenance: str = "real"
 
 
 @dataclass
@@ -104,12 +105,15 @@ def _live_lines(pages) -> List[_Line]:
                 if not text:
                     order += 1
                     continue
+                prov = (lb.get("bbox_provenance") or block.get("bbox_provenance")
+                        or "real")
                 out.append(_Line(
                     text=text, bbox=list(lb.get("bbox") or block.get("bbox", [0, 0, 1, 1])),
                     pdf_page=page.pdf_page, printed_page=page.printed_page,
                     order=order, block_heading=bool(block.get("is_heading")),
                     first_in_block=(idx == 0), chapter_id=page.chapter_id,
                     lesson_id=page.lesson_id, page_source_order=order,
+                    bbox_provenance=str(prov),
                 ))
                 order += 1
     return out
@@ -228,6 +232,7 @@ def _spans_for_lines(lines: List[_Line]) -> List[Dict]:
             "printed_page": ln.printed_page,
             "order": ln.order,
             "bbox": [float(v) for v in ln.bbox],
+            "bbox_provenance": ln.bbox_provenance,
         })
     return spans
 
@@ -400,9 +405,12 @@ class _Segmenter:
         clean = _clean_search(raw_text)
         search_text = " ".join(x for x in (
             self.book.display_title, section_label or "", clean) if x).strip()
+        provenance = ("estimated" if any(
+            sp.get("bbox_provenance") == "estimated" for sp in spans) else "real")
         self.section["children"].append({
             "unit_id": unit_id, "raw_text": raw_text, "spans": spans,
-            "bbox": bbox, "kind": kind, "exercise_no": exercise_no,
+            "bbox": bbox, "bbox_provenance": provenance,
+            "kind": kind, "exercise_no": exercise_no,
             "part": part, "first_line": first_line, "section": section_label,
             "requires_visual": requires_visual, "search_text": search_text,
             "confidence": confidence, "review_status": review_status,
@@ -484,6 +492,9 @@ class _Segmenter:
                 raw_text=parent_text, search_text=parent_search,
                 source_sha256=self.book.sha256, content_hash="",
                 method="layout_rules", confidence=0.9, review_status="auto",
+                bbox_provenance=("estimated" if any(
+                    sp.get("bbox_provenance") == "estimated" for sp in union_spans)
+                    else "real"),
             )
             parent.content_hash = compute_content_hash(
                 raw_text=parent.raw_text, figure_ids=[], parent_id=None,
@@ -505,6 +516,7 @@ class _Segmenter:
                     method="layout_rules", confidence=child["confidence"],
                     review_status=child["review_status"],
                     review_reason=child["review_reason"],
+                    bbox_provenance=child.get("bbox_provenance", "real"),
                 )
                 unit.content_hash = compute_content_hash(
                     raw_text=unit.raw_text, figure_ids=unit.figure_ids,

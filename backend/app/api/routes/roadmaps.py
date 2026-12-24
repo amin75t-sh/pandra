@@ -50,11 +50,16 @@ router = APIRouter(prefix="/api/roadmaps", tags=["roadmaps"])
 
 def _attach_primary_scope(user, req):
     """Fixed primary scope for an authenticated primary learner (before reserve)."""
+    selected_book = getattr(req, "selected_book", None)
     if user is not None and primary_grade_of(user) is not None:
         scope = PrimaryLearning(user=user).scope_for_request(user, req)
-        req.primary_scope = scope.to_dict()
+        # Internal attribute only; never a public request field the client can spoof.
+        object.__setattr__(req, "_primary_scope", scope.to_dict())
         req.selected_book = scope.book_id
         req.selected_grade = scope.grade
+    elif selected_book and str(selected_book).startswith("primary_1405_"):
+        raise forbidden("PRIMARY_NOT_SUPPORTED",
+                        "این کتاب فقط برای حساب‌های دبستان در دسترس است.")
     return req
 
 
@@ -275,6 +280,9 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
     if user is None:
         if not settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION:
             raise unauthorized("برای ساخت درسنامه باید وارد شوید.")
+        if req.selected_book and str(req.selected_book).startswith("primary_1405_"):
+            raise forbidden("PRIMARY_NOT_SUPPORTED",
+                            "این کتاب فقط برای حساب‌های دبستان در دسترس است.")
         # else: the dev/legacy escape hatch, off by default in production
     repo = RoadmapRepository(db)
     # Charged before the planner runs and refunded if it fails (see
@@ -282,7 +290,7 @@ def generate_roadmap(req: GenerateRoadmapRequest, db: Session = Depends(get_db),
     # concurrent requests all get one for a single unit.
     with _reserve(billing, user, billing_features.ROADMAP_GENERATE):
         try:
-            if settings.ROADMAP_EVIDENCE_FIRST_ENABLED or req.primary_scope:
+            if settings.ROADMAP_EVIDENCE_FIRST_ENABLED or getattr(req, "_primary_scope", None):
                 rm = _evidence_service(db).create(req, mode="full")
             else:
                 planner = roadmap_planner_service.generate(req)
@@ -342,7 +350,7 @@ def _error_frame(code: str, **extra) -> str:
 
 def _stream_roadmap(req: GenerateRoadmapRequest, db: Session):
     """Generator: yield SSE lines for a streamed roadmap generation."""
-    if settings.ROADMAP_EVIDENCE_FIRST_ENABLED:
+    if settings.ROADMAP_EVIDENCE_FIRST_ENABLED or getattr(req, "_primary_scope", None):
         try:
             for ev in _evidence_service(db).create_stream(req):
                 event_type = ev.get("event")
@@ -416,6 +424,9 @@ def generate_roadmap_stream(req: GenerateRoadmapRequest, db: Session = Depends(g
     if user is None:
         if not settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION:
             raise unauthorized("برای ساخت درسنامه باید وارد شوید.")
+        if req.selected_book and str(req.selected_book).startswith("primary_1405_"):
+            raise forbidden("PRIMARY_NOT_SUPPORTED",
+                            "این کتاب فقط برای حساب‌های دبستان در دسترس است.")
         # else: the dev/legacy escape hatch, off by default in production
     else:
         req.user_id = user.id
@@ -462,11 +473,14 @@ def generate_roadmap_structure(req: GenerateRoadmapRequest,
     if user is None:
         if not settings.ROADMAP_ALLOW_ANONYMOUS_GENERATION:
             raise unauthorized("برای ساخت درسنامه باید وارد شوید.")
+        if req.selected_book and str(req.selected_book).startswith("primary_1405_"):
+            raise forbidden("PRIMARY_NOT_SUPPORTED",
+                            "این کتاب فقط برای حساب‌های دبستان در دسترس است.")
         # else: the dev/legacy escape hatch, off by default in production
     repo = RoadmapRepository(db)
     with _reserve(billing, user, billing_features.ROADMAP_GENERATE):
         try:
-            if settings.ROADMAP_EVIDENCE_FIRST_ENABLED or req.primary_scope:
+            if settings.ROADMAP_EVIDENCE_FIRST_ENABLED or getattr(req, "_primary_scope", None):
                 rm = _evidence_service(db).create(req, mode="structure")
             else:
                 structure = plan_roadmap_structure(
@@ -513,6 +527,7 @@ def hydrate_node_detail(roadmap_id: str, node_id: str, db: Session = Depends(get
     rm = repo.get_owned_roadmap(roadmap_id, user.id)
     if not rm:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
+    _validate_primary_roadmap(user, rm)
     node = repo.get_owned_node(roadmap_id, node_id, user.id)
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
@@ -591,9 +606,10 @@ def rebuild_roadmap(roadmap_id: str, db: Session = Depends(get_db),
             selected_grade=legacy.selected_grade,
             session_id=legacy.session_id,
             metadata={"subject": legacy.detected_subject} if legacy.detected_subject else {},
-            primary_scope=getattr(legacy, "primary_scope", None),
         )
         request.user_id = user.id
+        if getattr(legacy, "primary_scope", None):
+            object.__setattr__(request, "_primary_scope", legacy.primary_scope)
         try:
             rebuilt = _evidence_service(db).create(
                 request, mode="structure", replacement=replacement)
@@ -688,6 +704,7 @@ def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonReque
     rm = repo.get_owned_roadmap(roadmap_id, user.id)
     if not rm:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
+    _validate_primary_roadmap(user, rm)
     node = repo.get_owned_node(roadmap_id, node_id, user.id)
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
@@ -728,6 +745,9 @@ def generate_item_lesson(roadmap_id: str, node_id: str, req: GenerateLessonReque
 def get_item_lesson(roadmap_id: str, node_id: str, db: Session = Depends(get_db),
                     user=Depends(get_current_user)):
     repo = RoadmapRepository(db)
+    rm = repo.get_owned_roadmap(roadmap_id, user.id)
+    if rm is not None:
+        _validate_primary_roadmap(user, rm)
     node = repo.get_owned_node(roadmap_id, node_id, user.id)
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
@@ -756,6 +776,7 @@ def generate_item_quiz(roadmap_id: str, node_id: str, req: GenerateLessonRequest
     rm = repo.get_owned_roadmap(roadmap_id, user.id)
     if not rm:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
+    _validate_primary_roadmap(user, rm)
     node = repo.get_owned_node(roadmap_id, node_id, user.id)
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
@@ -785,6 +806,9 @@ def generate_item_quiz(roadmap_id: str, node_id: str, req: GenerateLessonRequest
 def get_item_quiz(roadmap_id: str, node_id: str, db: Session = Depends(get_db),
                   user=Depends(get_current_user)):
     repo = RoadmapRepository(db)
+    rm = repo.get_owned_roadmap(roadmap_id, user.id)
+    if rm is not None:
+        _validate_primary_roadmap(user, rm)
     node = repo.get_owned_node(roadmap_id, node_id, user.id)
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
@@ -799,6 +823,9 @@ def get_item_quiz(roadmap_id: str, node_id: str, db: Session = Depends(get_db),
 @router.post("/{roadmap_id}/items/{node_id}/quiz/answer", response_model=QuizAnswerResponse)
 def answer_quiz_question(roadmap_id: str, node_id: str, req: QuizAnswerRequest,
                          db: Session = Depends(get_db), user=Depends(get_current_user)):
+    rm = RoadmapRepository(db).get_owned_roadmap(roadmap_id, user.id)
+    if rm is not None:
+        _validate_primary_roadmap(user, rm)
     return LearningRewardService(db).submit_quiz_answer(
         user.id, roadmap_id, node_id, req.questionIndex, req.selectedIndex, req.attemptId)
 
@@ -806,6 +833,9 @@ def answer_quiz_question(roadmap_id: str, node_id: str, req: QuizAnswerRequest,
 @router.post("/{roadmap_id}/items/{node_id}/complete", response_model=LessonCompleteResponse)
 def complete_lesson_node(roadmap_id: str, node_id: str,
                          db: Session = Depends(get_db), user=Depends(get_current_user)):
+    rm = RoadmapRepository(db).get_owned_roadmap(roadmap_id, user.id)
+    if rm is not None:
+        _validate_primary_roadmap(user, rm)
     return LearningRewardService(db).complete_lesson(user.id, roadmap_id, node_id)
 
 # ---- 6. preview rag context (debug/admin) ----------------------------------
@@ -813,13 +843,21 @@ def complete_lesson_node(roadmap_id: str, node_id: str,
 def preview_rag_context(roadmap_id: str, node_id: str, req: RagContextPreviewRequest,
                         db: Session = Depends(get_db)):
     repo = RoadmapRepository(db)
+    rm = repo.get_roadmap(roadmap_id)
     node = repo.get_node(roadmap_id, node_id)
     if not node:
         raise not_found("ROADMAP_NODE_NOT_FOUND", "Roadmap item not found.")
-    try:
-        rc = RoadmapRagContextService().retrieve(
-            node.rag_task or {}, content_types=node.content_types_to_retrieve,
-            top_k=req.top_k)
-    except URLError as e:
-        raise retriever_error(f"retriever unreachable: {e}")
+    if rm is not None and getattr(rm, "primary_scope", None):
+        from backend.app.services.primary.learning import PrimaryLearning
+        learning = PrimaryLearning()
+        scope = learning.session_scope(rm)
+        rc = learning.rag_context(scope, node.learning_goal or node.header or rm.user_request,
+                                  top_k=req.top_k)
+    else:
+        try:
+            rc = RoadmapRagContextService().retrieve(
+                node.rag_task or {}, content_types=node.content_types_to_retrieve,
+                top_k=req.top_k)
+        except URLError as e:
+            raise retriever_error(f"retriever unreachable: {e}")
     return RagContextResponse(**rc)

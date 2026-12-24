@@ -40,9 +40,11 @@ def _now() -> datetime:
 
 class DiagnosticService:
     def __init__(self, repo: AdaptiveLearningRepository,
-                rag: Optional[RoadmapRagContextService] = None):
+                rag: Optional[RoadmapRagContextService] = None,
+                learning=None):
         self.repo = repo
         self.rag = rag or RoadmapRagContextService()
+        self.learning = learning
 
     def start(self, session: LearningSession) -> tuple[DiagnosticResponse, bool]:
         """Returns `(response, generated)`. `generated` is False when a
@@ -76,14 +78,20 @@ class DiagnosticService:
             structure = fit_structure_to_budget(structure, base_budget)
             blueprint = build_topic_skill_blueprint(structure, session.topic_id)
             self.repo.save_skill_blueprint(session, blueprint)
-        rag_task = {
-            "action": "practice",
-            "retrieval_query": session.topic_id,
-            "retrieval_queries": [session.topic_id],
-            "filters": canonical_source_filters(
-                session.book_id, session.chapter_id, session.topic_id),
-        }
-        rag_context = self.rag.retrieve(rag_task)
+        if getattr(session, "primary_scope", None):
+            from backend.app.services.primary.learning import PrimaryLearning
+            learning = self.learning or PrimaryLearning()
+            scope = learning.session_scope(session)
+            rag_context = learning.rag_context(scope, session.topic_id)
+        else:
+            rag_task = {
+                "action": "practice",
+                "retrieval_query": session.topic_id,
+                "retrieval_queries": [session.topic_id],
+                "filters": canonical_source_filters(
+                    session.book_id, session.chapter_id, session.topic_id),
+            }
+            rag_context = self.rag.retrieve(rag_task)
         quiz = generate_quiz({
             "role": "student",
             "roadmap_item": {"id": session.topic_id, "header": session.topic_id,

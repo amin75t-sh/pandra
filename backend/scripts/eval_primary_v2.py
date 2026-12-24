@@ -104,8 +104,21 @@ def load_cases(path: Optional[Path] = None):
     return data
 
 
+def _offline_query_embedder(text: str):
+    raise RuntimeError("offline compare: dense embedder disabled (use an explicit test provider)")
+
+
+def _valid_baseline(baseline) -> bool:
+    if not isinstance(baseline, dict) or baseline.get("missing"):
+        return False
+    sha = str(baseline.get("sha256") or "")
+    count = baseline.get("count")
+    return len(sha) == 64 and all(c in "0123456789abcdef" for c in sha.lower()) and isinstance(count, int) and count > 0
+
+
 def compare(release_id: str, run_id: str, out_root: Optional[Path] = None,
-            *, cases_path: Optional[Path] = None, query_embedder=None) -> Dict:
+            *, cases_path: Optional[Path] = None, query_embedder=None,
+            allow_remote: bool = False, max_requests: int = 0) -> Dict:
     """Evaluate a sealed release against tuning + blind acceptance cases."""
     from ai.primary.evaluation import gate, score, split_cases
     from ai.primary.query import parse_query  # noqa: F401 -- parsing exercised via search
@@ -117,6 +130,26 @@ def compare(release_id: str, run_id: str, out_root: Optional[Path] = None,
     out = _guard_out_root(out_root)
     release = open_release(release_id, root=out)
     cases = load_cases(cases_path)
+    if allow_remote and int(max_requests or 0) <= 0:
+        raise ValueError("--allow-remote requires --max-requests N (N > 0)")
+    if query_embedder is None:
+        if allow_remote:
+            from ai.primary.retrieve import embed_query as _remote_embed
+            query_embedder = _remote_embed
+        else:
+            query_embedder = _offline_query_embedder
+    embedder_calls = {"n": 0}
+    remote_budget = {"n": 0}
+    _inner_embedder = query_embedder
+
+    def _counted_embedder(text):
+        embedder_calls["n"] += 1
+        if allow_remote:
+            remote_budget["n"] += 1
+            if remote_budget["n"] > int(max_requests or 0):
+                raise RuntimeError("embedding request budget exhausted")
+        return _inner_embedder(text)
+    query_embedder = _counted_embedder
     results_by_id = {}
     retrieval_errors = 0
     for case in cases:
@@ -141,10 +174,16 @@ def compare(release_id: str, run_id: str, out_root: Optional[Path] = None,
         results_by_id[cid] = row
 
     baseline_path = out / "reports" / run_id / "baseline.json"
+    baseline = {"missing": True}
     if baseline_path.exists():
-        baseline = json.loads(baseline_path.read_text(encoding="utf-8")).get("fingerprint") or {}
-    else:
-        baseline = {"missing": True}
+        try:
+            candidate = json.loads(baseline_path.read_text(encoding="utf-8")).get("fingerprint")
+            if _valid_baseline(candidate):
+                baseline = candidate
+            else:
+                baseline = {"missing": True, "reason": "invalid_baseline_fingerprint"}
+        except Exception:  # noqa: BLE001
+            baseline = {"missing": True, "reason": "unreadable_baseline"}
 
     split_metrics = {}
     split_gates = {}
@@ -154,12 +193,18 @@ def compare(release_id: str, run_id: str, out_root: Optional[Path] = None,
         split_cases_list = split_cases(cases, split)
         split_results = [results_by_id[c["case_id"]] for c in split_cases_list
                          if c["case_id"] in results_by_id]
-        dense_unavailable += sum(1 for r in split_results if r.get("dense_unavailable"))
+        dense_unavailable_for_split = sum(1 for r in split_results if r.get("dense_unavailable"))
+        dense_unavailable += dense_unavailable_for_split
+        error_for_split = sum(1 for r in split_results if r.get("action") == "error")
         metrics = score(split_cases_list, split_results, baseline=None
                         if baseline.get("missing") else dict(baseline))
         split_metrics[split] = metrics.to_dict()
-        split_gates[split] = bool(gate(metrics, baseline=None
-                                       if baseline.get("missing") else dict(baseline)))
+        split_gates[split] = bool(
+            dense_unavailable_for_split == 0
+            and error_for_split == 0
+            and not metrics.baseline_missing
+            and gate(metrics, baseline=None
+                     if baseline.get("missing") else dict(baseline)))
         for fail in metrics.failures:
             all_failures.append({"split": split, **fail})
 
@@ -172,11 +217,19 @@ def compare(release_id: str, run_id: str, out_root: Optional[Path] = None,
         "gates": split_gates,
         "expansion_allowed": bool(split_gates.get("acceptance")
                                   and split_gates.get("tuning")),
+        "hybrid_complete": bool(dense_unavailable == 0 and retrieval_errors == 0),
         "retrieval_errors": retrieval_errors,
     }
     costs = {
         "schema_version": 1, "run_id": run_id, "release_id": release_id,
-        "provider_calls": 0,
+        # Actual measured counts (never a hard-coded zero): embedder_calls
+        # counts every invocation of the supplied/default query embedder;
+        # provider_calls counts only calls that could reach an external
+        # provider (remote mode). Offline mode never invokes a remote embedder.
+        "provider_calls": remote_budget["n"] if allow_remote else 0,
+        "embedder_calls": embedder_calls["n"],
+        "remote_allowed": bool(allow_remote),
+        "max_requests": int(max_requests or 0),
         "retrieval_calls": len(results_by_id),
         "dense_unavailable_cases": dense_unavailable,
         "estimated_cost": None,
@@ -261,6 +314,8 @@ def main(argv=None) -> int:
     p_cmp.add_argument("--run-id", required=True)
     p_cmp.add_argument("--out-root", type=Path, default=None)
     p_cmp.add_argument("--cases", type=Path, default=None)
+    p_cmp.add_argument("--allow-remote", action="store_true")
+    p_cmp.add_argument("--max-requests", type=int, default=0)
 
     p_rep = sub.add_parser("report", help="summarize run reports")
     p_rep.add_argument("--run-id", required=True)
@@ -273,7 +328,11 @@ def main(argv=None) -> int:
                          ensure_ascii=False))
         return 0
     if args.command == "compare":
-        payload = compare(args.release, args.run_id, args.out_root, cases_path=args.cases)
+        if args.allow_remote and int(args.max_requests or 0) <= 0:
+            raise SystemExit("--allow-remote requires --max-requests N (N > 0)")
+        payload = compare(args.release, args.run_id, args.out_root,
+                          cases_path=args.cases, allow_remote=args.allow_remote,
+                          max_requests=args.max_requests)
         print(json.dumps({
             "run_id": args.run_id, "release_id": args.release,
             "gates": payload["gates"],

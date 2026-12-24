@@ -23,8 +23,8 @@ import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { getSettings } from '../../shared/api/accountApi'
 import { fetchCapabilities, updateMe } from '../../shared/api/authApi'
 import {
-  EMPTY_CAPABILITIES, clearPrimaryCaches, gradeOptions, isPrimaryGrade,
-  isPrimaryUser, profilePayload,
+  EMPTY_CAPABILITIES, gradeOptions, isPrimaryGrade,
+  isPrimaryUser, saveProfileWithCachePolicy,
 } from '../../shared/primary'
 import { errorMessage } from '../../shared/api/client'
 import { NameField } from '../CompleteProfile/components/NameField'
@@ -165,10 +165,12 @@ export function AccountPage() {
   async function save() {
     if (!canSave) return
     setSaving(true)
+    const previous = user
     try {
-      setUser(await updateMe(profilePayload(draft)))
-      // Subject cache / last chat / temp image URLs belong to the old grade.
-      clearPrimaryCaches()
+      // Cache clearing happens inside the policy only after the confirmed
+      // server profile shows an actual account or grade change.
+      const result = await saveProfileWithCachePolicy(previous, draft, updateMe)
+      setUser(result.user)
       setEditing(false)
       toast.show('اطلاعات حساب ذخیره شد')
     } catch (e) {

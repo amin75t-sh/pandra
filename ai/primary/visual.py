@@ -28,6 +28,55 @@ DEFAULT_OCR_MIN_CONFIDENCE = 0.75
 _MEMORY_CACHE: Dict[str, Dict] = {}
 
 
+class BudgetExhausted(Exception):
+    """Raised before a real provider send when the shared request budget is spent."""
+
+
+class RequestBudget:
+    """Thread-safe shared request budget for one OCR run.
+
+    Every real provider send (including retries, page splits, auto half
+    fallback and figure processing) must acquire one unit before it happens.
+    Cache hits never acquire. The counter is protected by a lock so parallel
+    workers share one hard ceiling.
+    """
+    def __init__(self, limit: int):
+        import threading
+        self.limit = max(0, int(limit or 0))
+        self._lock = threading.Lock()
+        self._spent = 0
+
+    @property
+    def spent(self) -> int:
+        with self._lock:
+            return self._spent
+
+    @property
+    def remaining(self) -> int:
+        with self._lock:
+            return max(0, self.limit - self._spent)
+
+    def try_acquire(self, n: int = 1) -> bool:
+        n = max(1, int(n))
+        with self._lock:
+            if self._spent + n > self.limit:
+                return False
+            self._spent += n
+            return True
+
+    def acquire(self, n: int = 1) -> None:
+        if not self.try_acquire(n):
+            raise BudgetExhausted("OCR request budget exhausted")
+
+
+def _provider_budget(provider, local_budget: int) -> Tuple[RequestBudget, bool]:
+    """Return (budget, provider_manages_reservation)."""
+    shared = getattr(provider, "budget", None) if provider is not None else None
+    if isinstance(shared, RequestBudget):
+        return shared, bool(getattr(provider, "manages_budget", False))
+    return RequestBudget(max(0, int(local_budget or 0))), False
+
+
 def _get(obj, key, default=None):
     if isinstance(obj, dict):
         return obj.get(key, default)
@@ -65,6 +114,20 @@ def _unit_bbox_on_page(unit, pdf_page: int) -> Optional[List[float]]:
     xs1 = [s["bbox"][2] for s in spans]
     ys1 = [s["bbox"][3] for s in spans]
     return [min(xs0), min(ys0), max(xs1), max(ys1)]
+
+
+def _unit_bbox_provenance(unit, pdf_page: int) -> str:
+    spans = _unit_spans_on_page(unit, pdf_page)
+    if not spans:
+        if str(_get(unit, "bbox_provenance") or "real") != "real":
+            return str(_get(unit, "bbox_provenance"))
+        return "missing"
+    if str(_get(unit, "bbox_provenance") or "") == "estimated":
+        return "estimated"
+    if any(str(s.get("bbox_provenance") or "real") != "real" for s in spans):
+        return str(next((s.get("bbox_provenance") for s in spans
+                         if s.get("bbox_provenance") not in (None, "real")), "estimated"))
+    return "real"
 
 
 def _bbox_gap(unit_bbox: List[float], fig_bbox: List[float]) -> float:
@@ -108,16 +171,31 @@ def _link_figures(page, units: List, figure_records: List[Dict]) -> List[Dict]:
                 if any(_get(u, "unit_id") == uid for u, _ in on_page):
                     linked.append(uid)
         if not linked and on_page:
-            scored = sorted(
-                ((_bbox_gap(ubb, fig["bbox"]), _get(u, "sequence", 0), _get(u, "unit_id"))
-                 for u, ubb in on_page),
-                key=lambda t: (t[0], t[1]))
+            fig_prov = str(fig.get("bbox_provenance") or "real")
+            scored = []
+            if fig_prov == "real":
+                for unit, ubb in on_page:
+                    if _unit_bbox_provenance(unit, page_no) != "real":
+                        continue
+                    scored.append((_bbox_gap(ubb, fig["bbox"]),
+                                   _get(unit, "sequence", 0), _get(unit, "unit_id")))
+                scored.sort(key=lambda t: (t[0], t[1]))
             if scored and scored[0][0] <= 0.45:
-                linked.append(scored[0][2])
+                if (len(scored) > 1 and scored[1][0] - scored[0][0] <= 0.02
+                        and scored[1][2] != scored[0][2]):
+                    fig["review_status"] = "needs_review"
+                    fig["review_reason"] = "ambiguous_figure_link"
+                else:
+                    linked.append(scored[0][2])
+            elif fig_prov != "real" and any(
+                    _unit_bbox_provenance(u, page_no) == "estimated" for u, _ in on_page):
+                fig["review_status"] = "needs_review"
+                fig["review_reason"] = "estimated_bbox_no_definite_link"
         fig["unit_ids"] = sorted(set(linked))
         if not linked:
             fig["review_status"] = "needs_review"
-            fig["review_reason"] = "unassigned_figure"
+            if not fig.get("review_reason"):
+                fig["review_reason"] = "unassigned_figure"
         for uid in fig["unit_ids"]:
             for unit, _ in on_page:
                 if _get(unit, "unit_id") == uid:
@@ -160,6 +238,11 @@ def extract_figures(page, units: List, provider=None, budget: int = 0,
             continue
         if has_text and area > 0.85 and _get(page, "status") != "review":
             continue
+        raw_bbox = block.get("bbox")
+        bbox_valid = (isinstance(raw_bbox, (list, tuple)) and len(raw_bbox) == 4
+                      and all(isinstance(v, (int, float)) for v in raw_bbox))
+        bbox_prov = (block.get("bbox_provenance")
+                     or ("real" if bbox_valid else "missing"))
         box_key = tuple(round(v, 3) for v in bbox)
         if box_key in seen_boxes:
             continue
@@ -174,6 +257,7 @@ def extract_figures(page, units: List, provider=None, budget: int = 0,
             "pdf_page": page_no,
             "printed_page": printed,
             "bbox": _clamp_bbox(block.get("bbox")),
+            "bbox_provenance": bbox_prov,
             "kind": block.get("figure_kind") or "figure",
             "caption": block.get("caption") or "",
             "description": block.get("description") or "",
@@ -190,6 +274,11 @@ def extract_figures(page, units: List, provider=None, budget: int = 0,
     if provider is not None and budget > 0 and hasattr(provider, "identify_figures") \
             and any(not b.get("figure_id") for b in (_get(page, "blocks") or [])
                     if isinstance(b, dict) and b.get("kind") in ("image", "figure")):
+        pb = getattr(provider, "budget", None)
+        manages = bool(getattr(provider, "manages_budget", False))
+        if isinstance(pb, RequestBudget) and not manages:
+            if not pb.try_acquire(1):
+                raise BudgetExhausted("OCR request budget exhausted")
         try:
             identified = provider.identify_figures(page) or []
             calls += 1
@@ -302,6 +391,7 @@ class ReviewResult:
     retries: int = 0
     estimated_cost: Optional[float] = None
     status: str = "ok"
+    complete: bool = True
 
     def to_dict(self) -> Dict:
         return {
@@ -310,7 +400,7 @@ class ReviewResult:
             "failures": self.failures, "review_items": self.review_items,
             "provider_calls": self.provider_calls, "cache_hits": self.cache_hits,
             "retries": self.retries, "estimated_cost": self.estimated_cost,
-            "status": self.status,
+            "status": self.status, "complete": self.complete,
         }
 
 
@@ -319,7 +409,10 @@ def review_regions(page, units: List, provider, budget: int = 0, *,
     """Bind figures and run selective OCR for one page within `budget` calls."""
     budget = max(0, int(budget or 0))
     cache_path = Path(cache_dir) if cache_dir is not None else None
-    figures, id_calls = extract_figures(page, units, provider=provider, budget=budget,
+    req_budget, provider_managed = _provider_budget(provider, budget)
+    effective_budget = req_budget.remaining if provider_managed else budget
+    figures, id_calls = extract_figures(page, units, provider=provider,
+                                        budget=budget if not provider_managed else effective_budget,
                                         prompt_version=prompt_version)
     result = ReviewResult(
         book_id=_get(page, "book_id"), pdf_page=int(_get(page, "pdf_page")),
@@ -334,6 +427,7 @@ def review_regions(page, units: List, provider, budget: int = 0, *,
     candidates = select_ocr_regions(page, units)
     calls_used = id_calls
     retries_before = getattr(provider, "retries", 0) if provider is not None else 0
+    _sends_before = getattr(provider, "sends", 0) if provider is not None else 0
     for region in candidates:
         key = _cache_key(page, region, provider, prompt_version)
         cached = _read_cache(key, cache_path)
@@ -359,6 +453,7 @@ def review_regions(page, units: List, provider, budget: int = 0, *,
             raw = cached.get("text")
             conf = cached.get("confidence")
             cached_flag = True
+            response = None
             result.cache_hits += 1
         elif provider is None:
             record["failure_reason"] = "no_provider"
@@ -366,13 +461,21 @@ def review_regions(page, units: List, provider, budget: int = 0, *,
                                         "reason": "no_provider"})
             result.regions.append(record)
             continue
-        elif budget - calls_used <= 0:
-            record["failure_reason"] = "budget_exhausted"
-            result.review_items.append({"kind": "ocr", "region_id": region["region_id"],
-                                        "reason": "budget_exhausted"})
-            result.regions.append(record)
-            continue
         else:
+            if provider_managed:
+                allowed = req_budget.remaining > 0
+            elif isinstance(getattr(provider, "budget", None), RequestBudget):
+                allowed = req_budget.try_acquire(1)
+            else:
+                allowed = budget - calls_used > 0
+            if not allowed:
+                record["status"] = "pending"
+                record["failure_reason"] = "budget_exhausted"
+                result.complete = False
+                result.review_items.append({"kind": "ocr", "region_id": region["region_id"],
+                                            "reason": "budget_exhausted"})
+                result.regions.append(record)
+                continue
             cached_flag = False
             calls_used += 1
             result.provider_calls += 1
@@ -382,6 +485,19 @@ def review_regions(page, units: List, provider, budget: int = 0, *,
                 conf = response.get("confidence")
                 _write_cache(key, {"text": raw, "confidence": conf,
                                    "raw_response": response}, cache_path)
+            except BudgetExhausted as exc:
+                raw = None
+                conf = None
+                record["status"] = "pending"
+                record["review_status"] = "needs_review"
+                record["failure_reason"] = "budget_exhausted"
+                result.complete = False
+                result.failures.append({
+                    "region_id": region["region_id"], "book_id": region["book_id"],
+                    "pdf_page": region["pdf_page"], "reason": record["failure_reason"],
+                })
+                result.regions.append(record)
+                continue
             except Exception as exc:  # noqa: BLE001 -- failure must be reported
                 raw = None
                 conf = None
@@ -396,6 +512,8 @@ def review_regions(page, units: List, provider, budget: int = 0, *,
                 continue
         record["cached"] = cached_flag
         record["ocr_raw"] = raw
+        record["ocr_parts"] = (response.get("parts")
+                                 if isinstance(response, dict) else None)
         record["ocr_text"] = re.sub(r"[ \t]+", " ", str(raw or "")).strip()
         record["confidence"] = conf
         failure_reasons = ocr_text_failure_reasons(raw, conf,
@@ -414,8 +532,13 @@ def review_regions(page, units: List, provider, budget: int = 0, *,
         result.regions.append(record)
     if provider is not None:
         result.retries = max(0, getattr(provider, "retries", 0) - retries_before)
-    if result.failures or any(r["status"] != "ok" for r in result.regions) or result.review_items:
+        if getattr(provider, "manages_budget", False) and hasattr(provider, "sends"):
+            delta = max(0, int(getattr(provider, "sends", 0)) - _sends_before)
+            result.provider_calls = max(result.provider_calls, delta)
+    if result.failures or any(r["status"] not in ("ok",) for r in result.regions) or result.review_items:
         result.status = "review"
+    if any(r["status"] == "pending" for r in result.regions):
+        result.complete = False
     return result
 
 

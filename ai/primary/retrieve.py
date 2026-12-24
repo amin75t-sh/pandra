@@ -154,26 +154,52 @@ def _section_matches(unit, wanted: Optional[str]) -> bool:
     return fold_text(unit.section or "") == fold_text(wanted)
 
 
+def _valid_figure(figure, scope: Scope, unit) -> bool:
+    if not isinstance(figure, dict):
+        return False
+    if figure.get("review_status") == "needs_review":
+        return False
+    bbox = figure.get("bbox")
+    if not isinstance(bbox, list) or len(bbox) != 4:
+        return False
+    try:
+        if not all(0.0 <= float(v) <= 1.0 for v in bbox):
+            return False
+    except (TypeError, ValueError):
+        return False
+    if figure.get("book_id") and str(figure.get("book_id")) != str(unit.book_id):
+        return False
+    if figure.get("pdf_page") is not None and int(figure.get("pdf_page")) != int(unit.pdf_page):
+        return False
+    return True
+
+
 def _build_context(release, scope: Scope, hits: List[SearchHit],
                    budget: int = CONTEXT_BUDGET) -> Tuple[List[Dict], bool]:
+    """Build full child + required parent + sibling parts + valid figure context.
+
+    Every context row is re-validated against the release/scope and carries the
+    real unit/page/figure identifiers. Nothing is truncated inside a row: if a
+    required row cannot fit in the budget the result is marked truncated so
+    the tutor refuses a definite answer instead of silently dropping it.
+    """
     contexts: List[Dict] = []
     used = 0
     truncated = False
+    seen_units = set()
     seen_parents = set()
     seen_figures = set()
-    for hit in hits:
-        unit = release.unit(hit.unit_id)
-        if unit is None:
-            continue
+
+    def _add_unit(unit, role: str) -> bool:
+        nonlocal used, truncated
+        if unit is None or unit.unit_id in seen_units:
+            return True
         raw = unit.raw_text or ""
         if used + len(raw) > budget:
-            if not contexts:
-                # the top source alone does not fit: restrict the request
-                return [], True
             truncated = True
-            continue
-        contexts.append({
-            "role": "child", "unit_id": unit.unit_id,
+            return False
+        row = {
+            "role": role, "unit_id": unit.unit_id,
             "parent_id": unit.parent_id, "kind": unit.kind,
             "book_id": unit.book_id, "grade": str(unit.grade),
             "subject_id": unit.subject_id, "section": unit.section,
@@ -181,9 +207,47 @@ def _build_context(release, scope: Scope, hits: List[SearchHit],
             "pdf_page": unit.pdf_page, "printed_page": unit.printed_page,
             "spans": unit.spans, "figure_ids": list(unit.figure_ids or []),
             "requires_visual": bool(unit.requires_visual), "raw_text": raw,
-        })
+        }
+        contexts.append(row)
+        seen_units.add(unit.unit_id)
         used += len(raw)
+        return True
+
+    def _add_figure(fig_id: str, unit) -> bool:
+        nonlocal used, truncated
+        if not fig_id or fig_id in seen_figures:
+            return True
+        figure = release.figure(fig_id)
+        if not _valid_figure(figure, scope, unit):
+            return False
+        desc = str(figure.get("description") or "")
+        cost = len(desc)
+        if used + cost > budget:
+            truncated = True
+            return False
+        contexts.append({
+            "role": "figure", "figure_id": fig_id,
+            "book_id": figure.get("book_id"), "pdf_page": figure.get("pdf_page"),
+            "printed_page": figure.get("printed_page"), "bbox": figure.get("bbox"),
+            "description": desc,
+            "unit_ids": list(figure.get("unit_ids") or []),
+            "review_status": figure.get("review_status") or "auto",
+        })
+        seen_figures.add(fig_id)
+        used += cost
+        return True
+
+    for hit in hits:
+        unit = release.unit(hit.unit_id)
+        if unit is None:
+            continue
+        if not _add_unit(unit, "child"):
+            # top hit did not fit: no context is better than partial context
+            if not contexts:
+                return [], True
+            continue
         parent_id = unit.parent_id
+        required_parent = bool(parent_id)
         if parent_id and parent_id not in seen_parents:
             seen_parents.add(parent_id)
             parent = release.unit(parent_id)
@@ -193,34 +257,38 @@ def _build_context(release, scope: Scope, hits: List[SearchHit],
                 same_lesson = (not parent.lesson_id or not unit.lesson_id
                                or parent.lesson_id == unit.lesson_id)
                 if same_lesson:
-                    p_raw = parent.raw_text or ""
-                    if used + len(p_raw) <= budget:
-                        contexts.append({
-                            "role": "parent", "unit_id": parent.unit_id,
-                            "kind": parent.kind, "section": parent.section,
-                            "book_id": parent.book_id, "grade": str(parent.grade),
-                            "subject_id": parent.subject_id,
-                            "pdf_page": parent.pdf_page,
-                            "printed_page": parent.printed_page,
-                            "spans": parent.spans, "raw_text": p_raw,
-                        })
-                        used += len(p_raw)
-                    else:
+                    if not _add_unit(parent, "parent"):
+                        truncated = True
+                elif required_parent:
+                    truncated = True
+            elif required_parent:
+                truncated = True
+        # Include sibling parts of the same multi-part exercise in full.
+        if parent_id and unit.exercise_no:
+            try:
+                siblings = [u for u in release.units(book_id=unit.book_id,
+                                                     subject_id=scope.subject_id)
+                            if u.parent_id == parent_id and u.unit_id != unit.unit_id
+                            and str(u.grade) == scope.grade
+                            and str(u.exercise_no or "") == str(unit.exercise_no)
+                            and u.kind != "section"]
+            except Exception:  # noqa: BLE001
+                siblings = []
+            for sibling in sorted(siblings, key=lambda u: (int(u.sequence or 0), u.unit_id)):
+                if sibling.unit_id not in seen_units:
+                    if not _add_unit(sibling, "part"):
                         truncated = True
         for fig_id in unit.figure_ids or []:
-            if fig_id in seen_figures:
-                continue
-            seen_figures.add(fig_id)
-            figure = release.figure(fig_id)
-            if figure is None:
-                continue
-            contexts.append({
-                "role": "figure", "figure_id": fig_id,
-                "book_id": figure.get("book_id"), "pdf_page": figure.get("pdf_page"),
-                "printed_page": figure.get("printed_page"), "bbox": figure.get("bbox"),
-                "description": figure.get("description") or "",
-                "unit_ids": list(figure.get("unit_ids") or []),
-            })
+            if not _add_figure(fig_id, unit):
+                if bool(unit.requires_visual):
+                    truncated = True
+        # required visual evidence must exist as a valid figure row
+        if bool(unit.requires_visual):
+            valid_fig = any(c.get("role") == "figure" and
+                            any(fid in (c.get("figure_id"),) for fid in (unit.figure_ids or []))
+                            for c in contexts)
+            if not valid_fig:
+                truncated = True
     return contexts, truncated
 
 

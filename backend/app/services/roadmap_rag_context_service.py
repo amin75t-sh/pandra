@@ -25,6 +25,9 @@ def canonical_source_filters(book_id: str, chapter: Optional[str] = None,
     Retrieval must use the latter, otherwise it falls back to the default
     collection and can silently ground a math session in chemistry chunks.
     """
+    if str(book_id or "").startswith("primary_1405_"):
+        raise ValueError(
+            "primary book ids must use PrimaryLearning V2 scoped retrieval, not V1")
     book = get_book_meta(book_id=book_id)
     filters = {
         "subject": str(book.get("subject") or ""),

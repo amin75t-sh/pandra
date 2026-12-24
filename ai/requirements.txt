@@ -4,5 +4,6 @@
 
 pdfplumber==0.11.9    # born-digital PDF text + word bounding boxes
 chromadb==1.4.1       # local persistent vector store
+pybase64==1.5.2       # pinned: 1.5.4/1.5.3 wheels 404 on Liara mirror
 PyYAML==6.0.3
 PyMuPDF==1.28.0          # loads ai/config/prompts.yaml (system prompts)

@@ -151,26 +151,147 @@ class PrimaryTutor:
                               query_embedder=self.query_embedder)
 
     @staticmethod
-    def _sources_from_result(result: SearchResult, scope) -> List[Dict]:
+    def _sources_from_result(result: SearchResult, scope,
+                             *, full_text: bool = True) -> List[Dict]:
+        """Build model/citation sources from FULL retrieved context.
+
+        Includes complete question text, required parent, sibling parts and
+        valid visual evidence; never slices source text at 1200 characters and
+        never accepts out-of-scope or invalid rows.
+        """
         sources: List[Dict] = []
+        seen = set()
+        subject_label = SUBJECT_LABELS.get(scope.subject_id, scope.subject_id)
+        context_rows = list(getattr(result, "context", None) or [])
+        for row in context_rows:
+            role = row.get("role")
+            if role in ("child", "parent", "part"):
+                uid = row.get("unit_id")
+                if not uid or uid in seen:
+                    continue
+                if (str(row.get("book_id")) != str(scope.book_id)
+                        or str(row.get("grade")) != str(scope.grade)
+                        or str(row.get("subject_id")) != str(scope.subject_id)):
+                    continue
+                page = row.get("printed_page")
+                if page is None:
+                    continue  # a scientific citation needs a verified printed page
+                seen.add(uid)
+                sources.append({
+                    "chunk_id": uid,
+                    "book_id": scope.book_id,
+                    "subject": subject_label,
+                    "book": scope.book_id,
+                    "source_kind": "official_textbook",
+                    "source_role": role,
+                    "grade": scope.grade,
+                    "chapter": None,
+                    "section_title": row.get("section"),
+                    "exercise_no": row.get("exercise_no"),
+                    "part": row.get("part"),
+                    "page_start": page,
+                    "page_end": page,
+                    "pdf_page": row.get("pdf_page"),
+                    "content": str(row.get("raw_text") or ""),
+                    "relevance_score": getattr(result, "hits", [None]) and next(
+                        (h.score for h in result.hits if h.unit_id == uid), None),
+                })
+            elif role == "figure":
+                fig_id = row.get("figure_id")
+                if not fig_id or fig_id in seen:
+                    continue
+                if str(row.get("book_id")) != str(scope.book_id):
+                    continue
+                if row.get("review_status") == "needs_review" or not row.get("bbox"):
+                    continue
+                seen.add(fig_id)
+                desc = str(row.get("description") or "").strip()
+                content = desc or f"شکل کتاب در صفحه {row.get('printed_page')} (کادر {row.get('bbox')})"
+                sources.append({
+                    "chunk_id": fig_id,
+                    "figure_id": fig_id,
+                    "book_id": scope.book_id,
+                    "subject": subject_label,
+                    "book": scope.book_id,
+                    "source_kind": "official_textbook_figure",
+                    "source_role": "figure",
+                    "grade": scope.grade,
+                    "chapter": None,
+                    "section_title": None,
+                    "page_start": row.get("printed_page"),
+                    "page_end": row.get("printed_page"),
+                    "pdf_page": row.get("pdf_page"),
+                    "bbox": row.get("bbox"),
+                    "content": content,
+                    "relevance_score": None,
+                })
+        if context_rows:
+            return sources
+        # Compatibility for injected search functions returning only hits:
+        # full raw text is preserved (no 1200-char truncation).
         for hit in result.hits:
-            if hit.printed_page is None:
-                continue  # a scientific citation needs a verified printed page
+            if hit.printed_page is None or hit.unit_id in seen:
+                continue
+            seen.add(hit.unit_id)
             sources.append({
                 "chunk_id": hit.unit_id,
                 "book_id": scope.book_id,
-                "subject": SUBJECT_LABELS.get(scope.subject_id, scope.subject_id),
+                "subject": subject_label,
                 "book": scope.book_id,
                 "source_kind": "official_textbook",
+                "source_role": "child",
                 "grade": scope.grade,
                 "chapter": None,
                 "section_title": hit.section,
+                "exercise_no": hit.exercise_no,
+                "part": hit.part,
                 "page_start": hit.printed_page,
                 "page_end": hit.printed_page,
-                "content": hit.raw_text[:1200],
+                "pdf_page": hit.pdf_page,
+                "content": str(hit.raw_text or "") if full_text else "",
                 "relevance_score": hit.score,
             })
         return sources
+
+    def _required_evidence_problem(self, result: SearchResult, sources: List[Dict]) -> Optional[str]:
+        """Reasons a definite grounded answer is forbidden (missing required
+        parent/parts/figure or context budget shortfall)."""
+        if result.action != "answer":
+            return "no_evidence"
+        if "context_truncated" in str(getattr(result, "reason", "") or ""):
+            return "context_budget_or_required_evidence"
+        rows = list(getattr(result, "context", None) or [])
+        source_ids = {s.get("chunk_id") for s in sources}
+        figure_ids = set()
+        rows_by_id = {}
+        for row in rows:
+            if row.get("role") == "figure":
+                figure_ids.add(row.get("figure_id"))
+            elif row.get("unit_id"):
+                rows_by_id[row.get("unit_id")] = row
+        for hit in result.hits or []:
+            row = rows_by_id.get(hit.unit_id)
+            if row is None:
+                if not rows:
+                    # injected hit-only search: no context rows to validate
+                    continue
+                return "missing_required_child"
+            if getattr(hit, "printed_page", None) is None:
+                continue
+            if hit.parent_id:
+                parent_present = any(
+                    r.get("role") == "parent" and r.get("unit_id") == hit.parent_id
+                    for r in rows)
+                if not parent_present:
+                    return "missing_required_parent"
+            if bool(getattr(hit, "requires_visual", False)):
+                required = list(getattr(hit, "figure_ids", None) or [])
+                if not required or not any(fid in figure_ids for fid in required):
+                    return "missing_required_figure"
+                # a figure required by the question must be in the model sources
+                if not any(s.get("figure_id") in required for s in sources):
+                    return "missing_required_figure"
+        return None
 
     def _messages(self, scope, text: str, history: List[Dict], sources: List[Dict]):
         band = "3-4" if str(scope.grade) in ("3", "4") else "5-6"
@@ -178,9 +299,16 @@ class PrimaryTutor:
         band_cfg = bands.get(band) or bands.get("3-4") or {}
         source_lines = []
         for idx, source in enumerate(sources, start=1):
-            source_lines.append(
-                f"[{idx}] صفحه {source['page_start']} | بخش {source.get('section_title') or '-'} | "
-                f"{source['content']}")
+            role_label = {"parent": "والد", "part": "جزء سؤال",
+                          "figure": "شکل"}.get(source.get("role", source.get("source_role")), "متن")
+            if source.get("source_kind") == "official_textbook_figure":
+                source_lines.append(
+                    f"[{idx}] {role_label} | صفحه {source['page_start']} | "
+                    f"{source.get('content')} (شناسه شکل: {source.get('figure_id')})")
+            else:
+                source_lines.append(
+                    f"[{idx}] {role_label} | صفحه {source['page_start']} | "
+                    f"بخش {source.get('section_title') or '-'} | {source['content']}")
         template = Template(self.prompt_cfg.get("system_template") or _DEFAULT_PROMPT["system_template"])
         system = template.safe_substitute(
             grade_label=GRADE_LABELS.get(str(scope.grade), str(scope.grade)),
@@ -251,7 +379,20 @@ class PrimaryTutor:
                 text="برای این سؤال منبع تأییدشده‌ای با شماره صفحه در کتاب پایه پیدا نشد.",
                 grounding_status="insufficient", evidence={"sources": []},
                 answer_meta=base_meta)
+        problem = self._required_evidence_problem(result, sources)
+        if problem:
+            return Answer(
+                text="برای پاسخ قطعی به این سؤال، متن کامل یا شکل لازم کتاب در دسترس نیست؛ "
+                     "لطفاً صفحه یا بخش را دقیق‌تر بگو.",
+                grounding_status="insufficient", evidence={"sources": []},
+                answer_meta={**base_meta, "missing_evidence": problem, "grounding_status": "insufficient"})
         messages = self._messages(scope, text, history, sources)
+        source_chars = sum(len(s.get("content") or "") for s in sources)
+        if source_chars > 9000:
+            return Answer(
+                text="منبع این سؤال برای پاسخ قطعی بیش از حد طولانی است؛ لطفاً صفحه یا بخش را دقیق‌تر بگو.",
+                grounding_status="insufficient", evidence={"sources": []},
+                answer_meta={**base_meta, "missing_evidence": "prompt_budget", "grounding_status": "insufficient"})
         try:
             raw_answer = self._call_provider(messages).strip()
         except Exception:

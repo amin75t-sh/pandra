@@ -13,6 +13,8 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -494,8 +496,12 @@ def build_index(units: Iterable, target: Path, embedder, *,
         embedding_dimension=int(dimension))
 
 
-def verify_build(target: Path) -> Dict:
-    """Validate a built (or sealed) directory; returns `{ok, errors, build_id}`."""
+def verify_build(target: Path, *, check_retrieval: bool = True) -> Dict:
+    """Strict shared validation for a staged or sealed Primary V2 build.
+
+    Hashes alone are insufficient: QA/G1, books/pages/units/parents/figures/
+    files and a fresh-process retrieval witness are validated independently.
+    """
     target = Path(target)
     errors: List[str] = []
     result = {"ok": False, "errors": errors, "build_id": None, "counts": {}}
@@ -529,66 +535,269 @@ def verify_build(target: Path) -> Dict:
             errors.append(f"hashed file missing: {rel}")
         elif _sha256_file(path) != expected:
             errors.append(f"hash mismatch: {rel}")
+    if not (manifest.get("data_hashes") or {}):
+        errors.append("data_hashes_missing")
 
-    # unit records + counts
-    try:
-        unit_rows = [json.loads(line) for line in
-                     (target / "units.jsonl").read_text(encoding="utf-8").split("\n") if line.strip()]
-    except Exception as exc:  # noqa: BLE001
-        errors.append(f"units.jsonl unreadable: {exc}")
-        return result
+    def _read_jsonl(path: Path, label: str):
+        try:
+            return [json.loads(line) for line in
+                    path.read_text(encoding="utf-8").split("\n") if line.strip()]
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{label} unreadable: {exc}")
+            return []
+
+    unit_rows = _read_jsonl(target / "units.jsonl", "units.jsonl")
+    page_rows = _read_jsonl(target / "pages.jsonl", "pages.jsonl")
+    figure_rows = _read_jsonl(target / "figures" / "figures.jsonl", "figures")
+
     counts = manifest.get("counts") or {}
+    manifest_books = list(manifest.get("books") or [])
+    if not manifest_books:
+        errors.append("manifest_books_missing")
+
+    # ---- units / counts / ids ---------------------------------------------
     if len(unit_rows) != int(counts.get("units", -1)):
         errors.append(f"unit count {len(unit_rows)} != manifest {counts.get('units')}")
     unit_ids = [r.get("unit_id") for r in unit_rows]
+    if any(not uid for uid in unit_ids):
+        errors.append("unit_without_id")
     if len(unit_ids) != len(set(unit_ids)):
         errors.append("duplicate unit_id")
     id_set = set(unit_ids)
     children = [r for r in unit_rows if r.get("kind") != "section"]
+    parents = [r for r in unit_rows if r.get("kind") == "section"]
     if len(children) != int(counts.get("children", -1)):
         errors.append(f"children count {len(children)} != manifest {counts.get('children')}")
+    if "parents" in counts and len(parents) != int(counts.get("parents", -1)):
+        errors.append(f"parents count {len(parents)} != manifest {counts.get('parents')}")
+    if int(counts.get("embedded", -1)) != int(counts.get("children", -2)):
+        errors.append("manifest_embedded_count_mismatch")
+    page_keys = {(p.get("book_id"), int(p.get("pdf_page") or 0)) for p in page_rows}
+    if len(page_keys) != len(page_rows):
+        errors.append("duplicate_page")
+    bad_books = sorted({r.get("book_id") for r in unit_rows
+                        if r.get("book_id") not in manifest_books})
+    if bad_books:
+        errors.append(f"unit_book_not_in_manifest: {bad_books[:3]}")
     for record in unit_rows:
         if record.get("parent_id") is not None and record["parent_id"] not in id_set:
             errors.append(f"broken parent: {record.get('unit_id')} -> {record.get('parent_id')}")
         if record.get("kind") != "section" and not (record.get("search_text") or "").strip():
             errors.append(f"empty search_text: {record.get('unit_id')}")
-        for fig_id in record.get("figure_ids") or []:
-            pass  # checked against figures below
-    try:
-        figure_rows = [json.loads(line) for line in
-                       (target / "figures" / "figures.jsonl").read_text(encoding="utf-8").split("\n")
-                       if line.strip()]
-    except Exception as exc:  # noqa: BLE001
-        errors.append(f"figures unreadable: {exc}")
-        figure_rows = []
-    figure_ids = {f.get("figure_id") for f in figure_rows}
+        for span in record.get("spans") or []:
+            key = (record.get("book_id"), int(span.get("pdf_page") or 0))
+            if key not in page_keys:
+                errors.append(f"unit_page_missing: {record.get('unit_id')} -> {key}")
+        if record.get("truncated") is True:
+            errors.append(f"unreported_truncation: {record.get('unit_id')}")
+
+    # ---- figures / files ---------------------------------------------------
+    if len(figure_rows) != int(counts.get("figures", -1)):
+        errors.append(f"figures count {len(figure_rows)} != manifest {counts.get('figures')}")
+    figure_ids_list = [f.get("figure_id") for f in figure_rows]
+    if len(figure_ids_list) != len(set(figure_ids_list)):
+        errors.append("duplicate_figure_id")
+    figure_ids = set(figure_ids_list)
+    referenced_figure_ids = set()
     for record in unit_rows:
         for fig_id in record.get("figure_ids") or []:
+            referenced_figure_ids.add(fig_id)
             if fig_id not in figure_ids:
                 errors.append(f"broken figure: {record.get('unit_id')} -> {fig_id}")
+    for fig in figure_rows:
+        fid = fig.get("figure_id")
+        if fig.get("book_id") not in manifest_books:
+            errors.append(f"figure_book_not_in_manifest: {fid}")
+        if (fig.get("book_id"), int(fig.get("pdf_page") or 0)) not in page_keys:
+            errors.append(f"figure_page_missing: {fid}")
+        bbox = fig.get("bbox")
+        if not isinstance(bbox, list) or len(bbox) != 4 or not all(
+                isinstance(v, (int, float)) and 0.0 <= float(v) <= 1.0 for v in bbox):
+            errors.append(f"figure_bbox_invalid: {fid}")
+        for uid in fig.get("unit_ids") or []:
+            if uid not in id_set:
+                errors.append(f"figure_unknown_unit: {fid} -> {uid}")
+        if fid in referenced_figure_ids and fig.get("review_status") == "needs_review":
+            errors.append(f"referenced_figure_needs_review: {fid}")
+    try:
+        png_files = [p for p in (target / "figures").iterdir()
+                     if p.is_file() and p.name != "figures.jsonl"]
+    except Exception:  # noqa: BLE001
+        png_files = []
+    declared_assets = manifest.get("figure_assets")
+    if declared_assets is None:
+        errors.append("figure_assets_count_missing")
+    elif int(declared_assets) != len(png_files):
+        errors.append(f"figure_assets_count_mismatch: {len(png_files)} != {declared_assets}")
+
+    # ---- pages / catalog / QA / G1 ----------------------------------------
+    catalog_path = target / "catalog.json"
+    try:
+        catalog_doc = json.loads(catalog_path.read_text(encoding="utf-8"))
+        catalog_books = catalog_doc.get("books") if isinstance(catalog_doc, dict) else None
+    except Exception:  # noqa: BLE001
+        catalog_books = None
+    if not isinstance(catalog_books, list):
+        errors.append("catalog_unreadable")
+        catalog_books = []
+    catalog_by_id = {}
+    for item in catalog_books:
+        if isinstance(item, dict) and item.get("book_id"):
+            catalog_by_id[str(item["book_id"])] = item
+            if item.get("book_id") not in manifest_books:
+                errors.append(f"catalog_book_not_in_manifest: {item.get('book_id')}")
+    for book_id in manifest_books:
+        if book_id not in catalog_by_id:
+            errors.append(f"catalog_book_missing: {book_id}")
+
+    if len(page_rows) != int(counts.get("pages", -1)):
+        errors.append(f"pages count {len(page_rows)} != manifest {counts.get('pages')}")
+    pages_by_book: Dict[str, List[Dict]] = {}
+    for page in page_rows:
+        bid = page.get("book_id")
+        if bid not in manifest_books:
+            errors.append(f"page_book_not_in_manifest: {bid}")
+        pages_by_book.setdefault(bid, []).append(page)
+        status = str(page.get("status") or "")
+        if status in ("review", "error", "pending"):
+            errors.append(f"qa_unresolved_page: {bid}:{page.get('pdf_page')}:{status}")
+        for block in page.get("blocks") or []:
+            if isinstance(block, dict) and block.get("truncated") is True:
+                errors.append(f"unreported_truncation_block: {bid}:{page.get('pdf_page')}")
+    for book_id in manifest_books:
+        if not pages_by_book.get(book_id):
+            errors.append(f"book_without_pages: {book_id}")
+
+    qa_path = target / "qa.json"
+    try:
+        qa_doc = json.loads(qa_path.read_text(encoding="utf-8")) if qa_path.exists() else {}
+    except Exception:  # noqa: BLE001
+        qa_doc = {}
+    if not isinstance(qa_doc, dict) or not qa_doc:
+        errors.append("qa_report_missing")
+        qa_doc = {}
+    coverage = qa_doc.get("coverage")
+    if not isinstance(coverage, dict):
+        errors.append("qa_coverage_missing")
+    else:
+        if int(coverage.get("missing_pages_total", -1)) != 0:
+            errors.append("qa_missing_pages")
+        if int(coverage.get("duplicate_pages_total", -1)) != 0:
+            errors.append("qa_duplicate_pages")
+        if "expected_pages_total" not in coverage or "pages_seen_total" not in coverage:
+            errors.append("qa_coverage_totals_missing")
+        else:
+            if int(coverage.get("expected_pages_total") or 0) != len(page_rows):
+                errors.append("qa_expected_pages_mismatch")
+            if int(coverage.get("pages_seen_total") or 0) != len(page_rows):
+                errors.append("qa_pages_seen_mismatch")
+        if coverage.get("g1_pages_complete") is False:
+            errors.append("g1_pages_complete_false")
+        gates = qa_doc.get("gates")
+        if not isinstance(gates, dict) or "g1_pages_complete" not in gates:
+            errors.append("qa_g1_gate_missing")
+        elif not gates.get("g1_pages_complete"):
+            errors.append("g1_pages_complete_false")
+        elif coverage.get("g1_pages_complete") is None:
+            errors.append("qa_coverage_g1_flag_missing")
+        status_counts = coverage.get("status_counts")
+        actual_statuses: Dict[str, int] = {}
+        for page in page_rows:
+            st = str(page.get("status") or "unknown")
+            actual_statuses[st] = actual_statuses.get(st, 0) + 1
+        if not isinstance(status_counts, dict):
+            errors.append("qa_status_counts_missing")
+        else:
+            for st in ("review", "error", "pending"):
+                if int(status_counts.get(st, 0) or 0) > 0:
+                    errors.append(f"qa_unresolved_{st}_pages")
+            if {k: int(v) for k, v in status_counts.items()} != actual_statuses:
+                errors.append("qa_status_counts_mismatch")
+        cov_books = coverage.get("books")
+        if not isinstance(cov_books, dict):
+            errors.append("qa_books_missing")
+        else:
+            if set(cov_books.keys()) != set(manifest_books):
+                errors.append("qa_books_mismatch")
+            for bid in manifest_books:
+                info = cov_books.get(bid)
+                if not isinstance(info, dict):
+                    continue
+                actual_pages = sorted(int(p.get("pdf_page") or 0) for p in pages_by_book.get(bid, []))
+                expected_pages = int(info.get("expected_pages") or 0)
+                declared_pages = catalog_by_id.get(bid, {}).get("pages")
+                if declared_pages is not None and int(declared_pages) != expected_pages:
+                    errors.append(f"catalog_pages_mismatch: {bid}")
+                if expected_pages != len(actual_pages):
+                    errors.append(f"qa_expected_pages_book_mismatch: {bid}")
+                if actual_pages != list(range(1, expected_pages + 1)):
+                    errors.append(f"pages_missing_or_extra: {bid}")
+                if int(info.get("pages_seen") or 0) != len(set(actual_pages)):
+                    errors.append(f"qa_pages_seen_book_mismatch: {bid}")
+                if info.get("missing_pages"):
+                    errors.append(f"qa_missing_pages_book: {bid}")
+                if info.get("duplicate_pages"):
+                    errors.append(f"qa_duplicate_pages_book: {bid}")
+    broken = qa_doc.get("broken_links")
+    if not isinstance(broken, dict) or int(broken.get("count", -1)) != 0:
+        errors.append("qa_broken_links")
+    elif broken.get("items"):
+        errors.append("qa_broken_links_items")
+    review = qa_doc.get("review_pages")
+    if not isinstance(review, dict) or int(review.get("count", -1)) != 0:
+        errors.append("qa_review_pages")
+    elif review.get("items"):
+        errors.append("qa_review_pages_items")
+    # pending work / unreported truncation
+    for key in ("pending", "pending_jobs"):
+        val = qa_doc.get(key)
+        if isinstance(val, dict) and int(val.get("count", 0) or 0) > 0:
+            errors.append("qa_pending_work")
+        elif isinstance(val, (int, float)) and int(val) > 0:
+            errors.append("qa_pending_work")
+        elif isinstance(val, list) and val:
+            errors.append("qa_pending_work")
+    trunc = qa_doc.get("truncated")
+    if (isinstance(trunc, dict) and int(trunc.get("count", 0) or 0) > 0) or             (isinstance(trunc, (int, float)) and int(trunc) > 0) or trunc is True:
+        errors.append("unreported_truncation")
+    if qa_doc.get("synthetic") is True or manifest.get("synthetic") is True:
+        errors.append("test_fixture_not_for_real_use")
+
+    # every book must have at least one searchable child unit for retrieval
+    searchable_books = {r.get("book_id") for r in unit_rows if r.get("kind") != "section"}
+    for book_id in manifest_books:
+        if book_id not in searchable_books:
+            errors.append(f"book_without_searchable_evidence: {book_id}")
 
     # SQLite integrity and counts
-    db = sqlite3.connect(f"file:{target / 'context.sqlite3'}?mode=ro", uri=True)
     try:
-        integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
-        if integrity != "ok":
-            errors.append(f"sqlite integrity: {integrity}")
-        db_units = db.execute("SELECT COUNT(*) FROM units").fetchone()[0]
-        if db_units != len(unit_rows):
-            errors.append(f"sqlite unit count {db_units} != {len(unit_rows)}")
-        db_children = db.execute(
-            "SELECT COUNT(*) FROM units WHERE searchable=1").fetchone()[0]
-        if db_children != len(children):
-            errors.append(f"sqlite children count {db_children} != {len(children)}")
-        orphan = db.execute(
-            "SELECT COUNT(*) FROM units WHERE parent_id IS NOT NULL AND parent_id NOT IN"
-            " (SELECT unit_id FROM units)").fetchone()[0]
-        if orphan:
-            errors.append(f"sqlite broken parents: {orphan}")
+        db = sqlite3.connect(f"file:{target / 'context.sqlite3'}?mode=ro", uri=True)
+        try:
+            integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+            if integrity != "ok":
+                errors.append(f"sqlite integrity: {integrity}")
+            db_units = db.execute("SELECT COUNT(*) FROM units").fetchone()[0]
+            if db_units != len(unit_rows):
+                errors.append(f"sqlite unit count {db_units} != {len(unit_rows)}")
+            db_children = db.execute(
+                "SELECT COUNT(*) FROM units WHERE searchable=1").fetchone()[0]
+            if db_children != len(children):
+                errors.append(f"sqlite children count {db_children} != {len(children)}")
+            orphan = db.execute(
+                "SELECT COUNT(*) FROM units WHERE parent_id IS NOT NULL AND parent_id NOT IN"
+                " (SELECT unit_id FROM units)").fetchone()[0]
+            if orphan:
+                errors.append(f"sqlite broken parents: {orphan}")
+            db_pages = db.execute("SELECT COUNT(*) FROM pages").fetchone()[0]
+            if db_pages != len(page_rows):
+                errors.append(f"sqlite pages count {db_pages} != {len(page_rows)}")
+            db_figs = db.execute("SELECT COUNT(*) FROM figures").fetchone()[0]
+            if db_figs != len(figure_rows):
+                errors.append(f"sqlite figures count {db_figs} != {len(figure_rows)}")
+        finally:
+            db.close()
     except Exception as exc:  # noqa: BLE001
         errors.append(f"sqlite unreadable: {exc}")
-    finally:
-        db.close()
 
     # Chroma collections: existing only, count must match manifest
     collections = manifest.get("collections") or {}
@@ -608,9 +817,21 @@ def verify_build(target: Path) -> Dict:
     except Exception as exc:  # noqa: BLE001
         errors.append(f"chroma unreadable: {exc}")
 
+    # Fresh-process retrieval witness per book (outside this process).
+    if check_retrieval:
+        try:
+            probe = subprocess.run(
+                [sys.executable, "-m", "ai.primary.verify_probe", str(target)],
+                cwd=str(Path(__file__).resolve().parents[2]),
+                capture_output=True, text=True, timeout=60)
+            if probe.returncode != 0:
+                detail = (probe.stdout or probe.stderr or "").strip()[-300:]
+                errors.append(f"fresh_retrieval_probe_failed: {detail}")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"fresh_retrieval_probe_error: {type(exc).__name__}")
+
     result["ok"] = not errors
     return result
-
 
 def seal_build(staging_target: Path, releases_root: Path) -> str:
     """Verify, write seal.json and atomically move the build into releases/."""
