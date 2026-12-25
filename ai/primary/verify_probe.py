@@ -45,7 +45,10 @@ def probe(target: Path) -> dict:
                 "normalized_text": r.get("search_text") or r.get("raw_text") or "",
             })
         index = BM25Index(payloads)
-        sample = next((r for r in records if str(r.get("search_text") or "").strip()), None)
+        sample = next((r for r in records if str(r.get("search_text") or "").strip()
+                       and r.get("printed_page") is not None), None)
+        if sample is None:
+            sample = next((r for r in records if str(r.get("search_text") or "").strip()), None)
         if sample is None:
             errors.append(f"{book_id}:no_search_text")
             continue
