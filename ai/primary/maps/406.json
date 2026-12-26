@@ -13,7 +13,86 @@
   "blank_pages": [],
   "reviewed_pages": [],
   "chapters": [],
-  "lessons": [],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "درس ۱: زنگ علوم",
+      "from_pdf": 9,
+      "to_pdf": 14
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "درس ۲: مخلوط‌ها در زندگی",
+      "from_pdf": 15,
+      "to_pdf": 22
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "درس ۳: انرژی، نیاز هر روز ما",
+      "from_pdf": 23,
+      "to_pdf": 34
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "درس ۴: انرژی الکتریکی",
+      "from_pdf": 35,
+      "to_pdf": 44
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "درس ۵: گرما و ماده",
+      "from_pdf": 45,
+      "to_pdf": 54
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "درس ۶: سنگ‌ها",
+      "from_pdf": 55,
+      "to_pdf": 66
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "درس ۷: آهن‌ربا در زندگی",
+      "from_pdf": 67,
+      "to_pdf": 74
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "درس ۸: آسمان در شب",
+      "from_pdf": 75,
+      "to_pdf": 84
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "درس ۹: بدن ما (۱)",
+      "from_pdf": 85,
+      "to_pdf": 90
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "درس ۱۰: بدن ما (۲)",
+      "from_pdf": 91,
+      "to_pdf": 100
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "درس ۱۱: بی‌مهره‌ها",
+      "from_pdf": 101,
+      "to_pdf": 110
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "درس ۱۲: گوناگونی گیاهان",
+      "from_pdf": 111,
+      "to_pdf": 118
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "درس ۱۳: زیستگاه",
+      "from_pdf": 119,
+      "to_pdf": 127
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

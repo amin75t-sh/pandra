@@ -9,11 +9,183 @@
     }
   ],
   "exceptions": {},
-  "structural_pages": [],
+  "structural_pages": [
+    119
+  ],
   "blank_pages": [],
   "reviewed_pages": [],
-  "chapters": [],
-  "lessons": [],
+  "chapters": [
+    {
+      "chapter_id": "ch1",
+      "title": "فصل اول: محله‌ی ما",
+      "from_pdf": 9,
+      "to_pdf": 30
+    },
+    {
+      "chapter_id": "ch2",
+      "title": "فصل دوم: شهر من، روستای من",
+      "from_pdf": 31,
+      "to_pdf": 44
+    },
+    {
+      "chapter_id": "ch3",
+      "title": "فصل سوم: پیدایش شهر و روستا",
+      "from_pdf": 45,
+      "to_pdf": 58
+    },
+    {
+      "chapter_id": "ch4",
+      "title": "فصل چهارم: سفری به شهرهای باستانی",
+      "from_pdf": 59,
+      "to_pdf": 80
+    },
+    {
+      "chapter_id": "ch5",
+      "title": "فصل پنجم: کشور زیبای من",
+      "from_pdf": 81,
+      "to_pdf": 106
+    },
+    {
+      "chapter_id": "ch6",
+      "title": "فصل ششم: ما ایرانی هستیم",
+      "from_pdf": 107,
+      "to_pdf": 118
+    }
+  ],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "درس اول: همسایه‌ی ما",
+      "from_pdf": 10,
+      "to_pdf": 12
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "درس دوم: اینجا محله‌ی ماست",
+      "from_pdf": 13,
+      "to_pdf": 17
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "درس سوم: خرید و فروش در محله",
+      "from_pdf": 18,
+      "to_pdf": 22
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "درس چهارم: نقشه‌ی محله‌ی ما",
+      "from_pdf": 23,
+      "to_pdf": 31
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "درس پنجم: زندگی در شهر و روستا",
+      "from_pdf": 32,
+      "to_pdf": 37
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "درس ششم: جهت‌های جغرافیایی",
+      "from_pdf": 38,
+      "to_pdf": 41
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "درس هفتم: جغرافی‌دانان چگونه محیط‌های زندگی را مطالعه می‌کنند؟",
+      "from_pdf": 42,
+      "to_pdf": 45
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "درس هشتم: نخستین روستاها چگونه به‌وجود آمدند؟",
+      "from_pdf": 46,
+      "to_pdf": 49
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "درس نهم: نخستین شهرها چگونه به‌وجود آمدند؟",
+      "from_pdf": 50,
+      "to_pdf": 54
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "درس دهم: مورّخان چگونه گذشته را مطالعه می‌کنند؟",
+      "from_pdf": 55,
+      "to_pdf": 59
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "درس یازدهم: سفری به شهر باستانی همدان",
+      "from_pdf": 60,
+      "to_pdf": 64
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "درس دوازدهم: سفری به تخت جمشید (۱)",
+      "from_pdf": 65,
+      "to_pdf": 69
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "درس سیزدهم: سفری به تخت جمشید (۲)",
+      "from_pdf": 70,
+      "to_pdf": 72
+    },
+    {
+      "lesson_id": "ls14",
+      "title": "درس چهاردهم: سفری به شهر باستانی کرمانشاه",
+      "from_pdf": 73,
+      "to_pdf": 81
+    },
+    {
+      "lesson_id": "ls15",
+      "title": "درس پانزدهم: کوه‌ها و دشت‌های زیبا",
+      "from_pdf": 82,
+      "to_pdf": 86
+    },
+    {
+      "lesson_id": "ls16",
+      "title": "درس شانزدهم: آب و هوا",
+      "from_pdf": 87,
+      "to_pdf": 92
+    },
+    {
+      "lesson_id": "ls17",
+      "title": "درس هفدهم: نواحی آب و هوایی ایران",
+      "from_pdf": 93,
+      "to_pdf": 97
+    },
+    {
+      "lesson_id": "ls18",
+      "title": "درس هجدهم: پوشش گیاهی و زندگی جانوری در ایران",
+      "from_pdf": 98,
+      "to_pdf": 101
+    },
+    {
+      "lesson_id": "ls19",
+      "title": "درس نوزدهم: از محیط زیست مراقبت کنیم",
+      "from_pdf": 102,
+      "to_pdf": 107
+    },
+    {
+      "lesson_id": "ls20",
+      "title": "درس بیستم: نشانه‌های ملّی ما",
+      "from_pdf": 108,
+      "to_pdf": 110
+    },
+    {
+      "lesson_id": "ls21",
+      "title": "درس بیست‌ویکم: تقویم",
+      "from_pdf": 111,
+      "to_pdf": 112
+    },
+    {
+      "lesson_id": "ls22",
+      "title": "درس بیست‌ودوم: روزهای مهم",
+      "from_pdf": 113,
+      "to_pdf": 118
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

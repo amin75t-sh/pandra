@@ -9,7 +9,10 @@
     }
   ],
   "exceptions": {},
-  "structural_pages": [],
+  "structural_pages": [
+    19,
+    104
+  ],
   "blank_pages": [],
   "reviewed_pages": [],
   "chapters": [],

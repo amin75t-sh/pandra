@@ -9,11 +9,183 @@
     }
   ],
   "exceptions": {},
-  "structural_pages": [],
+  "structural_pages": [
+    58
+  ],
   "blank_pages": [],
   "reviewed_pages": [],
-  "chapters": [],
-  "lessons": [],
+  "chapters": [
+    {
+      "chapter_id": "ch1",
+      "title": "فصل اول: انتخاب، تصمیم‌گیری و مسئولیت‌پذیری",
+      "from_pdf": 9,
+      "to_pdf": 28
+    },
+    {
+      "chapter_id": "ch2",
+      "title": "فصل دوم: پروژه‌ی پژوهشی",
+      "from_pdf": 29,
+      "to_pdf": 58
+    },
+    {
+      "chapter_id": "ch3",
+      "title": "فصل سوم: نظام‌مندی",
+      "from_pdf": 59,
+      "to_pdf": 76
+    },
+    {
+      "chapter_id": "ch4",
+      "title": "فصل چهارم: هویت و ارزش",
+      "from_pdf": 77,
+      "to_pdf": 111
+    }
+  ],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "دیدنی‌های سرزمین من",
+      "from_pdf": 10,
+      "to_pdf": 12
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "مارگیر و اژدها",
+      "from_pdf": 13,
+      "to_pdf": 15
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "آفکند",
+      "from_pdf": 16,
+      "to_pdf": 19
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "ماه بود و روباه!",
+      "from_pdf": 20,
+      "to_pdf": 21
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "نارنجی‌پوش امانت‌دار (انتخابی)",
+      "from_pdf": 22,
+      "to_pdf": 29
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "روش گردآوری اطلاعات",
+      "from_pdf": 30,
+      "to_pdf": 33
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "طرح پرسش پژوهشی",
+      "from_pdf": 34,
+      "to_pdf": 38
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "مردم بسته‌ها",
+      "from_pdf": 39,
+      "to_pdf": 43
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "زیر ذرّه‌بین (انتخابی)",
+      "from_pdf": 44,
+      "to_pdf": 47
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "از کجا تا کجا؟ (انتخابی)",
+      "from_pdf": 48,
+      "to_pdf": 52
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "ارائه‌ی یافته‌های پژوهشی",
+      "from_pdf": 53,
+      "to_pdf": 59
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "لی‌لی حوضک",
+      "from_pdf": 60,
+      "to_pdf": 61
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "آخر خط",
+      "from_pdf": 62,
+      "to_pdf": 63
+    },
+    {
+      "lesson_id": "ls14",
+      "title": "ما کجا هستیم؟",
+      "from_pdf": 64,
+      "to_pdf": 65
+    },
+    {
+      "lesson_id": "ls15",
+      "title": "یک اتّفاق عجیب (انتخابی)",
+      "from_pdf": 66,
+      "to_pdf": 67
+    },
+    {
+      "lesson_id": "ls16",
+      "title": "پیوستگی (انتخابی)",
+      "from_pdf": 68,
+      "to_pdf": 70
+    },
+    {
+      "lesson_id": "ls17",
+      "title": "پلنگ‌ها، گورزن‌ها (انتخابی)",
+      "from_pdf": 71,
+      "to_pdf": 77
+    },
+    {
+      "lesson_id": "ls18",
+      "title": "تپه‌ی کوچک",
+      "from_pdf": 78,
+      "to_pdf": 80
+    },
+    {
+      "lesson_id": "ls19",
+      "title": "میمون‌های گران‌بها",
+      "from_pdf": 81,
+      "to_pdf": 82
+    },
+    {
+      "lesson_id": "ls20",
+      "title": "نگاهی دیگر...",
+      "from_pdf": 83,
+      "to_pdf": 85
+    },
+    {
+      "lesson_id": "ls21",
+      "title": "خرسی که می‌خواست خرس باقی بماند (انتخابی)",
+      "from_pdf": 86,
+      "to_pdf": 88
+    },
+    {
+      "lesson_id": "ls22",
+      "title": "پرواز کن، پرواز! (انتخابی)",
+      "from_pdf": 89,
+      "to_pdf": 90
+    },
+    {
+      "lesson_id": "ls23",
+      "title": "من عاقبت از این پل خواهم گذشت (انتخابی)",
+      "from_pdf": 91,
+      "to_pdf": 92
+    },
+    {
+      "lesson_id": "ls24",
+      "title": "کیمیاگر (انتخابی)",
+      "from_pdf": 93,
+      "to_pdf": 111
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

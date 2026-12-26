@@ -12,8 +12,190 @@
   "structural_pages": [],
   "blank_pages": [],
   "reviewed_pages": [],
-  "chapters": [],
-  "lessons": [],
+  "chapters": [
+    {
+      "chapter_id": "ch1",
+      "title": "فصل اول: من بزرگ‌تر می‌شوم",
+      "from_pdf": 7,
+      "to_pdf": 20
+    },
+    {
+      "chapter_id": "ch2",
+      "title": "فصل دوم: خانواده",
+      "from_pdf": 21,
+      "to_pdf": 34
+    },
+    {
+      "chapter_id": "ch3",
+      "title": "فصل سوم: همکاری در خانواده",
+      "from_pdf": 35,
+      "to_pdf": 42
+    },
+    {
+      "chapter_id": "ch4",
+      "title": "فصل چهارم: نیازهای خانواده",
+      "from_pdf": 43,
+      "to_pdf": 60
+    },
+    {
+      "chapter_id": "ch5",
+      "title": "فصل پنجم: خانه‌ی ما",
+      "from_pdf": 61,
+      "to_pdf": 76
+    },
+    {
+      "chapter_id": "ch6",
+      "title": "فصل ششم: مدرسه‌ی ما",
+      "from_pdf": 77,
+      "to_pdf": 86
+    },
+    {
+      "chapter_id": "ch7",
+      "title": "فصل هفتم: از خانه تا مدرسه",
+      "from_pdf": 87,
+      "to_pdf": 103
+    }
+  ],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "درس ۱: من به دنیا آمدم",
+      "from_pdf": 8,
+      "to_pdf": 9
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "درس ۲: من بزرگ‌تر شده‌ام",
+      "from_pdf": 10,
+      "to_pdf": 12
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "درس ۳: آیا ما مثل هم هستیم؟",
+      "from_pdf": 13,
+      "to_pdf": 21
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "درس ۴: اعضای خانواده",
+      "from_pdf": 22,
+      "to_pdf": 23
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "درس ۵: خانواده‌ام را دوست دارم",
+      "from_pdf": 24,
+      "to_pdf": 25
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "درس ۶: تغییر در خانواده",
+      "from_pdf": 26,
+      "to_pdf": 27
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "درس ۷: از بزرگ‌ترها قدردانی کنیم",
+      "from_pdf": 28,
+      "to_pdf": 35
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "درس ۸: چرا با هم همکاری می‌کنیم؟",
+      "from_pdf": 36,
+      "to_pdf": 38
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "درس ۹: مقرّرات خانه‌ی ما",
+      "from_pdf": 39,
+      "to_pdf": 43
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "درس ۱۰: نیازهای خانواده چگونه تأمین می‌شود؟",
+      "from_pdf": 44,
+      "to_pdf": 45
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "درس ۱۱: منابع",
+      "from_pdf": 46,
+      "to_pdf": 49
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "درس ۱۲: درست مصرف کنیم",
+      "from_pdf": 50,
+      "to_pdf": 53
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "درس ۱۳: بازیافت",
+      "from_pdf": 54,
+      "to_pdf": 61
+    },
+    {
+      "lesson_id": "ls14",
+      "title": "درس ۱۴: خانه‌ام را دوست دارم",
+      "from_pdf": 62,
+      "to_pdf": 63
+    },
+    {
+      "lesson_id": "ls15",
+      "title": "درس ۱۵: خانه‌ها با هم تفاوت دارند",
+      "from_pdf": 64,
+      "to_pdf": 65
+    },
+    {
+      "lesson_id": "ls16",
+      "title": "درس ۱۶: خانه‌ی شما چه شکلی است؟",
+      "from_pdf": 66,
+      "to_pdf": 68
+    },
+    {
+      "lesson_id": "ls17",
+      "title": "درس ۱۷: از خانه محافظت کنیم",
+      "from_pdf": 69,
+      "to_pdf": 77
+    },
+    {
+      "lesson_id": "ls18",
+      "title": "درس ۱۸: مدرسه‌ی دوست‌داشتنی ما",
+      "from_pdf": 78,
+      "to_pdf": 81
+    },
+    {
+      "lesson_id": "ls19",
+      "title": "درس ۱۹: مکان‌های مدرسه را بشناسیم",
+      "from_pdf": 82,
+      "to_pdf": 87
+    },
+    {
+      "lesson_id": "ls20",
+      "title": "درس ۲۰: خانه‌ی شما کجاست؟",
+      "from_pdf": 88,
+      "to_pdf": 89
+    },
+    {
+      "lesson_id": "ls21",
+      "title": "درس ۲۱: جهت‌های اصلی",
+      "from_pdf": 90,
+      "to_pdf": 91
+    },
+    {
+      "lesson_id": "ls22",
+      "title": "درس ۲۲: پست",
+      "from_pdf": 92,
+      "to_pdf": 93
+    },
+    {
+      "lesson_id": "ls23",
+      "title": "درس ۲۳: ایمنی در کوچه و خیابان",
+      "from_pdf": 94,
+      "to_pdf": 103
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

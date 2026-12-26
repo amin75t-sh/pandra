@@ -363,7 +363,7 @@ class _Segmenter:
                 self._emit_unit(
                     raw_text=part, lines=part_lines, kind=draft.kind,
                     exercise_no=draft.exercise_no, section_label=draft.section,
-                    section_hint=draft.section_hint, first_line=lines[0],
+                    section_hint=draft.section_hint, first_line=part_lines[0],
                     part=str(idx + 1), confidence=confidence,
                     review_status=review_status if idx == 0 else "auto",
                     review_reason=review_reason if idx == 0 else None,

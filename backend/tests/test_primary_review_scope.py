@@ -53,7 +53,7 @@ class _FakeEmbedder:
 @pytest.fixture(scope="module")
 def primary_release(tmp_path_factory):
     from ai.primary.index import build_index, seal_build
-    from ai.primary.units import Unit
+    from ai.primary.units import Unit, compute_content_hash
     from ai.primary.quality import build_qa
     from types import SimpleNamespace
 
@@ -69,11 +69,14 @@ def primary_release(tmp_path_factory):
         spans=[span], figure_ids=[], requires_visual=False,
         raw_text="2- کدام شکل از نصف کوچک‌تر است؟",
         search_text="کسر نصف شکل تمرین", source_sha256="e" * 64,
-        content_hash="f" * 64, method="layout_rules", confidence=0.9,
+        content_hash=compute_content_hash(
+            raw_text="2- کدام شکل از نصف کوچک‌تر است؟", figure_ids=[],
+            parent_id=None, kind="exercise", exercise_no="2", part=None, spans=[span]),
+        method="layout_rules", confidence=0.9,
         review_status="auto",
     )]
-    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p,
-              "status": "content", "reasons": [], "method": "test", "blocks": [],
+    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p if p == 48 else None,
+              "status": "content" if p == 48 else "structural", "reasons": [], "method": "test", "blocks": [],
               "review_status": "auto"} for p in range(1, 49)]
     books = [SimpleNamespace(book_id="primary_1405_405", pages=48)]
     qa = build_qa(books, pages, units, [])

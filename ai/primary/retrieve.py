@@ -154,7 +154,7 @@ def _section_matches(unit, wanted: Optional[str]) -> bool:
     return fold_text(unit.section or "") == fold_text(wanted)
 
 
-def _valid_figure(figure, scope: Scope, unit) -> bool:
+def _valid_figure(figure, scope: Scope, unit, release=None) -> bool:
     if not isinstance(figure, dict):
         return False
     if figure.get("review_status") == "needs_review":
@@ -169,23 +169,38 @@ def _valid_figure(figure, scope: Scope, unit) -> bool:
         return False
     if figure.get("book_id") and str(figure.get("book_id")) != str(unit.book_id):
         return False
-    if figure.get("pdf_page") is not None and int(figure.get("pdf_page")) != int(unit.pdf_page):
-        return False
+    unit_pages = {
+        int(s.get("pdf_page"))
+        for s in (getattr(unit, "spans", None) or [])
+        if s.get("pdf_page") is not None
+    }
+    if not unit_pages and getattr(unit, "pdf_page", None) is not None:
+        unit_pages.add(int(unit.pdf_page))
+    cross_ok = bool(figure.get("cross_page_ref") and figure.get("cross_page_evidence"))
+    if figure.get("pdf_page") is not None and not cross_ok:
+        if int(figure.get("pdf_page")) not in unit_pages:
+            return False
+    if release is not None and hasattr(release, "figure_file"):
+        fid = figure.get("figure_id")
+        if release.figure_file(fid) is None:
+            return False
     return True
 
 
 def _build_context(release, scope: Scope, hits: List[SearchHit],
-                   budget: int = CONTEXT_BUDGET) -> Tuple[List[Dict], bool]:
+                   budget: int = CONTEXT_BUDGET) -> Tuple[List[Dict], bool, List[str]]:
     """Build full child + required parent + sibling parts + valid figure context.
 
     Every context row is re-validated against the release/scope and carries the
     real unit/page/figure identifiers. Nothing is truncated inside a row: if a
     required row cannot fit in the budget the result is marked truncated so
     the tutor refuses a definite answer instead of silently dropping it.
+    Returns `(contexts, truncated, missing_visual_unit_ids)`.
     """
     contexts: List[Dict] = []
     used = 0
     truncated = False
+    missing_visual_units: List[str] = []
     seen_units = set()
     seen_parents = set()
     seen_figures = set()
@@ -218,8 +233,9 @@ def _build_context(release, scope: Scope, hits: List[SearchHit],
         if not fig_id or fig_id in seen_figures:
             return True
         figure = release.figure(fig_id)
-        if not _valid_figure(figure, scope, unit):
+        if not _valid_figure(figure, scope, unit, release=release):
             return False
+        fig_path = release.figure_file(fig_id) if hasattr(release, "figure_file") else None
         desc = str(figure.get("description") or "")
         cost = len(desc)
         if used + cost > budget:
@@ -230,6 +246,7 @@ def _build_context(release, scope: Scope, hits: List[SearchHit],
             "book_id": figure.get("book_id"), "pdf_page": figure.get("pdf_page"),
             "printed_page": figure.get("printed_page"), "bbox": figure.get("bbox"),
             "description": desc,
+            "image_path": str(fig_path) if fig_path else None,
             "unit_ids": list(figure.get("unit_ids") or []),
             "review_status": figure.get("review_status") or "auto",
         })
@@ -244,7 +261,7 @@ def _build_context(release, scope: Scope, hits: List[SearchHit],
         if not _add_unit(unit, "child"):
             # top hit did not fit: no context is better than partial context
             if not contexts:
-                return [], True
+                return [], True, missing_visual_units
             continue
         parent_id = unit.parent_id
         required_parent = bool(parent_id)
@@ -289,7 +306,8 @@ def _build_context(release, scope: Scope, hits: List[SearchHit],
                             for c in contexts)
             if not valid_fig:
                 truncated = True
-    return contexts, truncated
+                missing_visual_units.append(unit.unit_id)
+    return contexts, truncated, missing_visual_units
 
 
 def _clarify(scope, query, reason) -> SearchResult:
@@ -337,13 +355,17 @@ def search(release, scope: Scope, query: str, *, query_embedder=None) -> SearchR
         matches.sort(key=lambda u: (int(u.sequence or 0), u.unit_id))
         matched = matches[:TOP_K]
         hits = [_hit_from_unit(u, 1.0) for u in matched]
-        context, truncated = _build_context(release, scope, hits)
+        context, truncated, missing_visual = _build_context(release, scope, hits)
         if not context:
             return _insufficient(scope, raw_query, "context_budget_exceeded")
         if len(matches) > 1 and intent.exercise_no is None and intent.page is not None:
             reason = "exact_page"
         else:
             reason = "exact_match"
+        if missing_visual:
+            return SearchResult(action="insufficient", hits=hits, context=context,
+                                reason=f"{reason};missing_required_figure",
+                                query=raw_query, scope=scope)
         if truncated:
             reason = f"{reason};context_truncated"
         return SearchResult(action="answer", hits=hits, context=context,
@@ -416,9 +438,15 @@ def search(release, scope: Scope, query: str, *, query_embedder=None) -> SearchR
         hits.append(_hit_from_unit(unit, score, dense_rank=dr, lexical_rank=lr))
     if not hits:
         return _insufficient(scope, raw_query, "no_in_scope_hits")
-    context, truncated = _build_context(release, scope, hits)
+    context, truncated, missing_visual = _build_context(release, scope, hits)
     if not context:
         return _insufficient(scope, raw_query, "context_budget_exceeded")
+    if missing_visual and (hits[0].unit_id in missing_visual or len(missing_visual) == len(hits)):
+        reason = "hybrid_rrf;missing_required_figure"
+        if dense_error:
+            reason += ";dense_unavailable"
+        return SearchResult(action="insufficient", hits=hits, context=context,
+                            reason=reason, query=raw_query, scope=scope)
     reason = "hybrid_rrf" + (";context_truncated" if truncated else "")
     if dense_error:
         reason += ";dense_unavailable"

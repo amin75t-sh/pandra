@@ -123,10 +123,14 @@ def build_qa(books: Iterable, pages: Iterable, units: Iterable, figures: Iterabl
     total_expected = sum(c["expected_pages"] for c in coverage_books.values())
     total_seen = sum(c["pages_seen"] for c in coverage_books.values())
 
-    # ---- broken links -----------------------------------------------------
+    # ---- broken links & coverage by child spans ---------------------------
+    from ai.primary.units import compute_content_hash
+
     unit_ids = [_get(u, "unit_id") for u in units]
     unit_id_set = set(unit_ids)
-    figure_ids = {_get(f, "figure_id") for f in figures}
+    unit_by_id = {_get(u, "unit_id"): u for u in units if _get(u, "unit_id")}
+    figure_by_id = {_get(f, "figure_id"): f for f in figures if _get(f, "figure_id")}
+    figure_ids = set(figure_by_id)
     page_keys = {(_get(p, "book_id"), int(_get(p, "pdf_page"))) for p in pages}
     broken: List[Dict] = []
     for uid, count in Counter(unit_ids).items():
@@ -135,24 +139,87 @@ def build_qa(books: Iterable, pages: Iterable, units: Iterable, figures: Iterabl
     for fig_id, count in Counter(_get(f, "figure_id") for f in figures).items():
         if count > 1:
             broken.append({"kind": "duplicate_figure_id", "figure_id": fig_id, "count": count})
+
+    covered_pages_by_book = defaultdict(set)
+    parent_ref_counts = Counter()
+    unit_span_pages: Dict[str, set] = {}
+    hash_mismatches: List[Dict] = []
+
     for unit in units:
         uid = _get(unit, "unit_id")
+        bid = _get(unit, "book_id")
+        kind = _get(unit, "kind")
         parent_id = _get(unit, "parent_id")
-        if parent_id is not None and parent_id not in unit_id_set:
-            broken.append({"kind": "broken_parent", "unit_id": uid, "parent_id": parent_id})
-        for fig_id in (_get(unit, "figure_ids") or []):
-            if fig_id not in figure_ids:
-                broken.append({"kind": "broken_figure", "unit_id": uid, "figure_id": fig_id})
+        if parent_id is not None:
+            parent_ref_counts[parent_id] += 1
+            if parent_id not in unit_id_set:
+                broken.append({"kind": "broken_parent", "unit_id": uid, "parent_id": parent_id})
+        sp_pages = set()
         for span in (_get(unit, "spans") or []):
-            key = (_get(unit, "book_id"), int(span.get("pdf_page", 0)))
+            pg = int(span.get("pdf_page", 0) or 0)
+            key = (bid, pg)
+            sp_pages.add(pg)
             if key not in page_keys:
                 broken.append({"kind": "missing_page_reference", "unit_id": uid,
                                "book_id": key[0], "pdf_page": key[1]})
+        if not sp_pages and _get(unit, "pdf_page"):
+            sp_pages.add(int(_get(unit, "pdf_page")))
+        unit_span_pages[uid] = sp_pages
+        if kind != "section":
+            covered_pages_by_book[bid].update(sp_pages)
+        u_figs = list(_get(unit, "figure_ids") or [])
+        for fig_id in u_figs:
+            if fig_id not in figure_ids:
+                broken.append({"kind": "broken_figure", "unit_id": uid, "figure_id": fig_id})
+            else:
+                fig_units = set(_get(figure_by_id[fig_id], "unit_ids") or [])
+                if uid not in fig_units:
+                    broken.append({"kind": "figure_link_asymmetric", "unit_id": uid,
+                                   "figure_id": fig_id})
+        expected_hash = compute_content_hash(
+            raw_text=str(_get(unit, "raw_text") or ""),
+            figure_ids=u_figs,
+            parent_id=parent_id,
+            kind=str(kind or "explanation"),
+            exercise_no=_get(unit, "exercise_no"),
+            part=_get(unit, "part"),
+            spans=list(_get(unit, "spans") or []),
+        )
+        if _get(unit, "content_hash") and _get(unit, "content_hash") != expected_hash:
+            hash_mismatches.append({"unit_id": uid, "book_id": bid})
+
+    for unit in units:
+        if _get(unit, "kind") == "section":
+            uid = _get(unit, "unit_id")
+            if parent_ref_counts.get(uid, 0) == 0:
+                broken.append({"kind": "orphan_parent", "unit_id": uid,
+                               "book_id": _get(unit, "book_id")})
+
     for fig in figures:
+        fid = _get(fig, "figure_id")
+        f_page = int(_get(fig, "pdf_page") or 0)
+        cross_ok = bool(_get(fig, "cross_page_ref") and _get(fig, "cross_page_evidence"))
         for uid in (_get(fig, "unit_ids") or []):
             if uid not in unit_id_set:
-                broken.append({"kind": "figure_unknown_unit", "figure_id": _get(fig, "figure_id"),
+                broken.append({"kind": "figure_unknown_unit", "figure_id": fid,
                                "unit_id": uid})
+                continue
+            u_figs = set(_get(unit_by_id[uid], "figure_ids") or [])
+            if fid not in u_figs:
+                broken.append({"kind": "figure_link_asymmetric", "figure_id": fid,
+                               "unit_id": uid})
+            if not cross_ok and f_page not in unit_span_pages.get(uid, set()):
+                broken.append({"kind": "figure_link_outside_span", "figure_id": fid,
+                               "unit_id": uid, "pdf_page": f_page})
+
+    uncovered_content: List[Dict] = []
+    for page in pages:
+        if _get(page, "status") == "content":
+            bid = _get(page, "book_id")
+            pg = int(_get(page, "pdf_page") or 0)
+            if pg not in covered_pages_by_book.get(bid, set()):
+                uncovered_content.append({"book_id": bid, "pdf_page": pg})
+
     broken = _dedupe(broken, ("kind", "unit_id", "parent_id", "figure_id", "book_id", "pdf_page"))
 
     # ---- noise ------------------------------------------------------------
@@ -219,14 +286,18 @@ def build_qa(books: Iterable, pages: Iterable, units: Iterable, figures: Iterabl
             "g1_pages_complete": missing_total == 0 and duplicate_pages_total == 0,
             "books": coverage_books,
         },
-        "broken_links": {"count": len(broken), "items": broken},
+        "broken_links": {"count": len(broken), "items": broken[:200]},
+        "uncovered_content_pages": {"count": len(uncovered_content), "items": uncovered_content[:200]},
+        "hash_mismatches": {"count": len(hash_mismatches), "items": hash_mismatches[:200]},
         "noise": {"count": len(noise_items), "items": noise_items[:200]},
         "duplicated_glyph_titles": {"count": len(title_items), "items": title_items},
         "ocr_corruption": {"count": len(ocr_items), "items": ocr_items},
         "review_pages": {"count": len(review_pages), "items": review_pages[:200]},
         "gates": {
-            "g1_pages_complete": missing_total == 0 and duplicate_pages_total == 0,
+            "g1_pages_complete": missing_total == 0 and duplicate_pages_total == 0 and len(uncovered_content) == 0,
+            "g1_content_covered": len(uncovered_content) == 0,
             "g1_links_ok": len(broken) == 0,
+            "g1_hashes_ok": len(hash_mismatches) == 0,
             "g1_review_pages": len(review_pages),
         },
     }

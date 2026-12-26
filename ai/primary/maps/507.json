@@ -12,8 +12,172 @@
   "structural_pages": [],
   "blank_pages": [],
   "reviewed_pages": [],
-  "chapters": [],
-  "lessons": [],
+  "chapters": [
+    {
+      "chapter_id": "ch1",
+      "title": "فصل ۱: زندگی با دیگران",
+      "from_pdf": 7,
+      "to_pdf": 28
+    },
+    {
+      "chapter_id": "ch2",
+      "title": "فصل ۲: سرزمین ما",
+      "from_pdf": 29,
+      "to_pdf": 70
+    },
+    {
+      "chapter_id": "ch3",
+      "title": "فصل ۳: زندگی در نواحی دیگر جهان",
+      "from_pdf": 71,
+      "to_pdf": 96
+    },
+    {
+      "chapter_id": "ch4",
+      "title": "فصل ۴: زیارت مکان‌های مقدّس",
+      "from_pdf": 97,
+      "to_pdf": 116
+    },
+    {
+      "chapter_id": "ch5",
+      "title": "فصل ۵: ایران بعد از اسلام",
+      "from_pdf": 117,
+      "to_pdf": 135
+    }
+  ],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "درس ۱: من با دیگران ارتباط برقرار می‌کنم",
+      "from_pdf": 8,
+      "to_pdf": 12
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "درس ۲: احساسات ما",
+      "from_pdf": 13,
+      "to_pdf": 17
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "درس ۳: همدلی با دیگران",
+      "from_pdf": 18,
+      "to_pdf": 21
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "درس ۴: من عضو گروه هستم",
+      "from_pdf": 22,
+      "to_pdf": 29
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "درس ۵: جمعیّت ایران",
+      "from_pdf": 30,
+      "to_pdf": 34
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "درس ۶: منابع آب ایران",
+      "from_pdf": 35,
+      "to_pdf": 39
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "درس ۷: نواحی صنعتی مهمّ ایران",
+      "from_pdf": 40,
+      "to_pdf": 44
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "درس ۸: راه‌ها و حمل‌ونقل (۱)",
+      "from_pdf": 45,
+      "to_pdf": 50
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "درس ۹: راه‌ها و حمل‌ونقل (۲)",
+      "from_pdf": 51,
+      "to_pdf": 56
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "درس ۱۰: کشور ما چگونه اداره می‌شود؟",
+      "from_pdf": 57,
+      "to_pdf": 71
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "درس ۱۱: کشورهای همسایه (۱)",
+      "from_pdf": 72,
+      "to_pdf": 77
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "کشورهای همسایه (۲)",
+      "from_pdf": 78,
+      "to_pdf": 81
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "درس ۱۲: حرکت‌های زمین",
+      "from_pdf": 82,
+      "to_pdf": 86
+    },
+    {
+      "lesson_id": "ls14",
+      "title": "درس ۱۳: زندگی در نواحی مختلف جهان",
+      "from_pdf": 87,
+      "to_pdf": 97
+    },
+    {
+      "lesson_id": "ls15",
+      "title": "درس ۱۴: بازگشت از سفر حج",
+      "from_pdf": 98,
+      "to_pdf": 102
+    },
+    {
+      "lesson_id": "ls16",
+      "title": "درس ۱۵: مدینه، شهر پیامبر (ص)",
+      "from_pdf": 103,
+      "to_pdf": 105
+    },
+    {
+      "lesson_id": "ls17",
+      "title": "درس ۱۶: سفر به کربلا (۱)",
+      "from_pdf": 106,
+      "to_pdf": 108
+    },
+    {
+      "lesson_id": "ls18",
+      "title": "درس ۱۷: سفر به کربلا (۲)",
+      "from_pdf": 109,
+      "to_pdf": 117
+    },
+    {
+      "lesson_id": "ls19",
+      "title": "درس ۱۸: ایرانیان مسلمان حکومت تشکیل می‌دهند",
+      "from_pdf": 118,
+      "to_pdf": 123
+    },
+    {
+      "lesson_id": "ls20",
+      "title": "درس ۱۹: وزیران کاردان، شهرهای آباد",
+      "from_pdf": 124,
+      "to_pdf": 127
+    },
+    {
+      "lesson_id": "ls21",
+      "title": "درس ۲۰: کشورگشایان بی‌رحم",
+      "from_pdf": 128,
+      "to_pdf": 130
+    },
+    {
+      "lesson_id": "ls22",
+      "title": "درس ۲۱: بازسازی ویرانه‌ها",
+      "from_pdf": 131,
+      "to_pdf": 135
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

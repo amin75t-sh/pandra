@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from ai.primary.units import Unit
+from ai.primary.units import Unit, compute_content_hash
 
 
 class FakeEmbedder:
@@ -37,15 +37,20 @@ def _unit(book_id="primary_1405_405", grade="4", subject_id="math", uid="c1",
     bbox = bbox or [0.1, 0.2, 0.8, 0.3]
     span = {"pdf_page": page, "printed_page": printed, "order": order, "bbox": bbox}
     parent_id = None if kind == "section" else parent
+    fig_list = list(figure_ids or [])
+    chash = compute_content_hash(
+        raw_text=raw, figure_ids=fig_list, parent_id=parent_id,
+        kind=kind, exercise_no=exercise_no, part=None, spans=[span],
+    )
     return Unit(
         unit_id=uid, parent_id=parent_id, book_id=book_id, education_level="primary",
         academic_year="1405-1406", grade=grade, subject_id=subject_id,
         chapter_id="1", lesson_id=None, section="تمرین", exercise_no=exercise_no,
         part=None, kind=kind, sequence=seq, pdf_page=page, printed_page=printed,
-        bbox=bbox, spans=[span], figure_ids=list(figure_ids or []),
+        bbox=bbox, spans=[span], figure_ids=fig_list,
         requires_visual=True, raw_text=raw,
         search_text=f"ریاضی تمرین {raw}", source_sha256="c" * 64,
-        content_hash=hashlib.sha256((raw + uid).encode()).hexdigest(),
+        content_hash=chash,
         method="layout_rules", confidence=0.9, review_status="auto",
     )
 
@@ -58,8 +63,11 @@ def _math_units(figure_ids=None):
         {"pdf_page": 48, "printed_page": 42, "order": 1, "bbox": [0.1, 0.2, 0.8, 0.3]},
     ]
     parent.bbox = [0.1, 0.1, 0.9, 0.3]
-    child1 = _unit(uid="math-c1", parent="parent-math", seq=1, order=1)
-    child1.figure_ids = list(figure_ids or [])
+    parent.content_hash = compute_content_hash(
+        raw_text=parent.raw_text, figure_ids=parent.figure_ids, parent_id=parent.parent_id,
+        kind=parent.kind, exercise_no=parent.exercise_no, part=parent.part, spans=parent.spans,
+    )
+    child1 = _unit(uid="math-c1", parent="parent-math", seq=1, order=1, figure_ids=figure_ids)
     child2 = _unit(uid="math-c2", parent="parent-math", seq=2, order=2,
                    raw="3- شکل زیر را رنگ کنید.", exercise_no="3")
     return [parent, child1, child2]
@@ -69,24 +77,31 @@ def _valid_pages_and_qa(units, figures):
     from types import SimpleNamespace
     from ai.primary.quality import build_qa
     by_book = {}
+    covered = {}
     for u in units:
         by_book.setdefault(u.book_id, 0)
+        covered.setdefault(u.book_id, set())
     pages = []
     for u in units:
         by_book[u.book_id] = max(by_book[u.book_id], int(u.pdf_page))
         for sp in (u.spans or []):
-            by_book[u.book_id] = max(by_book[u.book_id], int(sp.get("pdf_page") or 0))
+            pg = int(sp.get("pdf_page") or 0)
+            by_book[u.book_id] = max(by_book[u.book_id], pg)
+            if u.kind != "section":
+                covered[u.book_id].add(pg)
     for bid, n in sorted(by_book.items()):
         for p in range(1, n + 1):
-            pages.append({"book_id": bid, "pdf_page": p, "printed_page": p,
-                          "status": "content", "reasons": [], "method": "test",
+            st = "content" if p in covered.get(bid, set()) else "structural"
+            pages.append({"book_id": bid, "pdf_page": p, "printed_page": p if st == "content" else None,
+                          "status": st, "reasons": [], "method": "test",
                           "blocks": [], "review_status": "auto"})
     books = [SimpleNamespace(book_id=bid, pages=n) for bid, n in sorted(by_book.items())]
     qa = build_qa(books, pages, units, figures or [])
     return pages, books, qa
 
 
-def _build(tmp_path, units, embedder=None, *, figures=None, name="b1", cache_dir=None):
+def _build(tmp_path, units, embedder=None, *, figures=None, name="b1", cache_dir=None,
+           figure_assets_dir=None):
     from ai.primary.index import build_index
 
     embedder = embedder or FakeEmbedder()
@@ -94,7 +109,8 @@ def _build(tmp_path, units, embedder=None, *, figures=None, name="b1", cache_dir
     pages, books, qa = _valid_pages_and_qa(units, figures or [])
     report = build_index(units, target, embedder, figures=figures or [],
                          pages=pages, catalog=[{"book_id": b.book_id, "pages": b.pages} for b in books],
-                         qa=qa, cache_dir=cache_dir or (tmp_path / "cache"))
+                         qa=qa, cache_dir=cache_dir or (tmp_path / "cache"),
+                         figure_assets_dir=figure_assets_dir)
     return report, target, embedder
 
 
@@ -112,12 +128,18 @@ def test_primary_index_contract(tmp_path, monkeypatch):
     v1_dir.mkdir()
     monkeypatch.setenv("CHROMA_PERSIST_DIR", str(v1_dir))
 
+    import base64
     units = _math_units(figure_ids=["fig-1"])
     figures = [{
         "figure_id": "fig-1", "book_id": "primary_1405_405", "pdf_page": 48,
         "printed_page": 42, "bbox": [0.5, 0.4, 0.9, 0.6], "unit_ids": ["math-c1"],
     }]
-    report, target, embedder = _build(tmp_path, units, figures=figures)
+    assets = tmp_path / "assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    (assets / "fig-1.png").write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    ))
+    report, target, embedder = _build(tmp_path, units, figures=figures, figure_assets_dir=assets)
     from ai.primary.index import collection_name
     assert collection_name("math") == "primary_math_books"
     assert report.collection("math") == "primary_math_books"

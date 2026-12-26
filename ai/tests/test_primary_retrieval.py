@@ -8,7 +8,7 @@ import pytest
 
 from ai.primary.query import parse_query
 from ai.primary.scope import Scope
-from ai.primary.units import Unit
+from ai.primary.units import Unit, compute_content_hash
 
 
 class FakeEmbedder:
@@ -32,15 +32,20 @@ def _unit(uid, *, book="primary_1405_405", grade="4", subject="math", parent=Non
     span = {"pdf_page": page, "printed_page": printed, "order": order,
             "bbox": [0.1, 0.1 + 0.05 * order, 0.8, 0.13 + 0.05 * order]}
     text = raw or f"متن {uid}"
+    fig_list = list(figure_ids or [])
+    chash = compute_content_hash(
+        raw_text=text, figure_ids=fig_list, parent_id=parent,
+        kind=kind, exercise_no=ex, part=None, spans=[span],
+    )
     return Unit(
         unit_id=uid, parent_id=parent, book_id=book, education_level="primary",
         academic_year="1405-1406", grade=grade, subject_id=subject,
         chapter_id="1", lesson_id=lesson_id, section=section, exercise_no=ex,
         part=None, kind=kind, sequence=seq, pdf_page=page, printed_page=printed,
-        bbox=span["bbox"], spans=[span], figure_ids=list(figure_ids or []),
+        bbox=span["bbox"], spans=[span], figure_ids=fig_list,
         requires_visual=requires_visual, raw_text=text,
         search_text=f"{section} {text}", source_sha256="d" * 64,
-        content_hash=hashlib.sha256((uid + text).encode()).hexdigest(),
+        content_hash=chash,
         method="layout_rules", confidence=0.9, review_status="auto",
     )
 
@@ -53,17 +58,37 @@ def _make_release(tmp_path, units, figures=None, name="rel"):
     from types import SimpleNamespace
     from ai.primary.quality import build_qa
     by_book = {}
+    covered = {}
     for u in units:
+        u.content_hash = compute_content_hash(
+            raw_text=u.raw_text, figure_ids=u.figure_ids, parent_id=u.parent_id,
+            kind=u.kind, exercise_no=u.exercise_no, part=u.part, spans=u.spans,
+        )
         by_book[u.book_id] = max(by_book.get(u.book_id, 0), int(u.pdf_page))
-    pages = [{"book_id": bid, "pdf_page": p, "printed_page": p, "status": "content",
+        if u.kind != "section":
+            covered.setdefault(u.book_id, set()).add(int(u.pdf_page))
+    pages = [{"book_id": bid, "pdf_page": p, "printed_page": p if p in covered.get(bid, set()) else None,
+              "status": "content" if p in covered.get(bid, set()) else "structural",
               "reasons": [], "method": "test", "blocks": [], "review_status": "auto"}
              for bid, n in sorted(by_book.items()) for p in range(1, n + 1)]
     books = [SimpleNamespace(book_id=bid, pages=n) for bid, n in sorted(by_book.items())]
     qa = build_qa(books, pages, units, figures or [])
+    import base64
+    assets = None
+    if figures:
+        assets = tmp_path / f"assets-{name}"
+        assets.mkdir(parents=True, exist_ok=True)
+        png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        )
+        for fig in figures:
+            if fig.get("figure_id"):
+                (assets / f"{fig['figure_id']}.png").write_bytes(png)
     report = build_index(units, target, FakeEmbedder(), figures=figures or [],
                          pages=pages,
                          catalog=[{"book_id": b.book_id, "pages": b.pages} for b in books],
-                         qa=qa, cache_dir=tmp_path / "cache")
+                         qa=qa, cache_dir=tmp_path / "cache",
+                         figure_assets_dir=assets)
     release_id = seal_build(target, releases_root=tmp_path / "releases")
     return open_release(release_id, root=tmp_path)
 

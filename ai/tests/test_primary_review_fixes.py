@@ -177,7 +177,7 @@ class _Embedder:
 @pytest.fixture()
 def tiny_release(tmp_path):
     from ai.primary.index import build_index, seal_build
-    from ai.primary.units import Unit
+    from ai.primary.units import Unit, compute_content_hash
     from ai.primary.quality import build_qa
 
     root = tmp_path / "relroot"
@@ -190,11 +190,14 @@ def tiny_release(tmp_path):
         pdf_page=5, printed_page=3, bbox=[0.1, 0.1, 0.8, 0.2], spans=[span],
         figure_ids=[], requires_visual=False,
         raw_text="1- نصف کسر یعنی چه؟", search_text="نصف کسر کسر",
-        source_sha256="e" * 64, content_hash="f" * 64,
+        source_sha256="e" * 64,
+        content_hash=compute_content_hash(
+            raw_text="1- نصف کسر یعنی چه؟", figure_ids=[], parent_id=None,
+            kind="exercise", exercise_no="1", part=None, spans=[span]),
         method="layout_rules", confidence=0.9, review_status="auto",
     )]
-    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p,
-              "status": "content", "reasons": [], "method": "test", "blocks": [],
+    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p if p == 5 else None,
+              "status": "content" if p == 5 else "structural", "reasons": [], "method": "test", "blocks": [],
               "review_status": "auto"} for p in range(1, 6)]
     books = [SimpleNamespace(book_id="primary_1405_405", pages=5)]
     qa = build_qa(books, pages, units, [])
@@ -262,7 +265,7 @@ def _valid_fixture(tmp_path):
 
 def test_strict_verify_g1_false_and_review_page_rejected(tmp_path):
     from ai.primary.index import build_index, verify_build, seal_build
-    from ai.primary.units import Unit
+    from ai.primary.units import Unit, compute_content_hash
     from ai.primary.quality import build_qa, write_qa_json
 
     root = tmp_path / "strict"
@@ -274,11 +277,14 @@ def test_strict_verify_g1_false_and_review_page_rejected(tmp_path):
         exercise_no="1", part=None, kind="exercise", sequence=0,
         pdf_page=3, printed_page=1, bbox=[0.1, 0.1, 0.8, 0.2], spans=[span],
         figure_ids=[], requires_visual=False, raw_text="1- نصف چیست؟",
-        search_text="نصف کسر", source_sha256="e" * 64, content_hash="f" * 64,
+        search_text="نصف کسر", source_sha256="e" * 64,
+        content_hash=compute_content_hash(
+            raw_text="1- نصف چیست؟", figure_ids=[], parent_id=None,
+            kind="exercise", exercise_no="1", part=None, spans=[span]),
         method="layout_rules", confidence=0.9, review_status="auto",
     )]
-    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p,
-              "status": "content", "reasons": [], "method": "test", "blocks": [],
+    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p if p == 3 else None,
+              "status": "content" if p == 3 else "structural", "reasons": [], "method": "test", "blocks": [],
               "review_status": "auto"} for p in range(1, 4)]
     books = [SimpleNamespace(book_id="primary_1405_405", pages=3)]
     qa = build_qa(books, pages, units, [])
@@ -317,7 +323,7 @@ def test_strict_verify_g1_false_and_review_page_rejected(tmp_path):
 
 def test_strict_verify_sealed_tamper_and_previous_release_preserved(tmp_path):
     from ai.primary.index import build_index, verify_build, seal_build
-    from ai.primary.units import Unit
+    from ai.primary.units import Unit, compute_content_hash
     from ai.primary.quality import build_qa
 
     root = tmp_path / "tamper"
@@ -329,11 +335,14 @@ def test_strict_verify_sealed_tamper_and_previous_release_preserved(tmp_path):
         exercise_no="1", part=None, kind="exercise", sequence=0,
         pdf_page=2, printed_page=2, bbox=[0.1, 0.1, 0.8, 0.2], spans=[span],
         figure_ids=[], requires_visual=False, raw_text="متن", search_text="متن",
-        source_sha256="e" * 64, content_hash="f" * 64,
+        source_sha256="e" * 64,
+        content_hash=compute_content_hash(
+            raw_text="متن", figure_ids=[], parent_id=None,
+            kind="exercise", exercise_no="1", part=None, spans=[span]),
         method="layout_rules", confidence=0.9, review_status="auto",
     )]
-    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p,
-              "status": "content", "reasons": [], "method": "test", "blocks": [],
+    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p if p == 2 else None,
+              "status": "content" if p == 2 else "structural", "reasons": [], "method": "test", "blocks": [],
               "review_status": "auto"} for p in range(1, 3)]
     books = [SimpleNamespace(book_id="primary_1405_405", pages=2)]
     qa = build_qa(books, pages, units, [])
@@ -433,7 +442,7 @@ def test_real_blank_and_reviewed_cover_preserved():
 @pytest.fixture()
 def ctx_release(tmp_path):
     from ai.primary.index import build_index, seal_build
-    from ai.primary.units import Unit
+    from ai.primary.units import Unit, compute_content_hash
     from ai.primary.quality import build_qa
 
     root = tmp_path / "ctx"
@@ -441,38 +450,52 @@ def ctx_release(tmp_path):
                              "bbox": [0.1, y, 0.8, y + 0.05]}
     parent_text = "سؤال کامل: " + "مقدمه " * 220 + "مقدار مجهول در انتهای صورت سؤال ۷ است."
     child_text = "۱- با توجه به شکل، مقدار مجهول را حساب کن. " + "توضیح " * 280 + "پایان سؤال کودک."
+    p_sp = [span(0, 0.1)]
+    c_sp = [span(1, 0.2)]
     units = [
         Unit(unit_id="parent", parent_id=None, book_id="primary_1405_405",
              education_level="primary", academic_year="1405-1406", grade="4",
              subject_id="math", chapter_id=None, lesson_id=None, section="تمرین",
              exercise_no=None, part=None, kind="section", sequence=0,
              pdf_page=5, printed_page=3, bbox=[0.1, 0.1, 0.8, 0.2],
-             spans=[span(0, 0.1)], figure_ids=[], requires_visual=False,
+             spans=p_sp, figure_ids=[], requires_visual=False,
              raw_text=parent_text, search_text="سؤال کامل نصف شکل",
-             source_sha256="e" * 64, content_hash="1" * 64,
+             source_sha256="e" * 64,
+             content_hash=compute_content_hash(
+                 raw_text=parent_text, figure_ids=[], parent_id=None,
+                 kind="section", exercise_no=None, part=None, spans=p_sp),
              method="layout_rules", confidence=0.9, review_status="auto"),
         Unit(unit_id="child", parent_id="parent", book_id="primary_1405_405",
              education_level="primary", academic_year="1405-1406", grade="4",
              subject_id="math", chapter_id=None, lesson_id=None, section="تمرین",
              exercise_no="1", part=None, kind="exercise", sequence=0,
              pdf_page=5, printed_page=3, bbox=[0.1, 0.2, 0.8, 0.3],
-             spans=[span(1, 0.2)], figure_ids=["fig-1"], requires_visual=True,
+             spans=c_sp, figure_ids=["fig-1"], requires_visual=True,
              raw_text=child_text, search_text="نصف شکل مجهول",
-             source_sha256="e" * 64, content_hash="2" * 64,
+             source_sha256="e" * 64,
+             content_hash=compute_content_hash(
+                 raw_text=child_text, figure_ids=["fig-1"], parent_id="parent",
+                 kind="exercise", exercise_no="1", part=None, spans=c_sp),
              method="layout_rules", confidence=0.9, review_status="auto"),
     ]
     figs = [{"figure_id": "fig-1", "book_id": "primary_1405_405", "pdf_page": 5,
              "printed_page": 3, "bbox": [0.2, 0.4, 0.6, 0.6],
              "description": "شکل دو مثلث", "unit_ids": ["child"], "review_status": "auto"}]
-    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p,
-              "status": "content", "reasons": [], "method": "test", "blocks": [],
+    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p if p == 5 else None,
+              "status": "content" if p == 5 else "structural", "reasons": [], "method": "test", "blocks": [],
               "review_status": "auto"} for p in range(1, 6)]
     books = [SimpleNamespace(book_id="primary_1405_405", pages=5)]
     qa = build_qa(books, pages, units, figs)
+    import base64
+    assets = root / "staging" / "assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    (assets / "fig-1.png").write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    ))
     target = root / "staging" / "build"
     build_index(units, target, _Embedder(), figures=figs, pages=pages, qa=qa,
                 catalog=[{"book_id": "primary_1405_405", "pages": 5}],
-                cache_dir=root / "cache")
+                figure_assets_dir=assets, cache_dir=root / "cache")
     rid = seal_build(target, releases_root=root / "releases")
     from ai.primary.release import open_release
     return open_release(rid, root=root), rid

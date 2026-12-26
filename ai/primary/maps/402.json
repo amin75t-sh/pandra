@@ -13,7 +13,122 @@
   "blank_pages": [],
   "reviewed_pages": [],
   "chapters": [],
-  "lessons": [],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "درس اول: دانه‌ای که نمی‌خواست بروید!",
+      "from_pdf": 8,
+      "to_pdf": 13
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "درس دوم: کودکی بر آب",
+      "from_pdf": 14,
+      "to_pdf": 21
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "درس سوم: ما به مسجد می‌رویم",
+      "from_pdf": 22,
+      "to_pdf": 31
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "درس چهارم: یک نماز و ده رکوع!",
+      "from_pdf": 32,
+      "to_pdf": 39
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "درس پنجم: سخنی که سه بار تکرار شد!",
+      "from_pdf": 40,
+      "to_pdf": 44
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "درس ششم: حرمی با دو گنبد",
+      "from_pdf": 45,
+      "to_pdf": 49
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "درس هفتم: نماز در کوهستان",
+      "from_pdf": 50,
+      "to_pdf": 55
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "درس هشتم: دیدار دوست",
+      "from_pdf": 56,
+      "to_pdf": 63
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "درس نهم: کودک شجاع",
+      "from_pdf": 64,
+      "to_pdf": 68
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "درس دهم: روشن‌ترین شب",
+      "from_pdf": 69,
+      "to_pdf": 75
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "درس یازدهم",
+      "from_pdf": 76,
+      "to_pdf": 81
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "درس دوازدهم: روزی برای تمام بچه‌ها",
+      "from_pdf": 82,
+      "to_pdf": 87
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "درس سیزدهم: خاله نرگس",
+      "from_pdf": 88,
+      "to_pdf": 92
+    },
+    {
+      "lesson_id": "ls14",
+      "title": "درس چهاردهم: اولین بانوی مسلمان",
+      "from_pdf": 93,
+      "to_pdf": 96
+    },
+    {
+      "lesson_id": "ls15",
+      "title": "درس پانزدهم: یک ماجرای زیبا",
+      "from_pdf": 97,
+      "to_pdf": 103
+    },
+    {
+      "lesson_id": "ls16",
+      "title": "درس شانزدهم: اسب طلایی",
+      "from_pdf": 104,
+      "to_pdf": 108
+    },
+    {
+      "lesson_id": "ls17",
+      "title": "درس هفدهم: آقای بهاری، خانم بهاری",
+      "from_pdf": 109,
+      "to_pdf": 114
+    },
+    {
+      "lesson_id": "ls18",
+      "title": "درس هجدهم: چشمان همیشه باز",
+      "from_pdf": 115,
+      "to_pdf": 121
+    },
+    {
+      "lesson_id": "ls19",
+      "title": "درس نوزدهم: خداجون از تو ممنونم",
+      "from_pdf": 122,
+      "to_pdf": 127
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

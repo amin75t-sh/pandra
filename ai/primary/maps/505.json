@@ -9,11 +9,256 @@
     }
   ],
   "exceptions": {},
-  "structural_pages": [],
+  "structural_pages": [
+    10,
+    207
+  ],
   "blank_pages": [],
   "reviewed_pages": [],
-  "chapters": [],
-  "lessons": [],
+  "chapters": [
+    {
+      "chapter_id": "ch1",
+      "title": "فصل ۱: عددنویسی و الگوها",
+      "from_pdf": 11,
+      "to_pdf": 38
+    },
+    {
+      "chapter_id": "ch2",
+      "title": "فصل ۲: کسر",
+      "from_pdf": 39,
+      "to_pdf": 76
+    },
+    {
+      "chapter_id": "ch3",
+      "title": "فصل ۳: نسبت، تناسب و درصد",
+      "from_pdf": 77,
+      "to_pdf": 102
+    },
+    {
+      "chapter_id": "ch4",
+      "title": "فصل ۴: تقارن و چندضلعی‌ها",
+      "from_pdf": 103,
+      "to_pdf": 128
+    },
+    {
+      "chapter_id": "ch5",
+      "title": "فصل ۵: عددهای اعشاری",
+      "from_pdf": 129,
+      "to_pdf": 156
+    },
+    {
+      "chapter_id": "ch6",
+      "title": "فصل ۶: اندازه‌گیری",
+      "from_pdf": 157,
+      "to_pdf": 184
+    },
+    {
+      "chapter_id": "ch7",
+      "title": "فصل ۷: آمار و احتمال",
+      "from_pdf": 185,
+      "to_pdf": 206
+    }
+  ],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "یادآوری عددنویسی و محاسبات عددی",
+      "from_pdf": 12,
+      "to_pdf": 17
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "معرّفی میلیارد",
+      "from_pdf": 18,
+      "to_pdf": 24
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "جمع و تفریق عددهای مرکّب",
+      "from_pdf": 25,
+      "to_pdf": 29
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "الگوها",
+      "from_pdf": 30,
+      "to_pdf": 34
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "مرور فصل ۱",
+      "from_pdf": 35,
+      "to_pdf": 39
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "کسرهای بزرگ‌تر از واحد",
+      "from_pdf": 40,
+      "to_pdf": 45
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "جمع و تفریق عددهای مخلوط",
+      "from_pdf": 46,
+      "to_pdf": 52
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "ضرب کسرها",
+      "from_pdf": 53,
+      "to_pdf": 58
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "تقسیم کسرها",
+      "from_pdf": 59,
+      "to_pdf": 65
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "ضرب عددهای مخلوط",
+      "from_pdf": 66,
+      "to_pdf": 71
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "مرور فصل ۲",
+      "from_pdf": 72,
+      "to_pdf": 77
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "نسبت",
+      "from_pdf": 78,
+      "to_pdf": 82
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "نسبت‌های مساوی",
+      "from_pdf": 83,
+      "to_pdf": 87
+    },
+    {
+      "lesson_id": "ls14",
+      "title": "تناسب",
+      "from_pdf": 88,
+      "to_pdf": 92
+    },
+    {
+      "lesson_id": "ls15",
+      "title": "درصد",
+      "from_pdf": 93,
+      "to_pdf": 97
+    },
+    {
+      "lesson_id": "ls16",
+      "title": "مرور فصل ۳",
+      "from_pdf": 98,
+      "to_pdf": 103
+    },
+    {
+      "lesson_id": "ls17",
+      "title": "تقارن محوری",
+      "from_pdf": 104,
+      "to_pdf": 109
+    },
+    {
+      "lesson_id": "ls18",
+      "title": "تقارن مرکزی",
+      "from_pdf": 110,
+      "to_pdf": 112
+    },
+    {
+      "lesson_id": "ls19",
+      "title": "زاویه و نیمساز",
+      "from_pdf": 113,
+      "to_pdf": 117
+    },
+    {
+      "lesson_id": "ls20",
+      "title": "چندضلعی‌ها و مجموع زاویه‌های آن‌ها",
+      "from_pdf": 118,
+      "to_pdf": 129
+    },
+    {
+      "lesson_id": "ls21",
+      "title": "عددهای اعشاری",
+      "from_pdf": 130,
+      "to_pdf": 138
+    },
+    {
+      "lesson_id": "ls22",
+      "title": "جمع عددهای اعشاری",
+      "from_pdf": 139,
+      "to_pdf": 142
+    },
+    {
+      "lesson_id": "ls23",
+      "title": "تفریق عددهای اعشاری",
+      "from_pdf": 143,
+      "to_pdf": 146
+    },
+    {
+      "lesson_id": "ls24",
+      "title": "ضرب عددهای اعشاری",
+      "from_pdf": 147,
+      "to_pdf": 152
+    },
+    {
+      "lesson_id": "ls25",
+      "title": "مرور فصل ۵",
+      "from_pdf": 153,
+      "to_pdf": 157
+    },
+    {
+      "lesson_id": "ls26",
+      "title": "مساحت لوزی و ذوزنقه",
+      "from_pdf": 158,
+      "to_pdf": 164
+    },
+    {
+      "lesson_id": "ls27",
+      "title": "محیط دایره",
+      "from_pdf": 165,
+      "to_pdf": 169
+    },
+    {
+      "lesson_id": "ls28",
+      "title": "حجم",
+      "from_pdf": 170,
+      "to_pdf": 176
+    },
+    {
+      "lesson_id": "ls29",
+      "title": "گنجایش",
+      "from_pdf": 177,
+      "to_pdf": 181
+    },
+    {
+      "lesson_id": "ls30",
+      "title": "مرور فصل ۶",
+      "from_pdf": 182,
+      "to_pdf": 185
+    },
+    {
+      "lesson_id": "ls31",
+      "title": "جمع‌آوری و نمایش داده‌ها",
+      "from_pdf": 186,
+      "to_pdf": 192
+    },
+    {
+      "lesson_id": "ls32",
+      "title": "میانگین",
+      "from_pdf": 193,
+      "to_pdf": 196
+    },
+    {
+      "lesson_id": "ls33",
+      "title": "احتمال",
+      "from_pdf": 197,
+      "to_pdf": 206
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

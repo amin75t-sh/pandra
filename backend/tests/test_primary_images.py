@@ -62,23 +62,27 @@ def _png_bytes():
 @pytest.fixture(scope="module")
 def primary_release(tmp_path_factory):
     from ai.primary.index import build_index, seal_build
-    from ai.primary.units import Unit
+    from ai.primary.units import Unit, compute_content_hash
 
     root = tmp_path_factory.mktemp("v2root-images")
     units = []
     for code, grade in (("405", "4"), ("505", "5")):
         span = {"pdf_page": 48, "printed_page": 42, "order": 0,
                 "bbox": [0.1, 0.1, 0.8, 0.2]}
+        fids = ["fig-1"] if code == "405" else []
         units.append(Unit(
             unit_id=f"u-{code}-2", parent_id=None, book_id=f"primary_1405_{code}",
             education_level="primary", academic_year="1405-1406", grade=grade,
             subject_id="math", chapter_id="1", lesson_id=None, section="تمرین",
             exercise_no="2", part=None, kind="exercise", sequence=0,
             pdf_page=48, printed_page=42, bbox=[0.1, 0.1, 0.8, 0.2],
-            spans=[span], figure_ids=["fig-1"] if code == "405" else [],
+            spans=[span], figure_ids=fids,
             requires_visual=True,
             raw_text="2- کدام شکل از نصف کوچک‌تر است؟", search_text="نصف و کسر شکل",
-            source_sha256="e" * 64, content_hash="f" * 64,
+            source_sha256="e" * 64,
+            content_hash=compute_content_hash(
+                raw_text="2- کدام شکل از نصف کوچک‌تر است؟", figure_ids=fids,
+                parent_id=None, kind="exercise", exercise_no="2", part=None, spans=[span]),
             method="layout_rules", confidence=0.9, review_status="auto",
         ))
     figures = [{
@@ -87,18 +91,18 @@ def primary_release(tmp_path_factory):
         "review_status": "auto",
     }, {
         "figure_id": "fig-noasset", "book_id": "primary_1405_405", "pdf_page": 48,
-        "printed_page": 42, "bbox": [0.5, 0.1, 0.9, 0.2], "unit_ids": ["u-405-2"],
+        "printed_page": 42, "bbox": [0.5, 0.1, 0.9, 0.2], "unit_ids": [],
         "review_status": "auto",
     }, {
         "figure_id": "fig-review", "book_id": "primary_1405_405", "pdf_page": 48,
-        "printed_page": 42, "bbox": [0.1, 0.1, 0.2, 0.2], "unit_ids": ["u-405-2"],
+        "printed_page": 42, "bbox": [0.1, 0.1, 0.2, 0.2], "unit_ids": [],
         "review_status": "needs_review",
     }]
     target = root / "staging" / "build"
     from types import SimpleNamespace
     from ai.primary.quality import build_qa
-    pages = [{"book_id": b.book_id, "pdf_page": p, "printed_page": p,
-              "status": "content", "reasons": [], "method": "test", "blocks": [],
+    pages = [{"book_id": b.book_id, "pdf_page": p, "printed_page": p if p == 48 else None,
+              "status": "content" if p == 48 else "structural", "reasons": [], "method": "test", "blocks": [],
               "review_status": "auto"} for b in units for p in range(1, 49)]
     books = [SimpleNamespace(book_id=b.book_id, pages=48) for b in units]
     qa = build_qa(books, pages, units, figures)

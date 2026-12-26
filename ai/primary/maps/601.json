@@ -13,7 +13,98 @@
   "blank_pages": [],
   "reviewed_pages": [],
   "chapters": [],
-  "lessons": [],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "درس اول",
+      "from_pdf": 13,
+      "to_pdf": 20
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "درس دوم",
+      "from_pdf": 21,
+      "to_pdf": 25
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "درس سوم",
+      "from_pdf": 26,
+      "to_pdf": 30
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "درس چهارم",
+      "from_pdf": 31,
+      "to_pdf": 35
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "درس پنجم",
+      "from_pdf": 36,
+      "to_pdf": 42
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "درس ششم",
+      "from_pdf": 43,
+      "to_pdf": 47
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "درس هفتم",
+      "from_pdf": 48,
+      "to_pdf": 52
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "درس هشتم",
+      "from_pdf": 53,
+      "to_pdf": 57
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "درس نهم",
+      "from_pdf": 58,
+      "to_pdf": 62
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "درس دهم",
+      "from_pdf": 63,
+      "to_pdf": 73
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "درس یازدهم",
+      "from_pdf": 74,
+      "to_pdf": 78
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "درس دوازدهم",
+      "from_pdf": 79,
+      "to_pdf": 83
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "درس سیزدهم",
+      "from_pdf": 84,
+      "to_pdf": 88
+    },
+    {
+      "lesson_id": "ls14",
+      "title": "درس چهاردهم",
+      "from_pdf": 89,
+      "to_pdf": 95
+    },
+    {
+      "lesson_id": "ls15",
+      "title": "درس آخر: قرآن در تابستان و فهرست کلمات",
+      "from_pdf": 96,
+      "to_pdf": 111
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

@@ -13,7 +13,80 @@
   "blank_pages": [],
   "reviewed_pages": [],
   "chapters": [],
-  "lessons": [],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "درس ۱: زنگ علوم",
+      "from_pdf": 9,
+      "to_pdf": 14
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "درس ۲: ماده تغییر می‌کند",
+      "from_pdf": 15,
+      "to_pdf": 24
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "درس ۳: رنگین‌کمان",
+      "from_pdf": 25,
+      "to_pdf": 32
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "درس ۴: برگی از تاریخ زمین",
+      "from_pdf": 33,
+      "to_pdf": 42
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "درس ۵: حرکت بدن",
+      "from_pdf": 43,
+      "to_pdf": 52
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "درس ۶: چه خبر؟ (۱)",
+      "from_pdf": 53,
+      "to_pdf": 60
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "درس ۷: چه خبر؟ (۲)",
+      "from_pdf": 61,
+      "to_pdf": 70
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "درس ۸: کارها آسان می‌شود (۱)",
+      "from_pdf": 71,
+      "to_pdf": 76
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "درس ۹: کارها آسان می‌شود (۲)",
+      "from_pdf": 77,
+      "to_pdf": 86
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "درس ۱۰: خاک باارزش",
+      "from_pdf": 87,
+      "to_pdf": 96
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "درس ۱۱: بکارید و بخورید",
+      "from_pdf": 97,
+      "to_pdf": 106
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "درس ۱۲: از ریشه تا برگ",
+      "from_pdf": 107,
+      "to_pdf": 112
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

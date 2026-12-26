@@ -13,7 +13,92 @@
   "blank_pages": [],
   "reviewed_pages": [],
   "chapters": [],
-  "lessons": [],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "درس ۱: زنگ علوم",
+      "from_pdf": 7,
+      "to_pdf": 12
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "درس ۲: سرگذشت دفتر من",
+      "from_pdf": 13,
+      "to_pdf": 22
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "درس ۳: کارخانه‌ی کاغذسازی",
+      "from_pdf": 23,
+      "to_pdf": 30
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "درس ۴: سفر به اعماق زمین",
+      "from_pdf": 31,
+      "to_pdf": 36
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "درس ۵: زمین پویا",
+      "from_pdf": 37,
+      "to_pdf": 44
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "درس ۶: ورزش و نیرو (۱)",
+      "from_pdf": 45,
+      "to_pdf": 52
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "درس ۷: ورزش و نیرو (۲)",
+      "from_pdf": 53,
+      "to_pdf": 64
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "درس ۸: طرّاحی کنیم و بسازیم",
+      "from_pdf": 65,
+      "to_pdf": 70
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "درس ۹: سفر انرژی",
+      "from_pdf": 71,
+      "to_pdf": 78
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "درس ۱۰: خیلی کوچک، خیلی بزرگ",
+      "from_pdf": 79,
+      "to_pdf": 84
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "درس ۱۱: شگفتی‌های برگ",
+      "from_pdf": 85,
+      "to_pdf": 88
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "درس ۱۲: جنگل برای کیست؟",
+      "from_pdf": 89,
+      "to_pdf": 98
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "درس ۱۳: سالم بمانیم",
+      "from_pdf": 99,
+      "to_pdf": 106
+    },
+    {
+      "lesson_id": "ls14",
+      "title": "درس ۱۴: از گذشته تا آینده",
+      "from_pdf": 107,
+      "to_pdf": 112
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

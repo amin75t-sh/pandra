@@ -9,11 +9,171 @@
     }
   ],
   "exceptions": {},
-  "structural_pages": [],
+  "structural_pages": [
+    128
+  ],
   "blank_pages": [],
   "reviewed_pages": [],
-  "chapters": [],
-  "lessons": [],
+  "chapters": [
+    {
+      "chapter_id": "ch1",
+      "title": "بخش اول: فناوری و زندگی",
+      "from_pdf": 11,
+      "to_pdf": 76
+    },
+    {
+      "chapter_id": "ch2",
+      "title": "بخش دوم: پروژه‌های فناورانه",
+      "from_pdf": 77,
+      "to_pdf": 100
+    },
+    {
+      "chapter_id": "ch3",
+      "title": "بخش سوم: مهارت‌های کار و زندگی",
+      "from_pdf": 101,
+      "to_pdf": 127
+    }
+  ],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "درس ۱: فناوری و نوآوری",
+      "from_pdf": 12,
+      "to_pdf": 19
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "درس ۲: رایانه‌ها همه جا هستند",
+      "from_pdf": 20,
+      "to_pdf": 39
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "درس ۳: آشنایی با الگوریتم و روندنما",
+      "from_pdf": 40,
+      "to_pdf": 47
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "درس ۴: هوش مصنوعی به زبان ساده",
+      "from_pdf": 48,
+      "to_pdf": 53
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "درس ۵: برنامه‌نویسی با اسکرچ",
+      "from_pdf": 54,
+      "to_pdf": 79
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "ابزارهای مورد نیاز در انجام پروژه‌ها و نکات ایمنی",
+      "from_pdf": 80,
+      "to_pdf": 82
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "پروژه‌ی ۱: موتور الکتریکی",
+      "from_pdf": 83,
+      "to_pdf": 87
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "پروژه‌ی ۲: پنکه‌ی دستی",
+      "from_pdf": 88,
+      "to_pdf": 92
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "پروژه‌ی ۳: جرثقیل الکترومغناطیسی",
+      "from_pdf": 93,
+      "to_pdf": 98
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "پروژه‌ی ۴: ساخت توربین بادی",
+      "from_pdf": 99,
+      "to_pdf": 101
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "مهارت ۱: مهارت گره‌زنی",
+      "from_pdf": 102,
+      "to_pdf": 103
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "مهارت ۲: مهارت دوخت",
+      "from_pdf": 104,
+      "to_pdf": 105
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "مهارت ۳: آشنایی با مهارت گل‌سازی",
+      "from_pdf": 106,
+      "to_pdf": 107
+    },
+    {
+      "lesson_id": "ls14",
+      "title": "مهارت ۴: مهارت پرورش حشرات مفید",
+      "from_pdf": 108,
+      "to_pdf": 109
+    },
+    {
+      "lesson_id": "ls15",
+      "title": "مهارت ۵: مهارت سبزی‌کاری",
+      "from_pdf": 110,
+      "to_pdf": 111
+    },
+    {
+      "lesson_id": "ls16",
+      "title": "مهارت ۶: مهارت تهیه‌ی خوراک و نوشیدنی",
+      "from_pdf": 112,
+      "to_pdf": 113
+    },
+    {
+      "lesson_id": "ls17",
+      "title": "مهارت ۷: آشنایی با صنایع شیمیایی و مهارت ساخت شمع",
+      "from_pdf": 114,
+      "to_pdf": 115
+    },
+    {
+      "lesson_id": "ls18",
+      "title": "مهارت ۸: مهارت ساخت ربات",
+      "from_pdf": 116,
+      "to_pdf": 117
+    },
+    {
+      "lesson_id": "ls19",
+      "title": "مهارت ۹: مهارت کار با مفتول",
+      "from_pdf": 118,
+      "to_pdf": 119
+    },
+    {
+      "lesson_id": "ls20",
+      "title": "مهارت ۱۰: مهارت کار با چرم",
+      "from_pdf": 120,
+      "to_pdf": 121
+    },
+    {
+      "lesson_id": "ls21",
+      "title": "مهارت ۱۱: مهارت ماکت‌سازی",
+      "from_pdf": 122,
+      "to_pdf": 123
+    },
+    {
+      "lesson_id": "ls22",
+      "title": "مهارت ۱۲: مهارت کار با اپ‌اینونتور",
+      "from_pdf": 124,
+      "to_pdf": 125
+    },
+    {
+      "lesson_id": "ls23",
+      "title": "مهارت ۱۳: مهارت بومی - محلی",
+      "from_pdf": 126,
+      "to_pdf": 127
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

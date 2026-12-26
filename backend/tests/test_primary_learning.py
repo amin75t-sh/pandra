@@ -58,7 +58,7 @@ class _FakeEmbedder:
 @pytest.fixture(scope="module")
 def primary_release(tmp_path_factory):
     from ai.primary.index import build_index, seal_build
-    from ai.primary.units import Unit
+    from ai.primary.units import Unit, compute_content_hash
 
     root = tmp_path_factory.mktemp("v2root-learning")
     span = {"pdf_page": 48, "printed_page": 42, "order": 0,
@@ -72,14 +72,17 @@ def primary_release(tmp_path_factory):
         spans=[span], figure_ids=[], requires_visual=False,
         raw_text="2- کدام شکل از نصف کوچک‌تر است؟",
         search_text="کسر نصف شکل تمرین", source_sha256="e" * 64,
-        content_hash="f" * 64, method="layout_rules", confidence=0.9,
+        content_hash=compute_content_hash(
+            raw_text="2- کدام شکل از نصف کوچک‌تر است؟", figure_ids=[],
+            parent_id=None, kind="exercise", exercise_no="2", part=None, spans=[span]),
+        method="layout_rules", confidence=0.9,
         review_status="auto",
     )]
     target = root / "staging" / "build"
     from types import SimpleNamespace
     from ai.primary.quality import build_qa
-    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p,
-              "status": "content", "reasons": [], "method": "test", "blocks": [],
+    pages = [{"book_id": "primary_1405_405", "pdf_page": p, "printed_page": p if p == 48 else None,
+              "status": "content" if p == 48 else "structural", "reasons": [], "method": "test", "blocks": [],
               "review_status": "auto"} for p in range(1, 49)]
     books = [SimpleNamespace(book_id="primary_1405_405", pages=48)]
     qa = build_qa(books, pages, units, [])
@@ -146,7 +149,7 @@ def test_primary_learning_contract(primary_release, monkeypatch):
     allowed_ids = {"u-405-2"}
     assert {a.chunk_id for a in manifest.anchors} <= allowed_ids
     anchor = manifest.anchors[0]
-    assert anchor.content_hash == "f" * 64
+    assert anchor.content_hash == release.unit("u-405-2").content_hash
     assert anchor.page_start == 42 and anchor.grade == "4"
     assert set(anchor.model_dump().keys()) < {
         "chunk_id", "content_hash", "text", "subject", "book_id", "book",

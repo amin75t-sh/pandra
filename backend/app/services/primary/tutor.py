@@ -6,6 +6,7 @@ The tutor answers only from the sealed Primary release within the learner's
 fixed scope. It never invokes V1 prompts or retrieval, and every scientific
 answer must cite an existing source index whose printed page is verified.
 """
+import base64
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -152,7 +153,7 @@ class PrimaryTutor:
 
     @staticmethod
     def _sources_from_result(result: SearchResult, scope,
-                             *, full_text: bool = True) -> List[Dict]:
+                             *, full_text: bool = True, release=None) -> List[Dict]:
         """Build model/citation sources from FULL retrieved context.
 
         Includes complete question text, required parent, sibling parts and
@@ -205,8 +206,30 @@ class PrimaryTutor:
                 if row.get("review_status") == "needs_review" or not row.get("bbox"):
                     continue
                 seen.add(fig_id)
+                raw_path = row.get("image_path")
+                if not raw_path and release is not None and hasattr(release, "figure_file"):
+                    raw_path = release.figure_file(fig_id)
+                img_path: Optional[Path] = None
+                if raw_path:
+                    try:
+                        cand = Path(raw_path)
+                        if cand.is_file() and cand.stat().st_size > 0:
+                            img_path = cand
+                    except OSError:
+                        img_path = None
                 desc = str(row.get("description") or "").strip()
-                content = desc or f"شکل کتاب در صفحه {row.get('printed_page')} (کادر {row.get('bbox')})"
+                has_image = img_path is not None
+                has_desc = bool(desc)
+                visual_usable = has_desc or has_image
+                if has_desc:
+                    content = desc
+                elif has_image:
+                    content = (
+                        f"تصویر برش‌خوردهٔ صفحه {row.get('printed_page')} کتاب پیوست شده است؛ "
+                        "دقیقاً بر اساس همین تصویر با زبان ساده توضیح بده."
+                    )
+                else:
+                    content = ""
                 sources.append({
                     "chunk_id": fig_id,
                     "figure_id": fig_id,
@@ -223,6 +246,9 @@ class PrimaryTutor:
                     "pdf_page": row.get("pdf_page"),
                     "bbox": row.get("bbox"),
                     "content": content,
+                    "has_image": has_image,
+                    "visual_usable": visual_usable,
+                    "_image_path": str(img_path) if has_image else None,
                     "relevance_score": None,
                 })
         if context_rows:
@@ -289,8 +315,12 @@ class PrimaryTutor:
                 if not required or not any(fid in figure_ids for fid in required):
                     return "missing_required_figure"
                 # a figure required by the question must be in the model sources
-                if not any(s.get("figure_id") in required for s in sources):
+                # AND be genuinely usable (cropped PNG image or real description)
+                matched_fig_sources = [s for s in sources if s.get("figure_id") in required]
+                if not matched_fig_sources:
                     return "missing_required_figure"
+                if not any(bool(s.get("visual_usable")) for s in matched_fig_sources):
+                    return "unusable_required_figure"
         return None
 
     def _messages(self, scope, text: str, history: List[Dict], sources: List[Dict]):
@@ -319,7 +349,25 @@ class PrimaryTutor:
         )
         messages = [{"role": "system", "content": system}]
         messages.extend(history)
-        messages.append({"role": "user", "content": text})
+        attached_figs = [
+            (idx, src) for idx, src in enumerate(sources, start=1)
+            if src.get("source_kind") == "official_textbook_figure" and src.get("_image_path")
+        ][:4]
+        if attached_figs:
+            user_parts: List[Dict] = [{"type": "text", "text": text}]
+            for idx, src in attached_figs:
+                b64 = base64.b64encode(Path(src["_image_path"]).read_bytes()).decode("ascii")
+                user_parts.append({
+                    "type": "text",
+                    "text": f"تصویر منبع [{idx}] (صفحه {src['page_start']}، شناسه {src['figure_id']}):",
+                })
+                user_parts.append({
+                    "type": "image_url",
+                    "image_url": {"url": f"data:image/png;base64,{b64}"},
+                })
+            messages.append({"role": "user", "content": user_parts})
+        else:
+            messages.append({"role": "user", "content": text})
         return messages
 
     def _call_provider(self, messages: List[Dict]) -> str:
@@ -373,7 +421,7 @@ class PrimaryTutor:
                      "می‌توانی بخش یا صفحه کتاب را دقیق‌تر بگویی؟",
                 grounding_status="insufficient", evidence={"sources": []},
                 answer_meta=base_meta)
-        sources = self._sources_from_result(result, scope)
+        sources = self._sources_from_result(result, scope, release=self.release)
         if not sources:
             return Answer(
                 text="برای این سؤال منبع تأییدشده‌ای با شماره صفحه در کتاب پایه پیدا نشد.",
@@ -409,7 +457,11 @@ class PrimaryTutor:
                      "یا نام بخش کتاب را مشخص کن.",
                 grounding_status="insufficient", evidence={"sources": []},
                 answer_meta=base_meta, provider_calls=1)
-        evidence = {"sources": sources}
+        public_sources = [
+            {k: v for k, v in s.items() if not k.startswith("_")}
+            for s in sources
+        ]
+        evidence = {"sources": public_sources}
         suggestion = None
         if self.learning_enabled:
             suggestion = {

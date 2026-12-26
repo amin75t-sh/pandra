@@ -9,11 +9,116 @@
     }
   ],
   "exceptions": {},
-  "structural_pages": [],
+  "structural_pages": [
+    2
+  ],
   "blank_pages": [],
   "reviewed_pages": [],
   "chapters": [],
-  "lessons": [],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "درس اول: دسته گلی از آسمان",
+      "from_pdf": 10,
+      "to_pdf": 15
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "درس دوم: تنها او",
+      "from_pdf": 16,
+      "to_pdf": 21
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "درس سوم: ...",
+      "from_pdf": 22,
+      "to_pdf": 27
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "درس چهارم: از نوزاد بپرسید!",
+      "from_pdf": 28,
+      "to_pdf": 32
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "درس پنجم: گل صد برگ",
+      "from_pdf": 33,
+      "to_pdf": 41
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "درس ششم: مال مردم",
+      "from_pdf": 42,
+      "to_pdf": 47
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "درس هفتم: رنگین‌کمان جمعه",
+      "from_pdf": 48,
+      "to_pdf": 56
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "درس هشتم: دو نامه",
+      "from_pdf": 57,
+      "to_pdf": 62
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "درس نهم: یک جهان جشن!",
+      "from_pdf": 63,
+      "to_pdf": 71
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "درس دهم: در ساحل دجله",
+      "from_pdf": 72,
+      "to_pdf": 78
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "درس یازدهم: سرو سربلند سامرا",
+      "from_pdf": 79,
+      "to_pdf": 84
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "درس دوازدهم: خورشید پشت ابر",
+      "from_pdf": 85,
+      "to_pdf": 92
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "درس سیزدهم: کوچک‌های بزرگ!",
+      "from_pdf": 93,
+      "to_pdf": 98
+    },
+    {
+      "lesson_id": "ls14",
+      "title": "درس چهاردهم: نمایش واقعی",
+      "from_pdf": 99,
+      "to_pdf": 105
+    },
+    {
+      "lesson_id": "ls15",
+      "title": "درس پانزدهم: این داستان را دو بار باید خواند",
+      "from_pdf": 106,
+      "to_pdf": 115
+    },
+    {
+      "lesson_id": "ls16",
+      "title": "درس شانزدهم: روزنامه‌ی دیواری",
+      "from_pdf": 116,
+      "to_pdf": 122
+    },
+    {
+      "lesson_id": "ls17",
+      "title": "درس هفدهم: این‌ها و آن‌ها",
+      "from_pdf": 123,
+      "to_pdf": 127
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

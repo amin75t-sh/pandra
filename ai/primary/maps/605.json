@@ -12,8 +12,250 @@
   "structural_pages": [],
   "blank_pages": [],
   "reviewed_pages": [],
-  "chapters": [],
-  "lessons": [],
+  "chapters": [
+    {
+      "chapter_id": "ch1",
+      "title": "فصل ۱: عدد و الگوهای عددی",
+      "from_pdf": 9,
+      "to_pdf": 30
+    },
+    {
+      "chapter_id": "ch2",
+      "title": "فصل ۲: کسر",
+      "from_pdf": 31,
+      "to_pdf": 50
+    },
+    {
+      "chapter_id": "ch3",
+      "title": "فصل ۳: اعداد اعشاری",
+      "from_pdf": 51,
+      "to_pdf": 70
+    },
+    {
+      "chapter_id": "ch4",
+      "title": "فصل ۴: تقارن و مختصات",
+      "from_pdf": 71,
+      "to_pdf": 94
+    },
+    {
+      "chapter_id": "ch5",
+      "title": "فصل ۵: اندازه‌گیری",
+      "from_pdf": 95,
+      "to_pdf": 116
+    },
+    {
+      "chapter_id": "ch6",
+      "title": "فصل ۶: تناسب و درصد",
+      "from_pdf": 117,
+      "to_pdf": 138
+    },
+    {
+      "chapter_id": "ch7",
+      "title": "فصل ۷: تقریب",
+      "from_pdf": 139,
+      "to_pdf": 152
+    }
+  ],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "الگوهای عددی",
+      "from_pdf": 10,
+      "to_pdf": 14
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "یادآوری عددنویسی",
+      "from_pdf": 15,
+      "to_pdf": 18
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "بخش‌پذیری",
+      "from_pdf": 19,
+      "to_pdf": 23
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "معرّفی اعداد صحیح",
+      "from_pdf": 24,
+      "to_pdf": 27
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "مرور فصل ۱",
+      "from_pdf": 28,
+      "to_pdf": 31
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "جمع و تفریق کسرها",
+      "from_pdf": 32,
+      "to_pdf": 35
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "ضرب کسرها",
+      "from_pdf": 36,
+      "to_pdf": 39
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "تقسیم کسرها",
+      "from_pdf": 40,
+      "to_pdf": 43
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "محاسبات با کسر",
+      "from_pdf": 44,
+      "to_pdf": 47
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "مرور فصل ۲",
+      "from_pdf": 48,
+      "to_pdf": 51
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "یادآوری",
+      "from_pdf": 52,
+      "to_pdf": 55
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "یادآوری ضرب و تقسیم",
+      "from_pdf": 56,
+      "to_pdf": 59
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "تقسیم عدد اعشاری بر عدد طبیعی",
+      "from_pdf": 60,
+      "to_pdf": 63
+    },
+    {
+      "lesson_id": "ls14",
+      "title": "تقسیم یک عدد بر عدد اعشاری",
+      "from_pdf": 64,
+      "to_pdf": 67
+    },
+    {
+      "lesson_id": "ls15",
+      "title": "مرور فصل ۳",
+      "from_pdf": 68,
+      "to_pdf": 71
+    },
+    {
+      "lesson_id": "ls16",
+      "title": "مرکز تقارن و تقارن مرکزی",
+      "from_pdf": 72,
+      "to_pdf": 77
+    },
+    {
+      "lesson_id": "ls17",
+      "title": "دوران",
+      "from_pdf": 78,
+      "to_pdf": 81
+    },
+    {
+      "lesson_id": "ls18",
+      "title": "محورهای مختصات",
+      "from_pdf": 82,
+      "to_pdf": 87
+    },
+    {
+      "lesson_id": "ls19",
+      "title": "تقارن و مختصات",
+      "from_pdf": 88,
+      "to_pdf": 90
+    },
+    {
+      "lesson_id": "ls20",
+      "title": "مرور فصل ۴",
+      "from_pdf": 91,
+      "to_pdf": 95
+    },
+    {
+      "lesson_id": "ls21",
+      "title": "طول و سطح",
+      "from_pdf": 96,
+      "to_pdf": 101
+    },
+    {
+      "lesson_id": "ls22",
+      "title": "حجم و جرم",
+      "from_pdf": 102,
+      "to_pdf": 105
+    },
+    {
+      "lesson_id": "ls23",
+      "title": "مساحت دایره",
+      "from_pdf": 106,
+      "to_pdf": 109
+    },
+    {
+      "lesson_id": "ls24",
+      "title": "خط و زاویه",
+      "from_pdf": 110,
+      "to_pdf": 113
+    },
+    {
+      "lesson_id": "ls25",
+      "title": "مرور فصل ۵",
+      "from_pdf": 114,
+      "to_pdf": 117
+    },
+    {
+      "lesson_id": "ls26",
+      "title": "کسر، نسبت و تناسب",
+      "from_pdf": 118,
+      "to_pdf": 122
+    },
+    {
+      "lesson_id": "ls27",
+      "title": "درصد",
+      "from_pdf": 123,
+      "to_pdf": 128
+    },
+    {
+      "lesson_id": "ls28",
+      "title": "کاربرد درصد در محاسبات مالی",
+      "from_pdf": 129,
+      "to_pdf": 133
+    },
+    {
+      "lesson_id": "ls29",
+      "title": "کاربرد درصد در آمار و احتمال",
+      "from_pdf": 134,
+      "to_pdf": 135
+    },
+    {
+      "lesson_id": "ls30",
+      "title": "مرور فصل ۶",
+      "from_pdf": 136,
+      "to_pdf": 139
+    },
+    {
+      "lesson_id": "ls31",
+      "title": "تقریب",
+      "from_pdf": 140,
+      "to_pdf": 144
+    },
+    {
+      "lesson_id": "ls32",
+      "title": "اندازه‌گیری و محاسبات تقریبی",
+      "from_pdf": 145,
+      "to_pdf": 149
+    },
+    {
+      "lesson_id": "ls33",
+      "title": "مرور فصل ۷",
+      "from_pdf": 150,
+      "to_pdf": 152
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

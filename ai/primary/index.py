@@ -637,17 +637,56 @@ def verify_build(target: Path, *, check_retrieval: bool = True) -> Dict:
                         if r.get("book_id") not in manifest_books})
     if bad_books:
         errors.append(f"unit_book_not_in_manifest: {bad_books[:3]}")
+    from ai.primary.units import compute_content_hash
+
+    unit_by_id = {r.get("unit_id"): r for r in unit_rows if r.get("unit_id")}
+    parent_children_count: Dict[str, int] = {}
+    covered_content_pages: Dict[str, set] = {}
+    unit_span_pages: Dict[str, set] = {}
+
     for record in unit_rows:
-        if record.get("parent_id") is not None and record["parent_id"] not in id_set:
-            errors.append(f"broken parent: {record.get('unit_id')} -> {record.get('parent_id')}")
+        uid = record.get("unit_id")
+        bid = record.get("book_id")
+        pid = record.get("parent_id")
+        if pid is not None:
+            parent_children_count[pid] = parent_children_count.get(pid, 0) + 1
+            if pid not in id_set:
+                errors.append(f"broken parent: {uid} -> {pid}")
         if record.get("kind") != "section" and not (record.get("search_text") or "").strip():
-            errors.append(f"empty search_text: {record.get('unit_id')}")
+            errors.append(f"empty search_text: {uid}")
+        txt_comb = str(record.get("raw_text") or "") + "\n" + str(record.get("search_text") or "")
+        if "\ufffd" in txt_comb or "[ناخوانا]" in txt_comb:
+            errors.append(f"unresolved_corrupt_text: {uid}")
+        sp_pages = set()
         for span in record.get("spans") or []:
-            key = (record.get("book_id"), int(span.get("pdf_page") or 0))
+            pg = int(span.get("pdf_page") or 0)
+            key = (bid, pg)
+            sp_pages.add(pg)
             if key not in page_keys:
-                errors.append(f"unit_page_missing: {record.get('unit_id')} -> {key}")
+                errors.append(f"unit_page_missing: {uid} -> {key}")
+        if not sp_pages and record.get("pdf_page"):
+            sp_pages.add(int(record.get("pdf_page")))
+        unit_span_pages[uid] = sp_pages
+        if record.get("kind") != "section":
+            covered_content_pages.setdefault(bid, set()).update(sp_pages)
         if record.get("truncated") is True:
-            errors.append(f"unreported_truncation: {record.get('unit_id')}")
+            errors.append(f"unreported_truncation: {uid}")
+        expected_hash = compute_content_hash(
+            raw_text=str(record.get("raw_text") or ""),
+            figure_ids=list(record.get("figure_ids") or []),
+            parent_id=pid,
+            kind=str(record.get("kind") or "explanation"),
+            exercise_no=record.get("exercise_no"),
+            part=record.get("part"),
+            spans=list(record.get("spans") or []),
+        )
+        if record.get("content_hash") != expected_hash:
+            errors.append(f"content_hash_mismatch: {uid}")
+
+    for record in parents:
+        uid = record.get("unit_id")
+        if parent_children_count.get(uid, 0) == 0:
+            errors.append(f"orphan_parent: {uid}")
 
     # ---- figures / files ---------------------------------------------------
     if len(figure_rows) != int(counts.get("figures", -1)):
@@ -655,18 +694,25 @@ def verify_build(target: Path, *, check_retrieval: bool = True) -> Dict:
     figure_ids_list = [f.get("figure_id") for f in figure_rows]
     if len(figure_ids_list) != len(set(figure_ids_list)):
         errors.append("duplicate_figure_id")
-    figure_ids = set(figure_ids_list)
+    figure_by_id = {f.get("figure_id"): f for f in figure_rows if f.get("figure_id")}
+    figure_ids = set(figure_by_id)
     referenced_figure_ids = set()
     for record in unit_rows:
+        uid = record.get("unit_id")
         for fig_id in record.get("figure_ids") or []:
             referenced_figure_ids.add(fig_id)
             if fig_id not in figure_ids:
-                errors.append(f"broken figure: {record.get('unit_id')} -> {fig_id}")
+                errors.append(f"broken figure: {uid} -> {fig_id}")
+            else:
+                if uid not in set(figure_by_id[fig_id].get("unit_ids") or []):
+                    errors.append(f"figure_link_asymmetric: {uid} -> {fig_id}")
     for fig in figure_rows:
         fid = fig.get("figure_id")
+        f_page = int(fig.get("pdf_page") or 0)
+        cross_ok = bool(fig.get("cross_page_ref") and fig.get("cross_page_evidence"))
         if fig.get("book_id") not in manifest_books:
             errors.append(f"figure_book_not_in_manifest: {fid}")
-        if (fig.get("book_id"), int(fig.get("pdf_page") or 0)) not in page_keys:
+        if (fig.get("book_id"), f_page) not in page_keys:
             errors.append(f"figure_page_missing: {fid}")
         bbox = fig.get("bbox")
         if not isinstance(bbox, list) or len(bbox) != 4 or not all(
@@ -675,8 +721,21 @@ def verify_build(target: Path, *, check_retrieval: bool = True) -> Dict:
         for uid in fig.get("unit_ids") or []:
             if uid not in id_set:
                 errors.append(f"figure_unknown_unit: {fid} -> {uid}")
+                continue
+            if fid not in set(unit_by_id[uid].get("figure_ids") or []):
+                errors.append(f"figure_link_asymmetric: {fid} -> {uid}")
+            if not cross_ok and f_page not in unit_span_pages.get(uid, set()):
+                errors.append(f"figure_link_outside_span: {fid} -> {uid}")
         if fid in referenced_figure_ids and fig.get("review_status") == "needs_review":
             errors.append(f"referenced_figure_needs_review: {fid}")
+        if fid in referenced_figure_ids or (fig.get("unit_ids") or []):
+            png_path = target / "figures" / f"{fid}.png"
+            try:
+                ok_asset = png_path.is_file() and png_path.stat().st_size > 0
+            except OSError:
+                ok_asset = False
+            if not ok_asset:
+                errors.append(f"missing_figure_asset: {fid}")
     try:
         png_files = [p for p in (target / "figures").iterdir()
                      if p.is_file() and p.name != "figures.jsonl"]
@@ -719,6 +778,10 @@ def verify_build(target: Path, *, check_retrieval: bool = True) -> Dict:
         status = str(page.get("status") or "")
         if status in ("review", "error", "pending"):
             errors.append(f"qa_unresolved_page: {bid}:{page.get('pdf_page')}:{status}")
+        if status == "content":
+            pg = int(page.get("pdf_page") or 0)
+            if pg not in covered_content_pages.get(bid, set()):
+                errors.append(f"uncovered_content_page: {bid}:{pg}")
         for block in page.get("blocks") or []:
             if isinstance(block, dict) and block.get("truncated") is True:
                 errors.append(f"unreported_truncation_block: {bid}:{page.get('pdf_page')}")

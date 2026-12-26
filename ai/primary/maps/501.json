@@ -13,7 +13,86 @@
   "blank_pages": [],
   "reviewed_pages": [],
   "chapters": [],
-  "lessons": [],
+  "lessons": [
+    {
+      "lesson_id": "ls1",
+      "title": "درس ۱: یادآوری، نماز در قرآن",
+      "from_pdf": 15,
+      "to_pdf": 22
+    },
+    {
+      "lesson_id": "ls2",
+      "title": "درس ۲: سوره‌ی لقمان، وقف بر حرکات",
+      "from_pdf": 23,
+      "to_pdf": 28
+    },
+    {
+      "lesson_id": "ls3",
+      "title": "درس ۳: سوره‌ی اعراف، وقف بر ـه، ـة",
+      "from_pdf": 29,
+      "to_pdf": 34
+    },
+    {
+      "lesson_id": "ls4",
+      "title": "درس ۴: سوره‌ی بقره، وقف به ة",
+      "from_pdf": 35,
+      "to_pdf": 42
+    },
+    {
+      "lesson_id": "ls5",
+      "title": "درس ۵: سوره‌ی اسراء، التقاء ساکنین",
+      "from_pdf": 43,
+      "to_pdf": 48
+    },
+    {
+      "lesson_id": "ls6",
+      "title": "درس ۶: سوره‌ی یوسف، حروف مقطعه",
+      "from_pdf": 49,
+      "to_pdf": 54
+    },
+    {
+      "lesson_id": "ls7",
+      "title": "درس ۷: سوره‌ی بقره، یادآوری مدّ",
+      "from_pdf": 55,
+      "to_pdf": 62
+    },
+    {
+      "lesson_id": "ls8",
+      "title": "درس ۸: سوره‌ی ابراهیم، وقف بر ـت، و، ی",
+      "from_pdf": 63,
+      "to_pdf": 68
+    },
+    {
+      "lesson_id": "ls9",
+      "title": "درس ۹: سوره‌ی نحل، یادآوری التقاء ساکنین",
+      "from_pdf": 69,
+      "to_pdf": 74
+    },
+    {
+      "lesson_id": "ls10",
+      "title": "درس ۱۰: سوره‌ی حجر، یادآوری مدّ",
+      "from_pdf": 75,
+      "to_pdf": 80
+    },
+    {
+      "lesson_id": "ls11",
+      "title": "درس ۱۱: سوره‌ی زمر، یادآوری وقف",
+      "from_pdf": 81,
+      "to_pdf": 88
+    },
+    {
+      "lesson_id": "ls12",
+      "title": "درس ۱۲: سوره‌ی فرقان، دعای ختم قرآن",
+      "from_pdf": 89,
+      "to_pdf": 95
+    },
+    {
+      "lesson_id": "ls13",
+      "title": "قرآن در تابستان و فهرست کلمات",
+      "from_pdf": 96,
+      "to_pdf": 112
+    }
+  ],
   "titles": {},
   "evidence": {
     "method": "header_footer_numerals_v1",

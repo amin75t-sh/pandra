@@ -129,6 +129,23 @@ class Release:
             db.close()
         return json.loads(row[0]) if row else None
 
+    def figure_file(self, figure_id: str) -> Optional[Path]:
+        """Return the verified non-empty PNG path for figure_id inside figures/, or None."""
+        if not isinstance(figure_id, str) or not _SAFE_ID.match(figure_id) or ".." in figure_id:
+            return None
+        figures_dir = self.path / "figures"
+        candidate = figures_dir / f"{figure_id}.png"
+        try:
+            resolved = candidate.resolve()
+            base_resolved = figures_dir.resolve()
+        except OSError:
+            return None
+        if not is_within(resolved, base_resolved):
+            return None
+        if not resolved.is_file() or resolved.stat().st_size <= 0:
+            return None
+        return resolved
+
     def figures(self) -> List[Dict]:
         db = self._connect()
         try:

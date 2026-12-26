@@ -55,7 +55,7 @@ class _FakeEmbedder:
 @pytest.fixture(scope="module")
 def primary_release(tmp_path_factory):
     from ai.primary.index import build_index, seal_build
-    from ai.primary.units import Unit
+    from ai.primary.units import Unit, compute_content_hash
 
     root = tmp_path_factory.mktemp("v2root-tutor")
     units = []
@@ -71,14 +71,17 @@ def primary_release(tmp_path_factory):
             pdf_page=48, printed_page=42, bbox=[0.1, 0.1, 0.8, 0.2],
             spans=[span], figure_ids=[], requires_visual=False,
             raw_text="2- کدام شکل از نصف کوچک‌تر است؟", search_text=text,
-            source_sha256="e" * 64, content_hash="f" * 64,
+            source_sha256="e" * 64,
+            content_hash=compute_content_hash(
+                raw_text="2- کدام شکل از نصف کوچک‌تر است؟", figure_ids=[],
+                parent_id=None, kind="exercise", exercise_no="2", part=None, spans=[span]),
             method="layout_rules", confidence=0.9, review_status="auto",
         ))
     target = root / "staging" / "build"
     from types import SimpleNamespace
     from ai.primary.quality import build_qa
-    pages = [{"book_id": b.book_id, "pdf_page": p, "printed_page": p,
-              "status": "content", "reasons": [], "method": "test", "blocks": [],
+    pages = [{"book_id": b.book_id, "pdf_page": p, "printed_page": p if p == 48 else None,
+              "status": "content" if p == 48 else "structural", "reasons": [], "method": "test", "blocks": [],
               "review_status": "auto"} for b in units for p in range(1, 49)]
     books = [SimpleNamespace(book_id=b.book_id, pages=48) for b in units]
     qa = build_qa(books, pages, units, [])
