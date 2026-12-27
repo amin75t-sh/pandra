@@ -21,6 +21,7 @@ from backend.app.services.billing.features import FEATURE_KEYS
 from backend.app.services.primary.access import resolve_scope
 from backend.app.services.primary.tutor import PrimaryTutor
 from backend.app.services.tutor_rag_service import TutorRagService
+from backend.app.services import tutor_service as tutor_service_mod
 from backend.app.services.tutor_service import TutorService
 from backend.app.repositories.tutor_repository import TutorRepository
 from ai.primary.release import open_release
@@ -137,6 +138,13 @@ def _setup(monkeypatch, tmp_path, primary_release):
                         lambda text: [0.1, 0.2, 0.3, 0.4])
     monkeypatch.setattr(TutorRagService, "generate_reply", _fake_v1_reply)
     V1_CALLS["count"] = 0
+    # The primary router is a model call like V1's; default it to a plain
+    # textbook question so message-flow tests never touch the network. Tests
+    # about routing re-patch it with the intent they exercise.
+    monkeypatch.setattr(
+        tutor_service_mod, "classify_primary_intent",
+        lambda message, **kw: {"intent": "rag_question",
+                               "standalone_query": message, "reason": "test"})
     yield
 
 
@@ -198,13 +206,21 @@ def test_primary_tutor_contract(primary_release, monkeypatch):
     bad_frames = list(PrimaryTutor(release, provider=FakeProvider(mode="fake_citation")).stream(scope, turn))
     assert "9" not in bad_frames[-2].get("delta", "")  # token is the safe message
 
-    # no sources -> controlled insufficient, zero provider calls, not billable
-    no_src_provider = FakeProvider()
+    # no sources -> V1-parity warm guard reply (model-written), not billable
+    no_src_provider = ScriptedProvider("توی کتاب پیداش نکردم؛ کمی دقیق‌تر بگو.")
     no_sources = PrimaryTutor(release, provider=no_src_provider).answer(
         scope, {"text": "واژه‌ای‌که‌هیچ‌جا‌نیست xyzzy"})
     assert no_sources.grounding_status == "insufficient"
     assert no_sources.charged == 0 and no_sources.billable is False
-    assert no_src_provider.calls == []
+    assert no_sources.text == "توی کتاب پیداش نکردم؛ کمی دقیق‌تر بگو."
+    assert no_sources.provider_calls == 1
+    assert len(no_src_provider.calls) == 1
+    # provider failure degrades to the fixed fallback
+    no_sources_fail = PrimaryTutor(release, provider=FakeProvider(mode="raise")).answer(
+        scope, {"text": "واژه‌ای‌که‌هیچ‌جا‌نیست xyzzy"})
+    assert no_sources_fail.grounding_status == "insufficient"
+    assert "پیدا نکردم" in no_sources_fail.text
+    assert no_sources_fail.provider_calls == 0
 
     # learning suggestion only when flag is enabled
     learning = PrimaryTutor(release, provider=FakeProvider(), learning_enabled=True).answer(scope, turn)
@@ -258,8 +274,8 @@ def test_primary_message_flow_scope_change_stream_and_cut(primary_release, monke
                         json={"text": "سلام"})
     assert other.status_code == 404
 
-    # no-sources turn is stored as insufficient and is non-billable
-    no_prov = FakeProvider()
+    # no-sources turn is stored as insufficient (warm guard reply) and is non-billable
+    no_prov = ScriptedProvider("توی کتاب پیداش نکردم؛ کمی دقیق‌تر بگو.")
     monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
                         lambda: no_prov)
     r2 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
@@ -267,7 +283,8 @@ def test_primary_message_flow_scope_change_stream_and_cut(primary_release, monke
                      json={"text": "واژه‌ای‌که‌هیچ‌جا‌نیست xyzzy"})
     assert r2.status_code == 200
     assert r2.json()["ai"]["answer_meta"]["grounding_status"] == "insufficient"
-    assert no_prov.calls == []
+    assert r2.json()["ai"]["text"] == "توی کتاب پیداش نکردم؛ کمی دقیق‌تر بگو."
+    assert len(no_prov.calls) == 1
 
     # stream: sync and stream evidence match for the same deterministic answer
     monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
@@ -435,6 +452,10 @@ def test_primary_greeting_is_answered_without_rag(primary_release, monkeypatch):
     provider = ScriptedProvider("سلام! من خوبم، تو چطوری؟")
     monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
                         lambda: provider)
+    monkeypatch.setattr(
+        tutor_service_mod, "classify_primary_intent",
+        lambda message, **kw: {"intent": "unrelated",
+                               "standalone_query": message, "reason": "greeting"})
 
     def _no_search(*a, **k):
         raise AssertionError("greeting must not hit textbook retrieval")
@@ -442,7 +463,7 @@ def test_primary_greeting_is_answered_without_rag(primary_release, monkeypatch):
     monkeypatch.setattr("backend.app.services.primary.tutor.primary_search", _no_search)
     session = _open_session(token, "ریاضی").json()
     r = client.post(f"/api/app/tutor/sessions/{session['id']}/messages",
-                    headers=_auth(token), json={"text": "سلام خوبی؟"})
+                    headers=_auth(token), json={"text": "سلام عزیزممممم"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["ai"]["answer_meta"]["grounding_status"] == "unrelated"
@@ -458,6 +479,12 @@ def test_primary_followup_uses_direct_reply_without_rag(primary_release, monkeyp
                                 "باشه، ساده‌تر می‌گم.")
     monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
                         lambda: provider)
+
+    def _classify(message, **kw):
+        intent = "followup" if message == "بهم یادش بده" else "rag_question"
+        return {"intent": intent, "standalone_query": message, "reason": "test"}
+
+    monkeypatch.setattr(tutor_service_mod, "classify_primary_intent", _classify)
     sid = _open_session(token, "ریاضی").json()["id"]
     r1 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
                      headers=_auth(token), json={"text": "تمرین ۲ صفحه ۴۲"})
@@ -479,6 +506,47 @@ def test_primary_followup_uses_direct_reply_without_rag(primary_release, monkeyp
     assert any(m["role"] == "assistant" for m in direct_msgs)
 
 
+def test_primary_off_subject_gets_guard_reply_without_rag(primary_release, monkeypatch):
+    token, _ = _login(phone="09123456787")
+    assert _set_profile(token, "چهارم", None).status_code == 200
+    provider = ScriptedProvider("این سؤال درس علومه؛ بیا از کتاب ریاضی خودت بپرسیم.")
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: provider)
+    monkeypatch.setattr(
+        tutor_service_mod, "classify_primary_intent",
+        lambda message, **kw: {"intent": "off_subject",
+                               "standalone_query": message,
+                               "detected_subject": "علوم", "reason": "other subject"})
+
+    def _no_search(*a, **k):
+        raise AssertionError("off-subject question must not hit textbook retrieval")
+
+    monkeypatch.setattr("backend.app.services.primary.tutor.primary_search", _no_search)
+    sid = _open_session(token, "ریاضی").json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    headers=_auth(token), json={"text": "قانون نیوتن چیه؟"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ai"]["answer_meta"]["grounding_status"] == "off_subject"
+    assert body["ai"]["evidence"]["sources"] == []
+
+
+def test_primary_router_outage_returns_503(primary_release, monkeypatch):
+    from ai.primary.intent import PlannerUnavailable as PrimaryPlannerUnavailable
+    token, _ = _login(phone="09123456788")
+    assert _set_profile(token, "چهارم", None).status_code == 200
+    sid = _open_session(token, "ریاضی").json()["id"]
+
+    def _boom(*a, **k):
+        raise PrimaryPlannerUnavailable("router down")
+
+    monkeypatch.setattr(tutor_service_mod, "classify_primary_intent", _boom)
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    headers=_auth(token), json={"text": "ساده‌تر بگو"})
+    assert r.status_code == 503
+    assert r.json()["error"]["code"] == "SERVICE_BUSY"
+
+
 def test_primary_turns_use_tutor_memory(primary_release, monkeypatch):
     from backend.app.services import tutor_service as tutor_service_mod
     memory = _RecordingMemory(
@@ -491,10 +559,23 @@ def test_primary_turns_use_tutor_memory(primary_release, monkeypatch):
     provider = ScriptedProvider("باشه، ساده‌تر می‌گم.")
     monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
                         lambda: provider)
+    seen = {}
+
+    def _classify(message, **kw):
+        seen.update(kw)
+        return {"intent": "followup", "standalone_query": message, "reason": "test"}
+
+    monkeypatch.setattr(tutor_service_mod, "classify_primary_intent", _classify)
     sid = _open_session(token, "ریاضی").json()["id"]
     r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
                     headers=_auth(token), json={"text": "ساده‌تر توضیح بده"})
     assert r.status_code == 200, r.text
+    assert seen["history"] == [
+        {"role": "user", "content": "تمرین ۲ صفحه ۴۲"},
+        {"role": "assistant", "content": "نصف کوچک‌تر است [1]."}]
+    assert seen["notes"] == ["کدام شکل از نصف کوچک‌تر است؟"]
+    assert seen["subject"] == "ریاضی" and seen["grade"] == "چهارم"
+    assert seen["book"] == "primary_1405_405"
     assert memory.recent_calls == [(sid, 8)]
     assert memory.recall_calls == [(sid, "ساده‌تر توضیح بده", 8)]
     assert memory.remembered[0] == (sid, "user", "ساده‌تر توضیح بده")
@@ -514,6 +595,150 @@ def test_primary_roadmap_suggestion_title_drops_greeting(primary_release, monkey
     ans = PrimaryTutor(release, provider=provider, learning_enabled=True).answer(
         scope, {"text": "سلام، تمرین ۲ صفحه ۴۲"})
     assert ans.roadmap_suggestion["title"] == "درس‌نامه: تمرین ۲ صفحه ۴۲"
+
+
+def test_primary_direct_answer_returns_model_reply_without_sources(primary_release):
+    root, release_id = primary_release
+    release = open_release(release_id, root=root)
+    scope = Scope("4", "primary_1405_405", "math", release_id)
+    provider = ScriptedProvider(
+        "ببین، کدوم بخش؟ متن قبلی رو ندیدم این‌جا. بگو کدوم قسمت رو ساده‌تر کنم.")
+    ans = PrimaryTutor(release, provider=provider).direct_answer(
+        scope, {"text": "این بخش رو ساده‌تر بگو"})
+    assert ans.grounding_status == "direct"
+    assert ans.evidence == {"sources": []}
+    assert ans.billable is True
+    assert ans.text == "ببین، کدوم بخش؟ متن قبلی رو ندیدم این‌جا. بگو کدوم قسمت رو ساده‌تر کنم."
+    system = provider.calls[0][0]["content"]
+    assert "گفتگو را با دانش‌آموز ادامه می‌دهی" in system
+    assert "منابع:" not in system
+
+
+def test_primary_answer_uses_router_standalone_query_for_retrieval(
+        primary_release, monkeypatch):
+    root, release_id = primary_release
+    release = open_release(release_id, root=root)
+    scope = Scope("4", "primary_1405_405", "math", release_id)
+    monkeypatch.setattr("ai.primary.retrieve.embed_query",
+                        lambda text: [0.1, 0.2, 0.3, 0.4])
+    provider = ScriptedProvider("نصف کوچک‌تر است [1].")
+    ans = PrimaryTutor(release, provider=provider).answer(
+        scope, {"text": "یک مثال بده", "query": "تمرین ۲ صفحه ۴۲"})
+    assert ans.grounding_status == "grounded"
+    assert ans.evidence["sources"][0]["chunk_id"] == "u-405-2"
+    # the model still reads the learner's own words, not the rewrite
+    assert provider.calls[0][-1]["content"] == "یک مثال بده"
+
+
+_QUIZ_JSON = json.dumps({
+    "questions": [{
+        "question": "کدام شکل از نصف کوچک‌تر است؟",
+        "options": ["نصف", "سه‌برابر", "یک‌چهارم", "کل"],
+        "correct_index": 0,
+        "explanation": "نصف از شکل کامل کوچک‌تر است.",
+        "difficulty": "easy",
+        "source_chunk_ids": ["u-405-2"],
+    }],
+    "context_status": "sufficient",
+    "grounding_status": "fully_grounded",
+}, ensure_ascii=False)
+
+
+def test_primary_quiz_request_builds_question_from_previous_sources(
+        primary_release, monkeypatch):
+    token, _ = _login(phone="09123456789")
+    assert _set_profile(token, "چهارم", None).status_code == 200
+    provider = FakeProvider()
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: provider)
+
+    def _classify(message, **kw):
+        if message == "از من سؤال بپرس":
+            return {"intent": "quiz_request", "standalone_query": message,
+                    "difficulty": "medium", "reason": "quiz"}
+        return {"intent": "rag_question", "standalone_query": message,
+                "reason": "question"}
+
+    monkeypatch.setattr(tutor_service_mod, "classify_primary_intent", _classify)
+    sid = _open_session(token, "ریاضی").json()["id"]
+    r1 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                     headers=_auth(token), json={"text": "تمرین ۲ صفحه ۴۲"})
+    assert r1.status_code == 200, r1.text
+    quiz_provider = ScriptedProvider(_QUIZ_JSON)
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: quiz_provider)
+    r2 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                     headers=_auth(token), json={"text": "از من سؤال بپرس"})
+    assert r2.status_code == 200, r2.text
+    ai = r2.json()["ai"]
+    assert ai["answer_meta"]["grounding_status"] == "quiz"
+    assert ai["quiz"]["question"] == "کدام شکل از نصف کوچک‌تر است؟"
+    assert ai["quiz"]["options"][0] == "نصف"
+    assert ai["quiz"]["correct_index"] == 0
+    assert ai["quiz"]["status"] == "asked"
+    assert ai["text"] == ai["quiz"]["question"]
+    assert ai["evidence"]["sources"][0]["chunk_id"] == "u-405-2"
+    user_payload = json.loads(quiz_provider.calls[0][1]["content"])
+    assert user_payload["rag_context"]["chunks"][0]["chunk_id"] == "u-405-2"
+    assert user_payload["roadmap_item"]["title"] == "تمرین ۲ صفحه ۴۲"
+
+
+def test_primary_quiz_answer_is_graded_without_router(primary_release, monkeypatch):
+    token, _ = _login(phone="09123456791")
+    assert _set_profile(token, "چهارم", None).status_code == 200
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: FakeProvider())
+    calls = {"n": 0}
+
+    def _classify(message, **kw):
+        calls["n"] += 1
+        if message == "از من سؤال بپرس":
+            return {"intent": "quiz_request", "standalone_query": message,
+                    "difficulty": "medium", "reason": "quiz"}
+        return {"intent": "rag_question", "standalone_query": message,
+                "reason": "question"}
+
+    monkeypatch.setattr(tutor_service_mod, "classify_primary_intent", _classify)
+    sid = _open_session(token, "ریاضی").json()["id"]
+    assert client.post(f"/api/app/tutor/sessions/{sid}/messages", headers=_auth(token),
+                       json={"text": "تمرین ۲ صفحه ۴۲"}).status_code == 200
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: ScriptedProvider(_QUIZ_JSON))
+    assert client.post(f"/api/app/tutor/sessions/{sid}/messages", headers=_auth(token),
+                       json={"text": "از من سؤال بپرس"}).status_code == 200
+    before_answer = calls["n"]
+    r3 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                     headers=_auth(token), json={"text": "نصف"})
+    assert r3.status_code == 200, r3.text
+    ai = r3.json()["ai"]
+    assert ai["answer_meta"]["grounding_status"] == "quiz_result"
+    assert ai["text"].startswith("درست است")
+    assert calls["n"] == before_answer  # an answer is graded, never routed
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages",
+                      headers=_auth(token)).json()["messages"]
+    assert any(m.get("quiz") and m["quiz"]["status"] == "answered" for m in msgs)
+
+
+def test_primary_quiz_without_previous_sources_asks_to_review_first(
+        primary_release, monkeypatch):
+    token, _ = _login(phone="09123456792")
+    assert _set_profile(token, "چهارم", None).status_code == 200
+    monkeypatch.setattr(
+        tutor_service_mod, "classify_primary_intent",
+        lambda message, **kw: {"intent": "quiz_request",
+                               "standalone_query": message,
+                               "difficulty": "medium", "reason": "quiz"})
+    provider = ScriptedProvider("should-not-be-called")
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: provider)
+    sid = _open_session(token, "ریاضی").json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    headers=_auth(token), json={"text": "از من سؤال بپرس"})
+    assert r.status_code == 200, r.text
+    ai = r.json()["ai"]
+    assert ai["answer_meta"]["grounding_status"] == "quiz_unavailable"
+    assert "مرور کنیم" in ai["text"]
+    assert provider.calls == []
 
 
 def test_primary_stream_reports_searching_phase(primary_release, monkeypatch):

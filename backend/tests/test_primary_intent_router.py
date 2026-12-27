@@ -1,34 +1,113 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Primary V2 turn router: deterministic, no provider call.
+"""Primary V2 turn router: model-classified like V1's intent router.
 
-Greetings/chitchat never hit textbook retrieval, follow-ups continue the chat
-directly, and real textbook questions stay on the grounded RAG path.
+There is no greeting/followup word list — any odd message is judged by the
+router model; these tests mock the model call so no network is touched.
 """
+import json
+
+import pytest
+
+import ai.primary.intent as PI
 from ai.primary.intent import (
-    FOLLOWUP, RAG_QUESTION, ROADMAP_REQUEST, UNRELATED, classify)
+    FOLLOWUP, OFF_SUBJECT, QUIZ_REQUEST, RAG_QUESTION, ROADMAP_REQUEST,
+    UNRELATED, PlannerUnavailable, classify)
 
 
-def test_greeting_is_unrelated():
-    assert classify("سلام خوبی؟")["intent"] == UNRELATED
-    assert classify("مرسی")["intent"] == UNRELATED
-    assert classify("تو کی هستی؟")["intent"] == UNRELATED
+def _fake_chat(payload, seen=None):
+    def _f(messages, max_tokens=200, temperature=0.0):
+        if seen is not None:
+            seen["messages"] = messages
+        return json.dumps(payload, ensure_ascii=False)
+    return _f
 
 
-def test_greeting_followed_by_real_question_stays_rag():
-    assert classify("خوبی فصل اول کتابم چیه")["intent"] == RAG_QUESTION
+def test_arbitrary_message_is_classified_by_the_model(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "unrelated", "standalone_query": "سلام عزیزممممم",
+         "reason": "احوال‌پرسی"}, seen))
+    r = classify("سلام عزیزممممم", history=[], subject="ریاضی",
+                 grade="چهارم", book="primary_1405_405")
+    assert r["intent"] == UNRELATED
+    system = seen["messages"][0]["content"]
+    user = seen["messages"][1]["content"]
+    assert "دبستان" in system
+    assert "سلام عزیزممممم" in user
+    assert "ریاضی" in user and "چهارم" in user
 
 
-def test_textbook_question_is_rag():
-    assert classify("تمرین ۲ صفحه ۴۲")["intent"] == RAG_QUESTION
-
-
-def test_teach_me_followup_needs_history():
+def test_followup_with_history_comes_from_model(monkeypatch):
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "followup", "standalone_query": "بهم یادش بده",
+         "reason": "ادامهٔ جواب قبلی"}))
     history = [{"role": "assistant", "content": "نصف کوچک‌تر است [1]."}]
-    assert classify("بهم یادش بده", history=history)["intent"] == FOLLOWUP
-    assert classify("ساده‌تر توضیح بده", history=history)["intent"] == FOLLOWUP
-    assert classify("بهم یادش بده", history=[])["intent"] == RAG_QUESTION
+    r = classify("بهم یادش بده", history=history, subject="ریاضی")
+    assert r["intent"] == FOLLOWUP
+    assert r["standalone_query"] == "بهم یادش بده"
 
 
-def test_roadmap_request_is_routed_without_rag():
-    assert classify("یک درسنامه برای کسرها بساز")["intent"] == ROADMAP_REQUEST
+def test_rag_question_keeps_standalone_rewrite(monkeypatch):
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "rag_question", "standalone_query": "یک مثال از کسرها بده",
+         "reason": "پرسش مستقل"}))
+    r = classify("یک مثال بده", history=[{"role": "user", "content": "کسر"}],
+                 subject="ریاضی")
+    assert r["intent"] == RAG_QUESTION
+    assert r["standalone_query"] == "یک مثال از کسرها بده"
+
+
+def test_quiz_request_keeps_difficulty(monkeypatch):
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "quiz_request", "standalone_query": "یک سؤال سخت‌تر از من بپرس",
+         "difficulty": "hard", "reason": "آزمون"}))
+    r = classify("یک سؤال سخت‌تر از من بپرس", subject="ریاضی")
+    assert r["intent"] == QUIZ_REQUEST
+    assert r["difficulty"] == "hard"
+
+
+def test_off_subject_keeps_detected_subject(monkeypatch):
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "off_subject", "standalone_query": "قانون نیوتن چیه؟",
+         "detected_subject": "علوم", "reason": "درس دیگر"}))
+    r = classify("قانون نیوتن چیه؟", subject="ریاضی")
+    assert r["intent"] == OFF_SUBJECT
+    assert r["detected_subject"] == "علوم"
+
+
+def test_roadmap_request_keeps_topic(monkeypatch):
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "roadmap_request", "standalone_query": "یک درسنامه برای کسرها بساز",
+         "topic": "کسرها", "reason": "درخواست درسنامه"}))
+    r = classify("یک درسنامه برای کسرها بساز", subject="ریاضی")
+    assert r["intent"] == ROADMAP_REQUEST
+    assert r["topic"] == "کسرها"
+
+
+def test_empty_message_skips_the_model(monkeypatch):
+    def _boom(*a, **k):
+        raise AssertionError("empty message must not call the model")
+    monkeypatch.setattr(PI, "chat", _boom)
+    assert classify("")["intent"] == RAG_QUESTION
+
+
+def test_unknown_intent_falls_back_to_rag(monkeypatch):
+    monkeypatch.setattr(PI, "chat", _fake_chat({"intent": "nonsense"}))
+    r = classify("کسر چیست؟", history=[{"role": "user", "content": "x"}])
+    assert r["intent"] == RAG_QUESTION
+
+
+def test_router_failure_without_history_falls_back_to_rag(monkeypatch):
+    def _boom(*a, **k):
+        raise RuntimeError("provider down")
+    monkeypatch.setattr(PI, "chat", _boom)
+    assert classify("کسر چیست؟")["intent"] == RAG_QUESTION
+
+
+def test_router_failure_with_history_raises_planner_unavailable(monkeypatch):
+    def _boom(*a, **k):
+        raise RuntimeError("provider down")
+    monkeypatch.setattr(PI, "chat", _boom)
+    with pytest.raises(PlannerUnavailable):
+        classify("ساده‌تر بگو", history=[{"role": "assistant", "content": "x"}])

@@ -8,6 +8,7 @@ verified sources cites an existing source index; a missing citation is retried
 once with the model, and a fabricated source number is never shown.
 """
 import base64
+import json
 import logging
 import os
 import re
@@ -60,12 +61,26 @@ _DEFAULT_PROMPT = {
         "unrelated": "پیام دانش‌آموز یک پرسش درسی از کتاب نیست؛ کوتاه و گرم جوابش را بده و به درس برگرد.",
         "off_subject": "دانش‌آموز از درس دیگری پرسیده است؛ کوتاه بگو در این گفتگو درس انتخاب‌شده را می‌خوانیم.",
         "roadmap_request": "دانش‌آموز درسنامه خواسته است؛ کوتاه بگو الان نمی‌شود درسنامه ساخت و اول یک سؤال از کتاب بپرسد.",
+        "insufficient": "در کتاب مطلبی پیدا نشد؛ مهربان بگو پیدا نکردی و از او بخواه دقیق‌تر بپرسد.",
+        "clarify": "پیام مبهم است؛ کوتاه بپرس کدام بخش یا صفحه را می‌خواهد.",
     },
+    "quiz_system": (
+        "تو طراح سؤال چندگزینه‌ای برای دانش‌آموز دبستان هستی و فقط از متن کتاب سؤال می‌سازی.\n"
+        "فقط JSON معتبر با questions، options (چهار گزینه)، correct_index و explanation بده.\n"
+    ),
+    "quiz_schema_hint": (
+        '{"type":"roadmap_item_quiz","questions":[{"question":"…",'
+        '"options":["…","…","…","…"],"correct_index":0,"explanation":"…",'
+        '"difficulty":"medium","source_chunk_ids":["…"]}],'
+        '"context_status":"sufficient","grounding_status":"fully_grounded"}'
+    ),
 }
 _GUARD_FALLBACK = {
     "unrelated": "سلام! من معلم کتاب‌های درسی پایهٔ خودت هستم. سؤالت را از همین درس بپرس تا از روی کتاب برایت توضیح بدهم.",
     "off_subject": "این سؤال به درس دیگری مربوط است. لطفاً از بالای صفحه درس درست را انتخاب کن تا از کتاب همان درس جواب بدهم.",
     "roadmap_request": "الان نمی‌توانم درسنامه بسازم؛ اول یک سؤال از همین درس بپرس تا موضوع روشن شود.",
+    "insufficient": "در کتاب‌های پایه خودت برای این سؤال مطلب کافی پیدا نکردم. می‌توانی بخش یا صفحهٔ کتاب را دقیق‌تر بگویی؟",
+    "clarify": "سؤالت را واضح‌تر بنویس تا بتوانم از کتاب پاسخ دهم.",
 }
 
 
@@ -119,6 +134,7 @@ class Answer:
     next_actions: List[Dict] = field(default_factory=list)
     answer_meta: Dict = field(default_factory=dict)
     roadmap_suggestion: Optional[Dict] = None
+    quiz: Optional[Dict] = None
     billable: bool = False
     provider_calls: int = 0
     charged: int = 0
@@ -128,7 +144,7 @@ class Answer:
             "text": self.text, "grounding_status": self.grounding_status,
             "evidence": self.evidence, "next_actions": self.next_actions,
             "answer_meta": self.answer_meta,
-            "roadmap_suggestion": self.roadmap_suggestion,
+            "roadmap_suggestion": self.roadmap_suggestion, "quiz": self.quiz,
             "billable": self.billable, "provider_calls": self.provider_calls,
             "charged": self.charged,
         }
@@ -139,6 +155,7 @@ class Answer:
             "answer_meta": self.answer_meta, "evidence": self.evidence,
             "next_actions": self.next_actions,
             "suggested_roadmap": self.roadmap_suggestion,
+            "quiz": self.quiz,
         }
 
 
@@ -146,6 +163,16 @@ def _turn_text(turn) -> str:
     if isinstance(turn, dict):
         return str(turn.get("text") or "").strip()
     return str(getattr(turn, "text", "") or "").strip()
+
+
+def _turn_query(turn) -> str:
+    """Retrieval query: the router's standalone rewrite when there is one,
+    otherwise the learner's own words (same split as V1's standalone_query)."""
+    if isinstance(turn, dict):
+        query = str(turn.get("query") or "").strip()
+    else:
+        query = str(getattr(turn, "query", "") or "").strip()
+    return query or _turn_text(turn)
 
 
 def _turn_history(turn) -> List[Dict]:
@@ -188,6 +215,40 @@ _MISSING_FIGURE_TEXT = (
     "لطفاً یک عکس از همین صفحهٔ کتابت بفرست تا قدم‌به‌قدم با هم حلش کنیم!"
 )
 _UPLOAD_IMAGE_ACTION = {"type": "upload_image", "label": "ارسال عکس از صفحهٔ کتاب"}
+_QUIZ_NO_CONTEXT_TEXT = (
+    "برای اینکه ازت سؤال بپرسم، اول باید یک مطلب از کتاب را با هم مرور کنیم. "
+    "یک پرسش از کتاب همین درس بپرس، بعد ازت سؤال می‌پرسم."
+)
+_QUIZ_STOPWORDS = {
+    "از", "به", "با", "در", "را", "و", "یا", "یک", "این", "آن", "که", "است",
+    "هست", "می", "های", "ها", "چه", "کدام", "کدامیک", "کسانی", "چیست", "چگونه",
+    "برای", "بر", "تا", "نیز", "هم", "شود", "کند", "کرد", "شد", "بود",
+}
+_QUIZ_CHAR_FOLD = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", "ۀ": "ه", "ة": "ه"})
+_QUIZ_WORD_RE = re.compile(r"[\w\u0600-\u06FF\u200c]+", re.UNICODE)
+
+
+def _quiz_tokens(text: str) -> set:
+    normalized = str(text or "").translate(_QUIZ_CHAR_FOLD).replace("\u200c", " ").casefold()
+    tokens = {t.strip("؟،؛:!.()[]{}«»\"'") for t in _QUIZ_WORD_RE.findall(normalized)}
+    return {t for t in tokens if len(t) > 1 and t not in _QUIZ_STOPWORDS}
+
+
+def _parse_json_object(text: str):
+    t = (text or "").strip()
+    if "```" in t:
+        t = re.sub(r"^```[a-zA-Z]*\n?|\n?```$", "", t).strip()
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(t)
+        return obj
+    except Exception:  # noqa: BLE001
+        match = re.search(r"\{.*\}", t, re.S)
+        if not match:
+            return None
+        try:
+            return json.loads(match.group(0))
+        except Exception:  # noqa: BLE001
+            return None
 
 
 def _clarify_text(reason: Optional[str]) -> str:
@@ -561,22 +622,29 @@ class PrimaryTutor:
                       evidence={"sources": []}, answer_meta=base_meta,
                       billable=True, provider_calls=1)
 
+    def _write_guard(self, scope, kind: str, question: Optional[str] = None,
+                     fallback: Optional[str] = None):
+        """Warm, model-written guard reply. Returns (text, provider_calls).
+        Falls back to `fallback` (or the kind's fixed string) on failure — a
+        refusal must always be deliverable."""
+        try:
+            text = self._call_provider(
+                self._guard_messages(scope, kind, question)).strip()
+            if text:
+                return text, 1
+        except Exception as e:  # noqa: BLE001 -- a refusal must stay deliverable
+            log.warning("primary guard(%s) failed, using fixed text: %s: %s",
+                        kind, type(e).__name__, e)
+        return (fallback or _GUARD_FALLBACK.get(kind)
+                or _GUARD_FALLBACK["unrelated"]), 0
+
     def guard_answer(self, scope, kind: str, question: Optional[str] = None) -> Answer:
         """Warm, model-written guard reply (greeting / other subject / roadmap
         request). Falls back to a fixed string if the provider fails."""
         status = kind if kind in ("unrelated", "off_subject") else "clarify"
         base_meta = {"question_type": "followup", "depth": "brief",
                      "grounding_status": status, "mode": "primary"}
-        text, calls = "", 0
-        try:
-            text = self._call_provider(
-                self._guard_messages(scope, kind, question)).strip()
-            calls = 1 if text else 0
-        except Exception as e:  # noqa: BLE001 -- a refusal must stay deliverable
-            log.warning("primary guard(%s) failed, using fixed text: %s: %s",
-                        kind, type(e).__name__, e)
-        if not text:
-            text = _GUARD_FALLBACK.get(kind, _GUARD_FALLBACK["unrelated"])
+        text, calls = self._write_guard(scope, kind, question)
         return Answer(text=text, grounding_status=status,
                       evidence={"sources": []}, answer_meta=base_meta,
                       billable=False, provider_calls=calls)
@@ -584,6 +652,7 @@ class PrimaryTutor:
     # ---- answer -----------------------------------------------------------
     def answer(self, scope, turn) -> Answer:
         text = _turn_text(turn)
+        query = _turn_query(turn)
         history = _turn_history(turn)
         notes = _turn_notes(turn)
         if not text:
@@ -591,13 +660,18 @@ class PrimaryTutor:
                           grounding_status="clarify",
                           answer_meta={"question_type": "conceptual", "depth": "brief",
                                        "grounding_status": "clarify", "mode": "primary"})
-        result = self._search(scope, text)
+        result = self._search(scope, query)
         base_meta = {"question_type": "conceptual", "depth": "standard",
                      "grounding_status": "insufficient", "mode": "primary"}
         if result is None or result.action == "clarify":
             reason = result.reason if result is not None else None
-            return Answer(text=_clarify_text(reason), grounding_status="clarify",
-                          evidence={"sources": []}, answer_meta={**base_meta, "grounding_status": "clarify"})
+            kind = "off_subject" if reason == "subject_mismatch" else "clarify"
+            guard_text, calls = self._write_guard(
+                scope, kind, question=text, fallback=_clarify_text(reason))
+            return Answer(text=guard_text, grounding_status="clarify",
+                          evidence={"sources": []},
+                          answer_meta={**base_meta, "grounding_status": "clarify"},
+                          provider_calls=calls)
         if result.action != "answer" or not result.hits:
             reason = str(getattr(result, "reason", "") or "")
             if "missing_required_figure" in reason or "unusable_required_figure" in reason:
@@ -613,17 +687,20 @@ class PrimaryTutor:
                     next_actions=[dict(_UPLOAD_IMAGE_ACTION)],
                     answer_meta={**base_meta, "missing_evidence": missing_key, "grounding_status": "insufficient"},
                 )
+            guard_text, calls = self._write_guard(scope, "insufficient", question=text)
             return Answer(
-                text="در کتاب‌های پایه خودت برای این سؤال مطلب کافی پیدا نکردم. "
-                     "می‌توانی بخش یا صفحه کتاب را دقیق‌تر بگویی؟",
+                text=guard_text,
                 grounding_status="insufficient", evidence={"sources": []},
-                answer_meta=base_meta)
+                answer_meta=base_meta, provider_calls=calls)
         sources = self._sources_from_result(result, scope, release=self.release)
         if not sources:
+            guard_text, calls = self._write_guard(
+                scope, "insufficient", question=text,
+                fallback="برای این سؤال منبع تأییدشده‌ای با شماره صفحه در کتاب پایه پیدا نشد.")
             return Answer(
-                text="برای این سؤال منبع تأییدشده‌ای با شماره صفحه در کتاب پایه پیدا نشد.",
+                text=guard_text,
                 grounding_status="insufficient", evidence={"sources": []},
-                answer_meta=base_meta)
+                answer_meta=base_meta, provider_calls=calls)
         problem = self._required_evidence_problem(result, sources)
         if problem:
             if problem in ("missing_required_figure", "unusable_required_figure"):
@@ -634,18 +711,29 @@ class PrimaryTutor:
                     next_actions=[dict(_UPLOAD_IMAGE_ACTION)],
                     answer_meta={**base_meta, "missing_evidence": problem, "grounding_status": "insufficient"},
                 )
+            guard_text, calls = self._write_guard(
+                scope, "insufficient", question=text,
+                fallback=("برای پاسخ قطعی به این سؤال، متن کامل یا شکل لازم کتاب در دسترس نیست؛ "
+                          "لطفاً صفحه یا بخش را دقیق‌تر بگو."))
             return Answer(
-                text="برای پاسخ قطعی به این سؤال، متن کامل یا شکل لازم کتاب در دسترس نیست؛ "
-                     "لطفاً صفحه یا بخش را دقیق‌تر بگو.",
+                text=guard_text,
                 grounding_status="insufficient", evidence={"sources": []},
-                answer_meta={**base_meta, "missing_evidence": problem, "grounding_status": "insufficient"})
+                answer_meta={**base_meta, "missing_evidence": problem,
+                             "grounding_status": "insufficient"},
+                provider_calls=calls)
         messages = self._messages(scope, text, history, sources, notes=notes)
         source_chars = sum(len(s.get("content") or "") for s in sources)
         if source_chars > 9000:
+            guard_text, calls = self._write_guard(
+                scope, "insufficient", question=text,
+                fallback=("منبع این سؤال برای پاسخ قطعی بیش از حد طولانی است؛ "
+                          "لطفاً صفحه یا بخش را دقیق‌تر بگو."))
             return Answer(
-                text="منبع این سؤال برای پاسخ قطعی بیش از حد طولانی است؛ لطفاً صفحه یا بخش را دقیق‌تر بگو.",
+                text=guard_text,
                 grounding_status="insufficient", evidence={"sources": []},
-                answer_meta={**base_meta, "missing_evidence": "prompt_budget", "grounding_status": "insufficient"})
+                answer_meta={**base_meta, "missing_evidence": "prompt_budget",
+                             "grounding_status": "insufficient"},
+                provider_calls=calls)
         raw_answer, problem, calls = self._ask_with_citations(messages, len(sources))
         if not raw_answer:
             return Answer(text="پاسخی از معلم دریافت نشد؛ لطفاً دوباره تلاش کن.",
@@ -678,6 +766,101 @@ class PrimaryTutor:
             text=raw_answer, grounding_status="grounded", evidence=evidence,
             next_actions=[], answer_meta=meta,
             roadmap_suggestion=suggestion, billable=True, provider_calls=calls)
+
+    # ---- quick_check: ask the student one question (V1 parity) -------------
+    @staticmethod
+    def _first_valid_question(quiz, chunks, difficulty):
+        """The first answerable question, or None. Rejects malformed options and
+        a correct option that is not grounded in the given chunks."""
+        chunk_vocab = set()
+        for chunk in chunks:
+            chunk_vocab |= _quiz_tokens(chunk.get("text") or "")
+        for raw in (quiz or {}).get("questions") or []:
+            if not isinstance(raw, dict):
+                continue
+            options = [str(o).strip() for o in (raw.get("options") or []) if str(o).strip()]
+            try:
+                correct = int(raw.get("correct_index"))
+            except (TypeError, ValueError):
+                continue
+            text = str(raw.get("question") or "").strip()
+            if not text or len(options) != 4 or not 0 <= correct < len(options):
+                continue
+            if chunk_vocab and not (_quiz_tokens(options[correct]) & chunk_vocab):
+                log.warning("primary quiz question rejected: correct option not "
+                            "grounded in given chunks: %r", options[correct][:80])
+                continue
+            valid_ids = {c["chunk_id"] for c in chunks}
+            return {
+                "question": text, "options": options, "correct_index": correct,
+                "explanation": str(raw.get("explanation") or "").strip(),
+                "difficulty": str(raw.get("difficulty") or difficulty),
+                "source_chunk_ids": [i for i in (raw.get("source_chunk_ids") or [])
+                                     if i in valid_ids],
+                "status": "asked", "selected_index": None,
+            }
+        return None
+
+    def quiz_reply(self, scope, sources: List[Dict], difficulty: str = "medium",
+                   topic: str = "") -> Answer:
+        """Build ONE multiple-choice question from the sources the previous
+        answer was grounded in — no retrieval, same contract as V1's quiz_reply.
+        With no previous textbook sources there is nothing trustworthy to quiz
+        on, so it asks the learner to first ask a book question."""
+        chunks = [{"chunk_id": s.get("chunk_id"), "text": s.get("content") or "",
+                   "book": s.get("book"), "grade": s.get("grade"),
+                   "page_start": s.get("page_start"),
+                   "section_title": s.get("section_title")}
+                  for s in (sources or []) if (s.get("content") or "").strip()]
+        base_meta = {"question_type": "quick_check", "depth": "brief",
+                     "grounding_status": "quiz_unavailable", "mode": "primary"}
+        public_sources = [{k: v for k, v in s.items() if not k.startswith("_")}
+                          for s in (sources or [])]
+        if not chunks:
+            return Answer(text=_QUIZ_NO_CONTEXT_TEXT,
+                          grounding_status="quiz_unavailable",
+                          evidence={"sources": []}, answer_meta=base_meta,
+                          billable=False)
+        hint = ("یک سؤال کمی سخت‌تر که کمی فکر لازم دارد از همین منابع بساز."
+                if difficulty == "hard"
+                else "یک سؤال کوتاه در حد فهم مطلب از همین منابع بساز.")
+        topic = (topic or "").strip()
+        request = (f'موضوعِ دقیقی که باید دربارهٔ آن سؤال بسازی: «{topic}». {hint} '
+                   'اگر chunkها بخش‌های دیگری هم دارند که به این موضوع مربوط نیستند، '
+                   'از آن‌ها سؤال نساز.') if topic else hint
+        system = self.prompt_cfg.get("quiz_system") or _DEFAULT_PROMPT["quiz_system"]
+        schema = (self.prompt_cfg.get("quiz_schema_hint")
+                  or _DEFAULT_PROMPT["quiz_schema_hint"])
+        payload = {
+            "num_questions": 1, "role": "student", "user_request": request,
+            "roadmap_item": {
+                "title": topic or SUBJECT_LABELS.get(scope.subject_id, scope.subject_id),
+                "difficulty": difficulty,
+            },
+            "rag_context": {"chunks": chunks},
+            "output_schema": schema,
+        }
+        messages = [{"role": "system", "content": system},
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+        calls, question = 0, None
+        try:
+            raw = self._call_provider(messages)
+            calls = 1
+            parsed = _parse_json_object(raw)
+            if isinstance(parsed, dict):
+                question = self._first_valid_question(parsed, chunks, difficulty)
+        except Exception as e:  # noqa: BLE001 -- a broken quiz must not break chat
+            log.warning("primary quiz generation failed: %s: %s", type(e).__name__, e)
+        if question is None:
+            return Answer(text=_QUIZ_NO_CONTEXT_TEXT,
+                          grounding_status="quiz_unavailable",
+                          evidence={"sources": public_sources},
+                          answer_meta=base_meta, billable=False,
+                          provider_calls=calls)
+        return Answer(text=question["question"], grounding_status="quiz",
+                      evidence={"sources": public_sources},
+                      answer_meta={**base_meta, "grounding_status": "quiz"},
+                      quiz=question, billable=True, provider_calls=calls)
 
     # ---- buffered stream --------------------------------------------------
     def stream(self, scope, turn) -> Iterator[Dict]:

@@ -29,7 +29,9 @@ import ai.config as CFG
 from backend.app.config import settings
 from ai.config.grades import is_learner_subject, mentioned_grade, normalize_grade
 from ai.rag.intent_router import PlannerUnavailable, classify as classify_intent
-from ai.primary.intent import classify as classify_primary_intent
+from ai.primary.intent import (
+    PlannerUnavailable as PrimaryPlannerUnavailable,
+    classify as classify_primary_intent)
 
 log = logging.getLogger("tutor.service")
 
@@ -387,20 +389,28 @@ class TutorService:
         return history, notes
 
     @staticmethod
-    def _primary_decision(clean: str, history) -> dict:
+    def _primary_decision(clean: str, history, notes, scope) -> dict:
+        """Model-classified turn routing, mirroring V1's `_plan_turn`: a router
+        outage with history is a 503 SERVICE_BUSY, not a silent textbook
+        search of a follow-up."""
+        from backend.app.services.primary.access import SUBJECT_LABELS, GRADE_LABELS
         try:
-            return classify_primary_intent(clean, history=history)
-        except Exception:  # noqa: BLE001 -- routing must never break a turn
-            log.exception("primary intent router failed; using rag_question")
-            return {"intent": "rag_question", "standalone_query": clean,
-                    "reason": "router_failed"}
+            return classify_primary_intent(
+                clean, history=history, notes=notes,
+                subject=SUBJECT_LABELS.get(scope.subject_id, scope.subject_id),
+                grade=GRADE_LABELS.get(str(scope.grade), str(scope.grade)),
+                book=scope.book_id)
+        except PrimaryPlannerUnavailable as e:
+            log.warning("primary turn router unavailable, reporting busy: %s", e)
+            raise service_busy(e.user_message) from e
 
-    def _primary_answer_turn(self, scope, clean: str, history, notes,
-                             decision: Optional[dict] = None):
+    def _primary_answer_turn(self, session_id: str, scope, clean: str, history,
+                             notes, decision: Optional[dict] = None):
         """Route one primary turn the way V1 does: follow-ups answer from the
-        chat history, greetings/roadmap requests get a warm guard reply, and
+        chat history, greetings/other subjects/roadmap requests get a warm
+        guard reply, a quiz request builds from the last answer's sources, and
         only real textbook questions reach retrieval."""
-        decision = decision or self._primary_decision(clean, history)
+        decision = decision or self._primary_decision(clean, history, notes, scope)
         tutor = self._make_primary_tutor(
             scope, learning_enabled=settings.PRIMARY_V2_LEARNING_ENABLED)
         intent = decision.get("intent")
@@ -409,11 +419,20 @@ class TutorService:
                                               "notes": notes})
         elif intent == "unrelated":
             ans = tutor.guard_answer(scope, "unrelated", question=clean)
+        elif intent == "off_subject":
+            ans = tutor.guard_answer(scope, "off_subject", question=clean)
         elif intent == "roadmap_request":
             ans = tutor.guard_answer(scope, "roadmap_request", question=clean)
+        elif intent == "quiz_request":
+            ans = tutor.quiz_reply(
+                scope, self._latest_evidence(session_id).get("sources") or [],
+                difficulty=decision.get("difficulty") or "medium",
+                topic=self._latest_topic(session_id))
         else:
-            ans = tutor.answer(scope, {"text": clean, "history": history,
-                                       "notes": notes})
+            ans = tutor.answer(scope, {
+                "text": clean,
+                "query": decision.get("standalone_query") or clean,
+                "history": history, "notes": notes})
         return decision, ans
 
     def _persist_primary_answer(self, user, s, scope, clean, ans, voice_id,
@@ -438,7 +457,8 @@ class TutorService:
             answer_meta=ans.answer_meta, evidence=ans.evidence,
             next_actions=ans.next_actions,
             roadmap_suggestion=suggestion,
-            roadmap_suggestion_status=suggestion_status)
+            roadmap_suggestion_status=suggestion_status,
+            quiz=ans.quiz, quiz_status="asked" if ans.quiz else None)
         self._remember_pair(s.id, clean, ans.text)
         return self._msg_out(user_row), self._msg_out(ai_row)
 
@@ -555,6 +575,10 @@ class TutorService:
             return self._post_primary_image_message(
                 user, s, scope, clean, attachment_id, background_tasks,
                 voice_id=voice_id)
+        # an open quiz claims the next message BEFORE any classification
+        graded = self._grade_pending_quiz(s.id, clean, voice_id=voice_id)
+        if graded is not None:
+            return graded
         # a pending image card claims the next text reply (confirm or correct)
         pending = self._pending_reading(s.id)
         if pending is not None:
@@ -576,7 +600,9 @@ class TutorService:
             return self._answer_primary_from_reading(
                 user, s, scope, revised, user_row, background_tasks)
         history, notes = self._primary_context(s.id, clean)
-        _, ans = self._primary_answer_turn(scope, clean, history, notes)
+        decision = self._primary_decision(clean, history, notes, scope)
+        _, ans = self._primary_answer_turn(s.id, scope, clean, history, notes,
+                                           decision=decision)
         return self._persist_primary_answer(user, s, scope, clean, ans,
                                             voice_id, background_tasks)
 
@@ -586,13 +612,26 @@ class TutorService:
             yield {"event": "done", "user": None, "ai": None}
             return
         self._validate_voice(user, voice_id)
+        # an open quiz claims the next message BEFORE any classification
+        graded = self._grade_pending_quiz(s.id, clean, voice_id=voice_id)
+        if graded is not None:
+            user_out, ai_out = graded
+            yield {"event": "status", "phase": "checking"}
+            yield {"event": "token", "delta": ai_out.text}
+            yield {"event": "done", "user": user_out.model_dump(),
+                   "ai": ai_out.model_dump()}
+            return
         yield {"event": "status", "phase": "understanding"}
         history, notes = self._primary_context(s.id, clean)
-        decision = self._primary_decision(clean, history)
+        decision = self._primary_decision(clean, history, notes, scope)
         if decision.get("intent") == "rag_question":
             yield {"event": "status", "phase": "searching"}
+        elif decision.get("intent") == "followup":
+            yield {"event": "status", "phase": "thinking"}
+        elif decision.get("intent") == "quiz_request":
+            yield {"event": "status", "phase": "quizzing"}
         # buffered: the turn completes retrieval + citation validation first
-        _, ans = self._primary_answer_turn(scope, clean, history, notes,
+        _, ans = self._primary_answer_turn(s.id, scope, clean, history, notes,
                                            decision=decision)
         yield {"event": "status", "phase": "writing"}
         user_out, ai_out = self._persist_primary_answer(
