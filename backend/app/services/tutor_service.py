@@ -20,6 +20,7 @@ from backend.app.schemas.tutor import SubjectInfo, ChatSession, ChatMessage
 from backend.app.services.image_reading_service import (
     ImageReadingService, ImageUnreadable)
 from backend.app.services.tutor_memory import TutorMemory, get_tutor_memory
+from backend.app.services.reading_reply_router import classify as classify_reading_reply_model
 from backend.app.services.tutor_rag_service import TutorRagService
 from backend.app.services.tutor_title_service import fallback_title, generate_title
 
@@ -115,12 +116,15 @@ def _is_confirm_request(text: str) -> bool:
     return any(rx.search(text) for rx in _CONFIRM_REQUEST_RES)
 
 
-def _classify_pending_reading_reply(text: str) -> Literal["confirm", "correct"]:
+def _classify_pending_reading_reply(text: str, reading=None) -> Literal["confirm", "correct"]:
     """Tell a confirmation / teaching request from a real OCR correction.
 
-    Deterministic (no LLM, no latency). The pending card used to send EVERY
-    text reply to `revise_reading`, so «اره», «حل کن» or «فقط سوال ۱ رو بگو»
-    rebuilt and damaged `query`/`topics` before retrieval.
+    Obvious cases are deterministic (no LLM, no latency): exact affirmation /
+    teaching commands and clear correction wording. Anything else is decided by
+    the model (`reading_reply_router`) which sees the pending reading — so a
+    natural confirmation like «برو جلو» or «خب درسته» is not sent to
+    `revise_reading` just because it is not in a word list. If the model cannot
+    decide, the previous deterministic default (`correct`) is kept.
     """
     folded = _fold_reply(text)
     if not folded:
@@ -134,6 +138,14 @@ def _classify_pending_reading_reply(text: str) -> Literal["confirm", "correct"]:
         rest = folded[prefix.end():].strip()
         if not rest or _is_confirm_request(rest):
             return "confirm"
+    if reading is not None:
+        try:
+            action = classify_reading_reply_model(text, reading)
+        except Exception:  # noqa: BLE001 -- classifier must never break the turn
+            log.exception("reading reply classifier failed")
+            action = None
+        if action in ("confirm", "correct"):
+            return action
     return "correct"
 
 
@@ -584,7 +596,8 @@ class TutorService:
         # a pending image card claims the next text reply (confirm or correct)
         pending = self._pending_reading(s.id)
         if pending is not None:
-            if _classify_pending_reading_reply(clean) == "confirm":
+            if _classify_pending_reading_reply(
+                    clean, pending.image_reading) == "confirm":
                 caption = self._caption_for(s.id, pending)
                 caption_text = caption.text if caption is not None else ""
                 self.repo.set_image_reading(pending.id, None, "confirmed")
@@ -1047,7 +1060,8 @@ class TutorService:
         """Route a text reply to a pending card: a confirmation / teaching
         command confirms the card without touching the reading; only a real
         OCR correction rebuilds it through `revise_reading`."""
-        if _classify_pending_reading_reply(clean) == "confirm":
+        if _classify_pending_reading_reply(
+                clean, getattr(pending, "image_reading", None)) == "confirm":
             return self._confirm_reading_by_text(user, s, pending, clean,
                                                  background_tasks,
                                                  voice_id=voice_id)

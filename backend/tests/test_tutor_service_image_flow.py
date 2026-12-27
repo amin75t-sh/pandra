@@ -57,6 +57,32 @@ def test_real_ocr_corrections_always_take_the_revise_path(text):
     assert _classify_pending_reading_reply(text) == "correct"
 
 
+# ---- unknown replies are decided by the model, not the word lists ----------
+def test_unknown_affirmation_is_decided_by_the_model(monkeypatch):
+    seen = {}
+
+    def _model(text, reading=None):
+        seen.update(text=text, reading=reading)
+        return "confirm"
+
+    monkeypatch.setattr(
+        "backend.app.services.tutor_service.classify_reading_reply_model", _model)
+    for text in ("برو جلو", "خب درسته", "اوکیه", "حله"):
+        assert _classify_pending_reading_reply(text, READING) == "confirm"
+    assert seen["text"] == "حله"
+    assert seen["reading"] == READING
+
+
+def test_unknown_reply_falls_back_when_model_is_unavailable(monkeypatch):
+    monkeypatch.setattr(
+        "backend.app.services.tutor_service.classify_reading_reply_model",
+        lambda text, reading=None: None)
+    assert _classify_pending_reading_reply("برو جلو", READING) == "correct"
+    # obvious corrections still take the deterministic path
+    assert _classify_pending_reading_reply("این اشتباه است", READING) == "correct"
+    assert _classify_pending_reading_reply("آره", READING) == "confirm"
+
+
 # ---- topic-based query construction ----------------------------------------
 def test_office_words_are_stripped_and_topics_become_queries():
     queries = _retrieval_queries_for_reading(READING, "")

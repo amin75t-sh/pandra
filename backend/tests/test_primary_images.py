@@ -263,6 +263,35 @@ def test_read_primary_contract(primary_release, monkeypatch, tmp_path):
     assert V1_CALLS["count"] == 0
 
 
+def test_primary_model_confirms_natural_affirmation_while_pending(
+        primary_release, monkeypatch):
+    vision_holder = {"p": FakeVision()}
+    monkeypatch.setattr("backend.app.services.primary.vision.get_primary_vision_provider",
+                        lambda: vision_holder["p"])
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: FakeTutorProvider())
+    monkeypatch.setattr(
+        "backend.app.services.tutor_service.classify_reading_reply_model",
+        lambda text, reading=None: "confirm")
+    token, _ = _login(phone="09123456794")
+    assert _set_profile(token, "چهارم", None).status_code == 200
+    sid = _open_session(token)
+    att = _upload(token)
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages", headers=_auth(token),
+                    json={"text": "این را حل کن", "attachment_id": att})
+    assert r.status_code == 200, r.text
+    card_id = r.json()["ai"]["id"]
+    assert r.json()["ai"]["image_reading"]["status"] == "pending"
+    r2 = client.post(f"/api/app/tutor/sessions/{sid}/messages", headers=_auth(token),
+                     json={"text": "برو جلو"})
+    assert r2.status_code == 200, r2.text
+    msgs = client.get(f"/api/app/tutor/sessions/{sid}/messages",
+                      headers=_auth(token)).json()["messages"]
+    card = next(m for m in msgs if m["id"] == card_id)
+    assert card["image_reading"]["status"] == "confirmed"
+    assert r2.json()["ai"]["answer_meta"]["grounding_status"] == "grounded"
+
+
 def test_primary_images_contract(primary_release, monkeypatch, tmp_path):
     root, release_id = primary_release
     vision_holder = {"p": FakeVision()}

@@ -247,6 +247,34 @@ def test_correcting_rebuilds_the_query_before_retrieval(
     assert "فنر" not in stub_rag.last_query
 
 
+def test_model_confirms_a_natural_affirmation_while_pending(
+        client, auth_headers, session_id, stub_rag, stub_vision, monkeypatch):
+    """«برو جلو» used to fall through the word lists to `correct`, sending a
+    confirmation through revise_reading. The model classifies it as confirm."""
+    monkeypatch.setattr(
+        "backend.app.services.tutor_service.classify_reading_reply_model",
+        lambda text, reading=None: "confirm")
+    stub_vision.reading = dict(READING)
+    stub_vision.revised = dict(READING, reading="آونگ ساده",
+                               query="آونگ ساده دورهٔ تناوب")
+    up = client.post("/api/app/tutor/uploads",
+                     files={"file": ("x.png", stub_vision.png, "image/png")},
+                     headers=auth_headers).json()
+    posted = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                         json={"text": "", "attachment_id": up["attachment_id"]},
+                         headers=auth_headers).json()
+    mid = posted["ai"]["id"]
+    r = client.post(f"/api/app/tutor/sessions/{session_id}/messages",
+                    json={"text": "برو جلو"}, headers=auth_headers)
+    assert r.status_code == 200, r.text
+    msgs = client.get(f"/api/app/tutor/sessions/{session_id}/messages",
+                      headers=auth_headers).json()["messages"]
+    card = next(m for m in msgs if m["id"] == mid)
+    assert card["image_reading"]["status"] == "confirmed"
+    assert stub_vision.revise_calls == 0
+    assert "نمودار نیروی فنر" in stub_rag.last_query
+
+
 def test_any_text_while_pending_is_a_correction_not_a_new_question(
         client, auth_headers, session_id, stub_rag, stub_vision):
     """A corrective sentence names a topic and would classify as a standalone
