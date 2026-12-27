@@ -341,3 +341,199 @@ def test_legacy_tutor_table_rebuild_keeps_primary_scope():
     with engine.connect() as conn:
         row = conn.execute(text("SELECT id, primary_scope FROM tutor_sessions")).fetchone()
     assert row[0] == "s1" and row[1] is None
+
+
+# ---- quality parity with V1: prompt, citations, routing, memory ----------------
+
+class ScriptedProvider:
+    """Return one scripted reply per call (last reply repeats)."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def __call__(self, messages):
+        self.calls.append(messages)
+        idx = min(len(self.calls) - 1, len(self.replies) - 1)
+        return self.replies[idx]
+
+
+class _RecordingMemory:
+    def __init__(self, recent=None, notes=None):
+        self._recent = recent or []
+        self._notes = notes or []
+        self.recent_calls, self.recall_calls = [], []
+        self.remembered, self.extracted = [], []
+
+    def recent(self, session_id, n):
+        self.recent_calls.append((session_id, n))
+        return list(self._recent)
+
+    def recall(self, session_id, query, window=8):
+        self.recall_calls.append((session_id, query, window))
+        return list(self._notes)
+
+    def remember(self, session_id, role, text):
+        self.remembered.append((session_id, role, text))
+
+    def extract(self, session_id, user_text, ai_text):
+        self.extracted.append((session_id, user_text, ai_text))
+
+    def forget_session(self, session_id):
+        pass
+
+
+def test_primary_prompt_follows_v1_teacher_style(primary_release, monkeypatch):
+    root, release_id = primary_release
+    release = open_release(release_id, root=root)
+    scope = Scope("4", "primary_1405_405", "math", release_id)
+    monkeypatch.setattr("ai.primary.retrieve.embed_query",
+                        lambda text: [0.1, 0.2, 0.3, 0.4])
+    provider = ScriptedProvider("نصف کوچک‌تر است [1].")
+    PrimaryTutor(release, provider=provider).answer(scope, {"text": "تمرین ۲ صفحه ۴۲"})
+    system = provider.calls[0][0]["content"]
+    assert "مرز دانش و زبان" in system       # V1 answer_system structure
+    assert "لحن" in system                   # V1 voice_rules equivalent
+    assert "در هر گام فقط یک راهنمایی" in system  # grade 3–4 guidance kept
+    assert "منابع:" in system
+
+
+def test_primary_missing_citation_is_retried_then_grounded(primary_release, monkeypatch):
+    root, release_id = primary_release
+    release = open_release(release_id, root=root)
+    scope = Scope("4", "primary_1405_405", "math", release_id)
+    monkeypatch.setattr("ai.primary.retrieve.embed_query",
+                        lambda text: [0.1, 0.2, 0.3, 0.4])
+    provider = ScriptedProvider("نصف کوچک‌تر است.", "نصف کوچک‌تر است [1].")
+    ans = PrimaryTutor(release, provider=provider).answer(
+        scope, {"text": "تمرین ۲ صفحه ۴۲"})
+    assert ans.grounding_status == "grounded"
+    assert ans.text == "نصف کوچک‌تر است [1]."
+    assert ans.evidence["sources"][0]["chunk_id"] == "u-405-2"
+    assert len(provider.calls) == 2
+    assert "ارجاع" in provider.calls[1][-1]["content"]  # retry asks for citation
+
+
+def test_primary_missing_citation_after_retry_still_answered(primary_release, monkeypatch):
+    root, release_id = primary_release
+    release = open_release(release_id, root=root)
+    scope = Scope("4", "primary_1405_405", "math", release_id)
+    monkeypatch.setattr("ai.primary.retrieve.embed_query",
+                        lambda text: [0.1, 0.2, 0.3, 0.4])
+    provider = ScriptedProvider("نصف کوچک‌تر است.")
+    ans = PrimaryTutor(release, provider=provider).answer(
+        scope, {"text": "تمرین ۲ صفحه ۴۲"})
+    assert ans.grounding_status == "grounded"
+    assert ans.text == "نصف کوچک‌تر است."
+    assert ans.evidence["sources"]
+    assert ans.billable is True
+
+
+def test_primary_greeting_is_answered_without_rag(primary_release, monkeypatch):
+    token, _ = _login(phone="09123456782")
+    assert _set_profile(token, "چهارم", None).status_code == 200
+    provider = ScriptedProvider("سلام! من خوبم، تو چطوری؟")
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: provider)
+
+    def _no_search(*a, **k):
+        raise AssertionError("greeting must not hit textbook retrieval")
+
+    monkeypatch.setattr("backend.app.services.primary.tutor.primary_search", _no_search)
+    session = _open_session(token, "ریاضی").json()
+    r = client.post(f"/api/app/tutor/sessions/{session['id']}/messages",
+                    headers=_auth(token), json={"text": "سلام خوبی؟"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ai"]["answer_meta"]["grounding_status"] == "unrelated"
+    assert body["ai"]["evidence"]["sources"] == []
+    assert body["ai"]["text"] == "سلام! من خوبم، تو چطوری؟"
+    assert len(provider.calls) == 1
+
+
+def test_primary_followup_uses_direct_reply_without_rag(primary_release, monkeypatch):
+    token, _ = _login(phone="09123456783")
+    assert _set_profile(token, "چهارم", None).status_code == 200
+    provider = ScriptedProvider("نصف کوچک‌تر است [1].",
+                                "باشه، ساده‌تر می‌گم.")
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: provider)
+    sid = _open_session(token, "ریاضی").json()["id"]
+    r1 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                     headers=_auth(token), json={"text": "تمرین ۲ صفحه ۴۲"})
+    assert r1.status_code == 200, r1.text
+
+    def _no_search(*a, **k):
+        raise AssertionError("follow-up must not hit textbook retrieval")
+
+    monkeypatch.setattr("backend.app.services.primary.tutor.primary_search", _no_search)
+    r2 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                     headers=_auth(token), json={"text": "بهم یادش بده"})
+    assert r2.status_code == 200, r2.text
+    body = r2.json()
+    assert body["ai"]["answer_meta"]["grounding_status"] == "direct"
+    assert body["ai"]["evidence"]["sources"] == []
+    assert body["ai"]["text"] == "باشه، ساده‌تر می‌گم."
+    assert len(provider.calls) == 2
+    direct_msgs = provider.calls[1]
+    assert any(m["role"] == "assistant" for m in direct_msgs)
+
+
+def test_primary_turns_use_tutor_memory(primary_release, monkeypatch):
+    from backend.app.services import tutor_service as tutor_service_mod
+    memory = _RecordingMemory(
+        recent=[{"role": "user", "content": "تمرین ۲ صفحه ۴۲"},
+                {"role": "assistant", "content": "نصف کوچک‌تر است [1]."}],
+        notes=["کدام شکل از نصف کوچک‌تر است؟"])
+    monkeypatch.setattr(tutor_service_mod, "get_tutor_memory", lambda repo: memory)
+    token, _ = _login(phone="09123456784")
+    assert _set_profile(token, "چهارم", None).status_code == 200
+    provider = ScriptedProvider("باشه، ساده‌تر می‌گم.")
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: provider)
+    sid = _open_session(token, "ریاضی").json()["id"]
+    r = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                    headers=_auth(token), json={"text": "ساده‌تر توضیح بده"})
+    assert r.status_code == 200, r.text
+    assert memory.recent_calls == [(sid, 8)]
+    assert memory.recall_calls == [(sid, "ساده‌تر توضیح بده", 8)]
+    assert memory.remembered[0] == (sid, "user", "ساده‌تر توضیح بده")
+    assert memory.remembered[1][0] == sid and memory.remembered[1][1] == "assistant"
+    assert memory.extracted and memory.extracted[0][0] == sid
+    system = provider.calls[0][0]["content"]
+    assert "کدام شکل از نصف کوچک‌تر است؟" in system
+
+
+def test_primary_roadmap_suggestion_title_drops_greeting(primary_release, monkeypatch):
+    root, release_id = primary_release
+    release = open_release(release_id, root=root)
+    scope = Scope("4", "primary_1405_405", "math", release_id)
+    monkeypatch.setattr("ai.primary.retrieve.embed_query",
+                        lambda text: [0.1, 0.2, 0.3, 0.4])
+    provider = ScriptedProvider("نصف کوچک‌تر است [1].")
+    ans = PrimaryTutor(release, provider=provider, learning_enabled=True).answer(
+        scope, {"text": "سلام، تمرین ۲ صفحه ۴۲"})
+    assert ans.roadmap_suggestion["title"] == "درس‌نامه: تمرین ۲ صفحه ۴۲"
+
+
+def test_primary_stream_reports_searching_phase(primary_release, monkeypatch):
+    token, _ = _login(phone="09123456785")
+    assert _set_profile(token, "چهارم", None).status_code == 200
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: FakeProvider())
+    sid = _open_session(token, "ریاضی").json()["id"]
+    resp = client.post(f"/api/app/tutor/sessions/{sid}/messages/stream",
+                       headers=_auth(token), json={"text": "تمرین ۲ صفحه ۴۲"})
+    assert resp.status_code == 200
+    phases = []
+    for block in [b for b in resp.text.split("\n\n") if b.strip()]:
+        event, data = None, None
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                event = line[len("event:"):].strip()
+            elif line.startswith("data:"):
+                data = json.loads(line[len("data:"):].strip())
+        if event == "status" and data:
+            phases.append(data.get("phase"))
+    assert phases[:2] == ["understanding", "searching"]
+    assert "writing" in phases

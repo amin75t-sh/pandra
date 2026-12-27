@@ -41,7 +41,7 @@ _FORGET_MAX_ROUNDS = 20
 # ClientsLLM). The output shape is what mem0's parser reads: {"memory": [...]}
 # with `text` and `attributed_to` per item.
 FACT_EXTRACTION_PROMPT = """\
-تو حافظهٔ گفتگوی یک دانش‌آموز دبیرستانی با معلم خصوصی‌اش (پاندرابات) را می‌نویسی.
+تو حافظهٔ گفتگوی یک دانش‌آموز (دبستان یا دبیرستان) با معلم خصوصی‌اش (پاندرابات) را می‌نویسی.
 در ورودی «Last k Messages» پیش‌زمینه است، «Existing Memories» چیزهایی است که قبلاً
 ثبت شده و «New Messages» تبادل تازه است. فقط از «New Messages» چیزهایی را بیرون بکش
 که در ادامهٔ همین گفتگو به کار می‌آیند؛ هر کدام یک جملهٔ کوتاه و مستقل به فارسی:

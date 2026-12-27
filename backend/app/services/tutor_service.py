@@ -29,6 +29,7 @@ import ai.config as CFG
 from backend.app.config import settings
 from ai.config.grades import is_learner_subject, mentioned_grade, normalize_grade
 from ai.rag.intent_router import PlannerUnavailable, classify as classify_intent
+from ai.primary.intent import classify as classify_primary_intent
 
 log = logging.getLogger("tutor.service")
 
@@ -378,9 +379,42 @@ class TutorService:
             learning_enabled=bool(learning_enabled and settings.PRIMARY_V2_LEARNING_ENABLED),
         )
 
-    def _primary_history(self, session_id: str):
-        rows = self.repo.list_messages(session_id) or []
-        return [{"author": r.author, "text": r.text} for r in rows[-12:]]
+    def _primary_context(self, session_id: str, text: str):
+        """(history, notes) for a primary turn, both from the conversation
+        memory — same contract as the V1 path's `_context_for`."""
+        history = self.memory.recent(session_id, MAX_HISTORY_TURNS)
+        notes = self.memory.recall(session_id, text, MAX_HISTORY_TURNS) if text else []
+        return history, notes
+
+    @staticmethod
+    def _primary_decision(clean: str, history) -> dict:
+        try:
+            return classify_primary_intent(clean, history=history)
+        except Exception:  # noqa: BLE001 -- routing must never break a turn
+            log.exception("primary intent router failed; using rag_question")
+            return {"intent": "rag_question", "standalone_query": clean,
+                    "reason": "router_failed"}
+
+    def _primary_answer_turn(self, scope, clean: str, history, notes,
+                             decision: Optional[dict] = None):
+        """Route one primary turn the way V1 does: follow-ups answer from the
+        chat history, greetings/roadmap requests get a warm guard reply, and
+        only real textbook questions reach retrieval."""
+        decision = decision or self._primary_decision(clean, history)
+        tutor = self._make_primary_tutor(
+            scope, learning_enabled=settings.PRIMARY_V2_LEARNING_ENABLED)
+        intent = decision.get("intent")
+        if intent == "followup":
+            ans = tutor.direct_answer(scope, {"text": clean, "history": history,
+                                              "notes": notes})
+        elif intent == "unrelated":
+            ans = tutor.guard_answer(scope, "unrelated", question=clean)
+        elif intent == "roadmap_request":
+            ans = tutor.guard_answer(scope, "roadmap_request", question=clean)
+        else:
+            ans = tutor.answer(scope, {"text": clean, "history": history,
+                                       "notes": notes})
+        return decision, ans
 
     def _persist_primary_answer(self, user, s, scope, clean, ans, voice_id,
                                 background_tasks):
@@ -405,6 +439,7 @@ class TutorService:
             next_actions=ans.next_actions,
             roadmap_suggestion=suggestion,
             roadmap_suggestion_status=suggestion_status)
+        self._remember_pair(s.id, clean, ans.text)
         return self._msg_out(user_row), self._msg_out(ai_row)
 
     def _post_primary_image_message(self, user, s, scope, clean, attachment_id,
@@ -487,6 +522,8 @@ class TutorService:
             evidence=ans.evidence, next_actions=ans.next_actions,
             roadmap_suggestion=suggestion,
             roadmap_suggestion_status=suggestion_status)
+        self._remember_pair(
+            s.id, user_row.text if user_row is not None else "", ans.text)
         return self._msg_out(user_row), self._msg_out(ai_row)
 
     def _confirm_primary_reading(self, user, s, scope, message_id,
@@ -538,10 +575,8 @@ class TutorService:
             self._link_voice_if_set(voice_id, user_row)
             return self._answer_primary_from_reading(
                 user, s, scope, revised, user_row, background_tasks)
-        tutor = self._make_primary_tutor(
-            scope, learning_enabled=settings.PRIMARY_V2_LEARNING_ENABLED)
-        ans = tutor.answer(scope, {"text": clean,
-                                   "history": self._primary_history(s.id)})
+        history, notes = self._primary_context(s.id, clean)
+        _, ans = self._primary_answer_turn(scope, clean, history, notes)
         return self._persist_primary_answer(user, s, scope, clean, ans,
                                             voice_id, background_tasks)
 
@@ -552,11 +587,13 @@ class TutorService:
             return
         self._validate_voice(user, voice_id)
         yield {"event": "status", "phase": "understanding"}
-        tutor = self._make_primary_tutor(
-            scope, learning_enabled=settings.PRIMARY_V2_LEARNING_ENABLED)
-        # buffered: answer() completes retrieval + citation validation first
-        ans = tutor.answer(scope, {"text": clean,
-                                   "history": self._primary_history(s.id)})
+        history, notes = self._primary_context(s.id, clean)
+        decision = self._primary_decision(clean, history)
+        if decision.get("intent") == "rag_question":
+            yield {"event": "status", "phase": "searching"}
+        # buffered: the turn completes retrieval + citation validation first
+        _, ans = self._primary_answer_turn(scope, clean, history, notes,
+                                           decision=decision)
         yield {"event": "status", "phase": "writing"}
         user_out, ai_out = self._persist_primary_answer(
             user, s, scope, clean, ans, voice_id, background_tasks)
