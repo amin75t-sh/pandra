@@ -117,6 +117,13 @@ def _turn_history(turn) -> List[Dict]:
     return out
 
 
+_MISSING_FIGURE_TEXT = (
+    "برای اینکه این تمرین را دقیق و درست توضیح بدهم، باید شکل کتابت را ببینم؛ "
+    "لطفاً یک عکس از همین صفحهٔ کتابت بفرست تا قدم‌به‌قدم با هم حلش کنیم!"
+)
+_UPLOAD_IMAGE_ACTION = {"type": "upload_image", "label": "ارسال عکس از صفحهٔ کتاب"}
+
+
 def _clarify_text(reason: Optional[str]) -> str:
     if reason == "grade_mismatch":
         return "این سؤال به پایه دیگری مربوط است. لطفاً از کتاب پایه خودت بپرس."
@@ -416,6 +423,20 @@ class PrimaryTutor:
             return Answer(text=_clarify_text(reason), grounding_status="clarify",
                           evidence={"sources": []}, answer_meta={**base_meta, "grounding_status": "clarify"})
         if result.action != "answer" or not result.hits:
+            reason = str(getattr(result, "reason", "") or "")
+            if "missing_required_figure" in reason or "unusable_required_figure" in reason:
+                missing_key = (
+                    "unusable_required_figure"
+                    if "unusable_required_figure" in reason
+                    else "missing_required_figure"
+                )
+                return Answer(
+                    text=_MISSING_FIGURE_TEXT,
+                    grounding_status="insufficient",
+                    evidence={"sources": []},
+                    next_actions=[dict(_UPLOAD_IMAGE_ACTION)],
+                    answer_meta={**base_meta, "missing_evidence": missing_key, "grounding_status": "insufficient"},
+                )
             return Answer(
                 text="در کتاب‌های پایه خودت برای این سؤال مطلب کافی پیدا نکردم. "
                      "می‌توانی بخش یا صفحه کتاب را دقیق‌تر بگویی؟",
@@ -429,6 +450,14 @@ class PrimaryTutor:
                 answer_meta=base_meta)
         problem = self._required_evidence_problem(result, sources)
         if problem:
+            if problem in ("missing_required_figure", "unusable_required_figure"):
+                return Answer(
+                    text=_MISSING_FIGURE_TEXT,
+                    grounding_status="insufficient",
+                    evidence={"sources": []},
+                    next_actions=[dict(_UPLOAD_IMAGE_ACTION)],
+                    answer_meta={**base_meta, "missing_evidence": problem, "grounding_status": "insufficient"},
+                )
             return Answer(
                 text="برای پاسخ قطعی به این سؤال، متن کامل یا شکل لازم کتاب در دسترس نیست؛ "
                      "لطفاً صفحه یا بخش را دقیق‌تر بگو.",

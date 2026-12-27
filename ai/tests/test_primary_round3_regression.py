@@ -430,3 +430,91 @@ def test_tutor_attaches_figure_image_url_and_blocks_bbox_only(tmp_path):
     assert ans_b.provider_calls == 0
     assert ans_b.charged == 0
     assert calls_b["n"] == 0
+    assert "عکس" in ans_b.text
+    assert ans_b.next_actions == [{"type": "upload_image", "label": "ارسال عکس از صفحهٔ کتاب"}]
+
+
+def test_tutor_missing_figure_from_retrieval_prompts_photo_upload(tmp_path):
+    """When retrieval blocks with missing_required_figure, tutor returns the
+    child-friendly photo-upload message and upload_image next_action with zero charge."""
+    from ai.primary.retrieve import SearchResult
+    from backend.app.services.primary.tutor import PrimaryTutor
+
+    scope = Scope(grade="5", book_id="primary_1405_504", subject_id="writing", release_id="rel")
+    res = SearchResult(
+        action="insufficient", hits=[], reason="missing_required_figure",
+        query="تمرین ۱ صفحه ۴۲", scope=scope, context=[],
+    )
+    calls = {"n": 0}
+
+    def _forbidden_llm(messages):
+        calls["n"] += 1
+        return "پاسخ قطعی [1]."
+
+    tutor = PrimaryTutor(release=None, provider=_forbidden_llm, search_fn=lambda s, q: res)
+    ans = tutor.answer(scope, {"text": "تمرین ۱ صفحه ۴۲"})
+    assert ans.grounding_status == "insufficient"
+    assert ans.answer_meta.get("missing_evidence") == "missing_required_figure"
+    assert ans.billable is False
+    assert ans.provider_calls == 0
+    assert ans.charged == 0
+    assert calls["n"] == 0
+    assert "عکس" in ans.text
+    assert ans.next_actions == [{"type": "upload_image", "label": "ارسال عکس از صفحهٔ کتاب"}]
+
+
+def test_tutor_sends_both_description_and_image_url_when_available(tmp_path):
+    """When a linked figure has BOTH a Persian description and a readable PNG,
+    PrimaryTutor._messages() must include BOTH the description text in system
+    sources AND the base64 PNG image_url in the user message."""
+    import base64
+    from ai.primary.retrieve import SearchHit, SearchResult
+    from backend.app.services.primary.tutor import PrimaryTutor
+
+    book_id = "primary_1405_605"
+    png_path = tmp_path / "fig-both.png"
+    png_path.write_bytes(base64.b64decode(_TINY_PNG_B64))
+    desc = "در شکل (۴) هفت مربع قرمز در دو ردیف دیده می‌شود: ۳ مربع بالا و ۴ مربع پایین."
+    scope = Scope(grade="6", book_id=book_id, subject_id="math", release_id="rel")
+    hit = SearchHit(
+        unit_id="c10", score=1.0, kind="activity", section="فعالیت",
+        exercise_no="2", part=None, printed_page=2, pdf_page=10,
+        parent_id="p10", raw_text="۲ـ با توجه به الگوی زیر شکل پنجم را رسم کنید.",
+        search_text="فعالیت ۲ الگوی مربع قرمز",
+        figure_ids=["fig-both"], requires_visual=True, sequence=1,
+    )
+    res = SearchResult(
+        action="answer", hits=[hit], reason="exact_match",
+        query="فعالیت ۲ صفحه ۲", scope=scope,
+        context=[
+            {"role": "child", "unit_id": "c10", "parent_id": "p10", "book_id": book_id,
+             "grade": "6", "subject_id": "math", "section": "فعالیت", "exercise_no": "2",
+             "pdf_page": 10, "printed_page": 2, "raw_text": hit.raw_text},
+            {"role": "parent", "unit_id": "p10", "parent_id": None, "book_id": book_id,
+             "grade": "6", "subject_id": "math", "section": "فعالیت", "exercise_no": None,
+             "pdf_page": 10, "printed_page": 2, "raw_text": "فعالیت\n" + hit.raw_text},
+            {"role": "figure", "figure_id": "fig-both", "book_id": book_id,
+             "pdf_page": 10, "printed_page": 2, "bbox": [0.04, 0.575, 0.72, 0.653],
+             "description": desc, "image_path": str(png_path), "review_status": "auto"},
+        ],
+    )
+    captured = []
+
+    def _capture_llm(messages):
+        captured.append(messages)
+        return "در شکل چهارم هفت مربع قرمز دیده می‌شود [1] [3]."
+
+    tutor = PrimaryTutor(release=None, provider=_capture_llm, search_fn=lambda s, q: res)
+    ans = tutor.answer(scope, {"text": "فعالیت ۲ صفحه ۲"})
+    assert ans.grounding_status == "grounded"
+    assert ans.billable is True
+    assert len(captured) == 1
+    sys_msg = captured[0][0]["content"]
+    assert desc in sys_msg
+    user_content = captured[0][-1]["content"]
+    assert isinstance(user_content, list)
+    img_parts = [p for p in user_content if p.get("type") == "image_url"]
+    assert len(img_parts) == 1
+    assert img_parts[0]["image_url"]["url"].startswith("data:image/png;base64,")
+    for src in ans.evidence["sources"]:
+        assert all(not k.startswith("_") for k in src.keys())
