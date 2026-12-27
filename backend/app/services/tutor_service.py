@@ -10,7 +10,7 @@ directly (that lives behind TutorRagService).
 """
 import json
 import logging
-from typing import List, Literal, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 from backend.app.errors import APIError, bad_request, not_found, service_busy
 from backend.app.models.auth import User
@@ -424,10 +424,12 @@ class TutorService:
         elif intent == "roadmap_request":
             ans = tutor.guard_answer(scope, "roadmap_request", question=clean)
         elif intent == "quiz_request":
+            sources, fallback_topic = self._quiz_context(session_id)
+            topic = str((decision or {}).get("topic") or "").strip() or fallback_topic
             ans = tutor.quiz_reply(
-                scope, self._latest_evidence(session_id).get("sources") or [],
+                scope, sources,
                 difficulty=decision.get("difficulty") or "medium",
-                topic=self._latest_topic(session_id))
+                topic=topic)
         else:
             ans = tutor.answer(scope, {
                 "text": clean,
@@ -940,13 +942,10 @@ class TutorService:
             topic = decision.get("topic") or clean
             result = self.rag.roadmap_reply(s.subject, topic)
         elif intent == "quiz_request":
-            # «ask ME a question» -> build one from the sources the last answer
-            # was grounded in. No retrieval: the student said «this topic», and
-            # that topic is what was just taught.
-            result = self.rag.quiz_reply(
-                s.subject, self._latest_evidence(session_id).get("sources") or [],
-                difficulty=decision.get("difficulty") or "medium",
-                topic=self._latest_topic(session_id))
+            # «ask ME a question» -> one MCQ from the newest grounded answer's
+            # sources when that IS the previous turn; otherwise quiz_reply does
+            # a fresh book search for the router's topic (never stale evidence).
+            result = self._quiz_reply(user, s, decision, session_id)
         else:
             # standalone question -> RAG on the router's standalone rewrite when
             # available (turns «یک مثال بده» into «یک مثال از استوکیومتری بده»).
@@ -1341,10 +1340,7 @@ class TutorService:
             # The question is generated as one JSON object, so there is nothing to
             # stream token by token — it is emitted as a single delta.
             yield {"event": "status", "phase": "quizzing"}
-            meta = self.rag.quiz_reply(
-                s.subject, self._latest_evidence(session_id).get("sources") or [],
-                difficulty=decision.get("difficulty") or "medium",
-                topic=self._latest_topic(session_id))
+            meta = self._quiz_reply(user, s, decision, session_id)
             deltas = iter([meta["text"]])
         else:
             # «understanding» stays up while the question is rewritten; the RAG
@@ -1498,30 +1494,48 @@ class TutorService:
                 return evidence
         return {"sources": []}
 
-    def _latest_topic(self, session_id: str) -> str:
-        """The student's own words for the most recent grounded turn — the
-        question that led to `_latest_evidence`'s sources.
+    def _quiz_context(self, session_id: str):
+        """(sources, fallback_topic) for a quiz from the book context that is
+        still current — or ([], "") when the previous turns are not anchored to
+        a book answer.
 
-        quiz_reply reuses those sources instead of re-retrieving, but a source
-        chunk is a whole textbook page and can bundle several unrelated
-        exercises (e.g. one page mixing a grammar drill with a literary-symbol
-        question). Without this, the quiz model is free to pick any of them —
-        seen live, a وابسته (grammar) discussion produced a quiz question about
-        a character's symbolism from the same page. Passing the actual topic
-        keeps quiz_reply scoped to what was being discussed, not just anything
-        the sources happen to also contain.
+        Only the newest book-anchored AI turn counts (`grounded` answer or an
+        earlier quiz question), and a quiz result/unavailable turn in between is
+        part of the same quiz exchange so we may look past it. A direct/guard
+        turn in between breaks the chain: its text may talk about something else
+        the book never covered (e.g. an airline speed problem solved from the
+        user's numbers), and older evidence — including what a follow-up reply
+        inherited — would quiz the wrong topic. The router's `topic` + a fresh
+        book search replace it.
         """
-        messages = self.repo.list_messages(session_id) or []
-        for i in range(len(messages) - 1, -1, -1):
-            message = messages[i]
-            evidence = message.evidence or {}
-            if message.author != "ai" or not evidence.get("sources"):
+        rows = self.repo.list_messages(session_id) or []
+        for i in range(len(rows) - 1, -1, -1):
+            message = rows[i]
+            if message.author != "ai":
                 continue
+            if message.grounding_status in ("quiz_result", "quiz_unavailable"):
+                continue
+            if message.grounding_status not in ("grounded", "quiz"):
+                return [], ""
+            sources = list((message.evidence or {}).get("sources") or [])
+            if not sources:
+                return [], ""
+            topic = ""
             for j in range(i - 1, -1, -1):
-                if messages[j].author == "user":
-                    return messages[j].text or ""
-            break
-        return ""
+                if rows[j].author == "user":
+                    topic = rows[j].text or ""
+                    break
+            return sources, topic
+        return [], ""
+
+    def _quiz_reply(self, user, s, decision: dict, session_id: str) -> dict:
+        sources, fallback_topic = self._quiz_context(session_id)
+        topic = str((decision or {}).get("topic") or "").strip() or fallback_topic
+        return self.rag.quiz_reply(
+            s.subject, sources,
+            difficulty=decision.get("difficulty") or "medium",
+            topic=topic,
+            grade=getattr(user, "grade", None), field=getattr(user, "field", None))
 
     # ---- roadmap suggestion lifecycle --------------------------------------
     def accept_roadmap_suggestion(

@@ -719,7 +719,7 @@ def test_primary_quiz_answer_is_graded_without_router(primary_release, monkeypat
     assert any(m.get("quiz") and m["quiz"]["status"] == "answered" for m in msgs)
 
 
-def test_primary_quiz_without_previous_sources_asks_to_review_first(
+def test_primary_quiz_without_sources_or_topic_asks_which_topic(
         primary_release, monkeypatch):
     token, _ = _login(phone="09123456792")
     assert _set_profile(token, "چهارم", None).status_code == 200
@@ -737,8 +737,64 @@ def test_primary_quiz_without_previous_sources_asks_to_review_first(
     assert r.status_code == 200, r.text
     ai = r.json()["ai"]
     assert ai["answer_meta"]["grounding_status"] == "quiz_unavailable"
-    assert "مرور کنیم" in ai["text"]
+    assert "کدوم مبحث" in ai["text"]
+    assert "مرور کنیم" not in ai["text"]
     assert provider.calls == []
+
+
+def test_primary_quiz_after_direct_answer_retrieves_fresh_from_router_topic(
+        primary_release, monkeypatch):
+    token, _ = _login(phone="09123456793")
+    assert _set_profile(token, "چهارم", None).status_code == 200
+
+    def _classify(message, **kw):
+        if message == "این بخش رو ساده‌تر بگو":
+            return {"intent": "followup", "standalone_query": message,
+                    "reason": "followup"}
+        if message == "میشه یه سوال دیگه بگی":
+            return {"intent": "quiz_request", "standalone_query": message,
+                    "topic": "نصف و کسر", "difficulty": "medium",
+                    "reason": "quiz"}
+        return {"intent": "rag_question", "standalone_query": message,
+                "reason": "question"}
+
+    monkeypatch.setattr(tutor_service_mod, "classify_primary_intent", _classify)
+    searches = {"n": 0}
+    orig_search = PrimaryTutor._search
+
+    def _spy_search(self, scope, text):
+        searches["n"] += 1
+        return orig_search(self, scope, text)
+
+    monkeypatch.setattr(PrimaryTutor, "_search", _spy_search)
+    answer_provider = ScriptedProvider("نصف کوچک‌تر است [1].",
+                                       "ساده‌تر: نصف کوچک‌تر است.")
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: answer_provider)
+    sid = _open_session(token, "ریاضی").json()["id"]
+    r1 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                     headers=_auth(token), json={"text": "تمرین ۲ صفحه ۴۲"})
+    assert r1.status_code == 200, r1.text
+    r2 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                     headers=_auth(token), json={"text": "این بخش رو ساده‌تر بگو"})
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["ai"]["evidence"]["sources"] == []
+    quizzes_before = searches["n"]
+    quiz_provider = ScriptedProvider(_QUIZ_JSON)
+    monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
+                        lambda: quiz_provider)
+    r3 = client.post(f"/api/app/tutor/sessions/{sid}/messages",
+                     headers=_auth(token), json={"text": "میشه یه سوال دیگه بگی"})
+    assert r3.status_code == 200, r3.text
+    ai = r3.json()["ai"]
+    assert ai["answer_meta"]["grounding_status"] == "quiz"
+    assert ai["quiz"]["question"] == "کدام شکل از نصف کوچک‌تر است؟"
+    assert ai["evidence"]["sources"][0]["chunk_id"] == "u-405-2"
+    assert searches["n"] == quizzes_before + 1  # fresh retrieval by router topic
+    user_payload = json.loads(quiz_provider.calls[0][1]["content"])
+    assert user_payload["rag_context"]["chunks"][0]["chunk_id"] == "u-405-2"
+    assert "نصف و کسر" in user_payload["user_request"]
+    assert "تمرین ۲ صفحه ۴۲" not in user_payload["user_request"]
 
 
 def test_primary_stream_reports_searching_phase(primary_release, monkeypatch):

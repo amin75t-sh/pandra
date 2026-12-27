@@ -293,6 +293,16 @@ def test_request_for_a_fresh_quiz_still_routes_to_quiz(question, difficulty):
     assert plan["difficulty"] == difficulty
 
 
+def test_quiz_request_keeps_topic_from_the_model(monkeypatch):
+    monkeypatch.setattr(IR, "_GUARD_ENABLED", True)
+    monkeypatch.setattr(IR, "chat", _fake_chat({
+        "intent": "quiz_request", "standalone_query": "سؤال بعدی رو بگو",
+        "topic": "سرعت متوسط", "difficulty": "medium", "reason": "آزمون"}))
+    plan = classify("سؤال بعدی رو بگو", history=_TALES_HISTORY, subject="ریاضی")
+    assert plan["intent"] == "quiz_request"
+    assert plan["topic"] == "سرعت متوسط"
+
+
 @pytest.mark.parametrize("grounded", [False, True])
 def test_answer_request_prioritizes_active_exercise_over_earlier_values(grounded):
     if grounded:

@@ -17,6 +17,8 @@ system: |
   - intent = "quiz_request": دانش‌آموز می‌خواهد سامانه «از او» سؤال بپرسد تا خودش را بسنجد
     (مثلاً «از من سؤال بپرس»، «خودم را امتحان کن»، «یک سؤال سخت‌تر مطرح کن»).
     اگر سؤال سخت‌تر خواست difficulty را "hard" بگذار، وگرنه "medium".
+    موضوعی که باید از آن سؤال ساخته شود را از خود پیام و گفتگو در topic بگذار (مثلاً «نصف و کسر»)؛
+    اگر در گفتگو هیچ موضوعی مطرح نشده، topic را خالی بگذار.
   - intent = "roadmap_request": درخواست صریح یک درسنامه، نقشه راه یا برنامهٔ یادگیری برای یک مبحث.
     در این حالت topic را برابر موضوع خالص (بدون واژه‌های درسنامه/نقشه راه) بگذار.
   - intent = "off_subject": پیام یک پرسش درسی واقعی است، اما به‌روشنی به درس دیگری (نه درس انتخاب‌شده) تعلق دارد.
@@ -32,7 +34,7 @@ system: |
   1) فقط یک intent از "rag_question"، "followup"، "quiz_request"، "roadmap_request"، "off_subject"، "unrelated" برگردان.
   2) پرسش دربارهٔ خودِ درس انتخاب‌شده (مثلاً «این درس چیه؟») rag_question است، نه unrelated.
   3) followupها را هرگز unrelated نکن؛ هر پیام عجیب یا نامعلومی که پرسش درسی نیست unrelated است، نه rag_question.
-  4) standalone_query را همیشه پر کن؛ برای quiz_request، difficulty را پر کن؛ برای roadmap_request، topic را؛ برای off_subject، detected_subject را.
+  4) standalone_query را همیشه پر کن؛ برای quiz_request، difficulty و topic را (اگر موضوعی در گفتگو هست) پر کن؛ برای roadmap_request، topic را؛ برای off_subject، detected_subject را.
   5) دلیل کوتاه را در reason بنویس.
   6) فقط JSON معتبر مطابق دقیقاً همین اسکیمای خروجی بده. هیچ متن یا markdown خارج از JSON نیاور.
 schema_hint: |

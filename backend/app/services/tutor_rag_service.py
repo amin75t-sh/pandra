@@ -288,11 +288,30 @@ _QUIZ_REQUEST_HINT = {
 }
 
 
-def _no_quiz_context_message(subject: str) -> str:
-    """Shown when there is nothing to build a question from — normally because the
-    previous turn had no textbook sources (a follow-up or a guard reply)."""
-    return ("برای این‌که ازت سؤال بپرسم اول باید یک مطلب از کتاب با هم مرور کنیم. "
-            f"یک پرسش از درس «{subject}» بپرس، بعد ازت سؤال می‌پرسم.")
+def _quiz_need_topic_message(subject: str) -> str:
+    """Shown when the learner asked for a quiz but named no topic and there is
+    no previous grounded answer to take one from."""
+    return (f"از کدوم مبحث یا کدوم صفحهٔ کتاب «{subject}» سؤال بپرسم؟ "
+            "اسم مبحث یا شمارهٔ صفحه را بگو تا یک سؤال چهارگزینه‌ای از همان بخش بسازم.")
+
+
+def _quiz_no_source_message(topic: str) -> str:
+    """The topic is known but a fresh search of the book for it found nothing."""
+    return (f"برای مبحث «{topic}» در کتاب منبعی پیدا نکردم که بشه ازش سؤال ساخت؛ "
+            "اسم مبحث یا شمارهٔ صفحه را دقیق‌تر بگو.")
+
+
+def _quiz_generation_failed_message() -> str:
+    """Book chunks were found but the generated question failed validation."""
+    return ("نتوانستم از این بخش سؤال مطمئنی بسازم؛ یک بار دیگر امتحان کن، "
+            "یا اسم بخش یا صفحهٔ کتاب را دقیق‌تر بگو.")
+
+
+def _quiz_chunks(sources) -> List[Dict]:
+    return [{"chunk_id": s.get("chunk_id"), "text": s.get("content") or "",
+             "book": s.get("book"), "grade": s.get("grade"),
+             "chapter": s.get("chapter"), "page_start": s.get("page_start")}
+            for s in (sources or []) if (s.get("content") or "").strip()]
 
 
 def _roadmap_ack_message(topic: str) -> str:
@@ -767,37 +786,51 @@ class TutorRagService:
 
     # ---- quick_check: ask the student a question ------------------------------
     def quiz_reply(self, subject: str, sources: List[Dict],
-                   difficulty: str = "medium", topic: str = "") -> Dict[str, Any]:
-        """Build ONE multiple-choice question from the sources the previous answer
-        was grounded in.
+                   difficulty: str = "medium", topic: str = "", *,
+                   grade: Optional[str] = None,
+                   field: Optional[str] = None) -> Dict[str, Any]:
+        """Build ONE multiple-choice question from book sources about `topic`.
 
-        No retrieval: the student said «from this topic», so the topic is exactly
-        what was just taught. Reusing that evidence skips a search round-trip and
-        guarantees the question is about material the student has actually read.
+        Preferred sources are the previous grounded answer's evidence (the
+        service passes them only when the newest AI turn IS that grounded
+        answer). When there are none — a direct/ungrounded math answer or no
+        previous book turn — it retrieves fresh chunks from THIS subject's
+        book for `topic`, instead of refusing or reusing stale evidence from
+        older turns.
 
-        `topic` (the student's own question that produced these sources) scopes
-        WHICH part of them the question comes from: a source chunk is a whole
-        textbook page and can bundle several unrelated exercises, so without a
-        topic the model is free to quiz on any of them — not necessarily the one
-        just discussed.
+        `topic` also scopes WHICH part of the chunks the question comes from: a
+        chunk is a whole textbook page and can bundle unrelated exercises.
 
         Returns the standard reply dict plus a `quiz` payload. Raises nothing —
         an unusable generation degrades to a plain message, because a broken quiz
         must not break the chat.
         """
-        chunks = [{"chunk_id": s.get("chunk_id"), "text": s.get("content") or "",
-                   "book": s.get("book"), "grade": s.get("grade"),
-                   "chapter": s.get("chapter"), "page_start": s.get("page_start")}
-                  for s in (sources or []) if (s.get("content") or "").strip()]
+        topic = (topic or "").strip()
+        sources = list(sources or [])
+        chunks = _quiz_chunks(sources)
+        if not chunks and topic:
+            try:
+                nq = normalize_query(topic, subject=subject)
+                queries = (nq.get("retrieval_queries") or [topic])[:5]
+                rerank_q = nq.get("corrected_query") or topic
+                hits, _tail = self._search(subject, queries, rerank_q, None,
+                                           topic, topic, grade, field)
+                sources = self._sources(hits) if hits else []
+                chunks = _quiz_chunks(sources)
+            except Exception as e:  # noqa: BLE001 -- quiz must not break the chat
+                log.warning("quiz fresh retrieval failed: %s: %s",
+                            type(e).__name__, e)
+                sources, chunks = [], []
         if not chunks:
-            return {"text": _no_quiz_context_message(subject),
+            text = (_quiz_no_source_message(topic) if topic
+                    else _quiz_need_topic_message(subject))
+            return {"text": text,
                     "grounding_status": "quiz_unavailable", "sources": [],
                     "evidence": {"sources": []}, "quiz": None,
                     "answer_meta": self._answer_meta(
                         {"question_type": "quick_check", "answer_depth": "brief"},
                         "quiz_unavailable")}
         hint = _QUIZ_REQUEST_HINT.get(difficulty, _QUIZ_REQUEST_HINT["medium"])
-        topic = topic.strip()
         request = (
             f'موضوعِ دقیقی که باید دربارهٔ آن سؤال بسازی: «{topic}». '
             f'{hint} اگر chunkها شاملِ بخش‌های دیگری هم بودند که به این موضوعِ '
@@ -817,7 +850,7 @@ class TutorRagService:
             log.warning("quiz generation failed: %s: %s", type(e).__name__, e)
             question = None
         if question is None:
-            return {"text": _no_quiz_context_message(subject),
+            return {"text": _quiz_generation_failed_message(),
                     "grounding_status": "quiz_unavailable", "sources": sources,
                     "evidence": {"sources": sources}, "quiz": None,
                     "answer_meta": self._answer_meta(

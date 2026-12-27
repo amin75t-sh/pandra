@@ -215,10 +215,28 @@ _MISSING_FIGURE_TEXT = (
     "لطفاً یک عکس از همین صفحهٔ کتابت بفرست تا قدم‌به‌قدم با هم حلش کنیم!"
 )
 _UPLOAD_IMAGE_ACTION = {"type": "upload_image", "label": "ارسال عکس از صفحهٔ کتاب"}
-_QUIZ_NO_CONTEXT_TEXT = (
-    "برای اینکه ازت سؤال بپرسم، اول باید یک مطلب از کتاب را با هم مرور کنیم. "
-    "یک پرسش از کتاب همین درس بپرس، بعد ازت سؤال می‌پرسم."
+_QUIZ_NEED_TOPIC_TEXT = (
+    "از کدوم مبحث یا کدوم صفحهٔ کتاب سؤال بپرسم؟ اسم مبحث یا شمارهٔ صفحه را بگو "
+    "تا یک سؤال چهارگزینه‌ای از همان بخش بسازم."
 )
+
+
+def _quiz_no_source_text(topic: str) -> str:
+    return (f"برای مبحث «{topic}» در کتاب منبعی پیدا نکردم که بشه ازش سؤال ساخت؛ "
+            "اسم مبحث یا شمارهٔ صفحه را دقیق‌تر بگو.")
+
+
+def _quiz_generation_failed_text() -> str:
+    return ("نتوانستم از این بخش سؤال مطمئنی بسازم؛ یک بار دیگر امتحان کن، "
+            "یا اسم بخش یا صفحهٔ کتاب را دقیق‌تر بگو.")
+
+
+def _quiz_chunks(sources) -> List[Dict]:
+    return [{"chunk_id": s.get("chunk_id"), "text": s.get("content") or "",
+             "book": s.get("book"), "grade": s.get("grade"),
+             "page_start": s.get("page_start"),
+             "section_title": s.get("section_title")}
+            for s in (sources or []) if (s.get("content") or "").strip()]
 _QUIZ_STOPWORDS = {
     "از", "به", "با", "در", "را", "و", "یا", "یک", "این", "آن", "که", "است",
     "هست", "می", "های", "ها", "چه", "کدام", "کدامیک", "کسانی", "چیست", "چگونه",
@@ -803,22 +821,38 @@ class PrimaryTutor:
 
     def quiz_reply(self, scope, sources: List[Dict], difficulty: str = "medium",
                    topic: str = "") -> Answer:
-        """Build ONE multiple-choice question from the sources the previous
-        answer was grounded in — no retrieval, same contract as V1's quiz_reply.
-        With no previous textbook sources there is nothing trustworthy to quiz
-        on, so it asks the learner to first ask a book question."""
-        chunks = [{"chunk_id": s.get("chunk_id"), "text": s.get("content") or "",
-                   "book": s.get("book"), "grade": s.get("grade"),
-                   "page_start": s.get("page_start"),
-                   "section_title": s.get("section_title")}
-                  for s in (sources or []) if (s.get("content") or "").strip()]
+        """Build ONE multiple-choice question about `topic` from book sources.
+
+        Preferred sources are the previous grounded answer's evidence (the
+        service passes them only when the newest AI turn IS that grounded
+        answer). With none — a direct answer or no previous book turn — it
+        searches the scoped book for `topic` fresh instead of refusing.
+        """
+        topic = (topic or "").strip()
         base_meta = {"question_type": "quick_check", "depth": "brief",
                      "grounding_status": "quiz_unavailable", "mode": "primary"}
         public_sources = [{k: v for k, v in s.items() if not k.startswith("_")}
                           for s in (sources or [])]
+        chunks = _quiz_chunks(sources)
+        if not chunks and topic:
+            try:
+                result = self._search(scope, topic)
+                fresh = []
+                if (result is not None and result.action == "answer"
+                        and result.hits):
+                    fresh = self._sources_from_result(
+                        result, scope, release=self.release)
+                public_sources = [{k: v for k, v in s.items()
+                                   if not k.startswith("_")} for s in fresh]
+                chunks = _quiz_chunks(fresh)
+            except Exception as e:  # noqa: BLE001 -- quiz must not break chat
+                log.warning("primary quiz fresh retrieval failed: %s: %s",
+                            type(e).__name__, e)
+                public_sources, chunks = [], []
         if not chunks:
-            return Answer(text=_QUIZ_NO_CONTEXT_TEXT,
-                          grounding_status="quiz_unavailable",
+            text = (_quiz_no_source_text(topic) if topic
+                    else _QUIZ_NEED_TOPIC_TEXT)
+            return Answer(text=text, grounding_status="quiz_unavailable",
                           evidence={"sources": []}, answer_meta=base_meta,
                           billable=False)
         hint = ("یک سؤال کمی سخت‌تر که کمی فکر لازم دارد از همین منابع بساز."
@@ -852,7 +886,7 @@ class PrimaryTutor:
         except Exception as e:  # noqa: BLE001 -- a broken quiz must not break chat
             log.warning("primary quiz generation failed: %s: %s", type(e).__name__, e)
         if question is None:
-            return Answer(text=_QUIZ_NO_CONTEXT_TEXT,
+            return Answer(text=_quiz_generation_failed_text(),
                           grounding_status="quiz_unavailable",
                           evidence={"sources": public_sources},
                           answer_meta=base_meta, billable=False,

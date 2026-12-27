@@ -397,6 +397,75 @@ def test_malformed_generated_question_is_rejected(monkeypatch):
     assert out["grounding_status"] == "quiz_unavailable"
 
 
+def test_quiz_reply_retrieves_fresh_from_topic_when_no_sources(monkeypatch):
+    """A quiz asked after a direct/ungrounded answer has no previous book
+    sources; it must search the book for the current topic instead of falling
+    back to older, unrelated sources."""
+    import backend.app.services.tutor_rag_service as svc_mod
+    captured = {}
+
+    def _fake_search(self, subject, queries, rerank_q, plan, text,
+                     original_text, grade, field):
+        captured.update(subject=subject, queries=queries, grade=grade)
+        return ([{"payload": {
+            "id": "fresh-1", "subject": subject, "book": "ریاضی ۱",
+            "grade": "10", "chapter": "2", "section_title": "سرعت متوسط",
+            "page_start": 40,
+            "normalized_text": "سرعت متوسط برابر جابه‌جایی تقسیم بر زمان است."}}], "")
+
+    def _fake_generate(payload):
+        captured["chunks"] = payload["rag_context"]["chunks"]
+        return {"questions": [{
+            "question": "سرعت متوسط چگونه حساب می‌شود؟",
+            "options": ["جابه‌جایی تقسیم بر زمان", "زمان تقسیم بر جابه‌جایی",
+                        "جابه‌جایی ضرب در زمان", "زمان ضرب در شتاب"],
+            "correct_index": 0,
+            "explanation": "سرعت متوسط برابر جابه‌جایی تقسیم بر زمان است.",
+            "difficulty": "medium", "source_chunk_ids": ["fresh-1"]}]}
+
+    monkeypatch.setattr(TutorRagService, "_search", _fake_search)
+    monkeypatch.setattr(svc_mod, "generate_quiz", _fake_generate)
+    out = TutorRagService().quiz_reply(
+        "ریاضی", [], topic="سرعت متوسط", grade="دهم", field="علوم تجربی")
+    assert out["grounding_status"] == "quiz"
+    assert out["quiz"]["question"] == "سرعت متوسط چگونه حساب می‌شود؟"
+    assert captured["subject"] == "ریاضی"
+    assert captured["chunks"][0]["chunk_id"] == "fresh-1"
+    assert out["quiz"]["source_chunk_ids"] == ["fresh-1"]
+
+
+def test_quiz_reply_without_sources_or_topic_asks_which_topic():
+    out = TutorRagService().quiz_reply("فارسی", [])
+    assert out["grounding_status"] == "quiz_unavailable"
+    assert out["quiz"] is None
+    assert "کدوم مبحث" in out["text"]
+    assert "مرور کنیم" not in out["text"]
+
+
+def test_quiz_reply_topic_without_book_source_says_so(monkeypatch):
+    import backend.app.services.tutor_rag_service as svc_mod
+
+    def _no_quiz(payload):
+        pytest.fail("quiz generated without a book source")
+
+    monkeypatch.setattr(svc_mod, "generate_quiz", _no_quiz)
+    monkeypatch.setattr(TutorRagService, "_search", lambda self, *a, **k: ([], ""))
+    out = TutorRagService().quiz_reply("ریاضی", [], topic="مبحث ناموجود کتاب")
+    assert out["grounding_status"] == "quiz_unavailable"
+    assert out["quiz"] is None
+    assert "مبحث ناموجود کتاب" in out["text"]
+    assert "مرور کنیم" not in out["text"]
+
+
+def test_quiz_reply_generation_failure_has_its_own_message(monkeypatch):
+    import backend.app.services.tutor_rag_service as svc_mod
+    monkeypatch.setattr(svc_mod, "generate_quiz", lambda payload: {"questions": []})
+    out = TutorRagService().quiz_reply("فارسی", [{"chunk_id": "c1", "content": "متن"}])
+    assert out["grounding_status"] == "quiz_unavailable"
+    assert "مرور کنیم" not in out["text"]
+    assert "سؤال مطمئنی" in out["text"] or "نتوانستم" in out["text"]
+
+
 def test_grading_is_pure_compute():
     quiz = {"options": ["مفعول", "نهاد", "متمم", "مضاف‌الیه"],
             "correct_index": 1, "explanation": "فاعل جمله است."}

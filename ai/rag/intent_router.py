@@ -496,6 +496,7 @@ def _ground(data, message, subject=None, history=None):
     elif intent == QUIZ_REQUEST:
         out["difficulty"] = ("hard" if str(data.get("difficulty") or "").strip() == "hard"
                              else "medium")
+        out["topic"] = str(data.get("topic") or "").strip()
         out["question_type"] = "quick_check"
         out["answer_depth"] = "brief"
     elif intent == OFF_SUBJECT:

@@ -58,13 +58,14 @@ def test_rag_question_keeps_standalone_rewrite(monkeypatch):
     assert r["standalone_query"] == "یک مثال از کسرها بده"
 
 
-def test_quiz_request_keeps_difficulty(monkeypatch):
+def test_quiz_request_keeps_difficulty_and_topic(monkeypatch):
     monkeypatch.setattr(PI, "chat", _fake_chat(
         {"intent": "quiz_request", "standalone_query": "یک سؤال سخت‌تر از من بپرس",
-         "difficulty": "hard", "reason": "آزمون"}))
+         "topic": "نصف و کسر", "difficulty": "hard", "reason": "آزمون"}))
     r = classify("یک سؤال سخت‌تر از من بپرس", subject="ریاضی")
     assert r["intent"] == QUIZ_REQUEST
     assert r["difficulty"] == "hard"
+    assert r["topic"] == "نصف و کسر"
 
 
 def test_off_subject_keeps_detected_subject(monkeypatch):

@@ -148,6 +148,7 @@ def _ground(data: dict, message: str) -> Dict:
         out["difficulty"] = ("hard"
                              if str(data.get("difficulty") or "").strip() == "hard"
                              else "medium")
+        out["topic"] = str(data.get("topic") or "").strip()
     return out
 
 
