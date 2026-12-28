@@ -1,6 +1,8 @@
 # پاندرابات | از عکس سؤال تا اولین قدم حل
 
-**وضعیت** پیش‌نویس برای تأیید محصول · ۷ دی ۱۴۰۵ · انتشار یکجا برای همه
+**وضعیت** تأییدشده برای برنامه‌ریزی و پیاده‌سازی · ۷ دی ۱۴۰۵ · انتشار یکجا برای همه
+
+[شروع کار ایجنت پیاده‌سازی](HANDOFF.md) · [برنامهٔ فنی و ۱۸ کار اجرایی](../../docs/superpowers/plans/2026-12-28-chat-first-activation.md)
 
 [سند طراحی و معیارهای پذیرش](../../docs/superpowers/specs/2026-12-28-chat-first-activation-design.md) · [ماکاپ ترکیبی مهمان و ورود](../../docs/superpowers/specs/chat-first-activation/guest-entry.png)
 
