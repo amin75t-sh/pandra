@@ -52,6 +52,7 @@ def _reset(monkeypatch):
     Base.metadata.create_all(_engine)
     monkeypatch.setattr(settings, "FREE_CREDIT_POLICY_ENABLED", True)
     monkeypatch.setattr(settings, "FREE_CREDIT_POLICY_STARTED_AT", "2020-01-01T00:00:00+00:00")
+    monkeypatch.setattr(settings, "FREE_CREDIT_CAP", 1000)
     monkeypatch.setattr(settings, "CAMPAIGN_SMS_PROVIDER", "simulated")
     monkeypatch.setattr(settings, "CAMPAIGN_SMS_SIGNING_SECRET", "secret")
     monkeypatch.setattr(settings, "CAMPAIGN_LINK_BASE_URL", "https://app.example.ir")
@@ -76,15 +77,15 @@ def _user(db, uid, **kw):
     return u
 
 
-def test_seeded_free_plan_is_bamboo_30_and_10(db):
+def test_seeded_free_plan_is_bamboo_10_and_5(db):
     plan = seed_free_plan(db)
-    assert plan.welcome_credits == 30 and plan.period_credits == 10
+    assert plan.welcome_credits == 10 and plan.period_credits == 5
     assert all(caps == {} for caps in plan.limits.values())
 
 
 def test_resumable_monthly_batch_is_idempotent_and_resets_cursor(db):
     db.add(Plan(id="f", key="free", title_fa="رایگان", is_free=True,
-                welcome_credits=30, period_credits=10,
+                welcome_credits=10, period_credits=5,
                 limits={"tutor.message": {}}))
     db.add(FeatureCreditPrice(feature_key="tutor.message", credits=1))
     u = _user(db, "u1", created_at=datetime(2026, 3, 25, 8, 0))
@@ -98,7 +99,7 @@ def test_resumable_monthly_batch_is_idempotent_and_resets_cursor(db):
     assert state.cursor is None
     second = fcp.run_resumable_monthly_batch(db, as_of=as_of, batch_size=10)
     assert second["monthly_grants"] == 0 and second["welcome_granted"] == 0
-    assert CreditService(db).balance(u.id) == 50
+    assert CreditService(db).balance(u.id) == 20
 
 
 def test_legacy_winback_excludes_campaign_holdout(db):
@@ -240,7 +241,7 @@ def test_billing_me_schema_exposes_free_credit(db):
     from backend.app.schemas.billing import MeResponse
     from backend.app.services.billing.entitlement_service import EntitlementService
     db.add(Plan(id="f", key="free", title_fa="رایگان", is_free=True,
-                welcome_credits=30, period_credits=10,
+                welcome_credits=10, period_credits=5,
                 limits={"tutor.message": {}}))
     u = _user(db, "viewer")
     db.commit()
@@ -248,14 +249,14 @@ def test_billing_me_schema_exposes_free_credit(db):
     out = MeResponse(**snap).model_dump()
     assert "free_credit" in out
     assert out["free_credit"]["welcome"]["granted"] is True
-    assert out["free_credit"]["monthly_credits"] == 10
+    assert out["free_credit"]["monthly_credits"] == 5
 
 
 def test_expired_bamboo_subscription_month_is_not_charged_again(db):
     from backend.app.models.billing import Subscription
     from datetime import date
     db.add(Plan(id="f", key="free", title_fa="رایگان", is_free=True,
-                welcome_credits=30, period_credits=10,
+                welcome_credits=10, period_credits=5,
                 limits={"tutor.message": {}}))
     db.add(FeatureCreditPrice(feature_key="tutor.message", credits=1))
     u = _user(db, "expired-sub", created_at=datetime(2026, 3, 25, 8, 0))

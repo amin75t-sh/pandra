@@ -45,7 +45,7 @@ def test_seeded_free_plan_grants_chat_image_and_roadmap_only():
         "tutor.message", "tutor.image_read", "roadmap.generate", "roadmap.node"}
     for caps in plan.limits.values():
         assert caps == {}  # bamboo mode: gates open, paid from bamboo
-    assert plan.welcome_credits == 30 and plan.period_credits == 10
+    assert plan.welcome_credits == 10 and plan.period_credits == 5
     db.close()
 
 

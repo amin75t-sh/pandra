@@ -38,7 +38,7 @@ EVENT_TYPES = frozenset({
     "answer_display_completed",  # client finished revealing that answer
     "valid_continuation",     # server accepted a follow-up in the same session
     "got_answer",             # student tapped «جوابم رو گرفتم»
-    "welcome_gift_seen",      # the first-login 30-bamboo welcome message was shown
+    "welcome_gift_seen",      # the first-login 10-bamboo welcome message was shown
     "image_reading_corrected",  # student corrected an image reading, not a question
     "feedback_submitted",     # optional post-first-answer survey
 })

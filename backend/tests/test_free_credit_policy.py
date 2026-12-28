@@ -41,6 +41,7 @@ def db(monkeypatch):
     monkeypatch.setattr(settings, "FREE_CREDIT_POLICY_STARTED_AT", POLICY_START)
     monkeypatch.setattr(settings, "FREE_CREDIT_WELCOME", 30)
     monkeypatch.setattr(settings, "FREE_CREDIT_MONTHLY", 10)
+    monkeypatch.setattr(settings, "FREE_CREDIT_CAP", 1000)
     s = _Session()
     s.add(Plan(id="free1", key="free", title_fa="رایگان", is_free=True,
                welcome_credits=30, period_credits=10,
@@ -465,3 +466,47 @@ def test_gift_funnel_and_insufficient_credit_stalls(db, monkeypatch):
     assert funnel["value"]["welcome_amount"] == 30
     assert funnel["value"]["tutor_message_price"] == 1
     assert funnel["value"]["questions_affordable"] == 30
+
+
+# ---- free bamboo cap (10) --------------------------------------------------
+
+def test_monthly_grant_respects_free_cap(db, monkeypatch):
+    monkeypatch.setattr(settings, "FREE_CREDIT_CAP", 10)
+    monkeypatch.setattr(settings, "FREE_CREDIT_WELCOME", 10)
+    monkeypatch.setattr(settings, "FREE_CREDIT_MONTHLY", 5)
+    user = _user(db)
+    svc = CreditService(db)
+    assert policy.grant_welcome(db, user, now=FARVARDIN_5, commit=True)
+    assert svc.balance(user.id) == 10
+
+    # Already at the cap: the month is still recorded (amount 0), no extra.
+    res = policy.ensure_free_credit_state(
+        db, user.id, today=ORDIBEHESHT_1, now=datetime(2026, 4, 21, 8, 0))
+    assert res["granted"] == ["140502"]
+    assert svc.balance(user.id) == 10
+    assert [l.amount for l in _monthly_lots(db, user.id)] == [0]
+    _in_sync(db, user.id)
+
+    # After spending 2, next month adds only the 2 of room (not the full 5).
+    svc.grant(user.id, -2, "test adjust")
+    assert svc.balance(user.id) == 8
+    res2 = policy.ensure_free_credit_state(
+        db, user.id, today=KHORDAD_15, now=datetime(2026, 6, 5, 9, 0))
+    assert res2["granted"] == ["140503"]
+    assert svc.balance(user.id) == 10
+    assert sorted(l.amount for l in _monthly_lots(db, user.id)) == [0, 2]
+    _in_sync(db, user.id)
+
+
+def test_cap_free_bamboo_reduces_only_free_lots(db, monkeypatch):
+    monkeypatch.setattr(settings, "FREE_CREDIT_CAP", 10)
+    user = _user(db)
+    svc = CreditService(db)
+    assert svc.add_granted_lot(user.id, "welcome", 30, f"welcome:{user.id}") is True
+    assert svc.add_granted_lot(user.id, "purchase", 7, f"purchase:{user.id}") is True
+    db.commit()
+    assert svc.cap_free_bamboo(user.id, 10) == 20
+    b = svc.breakdown(user.id)
+    assert b["free"] == 10 and b["purchased"] == 7 and b["balance"] == 17
+    assert svc.cap_free_bamboo(user.id, 10) == 0  # idempotent
+    _in_sync(db, user.id)

@@ -82,7 +82,7 @@ class MeResponse(BaseModel):
     plan: dict
     features: dict
     credits: dict
-    # Real free-policy facts for the B2 UI (welcome 30 + monthly 10).
+    # Real free-policy facts for the B2 UI (welcome 10 + monthly 5).
     free_credit: Optional[dict] = None
 
 

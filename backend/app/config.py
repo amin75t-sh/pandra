@@ -252,14 +252,17 @@ class Settings(BaseSettings):
     # --- free credit policy v2 (activation-retention B1) ---------------------
     # Versioned and disable-able. The boundary instant is the UTC moment the new
     # policy starts: accounts created before it keep their balance, get no new
-    # welcome gift, and start receiving the monthly 10 in the Jalali month after
-    # the boundary month. New accounts get 30 on first verified login and the
-    # monthly 10 from the Jalali month after first login.
+    # welcome gift, and start receiving the monthly 5 in the Jalali month after
+    # the boundary month. New accounts get 10 on first verified login and the
+    # monthly 5 from the Jalali month after first login.
     FREE_CREDIT_POLICY_ENABLED: bool = True
     FREE_CREDIT_POLICY_VERSION: str = "v2"
     FREE_CREDIT_POLICY_STARTED_AT: str = "2026-12-23T00:00:00+00:00"
-    FREE_CREDIT_WELCOME: int = 30
-    FREE_CREDIT_MONTHLY: int = 10
+    FREE_CREDIT_WELCOME: int = 10
+    FREE_CREDIT_MONTHLY: int = 5
+    # Free (non-purchased) bamboo ceiling: existing welcome/free_monthly lots
+    # above this are capped, and monthly grants stop at it.
+    FREE_CREDIT_CAP: int = 10
     # Batch size / pause for the catch-up job (resumable from the last cursor).
     FREE_CREDIT_BATCH_SIZE: int = 200
     FREE_CREDIT_INTERNAL_TOKEN: str = ""

@@ -27,7 +27,7 @@ FREE_PLAN_KEY = "free"
 # carrying an unregistered key, which reads as "absent" and hard-locks every
 # unsubscribed learner out of that feature.
 # Free plan v2 is bamboo-mode with no quota ceilings: caps are the open gates
-# only, and every use is paid from the 30-welcome / 10-monthly bamboo pool.
+# only, and every use is paid from the 10-welcome / 5-monthly bamboo pool.
 # tutor.image_read is a free gate too (bamboo-priced at 2): in bamboo mode a
 # key missing from `limits` is a hard 402 lock, so leaving it out made every
 # free-plan photo upload fail at /uploads regardless of the learner's bamboo.
@@ -47,7 +47,7 @@ def seed_free_plan(db: Session) -> Plan:
         return existing
     plan = Plan(key=FREE_PLAN_KEY, title_fa="رایگان", is_free=True,
                 price_rials=0, duration_days=0, sort_order=0,
-                welcome_credits=30, period_credits=10,
+                welcome_credits=10, period_credits=5,
                 limits=dict(_FREE_LIMITS), gateway_skus={})
     db.add(plan)
     db.commit()

@@ -93,6 +93,43 @@ class CreditService:
             raise _Short()
         return taken
 
+    def cap_free_bamboo(self, user_id: str, cap: int,
+                        note: Optional[str] = None) -> int:
+        """Reduce live welcome/free_monthly lots to at most `cap` total.
+
+        Purchased, plan, referral, grant and legacy lots are untouched. The
+        removed amount is written as one negative ledger adjustment plus a
+        per-lot debit, so SUM(ledger) still equals SUM(lots). Returns the
+        bamboo removed (0 when already within the cap)."""
+        if cap < 0:
+            raise ValueError("cap must be >= 0")
+        now = _now()
+        free_lots = [l for l in self.repo.live_lots(user_id, now)
+                     if l.source in FREE_SOURCES]
+        excess = sum(l.remaining for l in free_lots) - cap
+        if excess <= 0:
+            return 0
+        taken: list[tuple[str, int]] = []
+        with self.db.begin_nested():
+            for lot in free_lots:
+                if excess <= 0:
+                    break
+                part = min(lot.remaining, excess)
+                if part <= 0:
+                    continue
+                if not self.repo.take(lot.id, part):
+                    raise _Short()
+                taken.append((lot.id, part))
+                excess -= part
+            removed = sum(amount for _, amount in taken)
+            entry = self.repo.add_entry(
+                user_id=user_id, delta=-removed, kind="grant",
+                note=(note or f"cap:free_bamboo:{cap}")[:200])
+            for lot_id, amount in taken:
+                self.repo.add_debit(entry.id, lot_id, amount)
+        self.db.commit()
+        return removed
+
     def refund(self, user_id: str, ref: str) -> bool:
         """Give back what `ref` spent. True when `ref` was a bamboo charge of
         this learner's — including when it was already refunded, which is

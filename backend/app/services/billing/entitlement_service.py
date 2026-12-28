@@ -94,7 +94,7 @@ class EntitlementService:
 
         Before the v2 policy boundary the legacy top-up path still runs; from
         the boundary on, the versioned ledger policy owns free grants (welcome
-        30 once for new accounts, full monthly 10 from the next Jalali month).
+        10 once for new accounts, full monthly 5 from the next Jalali month).
         Disabling the policy stops grants entirely — it never falls back to the
         old top-up-to-cap path.
         """

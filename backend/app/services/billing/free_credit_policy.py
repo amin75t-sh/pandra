@@ -4,14 +4,14 @@
 
 Decision (docs/plans/activation-retention/README.md):
 
-* a new account gets 30 bamboo once, on its first verified login
+* a new account gets 10 bamboo once, on its first verified login
   (`welcome:{user_id}`);
-* from the Jalali month AFTER first login, each Jalali month adds a full 10
+* from the Jalali month AFTER first login, each Jalali month adds a full 5
   bamboo (never a top-up to a cap; previous balance is preserved), reference
   `free:{user_id}:{YYYYMM}`;
 * accounts that existed before the policy boundary get no new welcome gift
   (even without a welcome history). Their balance is preserved and the
-  monthly 10 starts in the Jalali month after the boundary month if eligible;
+  monthly 5 starts in the Jalali month after the boundary month if eligible;
 * months before the policy start and months covered by an active bamboo
   subscription are not eligible; the legacy quota-subscription exception is
   preserved;
@@ -41,6 +41,7 @@ from backend.app.models.auth import User
 from backend.app.models.billing import (
     CreditLedgerEntry, CreditLot, Plan, PolicyJobCheckpoint, Subscription)
 from backend.app.repositories.billing_repository import BillingRepository
+from backend.app.repositories.credit_repository import FREE_SOURCES, _now
 from backend.app.services.billing import windows
 from backend.app.services.billing.credit_service import CreditService
 
@@ -162,7 +163,7 @@ def _is_bamboo_sub_month(subs: list[Subscription], month_start: datetime,
 
 def grant_welcome(db: Session, user: User, *, now: Optional[datetime] = None,
                   commit: bool = False) -> bool:
-    """Give the one-time 30 gift to an account created on/after the boundary.
+    """Give the one-time 10 gift to an account created on/after the boundary.
 
     Never commits unless `commit=True` — verify_otp calls it inside its own
     transaction so the OTP burn, user row, token and gift land atomically.
@@ -210,6 +211,7 @@ def grant_eligible_months(db: Session, user: User, today: Optional[date] = None,
     amount = int(settings.FREE_CREDIT_MONTHLY)
     if amount <= 0:
         return result
+    cap = int(settings.FREE_CREDIT_CAP)
     today = today or windows.tehran_today(now)
     current = windows.jalali_year_month(today)
     start = first_eligible_month(user)
@@ -229,9 +231,14 @@ def grant_eligible_months(db: Session, user: User, today: Optional[date] = None,
         if covered:
             result["excluded"].append(_month_key(jy, jm))
             continue
+        # Free bamboo is capped: a month's grant only fills the remaining
+        # headroom to FREE_CREDIT_CAP (purchased/plan lots are not counted).
+        # A zero-amount lot is still recorded so the month counts as done.
+        have = svc.repo.lot_remaining_sum(user.id, FREE_SOURCES, _now())
+        grant_amount = max(0, min(amount, cap - have))
         try:
             granted = svc.add_granted_lot(
-                user.id, "free_monthly", amount, ref, note=policy_note())
+                user.id, "free_monthly", grant_amount, ref, note=policy_note())
         except IntegrityError:
             # A concurrent worker/user request won the unique ref.
             db.rollback()
@@ -240,7 +247,7 @@ def grant_eligible_months(db: Session, user: User, today: Optional[date] = None,
             wrote = True
             result["granted"].append(_month_key(jy, jm))
             log.info("billing: free monthly grant user=%s month=%s amount=%s policy=%s",
-                     user.id, _month_key(jy, jm), amount,
+                     user.id, _month_key(jy, jm), grant_amount,
                      settings.FREE_CREDIT_POLICY_VERSION)
     if wrote and commit:
         db.commit()
@@ -350,7 +357,7 @@ def run_resumable_monthly_batch(db: Session, as_of: Optional[datetime] = None,
 
 
 def apply_free_plan_v2(db: Session, *, dry_run: bool = True) -> dict[str, Any]:
-    """Align the live free plan row with policy v2 (30/10, open gates, no quota
+    """Align the live free plan row with policy v2 (10/5, open gates, no quota
     ceilings). Dry-run by default; existing balances/lots are never touched."""
     free = BillingRepository(db).free_plan()
     if free is None:
