@@ -69,8 +69,20 @@ function breakParagraphs(text: string): string {
     .join('')
 }
 
+// Some textbook answers end a Persian sentence with [12][14]. Only treat
+// trailing, in-range references as citations, never array indexes or math.
+function replaceBracketCitations(line: string, sourceCount: number): string {
+  if (!sourceCount) return line
+  return line.replace(/([\p{Script=Arabic}؟.!»])\s*((?:\[[0-9۰-۹]+\])+)(?=[.؟!]|\s*$)/gu,
+    (match, preceding: string, markers: string) => {
+      const indexes = markers.slice(1, -1).split('][').map(toInt)
+      if (indexes.some((i) => i < 1 || i > sourceCount)) return match
+      return preceding + indexes.map((i) => `[منبع ${i}]`).join('')
+    })
+}
+
 function transformLine(line: string, sourceCount: number): string {
-  const withCitations = replaceBoldCitations(line, sourceCount)
+  const withCitations = replaceBoldCitations(replaceBracketCitations(line, sourceCount), sourceCount)
   return breakParagraphs(withCitations).replace(/&#x20;/g, ' ')
 }
 

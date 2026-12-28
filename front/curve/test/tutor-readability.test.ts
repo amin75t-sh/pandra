@@ -125,6 +125,17 @@ test('an out-of-range bold number stays bold, a valid attached one converts', ()
   assert.equal(prepareTutorAnswer('نکته**۴**', 4), 'نکته[منبع 4]')
 })
 
+test('textbook citation runs become Persian markers only with matching evidence', () => {
+  const answer = 'درست بخونی. [12][۱۴]'
+  assert.deepEqual(citationLabels(renderCitations(prepareTutorAnswer(answer, 14))), ['۱۲', '۱۴'])
+  assert.equal(prepareTutorAnswer('متن [2].', 2), 'متن[منبع 2].')
+  assert.equal(prepareTutorAnswer(answer, 12), answer)
+  assert.equal(prepareTutorAnswer(answer), answer)
+  for (const text of ['A[1]', 'نمونه [1] در متن', 'نمونه [1](url)', '`x[1]`', '$A[1]$', 'متن [0]']) {
+    assert.equal(prepareTutorAnswer(text, 3), text)
+  }
+})
+
 test('spaced bold values like chapter/page/step numbers are never citations', () => {
   for (const text of ['فصل **۴** را بخوان', 'صفحهٔ **۲**', 'مرحلهٔ **۳** را انجام بده',
     'در **۴** مورد']) {

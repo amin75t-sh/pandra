@@ -132,9 +132,8 @@ export const router = createBrowserRouter([
         children: [{ path: '/app/learn/:id', element: suspended(<LearningSessionPage />) }],
       },
       {
-        // Clears the fixed composer, which is 127px tall now that it paints a
-        // full-bleed background; at 100px the last message sat under the bar.
-        element: <AppLayout noNav pb="140px" />,
+        // Tutor fits the header, scroll area and composer into the visible viewport.
+        element: <AppLayout noNav pb={0} />,
         children: [{ path: '/app/tutor', element: suspended(<TutorPage />) }],
       },
       {

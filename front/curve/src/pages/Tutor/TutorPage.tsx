@@ -1,16 +1,18 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Box, InputBase, Tooltip, Typography } from '@mui/material'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Alert, Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
+import { APP_INLINE_GUTTER } from '../../theme/layout'
 import {
-  APP_INLINE_GUTTER,
-  BOTTOM_SAFE_AREA,
-  FIXED_APP_SURFACE_WIDTH,
-} from '../../theme/layout'
-import { IconButton } from '../../shared/components/IconButton'
+  ArrowDown, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
+  CircleCheck, CornerDownLeft, Lightbulb, Menu, SquarePen,
+} from 'lucide-react'
+import { useTutorViewport } from './useTutorViewport'
+import { useTutorImage } from './useTutorImage'
+import { TutorComposer } from './components/TutorComposer'
+import styles from './TutorPage.module.css'
 import { GeneratingLoader } from '../../shared/components/GeneratingLoader'
 import { MarkdownText } from '../../shared/components/MarkdownText'
-import { AppIcon } from '../../shared/icons/AppIcon'
 import { useToast } from '../../shared/components/Toast'
 import { TutorHistorySheet } from './components/TutorHistorySheet'
 import { StreamStatus } from './components/StreamStatus'
@@ -18,9 +20,7 @@ import { createTypewriter } from './typewriter'
 import { prepareTutorAnswer } from '../../shared/markdown/tutorReadability'
 import { RoadmapSuggestionCard } from './components/RoadmapSuggestionCard'
 import { BambooChip } from '../../shared/components/BambooChip'
-import {
-  refreshBambooBalance, useBambooBalance, useBambooPrice,
-} from '../../shared/hooks/useBambooBalance'
+import { refreshBambooBalance } from '../../shared/hooks/useBambooBalance'
 import { submitAnswerFeedback, trackEvent } from '../../shared/api/analyticsApi'
 import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
@@ -28,7 +28,6 @@ import { ImageReadingCard } from './ImageReadingCard'
 import { useVoiceInput } from '../../shared/voice/useVoiceInput'
 import type { RecordedAudio } from '../../shared/voice/audioRecorder'
 import { routeTranscript } from '../../shared/voice/transcript'
-import { VoiceComposerBar, VoiceMicButton } from './components/VoiceComposerBar'
 import { VoiceMessageBubble } from './components/VoiceMessageBubble'
 import {
   fetchSubjects,
@@ -37,7 +36,7 @@ import {
   fetchSessionMessages,
   streamSessionMessage,
   sendMessage,
-  uploadTutorImage,
+  tutorMediaUrl,
   uploadTutorVoice,
   confirmReading,
   skipReading,
@@ -55,7 +54,6 @@ import { PrimaryButton } from '../../shared/components/Buttons'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { useAsync } from '../../shared/hooks/useAsync'
 import { getProfile } from '../../shared/api/accountApi'
-import { avatarByIdOrDefault } from '../Profile/personalizationCatalog'
 import {
   getChatDraft, saveChatDraft,
   saveLastTutorSession, clearLastTutorSession,
@@ -93,35 +91,10 @@ type UiMsg = ChatMessage & {
 
 /** How the connection badge reads for each real connection state. */
 const STATUS_META = {
-  online: { label: 'آنلاین', color: tokens.success1 },
+  online: { label: 'آنلاین', color: '#28b765' },
   offline: { label: 'آفلاین', color: tokens.error1 },
   unreachable: { label: 'در دسترس نیست', color: tokens.amberText },
 } as const
-
-/** Theme-aware tooltip chrome — same inverse surface the toast uses. */
-const HEADER_TOOLTIP_SX = {
-  bgcolor: tokens.surfaceInverse,
-  color: tokens.onSurfaceInverse,
-  fontSize: 11,
-  fontWeight: 700,
-  borderRadius: '8px',
-  px: '10px',
-  py: '6px',
-}
-
-/** The composer row's height with a one-line message (matches the buttons). */
-const COMPOSER_ROW_HEIGHT = 42
-/** The message box grows up to this many lines, then scrolls inside. */
-const COMPOSER_MAX_ROWS = 5
-
-/** A touch-first device, whose on-screen Enter key should break the line. */
-function isTouchKeyboard(): boolean {
-  try {
-    return window.matchMedia('(pointer: coarse)').matches
-  } catch {
-    return false
-  }
-}
 
 /** A subject-matched editable starter for an empty chat (M1/B2). */
 function sampleQuestionFor(subject: string | null): string {
@@ -168,12 +141,12 @@ export function TutorPage() {
   const [draft, setDraft] = useState('')
   const [loadingSession, setLoadingSession] = useState(true)
   const [sending, setSending] = useState(false)
-  // The staged attachment (uploaded, not yet sent) plus its in-flight upload
-  // flag, and which pending reading card is mid confirm-reading request.
-  const [pendingImage, setPendingImage] = useState<TutorUpload | null>(null)
-  const [uploading, setUploading] = useState(false)
+  const activeSession = useRef(sessionId)
+  useEffect(() => { activeSession.current = sessionId }, [sessionId])
+  const attachment = useTutorImage(sessionId)
+  const { pendingImage, setPendingImage } = attachment
   const [confirming, setConfirming] = useState<string | null>(null)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const [hintsOpen, setHintsOpen] = useState(false)
   const [activeSources, setActiveSources] = useState<EvidenceSource[]>([])
   // The AI message whose roadmap the learner asked for just now: its card
   // opens the price sheet by itself (they already said «make one»).
@@ -186,24 +159,12 @@ export function TutorPage() {
   const [gotAnswerFor, setGotAnswerFor] = useState<string | null>(null)
   const [feedbackFor, setFeedbackFor] = useState<string | null>(null)
   const [feedbackBusy, setFeedbackBusy] = useState(false)
-  const bambooBalance = useBambooBalance()
-  const messagePrice = useBambooPrice('tutor.message')
-  const imagePrice = useBambooPrice('tutor.image_read')
-  const areaRef = useRef<HTMLDivElement | null>(null)
-  // The message box grows with what's typed (up to COMPOSER_MAX_ROWS lines);
-  // whatever it adds over one line is added to the conversation's bottom
-  // clearance, so the newest message never hides behind a taller composer.
-  const composerFormRef = useRef<HTMLFormElement | null>(null)
-  const draftBoxRef = useRef<HTMLDivElement | null>(null)
-  const [composerExtra, setComposerExtra] = useState(0)
-  // How far the fixed composer reaches above the chat area's bottom edge.
-  // Only that overlap needs clearing inside the scroller — reserving a fixed
-  // 164px left a blank tail you could scroll into with just a few messages.
-  const [composerOverlap, setComposerOverlap] = useState(0)
+  const draftRef = useRef<HTMLTextAreaElement>(null)
+  const { pageRef, areaRef, threadRef, onScroll, jumpToLatest, showLatest } =
+    useTutorViewport(sessionId, loadingSession, sending)
   const connection = useOnlineStatus()
   const offline = connection !== 'online'
   const profileRes = useAsync(getProfile)
-  const composerAvatar = avatarByIdOrDefault(profileRes.data?.avatarId)
 
   useDocumentTitle('چت')
 
@@ -287,10 +248,10 @@ export function TutorPage() {
       void loadSubjects()
     }
     scopeKeyRef.current = key
-  }, [user?.id, user?.grade, revokeAllBlobUrls, loadCapabilities, loadSubjects])
+  }, [user?.id, user?.grade, revokeAllBlobUrls, loadCapabilities, loadSubjects, setPendingImage])
 
   const voice = useVoiceInput({
-    enabled: !!sessionId && !sending,
+    enabled: !!sessionId && !sending && !attachment.preview && !primaryBlocked && !loadingSession,
     offline,
     onCaptured: (capture) => void sendVoice(capture),
     toast: (message) => toast.show(message),
@@ -301,59 +262,10 @@ export function TutorPage() {
     setActiveSources([])
   }, [])
 
-  // Jump straight to the newest message when a conversation opens, the way
-  // ChatGPT does; follow later messages smoothly.
-  const scrollBehaviorRef = useRef<ScrollBehavior>('auto')
+  const hasDraft = !!draft.trim()
   useEffect(() => {
-    scrollBehaviorRef.current = 'auto'
-  }, [sessionId])
-  useEffect(() => {
-    const area = areaRef.current
-    if (!area) return
-    area.scrollTo({ top: area.scrollHeight, behavior: scrollBehaviorRef.current })
-    scrollBehaviorRef.current = 'smooth'
-  }, [messages])
-
-  // The fixed composer overlaps the scroller by a variable amount (quick
-  // actions, a multi-line draft, the safe area). Measure that overlap and
-  // reserve only what it covers, so a short conversation has nothing to
-  // scroll into.
-  useEffect(() => {
-    const area = areaRef.current
-    const composer = composerFormRef.current
-    if (!area || !composer) return
-    const measure = () => {
-      const overlap = composer.getBoundingClientRect().top - area.getBoundingClientRect().bottom
-      setComposerOverlap(Math.max(0, Math.ceil(overlap)))
-    }
-    measure()
-    window.addEventListener('resize', measure)
-    window.visualViewport?.addEventListener('resize', measure)
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-    observer?.observe(composer)
-    return () => {
-      window.removeEventListener('resize', measure)
-      window.visualViewport?.removeEventListener('resize', measure)
-      observer?.disconnect()
-    }
-  }, [sessionId])
-
-  useEffect(() => {
-    const box = draftBoxRef.current
-    if (!box || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
-      setComposerExtra(Math.max(0, box.offsetHeight - COMPOSER_ROW_HEIGHT))
-    })
-    observer.observe(box)
-    return () => observer.disconnect()
-  }, [])
-
-  // A taller composer (or a newly measured overlap) keeps the thread pinned
-  // to its newest message.
-  useEffect(() => {
-    const area = areaRef.current
-    if (area) area.scrollTop = area.scrollHeight
-  }, [composerExtra, composerOverlap])
+    setHintsOpen(false)
+  }, [sessionId, messages.length, pendingImage, attachment.preview, hasDraft])
 
   // poll for accepted suggestions until they resolve to created/failed
   useEffect(() => {
@@ -718,6 +630,7 @@ export function TutorPage() {
       if (image) {
         try {
           await sendMessage(sessionId, cleanText, image.attachment_id, voiceId)
+          refreshBambooBalance()
           await reloadMessages()
           setHistoryKey((k) => k + 1)
         } catch (e: unknown) {
@@ -849,10 +762,16 @@ export function TutorPage() {
     const aiMsg: UiMsg = { author: 'ai', text: '', streaming: true, session_id: streamId }
     setMessages((prev) => [...prev, userMsg, aiMsg])
     try {
-      await sendMessage(sessionId, clean, image.attachment_id)
-      // The response is the pending reading card, not a token stream — refetch
-      // rather than trying to patch the optimistic pair by hand.
-      await reloadMessages()
+      const result = await sendMessage(sessionId, clean, image.attachment_id)
+      refreshBambooBalance()
+      // A successful POST already contains the reading. A second request
+      // could fail and wrongly offer to resend a paid message.
+      const sentAt = new Date().toISOString()
+      setMessages((prev) => prev.map((m) => {
+        if (m === userMsg) return { ...result.user, attachment_url: result.user.attachment_url ?? image.url, sentAt: userMsg.sentAt }
+        if (m.session_id === streamId) return { ...result.ai, sentAt }
+        return m
+      }))
       setHistoryKey((k) => k + 1)
     } catch (e: unknown) {
       trackEvent('send_error', {
@@ -864,7 +783,11 @@ export function TutorPage() {
         },
       })
       setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
-      // Give the image and caption back rather than losing the upload.
+      // Never restore a failed upload into another conversation.
+      if (activeSession.current !== sessionId) {
+        saveChatDraft(sessionId, clean)
+        return
+      }
       setPendingImage(image)
       updateDraft(clean)
       // A 402 already opened the paywall sheet, which says the same thing.
@@ -878,28 +801,19 @@ export function TutorPage() {
 
   // Follow-ups belong to the newest answer only: buttons under an old answer
   // read as acting on it, but they would act on the conversation's end.
-  const lastAiIndex = messages.reduce((last, m, idx) => (m.author === 'ai' ? idx : last), -1)
-  const lastAiHasActions = Boolean(messages[lastAiIndex]?.next_actions?.length)
-  const emptyChat = Boolean(sessionId) && messages.length === 0
-  // One row of suggestions above the composer, never two: starters for an
-  // empty chat, generic follow-ups only when the answer brought none.
+  const latest = messages.at(-1)
   const samplePrompt = sampleQuestionFor(selectedSubject)
-  const quickActions: Array<{ label: string; prompt: string; insertOnly?: boolean }> = emptyChat
-    ? [
-        { label: `نمونه: ${samplePrompt}`, prompt: samplePrompt, insertOnly: true },
+  const followUps = latest?.next_actions?.length
+    ? latest.next_actions.slice(0, 2)
+    : [
+        { label: 'یه مثال دیگه بزن', prompt: 'یه مثال دیگه بزن' },
+        { label: 'ساده‌تر بگو', prompt: 'این بخش رو ساده‌تر بگو' },
+        ...(primaryUser ? [] : [{ label: 'نمونه سؤال بده', prompt: 'یک نمونه سؤال از این مبحث بده' }]),
       ]
-    : lastAiHasActions
-      ? []
-      : primaryUser
-        ? [
-            { label: 'یه مثال دیگه بزن', prompt: 'یه مثال دیگه بزن' },
-            { label: 'این بخش رو ساده‌تر بگو', prompt: 'این بخش رو ساده‌تر بگو' },
-          ]
-        : [
-            { label: 'یه مثال دیگه بزن', prompt: 'یه مثال دیگه بزن' },
-            { label: 'این بخش رو ساده‌تر بگو', prompt: 'این بخش رو ساده‌تر بگو' },
-            { label: 'نمونه سؤال بده', prompt: 'یک نمونه سؤال از این مبحث بده' },
-          ]
+  const actionsDisabled = sending || offline || primaryBlocked || !!pendingImage
+    || !!attachment.preview || voice.phase !== 'idle' || hasDraft
+  const newChat = () => { setHistoryMode('new'); setHistoryOpen(true) }
+  const firstDate = messages[0]?.sentAt ? todayFa(new Date(messages[0].sentAt)) : null
 
   // A user message carries no `image_reading` of its own — only the AI card
   // that follows it does. Detect "this user message had an image" from that
@@ -909,11 +823,37 @@ export function TutorPage() {
   }
 
   return (
-    // AppLayout wraps this route in <main> with pt:20px + pb:140px (see the
-    // router's tutor route) — that 160px was left out of the old "- 40px"
-    // figure here, so this box was always at least 120px taller than the
-    // viewport and forced a scrollbar even on an empty chat.
-    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100svh - 160px)' }}>
+    <Box ref={pageRef} className={styles.page} sx={{ mt: '-20px', mx: `calc(-1 * ${APP_INLINE_GUTTER})` }}>
+      <header className={styles.header}>
+        <button type="button" className={styles.icon} aria-label="بازگشت" onClick={() => nav(-1)}>
+          <ChevronRight size={23} strokeWidth={2.25} />
+        </button>
+        <div className={styles.avatar}>
+          <img src={pandaChatHeader} alt="" />
+          <span className={styles.presence} role="status" aria-label={STATUS_META[connection].label}
+            style={{ backgroundColor: STATUS_META[connection].color }} />
+        </div>
+        <div className={styles.identity}>
+          <h1>پاندرابات</h1>
+          {selectedSubject ? (
+            <button type="button" className={styles.subject} onClick={newChat}
+              aria-label={`تغییر درس (${selectedSubject})`}>
+              <span>{selectedSubject}</span>
+              <ChevronDown size={15} strokeWidth={2.15} />
+            </button>
+          ) : (
+            <div className={styles.connection}>{STATUS_META[connection].label}</div>
+          )}
+        </div>
+        <div className={styles.balance}><BambooChip tone="light" /></div>
+        <button type="button" className={styles.icon} title="گفتگوی جدید" aria-label="گفتگوی جدید" onClick={newChat}>
+          <SquarePen size={21} strokeWidth={1.85} />
+        </button>
+        <button type="button" className={styles.icon} title="گفتگوهای من" aria-label="گفتگوهای من"
+          onClick={() => { setHistoryMode('list'); setHistoryOpen(true) }}>
+          <Menu size={23} strokeWidth={1.9} />
+        </button>
+      </header>
       {primaryBlocked && (
         <Alert
           severity="warning"
@@ -932,570 +872,341 @@ export function TutorPage() {
             : 'امکانات پایه‌های دبستان برای این حساب در حال حاضر فعال نیست.'}
         </Alert>
       )}
-      {/* Teacher identity header — flat, ChatGPT-like: one row, a circular
-          avatar with presence, ghost icon controls, and the subject as a
-          small picker chip beside the status instead of its own row. */}
-      <Box
-        className="ta-teacher-header"
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
-          mt: '-20px',
-          mb: '16px',
-          px: APP_INLINE_GUTTER,
-          py: '10px',
-          minHeight: 64,
-          bgcolor: tokens.bg,
-          // Sticky (not fixed): keeps its normal-flow slot — including the
-          // negative margins that bleed it to the column's edges — and only
-          // clamps to the viewport top once scrolled past. Mirrors AppHeader.
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
-          overflowX: 'hidden',
-          // Underline is inset to the header's own content padding instead
-          // of running edge-to-edge with the bled background.
-          '&::after': {
-            content: '""',
-            position: 'absolute',
-            insetInlineStart: APP_INLINE_GUTTER,
-            insetInlineEnd: APP_INLINE_GUTTER,
-            bottom: 0,
-            height: '1px',
-            backgroundColor: tokens.border,
-          },
-        }}
-      >
-        <IconButton
-          icon="back"
-          aria-label="بازگشت"
-          variant="plain"
-          onClick={() => nav(-1)}
-          sx={{
-            width: 32, height: 32, borderRadius: '8px', color: tokens.muted,
-            '&:hover': { bgcolor: tokens.surfaceSunk },
-          }}
-        />
-        <Box sx={{ position: 'relative', width: 34, height: 34, flex: 'none' }}>
-          <Box
-            component="img"
-            src={pandaChatHeader}
-            alt=""
-            sx={{
-              display: 'block', width: 34, height: 34, borderRadius: '50%',
-              objectFit: 'cover', bgcolor: tokens.surfaceSunk,
-            }}
-          />
-          <Box
-            sx={{
-              position: 'absolute', insetInlineStart: '-1px', bottom: '-1px',
-              width: 10, height: 10, borderRadius: '50%',
-              bgcolor: tokens.success,
-              boxShadow: `0 0 0 2px ${tokens.bg}`,
-            }}
-          />
-        </Box>
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-          <Typography
-            component="h1"
-            sx={{
-              m: 0, fontSize: 15, fontWeight: 600, lineHeight: 1.2, color: tokens.fg,
-              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-            }}
-          >
-            پاندرابات
-          </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
-            <Box
-              component="span"
-              role="status"
-              sx={{
-                display: 'flex', alignItems: 'center', gap: '4px', flex: 'none',
-                fontSize: 12, color: tokens.muted, whiteSpace: 'nowrap',
-                '&::before': {
-                  content: '""',
-                  width: 6,
-                  height: 6,
-                  borderRadius: '50%',
-                  backgroundColor: STATUS_META[connection].color,
-                },
-              }}
-            >
-              {STATUS_META[connection].label}
-            </Box>
-            {selectedSubject && (
-              <Box
-                component="button"
-                type="button"
-                aria-label={`تغییر درس (${selectedSubject})`}
-                onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
-                sx={{
-                  display: 'inline-flex', alignItems: 'center', gap: '2px',
-                  height: 23, px: '7px', minWidth: 0, maxWidth: 96,
-                  border: 0, borderRadius: '8px',
-                  bgcolor: tokens.surfaceSunk, color: tokens.muted,
-                  fontFamily: 'inherit', fontSize: 11.5, fontWeight: 500,
-                  cursor: 'pointer',
-                  '&:hover': { bgcolor: tokens.neutral4 },
-                  '&:focus-visible': { outline: `2px solid ${tokens.accent}`, outlineOffset: 2 },
-                }}
-              >
-                <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {selectedSubject}
+      <div className={styles.conversation}>
+        <div ref={areaRef} className={styles.area} role="log" aria-label="پیام‌های گفتگو" onScroll={onScroll}>
+          <div className={styles.thread} ref={threadRef}>
+            {loadingSession ? (
+              <GeneratingLoader title="در حال باز کردن گفتگو" subtitle="گفتگوی این درس را آماده می‌کنم…" lines={2} />
+            ) : !sessionId ? (
+              <Box className="ta-chat-empty" sx={{ m: 'auto', textAlign: 'center', color: tokens.muted, fontSize: 13, maxWidth: 280, lineHeight: 1.8 }}>
+                <Box sx={{ mb: '10px' }}>
+                  <Box
+                    component="img"
+                    src={chatEmptyIcon}
+                    alt=""
+                    sx={{ width: '100%', maxWidth: 270, height: 'auto', objectFit: 'contain' }}
+                  />
                 </Box>
-                <AppIcon name="chevronDown" sx={{ flex: 'none', color: tokens.faint, '& svg': { width: 11, height: 11 } }} />
-              </Box>
-            )}
-          </Box>
-        </Box>
-        <Box sx={{ marginInlineStart: 'auto', display: 'flex', alignItems: 'center', gap: '2px', flex: 'none' }}>
-          <BambooChip tone="light" />
-          <Tooltip title="گفتگوی جدید" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
-            <span>
-              <IconButton
-                icon="plus"
-                aria-label="گفتگوی جدید"
-                variant="plain"
-                onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
-                sx={{ width: 34, height: 34, borderRadius: '8px', '&:hover': { bgcolor: tokens.surfaceSunk } }}
-              />
-            </span>
-          </Tooltip>
-          <Tooltip title="گفتگوهای من" placement="top" arrow slotProps={{ tooltip: { sx: HEADER_TOOLTIP_SX }, arrow: { sx: { color: tokens.surfaceInverse } } }}>
-            <span>
-              <IconButton
-                icon="menu"
-                aria-label="گفتگوهای من"
-                variant="plain"
-                onClick={() => { setHistoryMode('list'); setHistoryOpen(true) }}
-                sx={{ width: 34, height: 34, borderRadius: '8px', '&:hover': { bgcolor: tokens.surfaceSunk } }}
-              />
-            </span>
-          </Tooltip>
-        </Box>
-      </Box>
-
-      {/* Conversation */}
-      <Box
-        ref={areaRef}
-        className="ta-chat-area"
-        aria-live="polite"
-        sx={{
-          display: 'flex',
-          flex: 1,
-          flexDirection: 'column',
-          gap: '12px',
-          // Only the composer's measured overlap is needed once there's a
-          // message list — the empty state has nothing to scroll and
-          // shouldn't reserve that space.
-          pb: sessionId ? `${composerOverlap + 12}px` : BOTTOM_SAFE_AREA,
-          overflowY: 'auto',
-        }}
-      >
-        {loadingSession ? (
-          <GeneratingLoader title="در حال باز کردن گفتگو" subtitle="گفتگوی این درس را آماده می‌کنم…" lines={2} />
-        ) : !sessionId ? (
-          <Box className="ta-chat-empty" sx={{ m: 'auto', textAlign: 'center', color: tokens.muted, fontSize: 13, maxWidth: 280, lineHeight: 1.8 }}>
-            <Box sx={{ mb: '10px' }}>
-              <Box
-                component="img"
-                src={chatEmptyIcon}
-                alt=""
-                sx={{ width: '100%', maxWidth: 270, height: 'auto', objectFit: 'contain' }}
-              />
-            </Box>
-            {/* هنوز درسی انتخاب نکردی. یک درس انتخاب کن تا پاندرابات باهات شروع کنه به گفتگو. */}
-            <Box
-              component="button"
-              type="button"
-              onClick={() => { setHistoryMode('new'); setHistoryOpen(true) }}
-              sx={{
-                display: 'block', mt: '14px', mx: 'auto', px: '18px', py: '10px',
-                border: 'none', borderRadius: '12px', bgcolor: tokens.tealDark,
-                color: tokens.accentOn, fontFamily: 'inherit', fontSize: 13,
-                fontWeight: 800, cursor: 'pointer',
-              }}
-            >
-              انتخاب درس
-            </Box>
-          </Box>
-        ) : (
-          <>
-            {messages.length > 0 && (
-              <Typography sx={{ textAlign: 'center', color: tokens.muted, fontSize: 11.5, mb: '2px' }}>
-                {todayFa()}
-              </Typography>
-            )}
-            {messages.map((m, i) => (
-              <Fragment key={i}>
                 <Box
-                  className={`ta-message ta-message--${m.author}`}
+                  component="button"
+                  type="button"
+                  onClick={newChat}
                   sx={{
-                    animation: 'ta-rise .35s ease both',
-                    // Both sides sit on the visual right (the RTL inline-start).
-                    alignSelf: 'flex-start',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: m.author === 'ai' ? '9px' : 0,
-                    maxWidth: m.author === 'ai' ? '100%' : '86%',
-                    minWidth: 0,
-                    fontSize: 13,
-                    // The answer is plain text on the page with the panda
-                    // alongside it, not a white card; the student's message is
-                    // the soft grey bubble.
-                    ...(m.author === 'ai'
-                      ? { color: tokens.fg }
-                      : {
-                          p: '10px 14px',
-                          borderRadius: '18px',
-                          borderEndStartRadius: '6px',
-                          bgcolor: tokens.surfaceSunk,
-                          color: tokens.fg,
-                        }),
+                    display: 'block', mt: '14px', mx: 'auto', px: '18px', py: '10px',
+                    border: 'none', borderRadius: '12px', bgcolor: tokens.tealDark,
+                    color: tokens.accentOn, fontFamily: 'inherit', fontSize: 13,
+                    fontWeight: 800, cursor: 'pointer',
                   }}
                 >
-                  {m.author === 'ai' && (
-                    <Box
-                      component="img"
-                      src={pandaAvatar}
-                      alt=""
-                      sx={{
-                        width: 26, height: 26, borderRadius: '50%', objectFit: 'cover',
-                        flex: 'none', mt: '1px',
-                      }}
-                    />
-                  )}
-                  <Box sx={{ minWidth: 0, flex: m.author === 'ai' ? 1 : undefined }}>
-                    {m.author === 'ai' && m.streaming && !m.text ? (
-                      <StreamStatus phase={m.phase} />
-                    ) : m.author === 'ai' && m.image_reading ? (
-                      // m.text is a plain-text fallback of this same card, kept
-                      // for clients that don't render image_reading — shown here
-                      // it would just repeat the reading, so skip it.
-                      <ImageReadingCard
-                        reading={m.image_reading}
-                        sessionSubject={selectedSubject ?? ''}
-                        busy={confirming === m.id}
-                        onSkip={async () => {
-                          if (!sessionId || !m.id) return
-                          try {
-                            await skipReading(sessionId, m.id)
-                            await reloadMessages()
-                          } catch (e: unknown) {
-                            toast.show(errorMessage(e, 'رد کردن خوانش ناموفق بود.'))
-                          }
-                        }}
-                        onConfirm={async () => {
-                          if (!sessionId || !m.id) return
-                          setConfirming(m.id)
-                          try {
-                            await confirmReading(sessionId, m.id)
-                            // Status changed server-side and a new answer
-                            // message was appended — refetch rather than
-                            // patching two messages by hand.
-                            await reloadMessages()
-                          } catch (e: unknown) {
-                            toast.show(errorMessage(e, 'تأیید خوانش ناموفق بود.'))
-                          } finally {
-                            setConfirming(null)
-                          }
-                        }}
-                      />
-                    ) : m.author === 'ai' ? (
-                      // A tap on a superscript source number opens this
-                      // answer's sources, like the «مراجع» button below it.
-                      <Box
-                        onClick={(e) => {
-                          if (!m.evidence?.sources?.length) return
-                          if (!(e.target as HTMLElement).closest('.ta-cite')) return
-                          setActiveSources(m.evidence.sources)
-                          setSourcesOpen(true)
-                        }}
-                      >
-                        <MarkdownText citations sx={{ fontSize: 13 }}>
-                          {[prepareTutorAnswer(m.text, m.evidence?.sources?.length ?? 0),
-                            m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
-                        </MarkdownText>
-                      </Box>
-                    ) : (
-                      <>
-                        {m.attachment_url ? (
-                          <Box
-                            component="img"
-                            src={m.attachment_url}
-                            alt="عکس ارسالی"
-                            sx={{
-                              // Tall enough that a photographed textbook page or
-                              // chart is scannable against its own verbatim
-                              // chips in the reading card below — the whole
-                              // point of showing those chips is to check them
-                              // against a picture the student can actually read.
-                              display: 'block', maxWidth: '100%', maxHeight: 360,
-                              borderRadius: '10px',
-                              mb: m.text || m.voice_url || m.voiceError ? '8px' : 0,
-                            }}
-                          />
-                        ) : wasImageMessage(i) ? (
-                          // Retention removed the file after 30 days; the
-                          // reading and its answer stay.
-                          <Typography
-                            sx={{
-                              m: 0, mb: m.text || m.voice_url || m.voiceError ? '8px' : 0,
-                              fontSize: 11.5, fontStyle: 'italic', opacity: 0.75,
-                            }}
-                          >
-                            تصویر پس از ۳۰ روز حذف شده است.
-                          </Typography>
-                        ) : null}
-                        {m.voice_url || m.voiceError ? (
-                          <VoiceMessageBubble
-                            url={m.voice_url}
-                            durationMs={m.voice_duration_ms}
-                            waveform={m.voice_waveform}
-                            transcript={m.text}
-                            error={m.voiceError}
-                            onRetry={
-                              m.voiceRetry && m.localId
-                                ? () =>
-                                    void sendVoice(m.voiceRetry!.capture, {
-                                      localId: m.localId!,
-                                      image: m.voiceRetry!.image,
-                                      voiceId: m.voiceRetry!.voiceId,
-                                      transcript: m.voiceRetry!.transcript,
-                                    })
-                                : undefined
-                            }
-                            onDelete={m.voiceError ? () => removeFailedVoice(m) : undefined}
-                          />
-                        ) : (
-                          m.text && (
-                            <Typography component="p" sx={{ m: 0, whiteSpace: 'pre-wrap' }}>
-                              {m.text}
-                            </Typography>
-                          )
-                        )}
-                      </>
-                    )}
-                  </Box>
+                  انتخاب درس
                 </Box>
-                {m.author === 'ai' && m.quiz?.options?.length ? (
-                  <Box sx={{ alignSelf: 'flex-start', maxWidth: '86%', width: '86%', mt: '-4px' }}>
-                    <QuizCard
-                      quiz={m.quiz}
-                      live={i === liveQuizIndex}
-                      disabled={sending || offline}
-                      onAnswer={(option) => void send(option)}
-                    />
-                  </Box>
-                ) : null}
-                {m.author === 'ai'
-                  && m.answer_meta?.grounding_status === 'unsupported' ? (
-                  <Box
-                    sx={{
-                      alignSelf: 'flex-start', maxWidth: '86%', mt: '-4px',
-                      px: '11px', py: '8px',
-                      border: `1px solid ${tokens.warningBorder}`,
-                      borderRadius: '10px',
-                      bgcolor: tokens.warningPale,
-                      color: tokens.warningText,
-                      fontSize: 11.5, lineHeight: 1.8,
-                    }}
-                  >
-                    این پاسخ در متن کتاب‌های درسی پیدا نشد، پس ممکن است دقیق نباشد.
-                  </Box>
-                ) : null}
-                {m.sentAt && (
-                  <Typography
-                    sx={{
-                      alignSelf: 'flex-start',
-                      color: tokens.muted, fontSize: 11, mt: '-8px',
-                    }}
-                  >
-                    {timeFa(m.sentAt)}
-                  </Typography>
+              </Box>
+            ) : !messages.length ? (
+              <Box sx={{ m: 'auto', textAlign: 'center', maxWidth: 310 }}>
+                <Typography sx={{ mb: '14px', fontWeight: 700 }}>از {selectedSubject} چی می‌خوای بپرسی؟</Typography>
+                {!draft && !pendingImage && !attachment.preview && (
+                  <button type="button" className={styles.hint} onClick={() => {
+                    updateDraft(samplePrompt)
+                    draftRef.current?.focus()
+                  }}>
+                    <Lightbulb size={17} />{samplePrompt}
+                  </button>
                 )}
-                {m.author === 'ai' && m.evidence?.sources?.length
-                  && m.answer_meta?.grounding_status !== 'unsupported' ? (
-                  <Box sx={{ alignSelf: 'flex-start', mt: '-6px', maxWidth: '86%' }}>
-                    <Box
-                      component="button"
-                      type="button"
-                      aria-label={`نمایش ${toFa(m.evidence.sources.length)} مرجع این پاسخ`}
-                      onClick={() => {
-                        setActiveSources(m.evidence?.sources ?? [])
-                        setSourcesOpen(true)
-                      }}
-                      sx={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        px: '10px',
-                        py: '7px',
-                        border: `1px solid ${tokens.border}`,
-                        borderRadius: '999px',
-                        bgcolor: tokens.surface,
-                        color: tokens.accent,
-                        fontFamily: 'inherit',
-                        fontSize: 11.5,
-                        fontWeight: 750,
-                        cursor: 'pointer',
-                        '&:hover': { borderColor: tokens.primaryLow, bgcolor: tokens.aquaPale },
-                        '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
-                      }}
-                    >
-                      <AppIcon name="book" sx={{ '& svg': { width: 15, height: 15 } }} />
-                      مراجع ({toFa(m.evidence.sources.length)})
-                    </Box>
-                  </Box>
-                ) : null}
-                {m.author === 'ai' && !m.streaming && i === lastAiIndex
-                  && !m.image_reading && m.answer_meta?.grounding_status !== 'unsupported' ? (
-                  <Box
-                    className="ta-message-actions"
-                    sx={{
-                      alignSelf: 'flex-start',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      justifyContent: 'flex-start',
-                      gap: '7px',
-                      mt: '-5px',
-                      maxWidth: '86%',
-                    }}
+              </Box>
+            ) : (
+              <>
+                {firstDate && <div className={styles.date}>{firstDate === todayFa() ? 'امروز' : firstDate}</div>}
+                {messages.map((m, i) => (
+                  <article
+                    key={m.id ?? m.localId ?? i}
+                    className={m.author === 'ai' ? styles.answer : styles.question}
+                    aria-label={m.author === 'ai' ? 'پاندرابات' : 'شما'}
+                    title={m.sentAt ? timeFa(m.sentAt) : undefined}
                   >
-                    {(m.next_actions ?? []).slice(0, 2).map((action) => (
-                      <Box
-                        key={`${m.id ?? i}-${action.type}`}
-                        component="button"
-                        type="button"
-                        disabled={sending || offline}
-                        onClick={() => void send(action.prompt)}
-                        sx={{
-                          px: '11px',
-                          py: '7px',
-                          border: `1px solid ${tokens.primaryLow}`,
-                          borderRadius: '999px',
-                          backgroundColor: tokens.surface,
-                          color: tokens.teal,
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          cursor: sending || offline ? 'not-allowed' : 'pointer',
-                          opacity: sending || offline ? 0.55 : 1,
-                        }}
-                      >
-                        {action.label}
-                      </Box>
-                    ))}
-                    {m.id && (
-                      <Box
-                        component="button"
-                        type="button"
-                        className="ta-got-answer"
-                        disabled={gotAnswerFor === m.id}
-                        onClick={() => {
-                          if (!m.id || gotAnswerFor === m.id) return
-                          setGotAnswerFor(m.id)
-                          trackEvent('got_answer', {
-                            session_id: sessionId ?? undefined,
-                            message_id: m.id,
-                          })
-                          toast.show('خوشحالم که کمکت کرد!')
-                        }}
-                        sx={{
-                          px: '11px', py: '7px',
-                          border: `1px solid ${tokens.primaryLow}`,
-                          borderRadius: '999px',
-                          backgroundColor: gotAnswerFor === m.id
-                            ? tokens.aquaSoft : tokens.surface,
-                          color: tokens.teal,
-                          fontFamily: 'inherit',
-                          fontSize: 11.5, fontWeight: 700,
-                          cursor: gotAnswerFor === m.id ? 'default' : 'pointer',
-                          opacity: gotAnswerFor === m.id ? 0.7 : 1,
-                        }}
-                      >
-                        {gotAnswerFor === m.id ? 'جوابم رو گرفتم ✓' : 'جوابم رو گرفتم'}
-                      </Box>
-                    )}
-                    {m.id && gotAnswerFor === m.id && feedbackFor !== m.id && (
-                      <Box
-                        className="ta-answer-feedback"
-                        sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px', width: '100%' }}
-                      >
-                        <Typography component="span" sx={{ fontSize: 11, color: tokens.muted, width: '100%' }}>
-                          بعد از جواب اولت چی شد؟ (اختیاری)
-                        </Typography>
-                        {[
-                          ['text_hard', 'متن سخت خونده می‌شد'],
-                          ['not_helpful', 'جواب کمک نکرد'],
-                          ['not_enough_bamboo', 'بامبو کافی نبود'],
-                          ['saw_error', 'خطا دیدم'],
-                        ].map(([reason, label]) => (
-                          <Box
-                            key={reason}
-                            component="button"
-                            type="button"
-                            disabled={feedbackBusy}
-                            onClick={() => {
-                              if (!m.id || feedbackBusy) return
-                              setFeedbackBusy(true)
-                              submitAnswerFeedback(reason, {
-                                session_id: sessionId ?? undefined,
-                                message_id: m.id,
-                              })
-                                .then(() => { setFeedbackFor(m.id!) })
-                                .catch(() => { toast.show('ثبت بازخورد ناموفق بود.') })
-                                .finally(() => setFeedbackBusy(false))
-                            }}
-                            sx={{
-                              px: '9px', py: '5px', borderRadius: '999px',
-                              border: `1px solid ${tokens.border}`,
-                              bgcolor: tokens.surface, color: tokens.muted,
-                              fontFamily: 'inherit', fontSize: 11, cursor: 'pointer',
-                            }}
-                          >
-                            {label}
-                          </Box>
-                        ))}
-                      </Box>
-                    )}
-                    {m.id && feedbackFor === m.id && (
-                      <Typography component="span" sx={{ fontSize: 11, color: tokens.teal }}>
-                        ممنون از بازخوردت!
-                      </Typography>
-                    )}
-                  </Box>
-                ) : null}
-                {m.author === 'ai' && m.suggested_roadmap && m.id ? (
-                  <RoadmapSuggestionCard
-                    sessionId={sessionId ?? ''}
-                    messageId={m.id}
-                    title={m.suggested_roadmap.title}
-                    subject={m.suggested_roadmap.subject}
-                    status={m.suggested_roadmap.status ?? 'pending'}
-                    roadmapId={m.suggested_roadmap.roadmap_id}
-                    openCostSheet={costSheetFor === m.id}
-                    onCostSheetOpened={() => setCostSheetFor(null)}
-                    onUpdate={(patch) =>
-                      setMessages((prev) => prev.map((mm) =>
-                        mm.id === m.id
-                          ? {
-                              ...mm,
-                              suggested_roadmap: mm.suggested_roadmap
-                                ? { ...mm.suggested_roadmap, ...patch }
-                                : mm.suggested_roadmap,
+                    {m.author === 'ai' && <img src={pandaAvatar} alt="" />}
+                    <div className={m.author === 'ai' ? styles.answerBody : undefined}>
+                      {m.author === 'ai' && m.streaming && !m.text ? (
+                        <StreamStatus phase={m.phase} />
+                      ) : m.author === 'ai' && m.image_reading ? (
+                        // m.text is a plain-text fallback of this same card, kept
+                        // for clients that don't render image_reading — shown here
+                        // it would just repeat the reading, so skip it.
+                        <ImageReadingCard
+                          reading={m.image_reading}
+                          sessionSubject={selectedSubject ?? ''}
+                          busy={confirming === m.id}
+                          onSkip={async () => {
+                            if (!sessionId || !m.id) return
+                            try {
+                              await skipReading(sessionId, m.id)
+                              await reloadMessages()
+                            } catch (e: unknown) {
+                              toast.show(errorMessage(e, 'رد کردن خوانش ناموفق بود.'))
                             }
-                          : mm,
-                      ))
-                    }
-                  />
-                ) : null}
-              </Fragment>
-            ))}
-          </>
+                          }}
+                          onConfirm={async () => {
+                            if (!sessionId || !m.id) return
+                            setConfirming(m.id)
+                            try {
+                              await confirmReading(sessionId, m.id)
+                              // Status changed server-side and a new answer
+                              // message was appended — refetch rather than
+                              // patching two messages by hand.
+                              await reloadMessages()
+                            } catch (e: unknown) {
+                              toast.show(errorMessage(e, 'تأیید خوانش ناموفق بود.'))
+                            } finally {
+                              setConfirming(null)
+                            }
+                          }}
+                        />
+                      ) : m.author === 'ai' ? (
+                        // A tap on a superscript source number opens this
+                        // answer's sources, like the «مراجع» button below it.
+                        <Box
+                          onClick={(e) => {
+                            if (!m.evidence?.sources?.length) return
+                            if (!(e.target as HTMLElement).closest('.ta-cite')) return
+                            setActiveSources(m.evidence.sources)
+                            setSourcesOpen(true)
+                          }}
+                        >
+                          <MarkdownText citations dir="rtl" color="inherit" sx={{
+                            fontSize: 15, fontWeight: 450, lineHeight: '28px',
+                            '& p': { mb: '5px', paddingInlineEnd: 'clamp(0px, 30vw - 100px, 24px)' },
+                            '& > p:first-of-type': { fontSize: 15.5, fontWeight: m.evidence?.sources?.length ? 675 : 655 },
+                            '& strong': { fontWeight: 675 },
+                            '& sup.ta-cite': {
+                              display: 'inline-block', minWidth: 22, verticalAlign: '2px', textAlign: 'center',
+                              fontSize: 10.5, fontWeight: 680, lineHeight: '17px', borderRadius: '5px',
+                              bgcolor: '#e7f2ef', color: 'var(--chat-teal)',
+                            },
+                          }}>
+                            {[prepareTutorAnswer(m.text, m.evidence?.sources?.length ?? 0),
+                              m.suggested_roadmap?.closing_line].filter(Boolean).join('\n\n')}
+                          </MarkdownText>
+                        </Box>
+                      ) : (
+                        <>
+                          {m.attachment_url ? (
+                            <Box
+                              component="img"
+                              src={tutorMediaUrl(m.attachment_url)}
+                              alt="عکس ارسالی"
+                              sx={{
+                                // Tall enough that a photographed textbook page or
+                                // chart is scannable against its own verbatim
+                                // chips in the reading card below — the whole
+                                // point of showing those chips is to check them
+                                // against a picture the student can actually read.
+                                display: 'block', maxWidth: '100%', maxHeight: 360,
+                                borderRadius: '10px',
+                                mb: m.text || m.voice_url || m.voiceError ? '8px' : 0,
+                              }}
+                            />
+                          ) : wasImageMessage(i) ? (
+                            // Retention removed the file after 30 days; the
+                            // reading and its answer stay.
+                            <Typography
+                              sx={{
+                                m: 0, mb: m.text || m.voice_url || m.voiceError ? '8px' : 0,
+                                fontSize: 11.5, fontStyle: 'italic', opacity: 0.75,
+                              }}
+                            >
+                              تصویر پس از ۳۰ روز حذف شده است.
+                            </Typography>
+                          ) : null}
+                          {m.voice_url || m.voiceError ? (
+                            <VoiceMessageBubble
+                              url={m.voice_url ? tutorMediaUrl(m.voice_url) : null}
+                              durationMs={m.voice_duration_ms}
+                              waveform={m.voice_waveform}
+                              transcript={m.text}
+                              error={m.voiceError}
+                              onRetry={
+                                m.voiceRetry && m.localId
+                                  ? () =>
+                                      void sendVoice(m.voiceRetry!.capture, {
+                                        localId: m.localId!,
+                                        image: m.voiceRetry!.image,
+                                        voiceId: m.voiceRetry!.voiceId,
+                                        transcript: m.voiceRetry!.transcript,
+                                      })
+                                  : undefined
+                              }
+                              onDelete={m.voiceError ? () => removeFailedVoice(m) : undefined}
+                            />
+                          ) : (
+                            m.text && (
+                              <p>{m.text}</p>
+                            )
+                          )}
+                        </>
+                      )}
+                      {m.author === 'ai' && m.quiz?.options?.length ? (
+                        <Box sx={{ mt: '10px' }}>
+                          <QuizCard
+                            quiz={m.quiz}
+                            live={i === liveQuizIndex}
+                            disabled={actionsDisabled}
+                            onAnswer={(option) => void send(option)}
+                          />
+                        </Box>
+                      ) : null}
+                      {m.author === 'ai'
+                        && m.answer_meta?.grounding_status === 'unsupported' ? (
+                        <Box
+                          sx={{
+                            mt: '10px',
+                            px: '11px', py: '8px',
+                            border: `1px solid ${tokens.warningBorder}`,
+                            borderRadius: '10px',
+                            bgcolor: tokens.warningPale,
+                            color: tokens.warningText,
+                            fontSize: 11.5, lineHeight: 1.8,
+                          }}
+                        >
+                          این پاسخ در متن کتاب‌های درسی پیدا نشد، پس ممکن است دقیق نباشد.
+                        </Box>
+                      ) : null}
+                      {m.author === 'ai' && m.evidence?.sources?.length
+                        && m.answer_meta?.grounding_status !== 'unsupported' ? (
+                        <button type="button" className={styles.sources}
+                          aria-label={`نمایش ${toFa(m.evidence.sources.length)} مرجع این پاسخ`}
+                          onClick={() => {
+                            setActiveSources(m.evidence?.sources ?? [])
+                            setSourcesOpen(true)
+                          }}
+                        >
+                          <BookOpen size={16} />
+                          {toFa(m.evidence.sources.length)} منبع
+                          <ChevronLeft size={14} />
+                        </button>
+                      ) : null}
+                      {m.author === 'ai' && !m.streaming && i === messages.length - 1
+                        && !m.image_reading && m.answer_meta?.grounding_status !== 'unsupported' && (
+                        <>
+                          <div className={styles.tools}>
+                            <button type="button" className={styles.hintToggle}
+                              aria-expanded={hintsOpen} aria-controls="tutor-hints"
+                              onClick={() => setHintsOpen(!hintsOpen)}>
+                              <Lightbulb size={17} strokeWidth={1.9} />
+                              پیشنهادها
+                              {hintsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                            </button>
+                            {m.id && (
+                              <button type="button" className={styles.feedback}
+                                disabled={gotAnswerFor === m.id}
+                                onClick={() => {
+                                  if (!m.id || gotAnswerFor === m.id) return
+                                  setGotAnswerFor(m.id)
+                                  setHintsOpen(false)
+                                  trackEvent('got_answer', { session_id: sessionId ?? undefined, message_id: m.id })
+                                  toast.show('خوشحالم که کمکت کرد!')
+                                }}>
+                                <CircleCheck size={17} strokeWidth={1.8} />
+                                {gotAnswerFor === m.id ? 'ثبت شد' : 'جوابم رو گرفتم'}
+                              </button>
+                            )}
+                          </div>
+                          <div id="tutor-hints" hidden={!hintsOpen}>
+                            <div className={styles.choices}>
+                              {followUps.map((action) => (
+                                <button key={action.prompt} type="button" className={styles.hint}
+                                  disabled={actionsDisabled} onClick={() => void send(action.prompt)}>
+                                  <CornerDownLeft size={16} />
+                                  {action.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          {m.id && gotAnswerFor === m.id && feedbackFor !== m.id && (
+                            <Box
+                              className="ta-answer-feedback"
+                              sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px', width: '100%' }}
+                            >
+                              <Typography component="span" sx={{ fontSize: 11, color: tokens.muted, width: '100%' }}>
+                                بعد از جواب اولت چی شد؟ (اختیاری)
+                              </Typography>
+                              {[
+                                ['text_hard', 'متن سخت خونده می‌شد'],
+                                ['not_helpful', 'جواب کمک نکرد'],
+                                ['not_enough_bamboo', 'بامبو کافی نبود'],
+                                ['saw_error', 'خطا دیدم'],
+                              ].map(([reason, label]) => (
+                                <Box
+                                  key={reason}
+                                  component="button"
+                                  type="button"
+                                  disabled={feedbackBusy}
+                                  onClick={() => {
+                                    if (!m.id || feedbackBusy) return
+                                    setFeedbackBusy(true)
+                                    submitAnswerFeedback(reason, {
+                                      session_id: sessionId ?? undefined,
+                                      message_id: m.id,
+                                    })
+                                      .then(() => { setFeedbackFor(m.id!) })
+                                      .catch(() => { toast.show('ثبت بازخورد ناموفق بود.') })
+                                      .finally(() => setFeedbackBusy(false))
+                                  }}
+                                  sx={{
+                                    px: '9px', py: '5px', borderRadius: '999px',
+                                    border: `1px solid ${tokens.border}`,
+                                    bgcolor: tokens.surface, color: tokens.muted,
+                                    fontFamily: 'inherit', fontSize: 11, cursor: 'pointer',
+                                  }}
+                                >
+                                  {label}
+                                </Box>
+                              ))}
+                            </Box>
+                          )}
+                          {m.id && feedbackFor === m.id && (
+                            <Typography component="span" sx={{ fontSize: 11, color: tokens.teal }}>
+                              ممنون از بازخوردت!
+                            </Typography>
+                          )}
+                        </>
+                      )}
+                      {m.author === 'ai' && m.suggested_roadmap && m.id ? (
+                        <RoadmapSuggestionCard
+                          sessionId={sessionId ?? ''}
+                          messageId={m.id}
+                          title={m.suggested_roadmap.title}
+                          subject={m.suggested_roadmap.subject}
+                          chapter={m.evidence?.sources?.[0]?.chapter}
+                          status={m.suggested_roadmap.status ?? 'pending'}
+                          roadmapId={m.suggested_roadmap.roadmap_id}
+                          openCostSheet={costSheetFor === m.id}
+                          onCostSheetOpened={() => setCostSheetFor(null)}
+                          onUpdate={(patch) =>
+                            setMessages((prev) => prev.map((mm) =>
+                              mm.id === m.id
+                                ? {
+                                    ...mm,
+                                    suggested_roadmap: mm.suggested_roadmap
+                                      ? { ...mm.suggested_roadmap, ...patch }
+                                      : mm.suggested_roadmap,
+                                  }
+                                : mm,
+                            ))
+                          }
+                        />
+                      ) : null}
+                    </div>
+                  </article>
+                ))}
+              </>
+            )}
+          </div>
+        </div>
+        {showLatest && (
+          <button type="button" className={styles.latest} aria-label="آخرین پیام" onClick={jumpToLatest}>
+            <ArrowDown size={20} />
+          </button>
         )}
-      </Box>
+      </div>
 
       <TutorSourcesSheet
         open={sourcesOpen}
@@ -1518,290 +1229,18 @@ export function TutorPage() {
         onDeleted={handleDeleted}
       />
 
-      {/* Composer — only enabled once a subject/session is active. Quick
-          actions, the divider, and the input row are one fixed block so they
-          read as a single bar rather than the chips scrolling with the
-          conversation. */}
-      <Box
-        component="form"
-        ref={composerFormRef}
-        className="ta-chat-composer"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (pendingImage) void sendImage(draft)
-          else send(draft)
-        }}
-        sx={{
-          // Sized and centred like the app column itself — full page width up
-          // to the shared 480px cap — so the bar tracks the shell instead of
-          // sitting at a fixed measure of its own. Both insets plus an auto
-          // inline margin centre it in any writing direction.
-          position: 'fixed',
-          insetInlineStart: 0,
-          insetInlineEnd: 0,
-          bottom: 0,
-          width: FIXED_APP_SURFACE_WIDTH,
-          marginInline: 'auto',
-          backgroundColor: tokens.bg,
-          pt: '12px',
-          // The home indicator sits inside the bar's own padding, so the input
-          // row never lands under it on a notched phone.
-          pb: `calc(16px + ${BOTTOM_SAFE_AREA})`,
-          // Same floating side spacing the shell's <main> uses, so the controls
-          // line up with the message bubbles above them.
-          px: APP_INLINE_GUTTER,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: '12px',
-          zIndex: 25,
-          opacity: sessionId && !primaryBlocked ? 1 : 0.5,
-          pointerEvents: sessionId && !primaryBlocked ? 'auto' : 'none',
-          // Stretch every row to the padded measure; `alignItems: center` would
-          // otherwise shrink them to their content width.
-          '& > *': { width: '100%' },
-        }}
-      >
-        {sessionId && quickActions.length > 0 && (
-          <Box
-            className="ta-quick-actions"
-            sx={{ display: 'flex', flexWrap: 'nowrap', overflowX: 'auto', gap: '8px', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}
-          >
-            {quickActions.map((qa) => (
-              <Box
-                key={qa.label}
-                component="button"
-                type="button"
-                disabled={sending || offline}
-                onClick={() => {
-                  if (qa.insertOnly) {
-                    updateDraft(qa.prompt)
-                    return
-                  }
-                  send(qa.prompt)
-                }}
-                className="ta-quick-action"
-                sx={{
-                  flex: 'none',
-                  px: '13px',
-                  py: '9px',
-                  border: 'none',
-                  borderRadius: '9999px',
-                  backgroundColor: tokens.neutral3,
-                  color: tokens.muted,
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  cursor: sending || offline ? 'not-allowed' : 'pointer',
-                  opacity: sending || offline ? 0.55 : 1,
-                  boxShadow: 'none',
-                }}
-              >
-                {qa.label}
-              </Box>
-            ))}
-          </Box>
-        )}
-
-        {sessionId && (pendingImage ? imagePrice : messagePrice) != null && (
-          <Box
-            className="ta-chat-cost"
-            sx={{
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              gap: '10px', px: '2px', fontSize: 11, color: tokens.muted,
-            }}
-          >
-            <Typography component="span" sx={{ fontSize: 11, color: tokens.muted }}>
-              هزینهٔ این {pendingImage ? 'عکس' : 'پیام'}:{' '}
-              {toFa((pendingImage ? imagePrice : messagePrice) ?? 0)} بامبو
-            </Typography>
-            {bambooBalance != null && (
-              <Typography
-                component="span"
-                sx={{
-                  fontSize: 11,
-                  color: bambooBalance < ((pendingImage ? imagePrice : messagePrice) ?? 0)
-                    ? tokens.error : tokens.muted,
-                }}
-              >
-                مانده: {toFa(bambooBalance)} بامبو
-                {bambooBalance < ((pendingImage ? imagePrice : messagePrice) ?? 0)
-                  ? ' · بامبوی کافی نداری' : ''}
-              </Typography>
-            )}
-          </Box>
-        )}
-
-        <Box sx={{ height: '1px', flexShrink: 0, backgroundColor: tokens.primaryLow }} />
-
-        <VoiceComposerBar voice={voice} />
-
-        {pendingImage && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Box sx={{ position: 'relative', flex: 'none', lineHeight: 0 }}>
-              <Box
-                component="img"
-                src={pendingImage.url}
-                alt=""
-                sx={{
-                  width: 52, height: 52, borderRadius: '10px', objectFit: 'cover',
-                  border: `1px solid ${tokens.border}`,
-                }}
-              />
-              <Box
-                component="button"
-                type="button"
-                aria-label="حذف عکس"
-                onClick={() => setPendingImage(null)}
-                sx={{
-                  position: 'absolute', top: -6, insetInlineEnd: -6,
-                  width: 20, height: 20, borderRadius: '50%', border: 'none', p: 0,
-                  display: 'grid', placeItems: 'center', lineHeight: 1,
-                  backgroundColor: tokens.surfaceInverse, color: tokens.onSurfaceInverse,
-                  fontSize: 13, cursor: 'pointer',
-                }}
-              >
-                ×
-              </Box>
-            </Box>
-            <Typography sx={{ m: 0, fontSize: 11.5, color: tokens.muted }}>
-              عکس آماده ارسال است
-            </Typography>
-          </Box>
-        )}
-
-        {/* Bottom-aligned, so the avatar, camera and send button stay level
-            with the last line as the message box grows upward. */}
-        <Box sx={{ display: 'grid', gridTemplateColumns: '40px 40px minmax(0, 1fr) 42px', gap: '8px', alignItems: 'end' }}>
-          <Box
-            component="img"
-            src={composerAvatar.image}
-            alt=""
-            sx={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', border: `1px solid ${tokens.primaryLow}` }}
-          />
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={async (e) => {
-              const file = e.target.files?.[0]
-              e.target.value = '' // let the same file be picked twice
-              if (!file) return
-              setUploading(true)
-              try {
-                setPendingImage(await uploadTutorImage(file))
-              } catch (err: unknown) {
-                toast.show(errorMessage(err, 'آپلود عکس ناموفق بود.'))
-              } finally {
-                setUploading(false)
-              }
-            }}
-          />
-          <Box
-            component="button"
-            type="button"
-            aria-label="افزودن عکس"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={!sessionId || uploading || sending}
-            sx={{
-              width: 40,
-              height: 40,
-              border: `1px solid ${tokens.border}`,
-              borderRadius: '10px',
-              display: 'grid',
-              placeItems: 'center',
-              color: tokens.fg,
-              backgroundColor: tokens.surface,
-              boxShadow: 'none',
-              cursor: !sessionId || uploading || sending ? 'not-allowed' : 'pointer',
-              opacity: uploading ? 0.6 : 1,
-            }}
-          >
-            <AppIcon name="camera" sx={{ '& svg': { width: 19, height: 19 } }} />
-          </Box>
-          <Box sx={{ position: 'relative', minWidth: 0, width: '100%' }}>
-            <InputBase
-              ref={draftBoxRef}
-              multiline
-              maxRows={COMPOSER_MAX_ROWS}
-              inputProps={{ 'aria-label': 'پیام', enterKeyHint: 'enter' }}
-              placeholder={
-                offline
-                  ? 'اتصال قطع است — متن ذخیره می‌شود'
-                  : !sessionId
-                    ? 'ابتدا یک درس انتخاب کنید'
-                    : pendingImage
-                      ? 'توضیح عکس (اختیاری)...'
-                      : 'اینجا بنویس...'
-              }
-              autoComplete="off"
-              value={draft}
-              // Typing stays enabled while offline: the draft is saved, so the
-              // student can keep writing and send once the connection returns.
-              disabled={!sessionId || sending}
-              onChange={(e) => updateDraft(e.target.value)}
-              onKeyDown={(e) => {
-                // On a phone Enter is a new line and the send button sends; with
-                // a keyboard Enter sends and Shift+Enter breaks the line. Never
-                // mid-composition (an IME's Enter only confirms the word).
-                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || isTouchKeyboard()) return
-                e.preventDefault()
-                composerFormRef.current?.requestSubmit()
-              }}
-              sx={{
-                width: '100%',
-                minWidth: 0,
-                minHeight: COMPOSER_ROW_HEIGHT,
-                boxSizing: 'border-box',
-                border: `1px solid ${tokens.border}`,
-                borderRadius: '10px',
-                px: '17px',
-                ...(pendingImage && voice.supported ? { paddingInlineEnd: '46px' } : null),
-                py: '8px',
-                color: tokens.fg,
-                backgroundColor: tokens.surface,
-                fontFamily: 'inherit',
-                fontSize: 14,
-                lineHeight: '24px',
-                '& textarea': { p: 0, lineHeight: '24px' },
-                // Past the last allowed row the box stops growing and scrolls.
-                '& textarea::-webkit-scrollbar': { width: 0 },
-              }}
-            />
-            {pendingImage && voice.supported && (
-              <Box sx={{ position: 'absolute', insetInlineEnd: 6, bottom: 5, lineHeight: 0 }}>
-                <VoiceMicButton voice={voice} size={32} disabled={!sessionId || sending} />
-              </Box>
-            )}
-          </Box>
-          {!draft.trim() && !pendingImage && voice.supported ? (
-            <VoiceMicButton voice={voice} disabled={!sessionId || sending} />
-          ) : (
-            <Box
-              component="button"
-              type="submit"
-              aria-label="ارسال"
-              disabled={!sessionId || sending || offline || (!pendingImage && !draft.trim())}
-              sx={{
-                width: 42,
-                height: 42,
-                border: 0,
-                borderRadius: '10px',
-                display: 'grid',
-                placeItems: 'center',
-                color: tokens.accentOn,
-                backgroundColor: tokens.teal,
-                cursor: sessionId && !sending && !offline ? 'pointer' : 'not-allowed',
-                boxShadow: 'none',
-                opacity: sending || offline ? 0.7 : 1,
-                '&:focus-visible': { outline: `2px solid ${tokens.teal}`, outlineOffset: 2 },
-              }}
-            >
-              <AppIcon name="send" sx={{ '& svg': { width: 21, height: 21 } }} />
-            </Box>
-          )}
-        </Box>
-      </Box>
+      {sessionId && (
+        <TutorComposer
+          draft={draft}
+          draftRef={draftRef}
+          onChange={updateDraft}
+          onSend={() => { void (pendingImage ? sendImage(draft) : send(draft)) }}
+          disabled={sending || primaryBlocked || loadingSession}
+          offline={offline}
+          image={attachment}
+          voice={voice}
+        />
+      )}
     </Box>
   )
 }

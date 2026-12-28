@@ -35,11 +35,13 @@ test('welcome copy uses the live balance and price, not a fixed question count',
 test('tutor empty chat inserts a subject-matched editable sample without sending', () => {
   assert.match(tutor, /قرابت معنایی رو با یک مثال برام توضیح بده/)
   assert.match(tutor, /function sampleQuestionFor/)
-  assert.match(tutor, /insertOnly: true/)
-  assert.match(tutor, /if \(qa\.insertOnly\)[\s\S]{0,120}updateDraft\(qa\.prompt\)/)
+  assert.match(tutor, /updateDraft\(samplePrompt\)\s+draftRef\.current\?\.focus\(\)/)
+  assert.doesNotMatch(tutor, /send\(samplePrompt\)/)
 })
 
 test('tutor shows follow-up chips with got-answer and records the events', () => {
+  assert.match(tutor, /aria-expanded=\{hintsOpen\}/)
+  assert.match(tutor, /id="tutor-hints" hidden=\{!hintsOpen\}/)
   assert.match(tutor, /جوابم رو گرفتم/)
   assert.match(tutor, /یه مثال دیگه بزن/)
   assert.match(tutor, /این بخش رو ساده‌تر بگو/)
@@ -51,15 +53,15 @@ test('tutor shows follow-up chips with got-answer and records the events', () =>
   assert.ok(analytics.includes("'welcome_gift_seen'"))
 })
 
-test('composer shows the cost of this action and the current balance before sending', () => {
-  assert.match(tutor, /هزینهٔ این/)
-  assert.match(tutor, /مانده:/)
-  assert.match(tutor, /بامبوی کافی نداری/)
-  assert.match(tutor, /useBambooPrice\('tutor\.message'\)/)
-  assert.match(tutor, /useBambooPrice\('tutor\.image_read'\)/)
-  assert.match(tutor, /useBambooBalance\(\)/)
+test('tutor shows the balance only in the header and keeps hints out of the composer', () => {
+  const composer = read('../src/pages/Tutor/components/TutorComposer.tsx')
+  assert.match(tutor, /<header[\s\S]*<BambooChip tone="light"[\s\S]*<\/header>/)
+  assert.doesNotMatch(tutor + composer, /ta-chat-cost|useBambooPrice|هزینهٔ این|مانده:/)
+  assert.doesNotMatch(composer, /BambooChip|پیشنهادها/)
+  assert.match(composer, /توضیح عکس \(اختیاری\)/)
+  assert.match(composer, /تغییر عکس/)
+  assert.match(composer, /لغو بارگذاری/)
 })
-
 
 test('SMS marketing consent is an independent settings toggle', () => {
   assert.match(settingsList, /پیامک پیشنهادها و یادآوری‌ها/)

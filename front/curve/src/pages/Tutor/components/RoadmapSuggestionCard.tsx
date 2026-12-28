@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
+import { BookOpen } from 'lucide-react'
+import pandaReading from '../../../assets/mascot/panda-reading.webp'
+import styles from '../TutorPage.module.css'
 import {
   acceptRoadmapSuggestion,
   declineRoadmapSuggestion,
@@ -18,6 +21,7 @@ interface Props {
   messageId: string
   title: string
   subject: string
+  chapter?: string | null
   status: RoadmapSuggestionStatus
   roadmapId?: string | null
   /** Open the price sheet now, unprompted: the learner asked for this
@@ -33,7 +37,7 @@ interface Props {
  * Accepting (and retrying) first opens `RoadmapCostSheet`, which shows the
  * price; the build is only requested once the learner confirms there. */
 export function RoadmapSuggestionCard({
-  sessionId, messageId, title, subject: _subject, status, roadmapId, onUpdate,
+  sessionId, messageId, title, subject, chapter, status, roadmapId, onUpdate,
   openCostSheet, onCostSheetOpened,
 }: Props) {
   const nav = useNavigate()
@@ -122,20 +126,21 @@ export function RoadmapSuggestionCard({
     )
   }
 
-  // ---- pending (default) --------------------------------------------------
+  const topic = title.replace(/^درس[‌ ]?نامه\s*[:：]\s*/, '')
   return (
-    <CardShell tone="ask">
-      <Box sx={{ ...textStyle, mb: '9px' }}>
-        می‌خوای یک درسنامهٔ کامل برای «<MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{title}</MarkdownText>» بسازه؟
-      </Box>
-      <Box sx={{ display: 'flex', gap: '8px' }}>
-        <TealButton onClick={() => setSheetOpen(true)} disabled={busy}>
-          {busy ? 'یک لحظه…' : 'بله، بساز'}
-        </TealButton>
-        <OutlineButton onClick={onDecline} disabled={busy}>خیر</OutlineButton>
-      </Box>
+    <div className={styles.lesson}>
+      <div className={styles.lessonTopic}>
+        <strong>درسنامهٔ {chapter || subject}</strong>
+        <MarkdownText variant="inline" color="inherit" sx={{ fontSize: 'inherit' }}>{topic}</MarkdownText>
+      </div>
+      <img src={pandaReading} alt="" />
+      <button type="button" onClick={() => setSheetOpen(true)} disabled={busy}>
+        <BookOpen size={17} strokeWidth={1.9} />
+        {busy ? 'یک لحظه…' : 'ساخت درسنامه'}
+      </button>
+      <button type="button" onClick={onDecline} disabled={busy}>فعلاً نه</button>
       {sheet}
-    </CardShell>
+    </div>
   )
 }
 
@@ -143,7 +148,6 @@ export function RoadmapSuggestionCard({
 const textStyle = { m: 0, fontSize: 12.5 } as const
 
 const toneStyles = {
-  ask:      { border: `1px dashed ${tokens.primaryLow}`, backgroundColor: tokens.primaryLow },
   building: { border: `1px solid ${tokens.primaryLow}`,  backgroundColor: tokens.primaryLow },
   ok:       { border: `1px solid ${tokens.successSoft}`,   backgroundColor: tokens.successSoft },
   warn:     { border: '1px solid rgba(180,83,9,0.45)',    backgroundColor: 'rgba(180,83,9,0.06)' },
@@ -152,7 +156,7 @@ const toneStyles = {
 function CardShell({ tone, children }: { tone: keyof typeof toneStyles; children: React.ReactNode }) {
   return (
     <Box sx={{
-      alignSelf: 'flex-end', maxWidth: '86%', mt: '-4px',
+      mt: '16px',
       p: '11px 13px', borderRadius: '15px', ...toneStyles[tone],
     }}>
       {children}
@@ -168,19 +172,6 @@ function TealButton({ children, onClick, disabled }: {
       flex: 1, height: 36, border: 0, borderRadius: '11px', color: tokens.accentOn,
       backgroundColor: tokens.teal, fontWeight: 700, fontSize: 12,
       cursor: disabled ? 'wait' : 'pointer', opacity: disabled ? 0.7 : 1,
-    }}>{children}</Box>
-  )
-}
-
-function OutlineButton({ children, onClick, disabled }: {
-  children: React.ReactNode; onClick: () => void; disabled?: boolean
-}) {
-  return (
-    <Box component="button" type="button" onClick={onClick} disabled={disabled} sx={{
-      flex: 1, height: 36, borderRadius: '11px',
-      border: `1px solid ${tokens.primaryLow}`, backgroundColor: tokens.surface,
-      color: tokens.teal, fontWeight: 700, fontSize: 12,
-      cursor: disabled ? 'wait' : 'pointer',
     }}>{children}</Box>
   )
 }

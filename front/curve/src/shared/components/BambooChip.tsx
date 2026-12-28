@@ -28,12 +28,14 @@ export function BambooChip({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
         display: 'flex',
         alignItems: 'center',
         gap: '4px',
-        height: 30,
+        height: light ? 34 : 30,
+        minWidth: light ? 67 : undefined,
+        justifyContent: 'center',
         px: '8px',
         border: 0,
-        borderRadius: light ? '8px' : '10px',
-        bgcolor: light ? tokens.surfaceSunk : 'rgba(255,255,255,0.14)',
-        color: light ? tokens.fg : tokens.accentOn,
+        borderRadius: light ? '13px' : '10px',
+        bgcolor: light ? '#eef6ee' : 'rgba(255,255,255,0.14)',
+        color: light ? '#225844' : tokens.accentOn,
         fontFamily: 'inherit',
         fontWeight: light ? 600 : 700,
         cursor: 'pointer',
@@ -42,8 +44,8 @@ export function BambooChip({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
         '&:focus-visible': { outline: `2px solid ${light ? tokens.accent : tokens.accentOn}`, outlineOffset: 2 },
       }}
     >
-      <Box component="img" src={bambooIcon} alt="" sx={{ width: 18, height: 18, flex: 'none' }} />
-      <Typography component="span" sx={{ fontSize: 12, fontWeight: 700 }}>{toFa(balance)}</Typography>
+      <Box component="img" src={bambooIcon} alt="" sx={{ width: light ? 20 : 18, height: light ? 20 : 18, flex: 'none' }} />
+      <Typography component="span" sx={{ fontSize: light ? 14 : 12, fontWeight: light ? 730 : 700 }}>{toFa(balance)}</Typography>
     </Box>
   )
 }

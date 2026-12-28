@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { Mic } from 'lucide-react'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import { tokens } from '../../../theme/tokens'
@@ -11,11 +12,11 @@ const WAVE_BARS = [0.35, 0.7, 1, 0.55, 0.85, 0.4]
 /** Hold-to-talk microphone button with pointer capture for touch + mouse. */
 export function VoiceMicButton({
   voice,
-  size = 42,
+  inline = false,
   disabled = false,
 }: {
   voice: VoiceInputController
-  size?: number
+  inline?: boolean
   disabled?: boolean
 }) {
   const pointerId = useRef<number | null>(null)
@@ -28,6 +29,15 @@ export function VoiceMicButton({
       type="button"
       aria-label={active ? 'در حال ضبط صدا' : 'ورودی صوتی'}
       disabled={disabled || busy}
+      title="برای ضبط صدا نگه دار"
+      onKeyDown={(e) => {
+        if (e.key !== ' ' && e.key !== 'Enter') return
+        e.preventDefault()
+        if (!e.repeat) voice.pressStart(0, 0)
+      }}
+      onKeyUp={(e) => {
+        if (e.key === ' ' || e.key === 'Enter') voice.pressEnd()
+      }}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => {
         if (disabled || busy) return
@@ -60,16 +70,16 @@ export function VoiceMicButton({
         voice.pressEnd()
       }}
       sx={{
-        width: size,
-        height: size,
+        width: inline ? 44 : 48,
+        height: inline ? 44 : 48,
         p: 0,
         flexShrink: 0,
-        border: `1px solid ${active ? tokens.error : tokens.border}`,
-        borderRadius: '10px',
+        border: 0,
+        borderRadius: '50%',
         display: 'grid',
         placeItems: 'center',
-        color: active ? tokens.error : tokens.fg,
-        backgroundColor: active ? tokens.errorSoft : tokens.surface,
+        color: active ? tokens.error : inline ? 'var(--chat-teal)' : tokens.surface,
+        backgroundColor: active ? tokens.errorSoft : inline ? 'transparent' : 'var(--chat-teal)',
         boxShadow: 'none',
         cursor: disabled || busy ? 'default' : 'pointer',
         opacity: disabled ? 0.5 : 1,
@@ -77,7 +87,7 @@ export function VoiceMicButton({
         userSelect: 'none',
       }}
     >
-      <AppIcon name="mic" sx={{ '& svg': { width: size * 0.48, height: size * 0.48 } }} />
+      <Mic size={inline ? 20 : 23} strokeWidth={1.95} />
     </Box>
   )
 }

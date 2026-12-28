@@ -198,14 +198,20 @@ export const sendMessage = (
     },
   )
 
+/** Signed paths belong to the API host, which can differ from the PWA host. */
+export function tutorMediaUrl(url: string): string {
+  return url.startsWith('/api/') ? `${BASE}${url}` : url
+}
+
 /** Upload one image. The caller downscales first — see downscaleImage(). */
-export async function uploadTutorImage(file: File): Promise<TutorUpload> {
+export async function uploadTutorImage(file: File, signal?: AbortSignal): Promise<TutorUpload> {
   const blob = await downscaleImage(file)
   const body = new FormData()
   body.append('file', blob, 'image.jpg')
   const res = await fetch(`${BASE}/api/app/tutor/uploads`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+    signal,
     body, // no Content-Type: the browser sets the multipart boundary
   })
   if (!res.ok) {
