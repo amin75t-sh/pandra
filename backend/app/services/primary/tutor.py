@@ -18,7 +18,8 @@ from string import Template
 from typing import Dict, Iterator, List, Optional
 
 from ai.primary.paths import PRIMARY_OUTPUT_ROOT
-from ai.primary.retrieve import SearchResult, search as primary_search
+from ai.primary.retrieve import (
+    PROMPT_SOURCE_BUDGET, SearchResult, search as primary_search)
 from backend.app.services.primary.access import SUBJECT_LABELS, GRADE_LABELS
 
 log = logging.getLogger("primary.tutor")
@@ -741,7 +742,7 @@ class PrimaryTutor:
                 provider_calls=calls)
         messages = self._messages(scope, text, history, sources, notes=notes)
         source_chars = sum(len(s.get("content") or "") for s in sources)
-        if source_chars > 9000:
+        if source_chars > PROMPT_SOURCE_BUDGET:
             guard_text, calls = self._write_guard(
                 scope, "insufficient", question=text,
                 fallback=("منبع این سؤال برای پاسخ قطعی بیش از حد طولانی است؛ "

@@ -388,24 +388,25 @@ class PrimaryLearning:
             if not subject_ready(release, grade, subject_id):
                 continue
             book_id = book_id_for(grade, subject_id)
-            chapters_map: Dict[str, str] = {}
-            structure_error = None
+            from ai.primary.outline import outline_for_book
             try:
-                for unit in release.units(book_id=book_id, subject_id=subject_id):
-                    if unit.kind != "section" and unit.chapter_id:
-                        chapters_map.setdefault(str(unit.chapter_id),
-                                                f"فصل {unit.chapter_id}")
-            except Exception as exc:  # noqa: BLE001 -- never invent chapter 1
-                chapters_map = {}
-                structure_error = type(exc).__name__
-            if structure_error:
-                # Catalog still lists the book, but has no fabricated chapter.
-                continue
+                outline = outline_for_book(release, book_id)
+            except Exception:  # noqa: BLE001 -- never invent chapter 1
+                outline = {}
+            chapters = [
+                {"chapter_id": str(c.get("chapter_id") or ""),
+                 "title": str(c.get("title") or "")}
+                for c in (outline.get("chapters") or [])
+                if c.get("chapter_id")
+            ]
+            if not chapters:
+                # No chapter outline (e.g. a lessons-only book): keep the
+                # catalog entry without fabricating chapters.
+                chapters = []
             books.append({
                 "book_id": book_id, "book": label, "subject": label,
                 "grade": grade, "grade_label": GRADE_LABELS.get(grade, grade),
                 "publisher": None, "is_official": True,
-                "chapters": [{"chapter_id": cid, "title": title}
-                             for cid, title in sorted(chapters_map.items())],
+                "chapters": chapters,
             })
         return books

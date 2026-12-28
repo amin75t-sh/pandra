@@ -120,6 +120,41 @@ class Release:
             db.close()
         return [r[0] for r in rows]
 
+    def _outlines(self) -> Dict[str, Dict]:
+        cached = getattr(self, "_outlines_cache", None)
+        if cached is not None:
+            return cached
+        outlines: Dict[str, Dict] = {}
+        try:
+            db = self._connect()
+            try:
+                row = db.execute(
+                    "SELECT value FROM metadata WHERE key='book_outlines'").fetchone()
+            finally:
+                db.close()
+            if row:
+                data = json.loads(row[0])
+                if isinstance(data, dict):
+                    outlines = {str(k): v for k, v in data.items() if isinstance(v, dict)}
+        except Exception:  # noqa: BLE001 -- older releases have no metadata table entry
+            outlines = {}
+        if not outlines:
+            try:
+                catalog = json.loads((self.path / "catalog.json").read_text(encoding="utf-8"))
+                for book in catalog.get("books") or []:
+                    if isinstance(book, dict) and isinstance(book.get("outline"), dict):
+                        bid = book.get("book_id") or book.get("code")
+                        if bid:
+                            outlines[str(bid)] = book["outline"]
+            except Exception:  # noqa: BLE001
+                pass
+        self._outlines_cache = outlines
+        return outlines
+
+    def book_outline(self, book_id: str) -> Dict:
+        """Stored chapter/lesson outline for a book (empty dict if absent)."""
+        return dict(self._outlines().get(str(book_id)) or {})
+
     def figure(self, figure_id: str) -> Optional[Dict]:
         db = self._connect()
         try:

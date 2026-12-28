@@ -299,3 +299,20 @@ def test_reordered_rtl_exercise_markers():
     assert len({u.parent_id for u in q2}) == 2
     q1 = find_units(units, page=42, exercise_no="1")
     assert len(q1) == 2
+
+
+def test_search_text_includes_chapter_and_lesson_titles():
+    from ai.primary.segment import segment
+
+    book = Book(code="507", grade="5", subject_id="social_studies",
+                title="مطالعات اجتماعی")
+    page = _page(book, 8, [_block("خوب گوش کنیم", 0.05, order=0, heading=True),
+                           _block("وقتی کسی با ما صحبت می‌کند خوب گوش می‌دهیم.", 0.12, order=1)],
+                 printed_page=2)
+    page.chapter_id = "ch1"
+    page.lesson_id = "ls1"
+    units = [u for u in segment([page], book) if u.kind != "section"]
+    assert units
+    text = units[0].search_text
+    assert "زندگی با دیگران" in text            # chapter title from map 507
+    assert "من با دیگران ارتباط برقرار می‌کنم" in text  # lesson title from map 507

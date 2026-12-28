@@ -207,6 +207,10 @@ def test_primary_tutor_contract(primary_release, monkeypatch):
     assert "9" not in bad_frames[-2].get("delta", "")  # token is the safe message
 
     # no sources -> V1-parity warm guard reply (model-written), not billable
+    # (an orthogonal query vector keeps the dense channel from matching the
+    #  constant test embeddings, so only BM25 can speak for a nonsense query)
+    monkeypatch.setattr("ai.primary.retrieve.embed_query",
+                        lambda text: [-0.1, -0.2, -0.3, -0.4])
     no_src_provider = ScriptedProvider("توی کتاب پیداش نکردم؛ کمی دقیق‌تر بگو.")
     no_sources = PrimaryTutor(release, provider=no_src_provider).answer(
         scope, {"text": "واژه‌ای‌که‌هیچ‌جا‌نیست xyzzy"})
@@ -275,6 +279,8 @@ def test_primary_message_flow_scope_change_stream_and_cut(primary_release, monke
     assert other.status_code == 404
 
     # no-sources turn is stored as insufficient (warm guard reply) and is non-billable
+    monkeypatch.setattr("ai.primary.retrieve.embed_query",
+                        lambda text: [-0.1, -0.2, -0.3, -0.4])
     no_prov = ScriptedProvider("توی کتاب پیداش نکردم؛ کمی دقیق‌تر بگو.")
     monkeypatch.setattr("backend.app.services.primary.tutor.get_primary_provider",
                         lambda: no_prov)

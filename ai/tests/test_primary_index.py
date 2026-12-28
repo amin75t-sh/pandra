@@ -282,3 +282,45 @@ def test_missing_release_files_refused(tmp_path):
     (release_dir / "seal.json").unlink()
     with pytest.raises(ValueError):
         open_release(release_id, root=tmp_path)
+
+
+def test_release_stores_and_reads_book_outline(tmp_path):
+    from ai.primary.index import seal_build
+    from ai.primary.release import open_release
+    from ai.primary.units import Unit, compute_content_hash
+
+    span = {"pdf_page": 8, "printed_page": 2, "order": 0, "bbox": [0.1, 0.1, 0.8, 0.2]}
+    raw = "من با دیگران ارتباط برقرار می‌کنم."
+    unit = Unit(
+        unit_id="s1", parent_id=None, book_id="primary_1405_507",
+        education_level="primary", academic_year="1405-1406", grade="5",
+        subject_id="social_studies", chapter_id="ch1", lesson_id="ls1",
+        section="درس", exercise_no=None, part=None, kind="explanation",
+        sequence=0, pdf_page=8, printed_page=2, bbox=span["bbox"], spans=[span],
+        figure_ids=[], requires_visual=False, raw_text=raw, search_text=raw,
+        source_sha256="c" * 64,
+        content_hash=compute_content_hash(raw_text=raw, figure_ids=[], parent_id=None,
+                                          kind="explanation", exercise_no=None,
+                                          part=None, spans=[span]),
+        method="layout_rules", confidence=0.9, review_status="auto",
+    )
+    report, target, _ = _build(tmp_path, [unit], name="outline507")
+    rid = seal_build(target, releases_root=tmp_path / "releases")
+    release = open_release(rid, root=tmp_path)
+    outline = release.book_outline("primary_1405_507")
+    assert len(outline["chapters"]) == 5
+    assert outline["chapters"][0]["title"] == "فصل ۱: زندگی با دیگران"
+    assert outline["chapters"][0]["from_printed"] == 1
+    assert outline["chapters"][0]["lessons"][0]["lesson_id"] == "ls1"
+    assert "زندگی با دیگران" in outline["chapters"][0]["lessons"][0].get("chapter_title", outline["chapters"][0]["title"])
+
+
+def test_build_id_changes_when_outline_changes():
+    from ai.primary.index import compute_build_id
+
+    base = compute_build_id([], [], [], "m", 4)
+    a = compute_build_id([], [], [], "m", 4,
+                         outlines={"b": {"chapters": [{"chapter_id": "ch1", "title": "الف"}]}})
+    b = compute_build_id([], [], [], "m", 4,
+                         outlines={"b": {"chapters": [{"chapter_id": "ch1", "title": "ب"}]}})
+    assert base != a and a != b

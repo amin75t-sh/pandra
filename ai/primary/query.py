@@ -42,6 +42,7 @@ SUBJECT_KEYWORDS = {
     "علوم": "science",
     "مطالعات اجتماعی": "social_studies",
     "مطالعات": "social_studies",
+    "اجتماعی": "social_studies",
     "آموزش قرآن": "quran",
     "قرآن": "quran",
     "هدیه‌های آسمان": "gifts",
@@ -66,6 +67,29 @@ _EXERCISE_RE = re.compile(
     r"(?:تمرین|سؤال|سوال|پرسش|فعالیت|شماره|مورد|جزء|بند)\s*(?:شمارهٔ?\s*)?"
     r"(" + _NUMBER_TOKEN + r")(?![\u0600-\u06FF])")
 _CHAPTER_RE = re.compile(r"(?:فصل)\s*(" + _NUMBER_TOKEN + r")")
+_LESSON_RE = re.compile(r"(?:درس)\s*(" + _NUMBER_TOKEN + r")(?![\u0600-\u06FF])")
+_OUTLINE_EXCLUDED_RES = tuple(re.compile(p) for p in (
+    r"فصل[\u200c\s-]*(?:های|ها|هاي)\s+سال",
+    r"فصول\s+سال",
+    r"تغییر\s+فصل",
+    r"پیدایش\s+فصل",
+    r"(?:^|\s)(?:بهار|تابستان|پاییز|زمستان|گردش\s+زمین)(?=\s|$|[؟?،,.!])",
+    r"فهرست\s+(?:مواد|وسایل|ابزار)",
+))
+_OUTLINE_EXPLICIT_RES = tuple(re.compile(p) for p in (
+    r"(?:^|\s)فهرست(?=\s|$|[؟?،,.!])",
+    r"(?:کل|همه|تمام)\s+(?:ی\s+)?(?:فصل|درس)",
+    r"(?:اسم|نام|لیست|عنوان)\s*(?:کل\s*)?(?:فصل|درس)",
+    r"چند\s*(?:تا\s*)?(?:فصل|درس)",
+))
+_OUTLINE_PLURAL_RES = tuple(re.compile(p) for p in (
+    r"(?:^|\s)فصل[\u200c\s-]*(?:ها|های|هایی|هاش|هاشون|هاي)(?=\s|$|[؟?،,.!])",
+    r"(?:^|\s)درس[\u200c\s-]*(?:ها|های|هایی|هاش|هاشون|هاي)(?=\s|$|[؟?،,.!])",
+))
+_OUTLINE_CUE_RE = re.compile(
+    r"(?:^|\s)(?:بده|بگو|بنویس|چیه|چیست|چیا|چیاست|کدام|کدوم|داری|داره|دارد|"
+    r"کتاب|فهرست|لیست|اسم|نام|عنوان|کل|همه|تمام|چند|شامل)(?=\s|$|[؟?،,.!])"
+)
 _PAGE_RE = re.compile(r"(?:pdf|پی\s*دی\s*اف)\s*(?:صفحه\s*)?([0-9]{1,4})")
 _PAGE_FA_RE = re.compile(r"(?:صفحه|صفحهٔ|صفحه‌ی|ص)\s*[:\-]?\s*([0-9]{1,4})")
 _SUBJECT_GRADE_RE = re.compile(
@@ -80,7 +104,7 @@ _HIGH_SCHOOL_RE = re.compile(
 _FRACTION_RE = re.compile(
     r"[0-9]+\s*(?:سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم|یازدهم|دوازدهم)")
 _EXERCISE_NUMBER_SPAN_RE = re.compile(
-    r"(?:تمرین|سؤال|سوال|پرسش|فعالیت|شماره|مورد|جزء|بند|فصل)\s*(?:شمارهٔ?\s*)?"
+    r"(?:تمرین|سؤال|سوال|پرسش|فعالیت|شماره|مورد|جزء|بند|فصل|درس)\s*(?:شمارهٔ?\s*)?"
     r"(?:[0-9]{1,2}|" + "|".join(
         sorted(list(ORDINALS) + list(CARDINALS), key=len, reverse=True)) + r")")
 
@@ -94,6 +118,8 @@ class QueryIntent:
     exercise_no: Optional[str] = None
     section: Optional[str] = None
     chapter_no: Optional[int] = None
+    lesson_no: Optional[int] = None
+    is_outline: bool = False
     grade_mentioned: Optional[str] = None
     subject_mentioned: Optional[str] = None
     is_fraction: bool = False
@@ -114,7 +140,9 @@ def normalize_digits(text: str) -> str:
 def fold_text(text: str) -> str:
     text = normalize_digits(text).translate(_FOLD)
     text = text.replace("کالس", "کلاس")
-    return re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", text).strip()
+    # Common primary-school typo: «فضل اول» means «فصل اول».
+    return re.sub(r"(^|\s)فضل(?=\s|$)", r"\1فصل", text)
 
 
 def _number_value(token: str) -> Optional[int]:
@@ -160,10 +188,27 @@ def parse_query(text: str) -> QueryIntent:
         if value is not None:
             intent.exercise_no = str(value)
 
-    # chapter number (kept for context, never used as a grade)
+    # chapter / lesson number (kept for context, never used as a grade)
     m_ch = _CHAPTER_RE.search(normalized)
     if m_ch:
         intent.chapter_no = _number_value(m_ch.group(1))
+    m_ls = _LESSON_RE.search(normalized)
+    if m_ls:
+        intent.lesson_no = _number_value(m_ls.group(1))
+
+    outline_text = normalized.replace("\u200c", " ")
+    excluded_outline = any(rx.search(outline_text) for rx in _OUTLINE_EXCLUDED_RES)
+    intent.is_outline = (
+        not intent.is_exact
+        and not excluded_outline
+        and (
+            any(rx.search(outline_text) for rx in _OUTLINE_EXPLICIT_RES)
+            or (
+                any(rx.search(outline_text) for rx in _OUTLINE_PLURAL_RES)
+                and bool(_OUTLINE_CUE_RE.search(outline_text))
+            )
+        )
+    )
 
     # section keyword: longest match wins
     for name in sorted(SECTIONS, key=len, reverse=True):

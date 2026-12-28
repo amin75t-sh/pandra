@@ -272,6 +272,27 @@ class _Segmenter:
         self.sequence = 0
         self.section: Optional[Dict] = None
         self.current_draft: Optional[_Draft] = None
+        self.chapter_titles: Dict[str, str] = {}
+        self.lesson_titles: Dict[str, str] = {}
+        code = getattr(book, "code", None)
+        if code:
+            try:
+                from ai.primary.outline import outline_from_map
+                from ai.primary.review import load_page_map
+                page_map = load_page_map(str(code))
+                if page_map and (page_map.get("chapters") or page_map.get("lessons")):
+                    outline = outline_from_map(getattr(book, "book_id", ""), page_map)
+                    self.chapter_titles = {
+                        c["chapter_id"]: c["title"] for c in outline["chapters"]}
+                    self.lesson_titles = {
+                        l["lesson_id"]: l["title"] for l in outline["lessons"]}
+            except Exception:  # noqa: BLE001 -- titles are enrichment only
+                self.chapter_titles, self.lesson_titles = {}, {}
+
+    def _structure_titles(self, chapter_id, lesson_id) -> str:
+        return " ".join(x for x in (
+            self.chapter_titles.get(str(chapter_id or ""), ""),
+            self.lesson_titles.get(str(lesson_id or ""), "")) if x)
 
     # ---- section management ----------------------------------------------
     def _open_section(self, label: str, hint: str, line: _Line):
@@ -403,8 +424,10 @@ class _Segmenter:
                                kind, exercise_no, part, ordinal)
         requires_visual = bool(_VISUAL_RE.search(raw_text))
         clean = _clean_search(raw_text)
+        structure_titles = self._structure_titles(first_line.chapter_id, first_line.lesson_id)
         search_text = " ".join(x for x in (
-            self.book.display_title, section_label or "", clean) if x).strip()
+            self.book.display_title, structure_titles, section_label or "", clean)
+            if x).strip()
         provenance = ("estimated" if any(
             sp.get("bbox_provenance") == "estimated" for sp in spans) else "real")
         self.section["children"].append({
@@ -477,8 +500,10 @@ class _Segmenter:
                     seen.add(k)
                     union_spans.append(span)
             parent_requires = any(c["requires_visual"] for c in group)
+            parent_structure_titles = self._structure_titles(
+                first_line.chapter_id, first_line.lesson_id)
             parent_search = " ".join(x for x in (
-                self.book.display_title, label or "",
+                self.book.display_title, parent_structure_titles, label or "",
                 _clean_search("\n".join(c["raw_text"] for c in group))) if x).strip()
             parent = Unit(
                 unit_id=parent_id, parent_id=None, book_id=self.book.book_id,

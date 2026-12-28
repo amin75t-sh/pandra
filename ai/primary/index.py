@@ -134,7 +134,8 @@ def _figure_asset_hashes(figures: List[Dict], figure_assets_dir=None) -> Dict[st
 def compute_build_id(unit_records: List[Dict], figures: List[Dict], pages: List[Dict],
                      model: str, dimension: int, rules_version: str = RULES_VERSION,
                      prompt_version: str = PROMPT_VERSION, *,
-                     figure_assets_dir=None, asset_hashes: Optional[Dict[str, str]] = None) -> str:
+                     figure_assets_dir=None, asset_hashes: Optional[Dict[str, str]] = None,
+                     outlines: Optional[Dict[str, Dict]] = None) -> str:
     """Deterministic release id covering content, scope, page/map metadata and assets.
 
     Any independent change to chapter/lesson/printed page mapping, unit text or
@@ -162,6 +163,13 @@ def compute_build_id(unit_records: List[Dict], figures: List[Dict], pages: List[
             key=lambda f: str(f["figure_id"])),
         "pages": sorted((_page_digest_for_id(p) for p in pages),
                         key=lambda p: (str(p["book_id"] or ""), int(p["pdf_page"] or 0))),
+        "outlines": {
+            str(book_id): {
+                "chapters": outline.get("chapters") or [],
+                "lessons": outline.get("lessons") or [],
+            }
+            for book_id, outline in sorted((outlines or {}).items())
+        },
     }
     return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()[:24]
 
@@ -459,6 +467,27 @@ def build_index(units: Iterable, target: Path, embedder, *,
                     for p in (pages or [])]
     catalog_records = [dict(c) if not hasattr(c, "to_dict") else c.to_dict()
                        for c in (catalog or [])]
+
+    from ai.primary.outline import derive_outline
+    units_by_book: Dict[str, List[Dict]] = {}
+    for record in unit_records:
+        units_by_book.setdefault(str(record.get("book_id") or ""), []).append(record)
+    outlines: Dict[str, Dict] = {}
+    for book_id in sorted(units_by_book):
+        code = book_id.rsplit("_", 1)[-1]
+        page_map = None
+        if len(code) == 3 and code.isdigit():
+            try:
+                from ai.primary.review import load_page_map
+                page_map = load_page_map(code)
+            except Exception:  # noqa: BLE001 -- outline enrichment is optional
+                page_map = None
+        outlines[book_id] = derive_outline(book_id, units_by_book[book_id], page_map)
+    for entry in catalog_records:
+        bid = str(entry.get("book_id") or "")
+        outline = outlines.get(bid)
+        if outline and (outline.get("chapters") or outline.get("lessons")):
+            entry["outline"] = outline
     child_records = [r for r in unit_records if r.get("kind") != "section"]
     parent_count = len(unit_records) - len(child_records)
 
@@ -478,7 +507,8 @@ def build_index(units: Iterable, target: Path, embedder, *,
 
     build_id = compute_build_id(unit_records, figure_records, page_records, model,
                                 dimension, rules_version, prompt_version,
-                                figure_assets_dir=figure_assets_dir)
+                                figure_assets_dir=figure_assets_dir,
+                                outlines=outlines)
     target.parent.mkdir(parents=True, exist_ok=True)
     temp_dir = Path(tempfile.mkdtemp(prefix=f".{target.name}.building-", dir=str(target.parent)))
     try:
@@ -509,7 +539,8 @@ def build_index(units: Iterable, target: Path, embedder, *,
         _create_context_db(
             temp_dir / "context.sqlite3", unit_records, figure_records, page_records,
             {"release_id": build_id, "embedding_model": model,
-             "embedding_dimension": dimension, "format_version": FORMAT_VERSION})
+             "embedding_dimension": dimension, "format_version": FORMAT_VERSION,
+             "book_outlines": outlines})
 
         books = sorted({r.get("book_id") for r in unit_records if r.get("book_id")})
         data_hashes = {}
