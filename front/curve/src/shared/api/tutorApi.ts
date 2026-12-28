@@ -215,18 +215,20 @@ export async function uploadTutorImage(file: File, signal?: AbortSignal): Promis
     body, // no Content-Type: the browser sets the multipart boundary
   })
   if (!res.ok) {
-    // /uploads raises a raw HTTPException (not the APIError the rest of the
-    // API uses), which FastAPI serializes as {"detail": {"code","message"}} —
-    // not the {"error": {...}} envelope apiFetch unwraps elsewhere. Repackage
-    // as ApiError so callers can use the shared errorMessage() helper like
-    // every other request in the app.
+    // Two error shapes reach this route: the APIError envelope
+    // {"error": {...}} (the 402 billing gate, 401 auth, 429/5xx) and the raw
+    // FastAPI HTTPException from UploadRejected, {"detail": {"code","message"}}.
+    // Read both so a 402 shows its real plan/quota/bamboo message and opens the
+    // paywall sheet instead of collapsing into the generic upload-failed toast.
     const errBody = (await res.json().catch(() => null)) as
-      | { detail?: { code?: string; message?: string } }
+      | { error?: ErrorEnvelope; detail?: ErrorEnvelope }
       | null
+    const err = errBody?.error ?? errBody?.detail ?? {}
+    if (res.status === 402) dispatchPaymentRequired(err)
     throw new ApiError(
       res.status,
-      errBody?.detail?.code ?? 'UPLOAD_REJECTED',
-      errBody?.detail?.message ?? 'آپلود عکس ناموفق بود.',
+      err.code ?? 'UPLOAD_REJECTED',
+      err.message ?? 'آپلود عکس ناموفق بود.',
     )
   }
   return (await res.json()) as TutorUpload

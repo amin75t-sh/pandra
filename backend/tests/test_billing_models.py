@@ -36,12 +36,13 @@ def test_seed_free_plan_is_idempotent():
     db.close()
 
 
-def test_seeded_free_plan_grants_chat_and_roadmap_only():
-    """The three free keys come from the spec; the other three must be absent,
+def test_seeded_free_plan_grants_chat_image_and_roadmap_only():
+    """The four free keys come from the spec; the other three must be absent,
     because a missing key is what a hard lock *is*."""
     db = _Session()
     plan = seed_free_plan(db)
-    assert set(plan.limits) == {"tutor.message", "roadmap.generate", "roadmap.node"}
+    assert set(plan.limits) == {
+        "tutor.message", "tutor.image_read", "roadmap.generate", "roadmap.node"}
     for caps in plan.limits.values():
         assert caps == {}  # bamboo mode: gates open, paid from bamboo
     assert plan.welcome_credits == 30 and plan.period_credits == 10
@@ -57,10 +58,12 @@ def test_seeded_free_plan_keys_come_from_the_feature_registry_not_literals():
     same constants `PlanView.validate_limits` checks plan edits against,
     this can only ever hold or fail together with the registry."""
     from backend.app.services.billing.features import (
-        FEATURE_KEYS, ROADMAP_GENERATE, ROADMAP_NODE, TUTOR_MESSAGE)
+        FEATURE_KEYS, ROADMAP_GENERATE, ROADMAP_NODE, TUTOR_IMAGE_READ,
+        TUTOR_MESSAGE)
     db = _Session()
     plan = seed_free_plan(db)
-    assert set(plan.limits) == {TUTOR_MESSAGE, ROADMAP_GENERATE, ROADMAP_NODE}
+    assert set(plan.limits) == {
+        TUTOR_MESSAGE, TUTOR_IMAGE_READ, ROADMAP_GENERATE, ROADMAP_NODE}
     assert set(plan.limits) <= FEATURE_KEYS
     db.close()
 

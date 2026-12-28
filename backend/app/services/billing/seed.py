@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.models.billing import Plan
 from backend.app.services.billing.features import (
-    ROADMAP_GENERATE, ROADMAP_NODE, TUTOR_MESSAGE)
+    ROADMAP_GENERATE, ROADMAP_NODE, TUTOR_IMAGE_READ, TUTOR_MESSAGE)
 
 log = logging.getLogger("billing")
 
@@ -28,8 +28,12 @@ FREE_PLAN_KEY = "free"
 # unsubscribed learner out of that feature.
 # Free plan v2 is bamboo-mode with no quota ceilings: caps are the open gates
 # only, and every use is paid from the 30-welcome / 10-monthly bamboo pool.
+# tutor.image_read is a free gate too (bamboo-priced at 2): in bamboo mode a
+# key missing from `limits` is a hard 402 lock, so leaving it out made every
+# free-plan photo upload fail at /uploads regardless of the learner's bamboo.
 _FREE_LIMITS = {
     TUTOR_MESSAGE:    {},
+    TUTOR_IMAGE_READ: {},
     ROADMAP_GENERATE: {},
     ROADMAP_NODE:     {},
 }

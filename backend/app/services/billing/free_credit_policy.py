@@ -359,8 +359,11 @@ def apply_free_plan_v2(db: Session, *, dry_run: bool = True) -> dict[str, Any]:
               "period_credits": free.period_credits,
               "limits": free.limits}
     target_limits = {key: {} for key in (free.limits or {})}
-    # Ensure the three free gates exist even if the row had none.
-    for key in ("tutor.message", "roadmap.generate", "roadmap.node"):
+    # Ensure the four free gates exist even if the row had none. image_read is
+    # bamboo-priced (2) and open to the free plan; omitting it hard-locks photo
+    # uploads for every unsubscribed learner in bamboo mode.
+    for key in ("tutor.message", "tutor.image_read", "roadmap.generate",
+                "roadmap.node"):
         target_limits.setdefault(key, {})
     if not dry_run:
         free.welcome_credits = int(settings.FREE_CREDIT_WELCOME)
