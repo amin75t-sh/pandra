@@ -636,6 +636,7 @@ def get_roadmap(roadmap_id: str, db: Session = Depends(get_db),
     # with no owner (unauthenticated/legacy dev data) stay readable by anyone.
     if user is not None and rm.user_id and rm.user_id != user.id:
         raise not_found("ROADMAP_NOT_FOUND", "Roadmap not found.")
+    _validate_primary_roadmap(user, rm)
     completed_ids = frozenset(ProgressRepository(db).completed_node_ids(
         user.id, [n.id for n in rm.nodes])) if user is not None else frozenset()
     resp = _roadmap_resp(rm, repo, completed_ids,
@@ -681,6 +682,11 @@ def list_roadmaps(session_id: str | None = None, user_id: str | None = None,
     rows = repo.list_roadmaps(
         session_id=session_id, user_id=user_id, selected_book=selected_book,
         selected_grade=selected_grade, limit=limit, offset=offset)
+    # A primary learner must not see V1 (high-school) roadmaps in their list:
+    # every action on one (detail/lesson/quiz) is refused with 409 by primary
+    # scope validation, so the card would only be a dead end.
+    if user is not None and primary_grade_of(user) is not None:
+        rows = [r for r in rows if getattr(r, "primary_scope", None)]
     # One ledger read for every listed step, so each card can show real progress.
     completed = (ProgressRepository(db).completed_node_ids(
         user.id, [n.id for r in rows for n in r.nodes]) if user is not None else set())

@@ -347,3 +347,55 @@ def test_worker_rechecks_scope_and_refunds_once(primary_release, monkeypatch):
     monkeypatch.setattr(settings, "PRIMARY_V2_RELEASE", "new-release-id")
     with _TestSession() as db:
         assert db.get(GenerationJob, job_id).release_id == release_id
+
+
+def test_roadmap_suggestion_build_attaches_primary_scope(primary_release, monkeypatch):
+    """Accepting a roadmap suggestion in a primary chat must build against that
+    chat's primary scope, not V1 textbook coverage (which has no elementary
+    chunks and failed every suggestion with TOPIC_NOT_COVERED_BY_TEXTBOOKS)."""
+    from backend.app.models.tutor import TutorSession, TutorMessage
+    from backend.app.services.roadmap_suggestion_service import RoadmapSuggestionService
+
+    root, release_id = primary_release
+    monkeypatch.setattr(settings, "PRIMARY_V2_LEARNING_ENABLED", True)
+    scope = {"grade": "4", "book_id": "primary_1405_405",
+             "subject_id": "math", "release_id": release_id}
+    db = _TestSession()
+    try:
+        user = User(phone="+989120000077", display_name="سارا", grade="چهارم")
+        db.add(user)
+        db.commit()
+        session = TutorSession(user_id=user.id, subject="ریاضی",
+                               primary_scope=scope)
+        db.add(session)
+        db.commit()
+        msg = TutorMessage(session_id=session.id, author="ai", text="جواب",
+                           roadmap_suggestion={"title": "درس‌نامه: کسر",
+                                               "subject": "ریاضی"},
+                           roadmap_suggestion_status="pending")
+        db.add(msg)
+        db.commit()
+
+        req = RoadmapSuggestionService._roadmap_request(
+            title="درس‌نامه: کسر", subject="ریاضی", user_id=user.id)
+        RoadmapSuggestionService._attach_primary_scope(db, req, msg.id, user.id)
+        assert getattr(req, "_primary_scope") == scope
+        assert req.selected_book == "primary_1405_405"
+        assert req.selected_grade == "4"
+
+        # V1 chat (no primary_scope) stays on the V1 path untouched
+        v1 = TutorSession(user_id=user.id, subject="شیمی", primary_scope=None)
+        db.add(v1)
+        db.commit()
+        v1_msg = TutorMessage(session_id=v1.id, author="ai", text="جواب",
+                              roadmap_suggestion={"title": "x", "subject": "شیمی"},
+                              roadmap_suggestion_status="pending")
+        db.add(v1_msg)
+        db.commit()
+        v1_req = RoadmapSuggestionService._roadmap_request(
+            title="x", subject="شیمی", user_id=user.id)
+        RoadmapSuggestionService._attach_primary_scope(db, v1_req, v1_msg.id, user.id)
+        assert getattr(v1_req, "_primary_scope", None) is None
+        assert v1_req.selected_book is None
+    finally:
+        db.close()

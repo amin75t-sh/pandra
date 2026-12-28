@@ -73,6 +73,7 @@ class RoadmapSuggestionService:
         failed = False
         try:
             req = self._roadmap_request(title=title, subject=subject, user_id=user_id)
+            self._attach_primary_scope(db, req, message_id, user_id)
             rm = EvidenceFirstRoadmapService(
                 repository=RoadmapRepository(db)).create(req, mode="structure")
             repo = TutorRepository(db)
@@ -114,6 +115,29 @@ class RoadmapSuggestionService:
             raise not_found("ROADMAP_SUGGESTION_NOT_FOUND",
                             "این پیام پیشنهاد درسنامه ندارد.")
         return m
+
+    @staticmethod
+    def _attach_primary_scope(db, req, message_id: str, user_id: str) -> None:
+        """Build elementary suggestions against the chat's fixed primary scope.
+
+        A primary tutor session carries `primary_scope`; without copying it onto
+        the roadmap request the evidence-first build fell through to V1
+        textbook coverage, where elementary subjects have no official chunks,
+        and failed every suggestion with TOPIC_NOT_COVERED_BY_TEXTBOOKS.
+        `validate_session` re-checks the stored grade/book/subject/release, so
+        a stale scope still fails instead of generating out-of-scope content.
+        """
+        message = TutorRepository(db).get_message(message_id)
+        session = getattr(message, "session", None) if message is not None else None
+        if session is None or not getattr(session, "primary_scope", None):
+            return
+        from backend.app.models.auth import User
+        from backend.app.services.primary.learning import PrimaryLearning
+        user = db.get(User, user_id)
+        scope = PrimaryLearning(user=user).validate_session(user, session)
+        object.__setattr__(req, "_primary_scope", scope.to_dict())
+        req.selected_book = scope.book_id
+        req.selected_grade = scope.grade
 
     @staticmethod
     def _roadmap_request(title: str, subject: str,
