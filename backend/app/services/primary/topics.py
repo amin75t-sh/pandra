@@ -105,8 +105,12 @@ _FILLER: Set[str] = {
     "کتابت", "های", "ای", "است", "هست", "هستش", "داره", "دارید", "بدید", "بزن",
     "شه", "شود", "بشه", "میشه", "می‌شه", "نمی‌شه", "لطفاً", "دیگه", "خیلی",
     "پایه", "کلاس", "اول", "دوم", "سوم", "چهارم", "پنجم", "ششم", "هفتم",
-    "هشتم", "نهم", "دهم", "یازدهم", "دوازدهم",
+    "هشتم", "نهم", "دهم", "یازدهم", "دوازدهم", "ممنونم", "متشکرم", "تشکر",
+    "آقا", "خانم", "معلم", "استاد", "عزیز", "بازی", "کنیم", "کنی", "هستی",
+    "کیستی", "باشه", "بله", "نه", "خب", "اوکی", "قربونت", "دستت", "درد",
+    "نکنه", "چیکار", "میکنی", "می‌کنی", "باشه", "باشد",
 }
+_PERSIAN_LETTER_RE = re.compile(r"[\u0621-\u06D3]")
 for _word in list(PRIMARY_GRADE_WORDS) + list(PRIMARY_GRADE_WORDS.values()):
     _FILLER.add(str(_word))
 for _mapping in (SUBJECT_ALIASES, SUBJECT_LABELS):
@@ -151,6 +155,10 @@ def is_roadmap_topic_worthy(text: str) -> bool:
         if len(token) <= 1 or token.isdigit():
             continue
         if token in _FILLER:
+            continue
+        # A meaningful topic token must be Persian text: Latin gibberish like
+        # «xyzqwerty» is not a textbook topic even if dense retrieval matched.
+        if not _PERSIAN_LETTER_RE.search(token):
             continue
         return True
     return False
