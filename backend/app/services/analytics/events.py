@@ -243,7 +243,7 @@ def welcome_gift_funnel(db: Session, since: Optional[datetime] = None) -> dict[s
 
 
 # Grounding statuses where the tutor delivered no real educational answer.
-_NON_REAL = frozenset({"insufficient", "quiz_unavailable", "off_subject", "unrelated"})
+_NON_REAL = frozenset({"insufficient", "quiz_unavailable", "off_subject", "unrelated", "clarify"})
 
 
 def _field(msg: Any, name: str, default: Any = None) -> Any:
@@ -263,7 +263,7 @@ def _grounding_of(ai: Any) -> str:
 
 def is_real_answer(ai: Any) -> bool:
     """True only for an actual educational answer (not a guard refusal, an
-    empty reply, or a pending image-reading confirmation)."""
+    empty reply, an all-blocked TeachingV1, or a pending image-reading confirmation)."""
     if ai is None:
         return False
     if not (_field(ai, "text", "") or "").strip():
@@ -275,8 +275,13 @@ def is_real_answer(ai: Any) -> bool:
     meta = _field(ai, "answer_meta")
     if isinstance(meta, dict) and meta.get("error"):
         return False
-    return _field(ai, "grounding_status") not in _NON_REAL \
-        and _grounding_of(ai) not in _NON_REAL
+    if _field(ai, "grounding_status") in _NON_REAL or _grounding_of(ai) in _NON_REAL:
+        return False
+    teaching = _field(ai, "teaching")
+    if teaching is not None:
+        from backend.app.services.teaching import has_solved_teaching_card
+        return has_solved_teaching_card(teaching)
+    return True
 
 
 def previous_real_answer_exists(db: Session, session_id: str,

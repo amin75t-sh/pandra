@@ -9,6 +9,8 @@ for these shapes, so the field names/wrappers here match it exactly.
 from typing import Optional, List, Literal
 from pydantic import BaseModel, Field, model_validator
 
+from backend.app.schemas.teaching import NextAction, TeachingV1
+
 
 # ---- subjects ---------------------------------------------------------------
 class SubjectInfo(BaseModel):
@@ -94,12 +96,6 @@ class Evidence(BaseModel):
     sources: List[EvidenceSource] = Field(default_factory=list)
 
 
-class NextAction(BaseModel):
-    type: str
-    label: str
-    prompt: str
-
-
 class QuizQuestion(BaseModel):
     """One multiple-choice question asked of the student.
 
@@ -152,6 +148,7 @@ class ChatMessage(BaseModel):
     quiz: Optional[QuizQuestion] = None
     attachment_url: Optional[str] = None
     image_reading: Optional[ImageReading] = None
+    teaching: Optional[TeachingV1] = None
     voice_url: Optional[str] = None
     voice_duration_ms: Optional[int] = None
     voice_waveform: Optional[List[int]] = None

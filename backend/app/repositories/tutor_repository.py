@@ -172,6 +172,7 @@ class TutorRepository:
                     quiz_status: Optional[str] = None,
                     image_reading: Optional[dict] = None,
                     image_reading_status: Optional[str] = None,
+                    teaching: Optional[dict] = None,
                     subject_at_send: Optional[str] = None,
                     subject_revision: Optional[int] = None,
                     commit: bool = True) -> TutorMessage:
@@ -191,6 +192,7 @@ class TutorRepository:
             quiz=quiz, quiz_status=quiz_status,
             image_reading=image_reading,
             image_reading_status=image_reading_status,
+            teaching=teaching,
             subject_at_send=subject_at_send,
             subject_revision=subject_revision)
         self.db.add(m)
@@ -323,6 +325,7 @@ class TutorRepository:
         attachment_url = (attachment_store.signed_path(attachment.id)
                           if attachment else None)
         voice_url = (voice_store.signed_path(voice.id) if voice else None)
+        from backend.app.services.teaching import decode_teaching
         return ChatMessage(author=m.author, text=m.text,
                            id=m.id, session_id=m.session_id,
                            subject_at_send=getattr(m, "subject_at_send", None),
@@ -334,6 +337,7 @@ class TutorRepository:
                            quiz=quiz,
                            attachment_url=attachment_url,
                            image_reading=reading,
+                           teaching=decode_teaching(getattr(m, "teaching", None)),
                            voice_url=voice_url,
                            voice_duration_ms=voice.duration_ms if voice else None,
                            voice_waveform=voice.waveform if voice else None)

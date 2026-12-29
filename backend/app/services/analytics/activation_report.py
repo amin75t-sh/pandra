@@ -75,7 +75,7 @@ GROUP_DEFINITIONS_FA = {
 
 # Grounding statuses where the tutor delivered no real educational answer.
 NON_REAL_GROUNDING = frozenset({
-    "insufficient", "quiz_unavailable", "off_subject", "unrelated",
+    "insufficient", "quiz_unavailable", "off_subject", "unrelated", "clarify",
 })
 
 # Pure greetings / acknowledgements / satisfaction taps: never a school
@@ -147,6 +147,10 @@ def _is_real_ai_answer(msg: TutorMessage) -> bool:
             return False
         if meta.get("error"):
             return False
+    teaching = getattr(msg, "teaching", None)
+    if teaching is not None:
+        from backend.app.services.teaching import has_solved_teaching_card
+        return has_solved_teaching_card(teaching)
     return True
 
 

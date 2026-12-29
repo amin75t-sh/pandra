@@ -85,6 +85,8 @@ class TutorMessage(Base):
     # read as a CORRECTION of the reading rather than as a fresh question.
     image_reading: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     image_reading_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    # Structured TeachingV1 response payload (optional; unknown versions degrade to None).
+    teaching: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     subject_at_send: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     subject_revision: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
