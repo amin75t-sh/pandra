@@ -27,7 +27,7 @@ export function BambooGuide({ features }: { features?: Record<string, FeatureSta
   return (
     <>
       <Box component="button" type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" sx={{
-        display: 'flex', alignItems: 'center', gap: '6px', minHeight: 40, p: 0,
+        display: 'flex', alignItems: 'center', gap: '5px', minHeight: 40, my: '-5px', p: 0,
         cursor: 'pointer', border: 0, bgcolor: 'transparent', color: tokens.accent,
         fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap',
       }}>
@@ -45,12 +45,12 @@ export function BambooGuide({ features }: { features?: Record<string, FeatureSta
           backdrop: { sx: { bgcolor: tokens.neutralLow } },
           paper: { sx: {
             width: 300, maxWidth: 'calc(100% - 32px)', m: '16px', p: '8px',
-            borderRadius: '16px', bgcolor: tokens.bg, boxShadow: 'none',
+            borderRadius: '16px', border: `1px solid ${tokens.surfaceSunk}`, bgcolor: tokens.bg, boxShadow: 'none',
           } },
         }}
       >
         <Box component="img" src={panda} alt="" sx={{ width: 120, height: 128, mx: 'auto', flexShrink: 0 }} />
-        <Box sx={{ m: '16px 4px', fontSize: 13, lineHeight: '20px', color: tokens.muted }}>
+        <Box sx={{ my: '16px', fontSize: 13, lineHeight: '20px', color: tokens.muted }}>
           <Box component="h2" id={titleId} sx={{ m: 0, fontSize: 'inherit', color: tokens.fg }}>بامبو چیه؟</Box>
           بامبو اعتبار استفاده از امکانات هوشمند پاندراست. هر بار که از قابلیت‌های هوش مصنوعی استفاده می‌کنی، تعدادی بامبو از موجودی‌ات کم می‌شه.
           {prices.length > 0 && (

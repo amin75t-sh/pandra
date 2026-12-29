@@ -3,7 +3,7 @@ import { Box } from '@mui/material'
 import { PageSkeleton } from '../../shared/components/Skeletons'
 import { useNavigate } from 'react-router-dom'
 import { APP_INLINE_GUTTER } from '../../theme/layout'
-import { tokens } from '../../theme/tokens'
+import { space, tokens } from '../../theme/tokens'
 import { AppIcon } from '../../shared/icons/AppIcon'
 import coin from '../../assets/plans/coin.webp'
 import { ErrorState, EmptyState } from '../../shared/components/ErrorState'
@@ -43,11 +43,15 @@ export function PlansPage() {
   return (
     <Box className="ta-plans-page" sx={{
       display: 'flex', flexDirection: 'column', height: '100dvh',
-      mt: '-20px', mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
+      mt: '-20px', mx: `calc(-1 * ${APP_INLINE_GUTTER})`, bgcolor: tokens.bg,
+      '--checkout-gutter': space[4],
+      // The taller frame leaves a 12px inset above the balance chip.
+      pt: 'env(safe-area-inset-top, 0px)',
+      '@media (min-height: 730px)': { pt: 'max(12px, env(safe-area-inset-top, 0px))' },
     }}>
       <Box component="header" sx={{
         display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center',
-        px: '16px', minHeight: 40, flexShrink: 0, color: tokens.accent,
+        px: 'var(--checkout-gutter)', minHeight: 40, flexShrink: 0, color: tokens.accent,
       }}>
         <Box component="button" type="button" onClick={() => nav(-1)} sx={{
           justifySelf: 'start', display: 'flex', alignItems: 'center', gap: 0,
@@ -59,7 +63,7 @@ export function PlansPage() {
         {balance != null && (
           <Box aria-label={`موجودی بامبو: ${balance}`} sx={{
             justifySelf: 'end', display: 'flex', alignItems: 'center', gap: '4px', px: '7px',
-            border: '1px solid currentColor', borderRadius: '8px', minHeight: 40, fontWeight: 500, fontSize: 13,
+            border: '1px solid currentColor', borderRadius: '8px', minHeight: 40, minWidth: 85, justifyContent: 'center', fontWeight: 500, fontSize: 13,
           }}>
             {balance}
             <img src={coin} alt="" width="20" height="20" />
@@ -97,7 +101,7 @@ export function PlansPage() {
           />
         )
       ) : (
-        <Box aria-busy="true" sx={{ px: '16px', overflowY: 'auto' }}><PageSkeleton cards={5} /></Box>
+        <Box aria-busy="true" sx={{ px: 'var(--checkout-gutter)', overflowY: 'auto' }}><PageSkeleton cards={5} /></Box>
       )}
     </Box>
   )

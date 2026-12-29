@@ -62,7 +62,9 @@ type Tab = 'monthly' | 'six' | 'packs'
 
 // The checkout design uses Latin digits and comma-separated amounts.
 const amount = (rials: number) => toEn(tomanAmount(rials))
-const primary = { minHeight: 40, fontWeight: 400, fontSize: 13.5, borderRadius: '20px' }
+const primary = { minHeight: 40, py: '8px', fontWeight: 400, fontSize: 13.5, borderRadius: '20px' }
+// The same tint appears behind a selected package and an accepted code.
+const selectedSurface = '#DDE7E4'
 
 /** Shared by the full-screen checkout and the upgrade drawer. The drawer
  * supplies its own heading and safe-area padding. */
@@ -191,10 +193,10 @@ export function Paywall({
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
       <Box sx={{
         flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain',
-        px: inSheet ? '2px' : '16px', pb: '12px',
+        px: inSheet ? '2px' : 'var(--checkout-gutter)', pb: '12px',
       }}>
         {header}
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', mt: '3px', mb: '11px' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', mt: '8px', mb: '16px', minHeight: 30 }}>
           <Box component="h2" sx={{ fontSize: 18, fontWeight: 700, color: tokens.accentStrong, m: 0 }}>
             پکیجت رو انتخاب کن
           </Box>
@@ -296,7 +298,7 @@ export function Paywall({
                 }}
                 sx={{
                   flex: 1, minWidth: 0, height: 43, px: '14px', bgcolor: tokens.surfaceRaised,
-                  color: tokens.muted, fontSize: 14, border: `1px solid ${tokens.surfaceSunk}`, borderRadius: '10px',
+                  color: '#757575', fontSize: 13.5, border: `1px solid ${tokens.surfaceSunk}`, borderRadius: '10px',
                 }}
               />
               <PrimaryButton
@@ -304,7 +306,7 @@ export function Paywall({
                 fullWidth={false}
                 disabled={couponLocked || !couponInput.trim()}
                 sx={{
-                  ...primary, borderRadius: '10px', px: '16px', minWidth: 67,
+                  ...primary, borderRadius: '10px', px: '12px', minWidth: validCoupon ? 65 : 67,
                   '&.Mui-disabled': { bgcolor: tokens.accent, color: tokens.accentOn, opacity: couponLocked ? 0.6 : 1 },
                 }}
               >
@@ -312,7 +314,7 @@ export function Paywall({
               </PrimaryButton>
             </Box>
             {validCoupon && (
-              <Box role="status" sx={{ bgcolor: tokens.accentSoft, color: tokens.accentStrong, borderRadius: '8px', p: '8px', fontSize: 12 }}>
+              <Box role="status" sx={{ bgcolor: selectedSurface, color: tokens.accentStrong, borderRadius: '8px', p: '8px', fontSize: 12, lineHeight: '19px' }}>
                 کد تخفیف اعمال شد و {amount(validCoupon.discount_rials)} تومان از سفارش شما کم شد!
               </Box>
             )}
@@ -322,7 +324,7 @@ export function Paywall({
           </Box>
         )}
 
-        <Box sx={{ mt: '12px', fontSize: 11.5, color: tokens.muted, textAlign: 'center' }}>
+        <Box sx={{ mt: '8px', fontSize: 11.5, lineHeight: '18px', color: tokens.muted, textAlign: 'center' }}>
           {discounted && selectedPlan && (
             <div>تخفیف فقط برای خرید اول است. تمدید با قیمت کامل انجام می‌شود.</div>
           )}
@@ -332,7 +334,7 @@ export function Paywall({
           {inSheet && balance != null && <div>موجودی شما {formatBamboo(balance)} است.</div>}
           {standing && <div>{standing}</div>}
           <Box component="button" type="button" onClick={onLegal} sx={{
-            p: '6px', border: 0, bgcolor: 'transparent', cursor: 'pointer',
+            p: '3px 8px', border: 0, bgcolor: 'transparent', cursor: 'pointer',
             textDecoration: 'underline', textUnderlineOffset: '3px',
           }}>
             شرایط استفاده و حریم خصوصی
@@ -344,7 +346,7 @@ export function Paywall({
         flexShrink: 0, borderTop: `1px solid ${tokens.borderStrong}`,
         ...(inSheet ? { pt: '12px' } : {
           bgcolor: tokens.surfaceSunk, borderRadius: '8px 8px 0 0',
-          p: '16px', pb: `calc(16px + ${BOTTOM_SAFE_AREA})`,
+          px: 'var(--checkout-gutter)', pt: '16px', pb: `calc(16px + ${BOTTOM_SAFE_AREA})`,
         }),
       }}>
         {!canPay ? (
@@ -408,10 +410,11 @@ function PackageOption({
   return (
     <Box component="label" sx={{
       position: 'relative', display: 'flex', alignItems: 'center', minHeight: 75,
-      gap: '8px', py: '9px', paddingInlineStart: '12px', borderRadius: '8px',
+      gap: '8px', py: '12px', paddingInlineStart: '12px', borderRadius: '8px',
       cursor: disabled ? 'default' : 'pointer', color: tokens.fg,
       border: `1px solid ${selected ? tokens.accent : tokens.surfaceSunk}`,
-      bgcolor: selected ? 'rgba(114,161,148,0.2)' : tokens.surfaceRaised,
+      bgcolor: selected ? selectedSurface : tokens.surfaceRaised,
+      '@media (max-width: 349px)': { gap: '4px', paddingInlineStart: '8px' },
       '&:has(input:focus-visible)': { outline: `2px solid ${tokens.accentStrong}`, outlineOffset: 2 },
     }}>
       <Box component="input" type="radio" name={name} checked={selected} disabled={disabled} onChange={onSelect}
@@ -429,24 +432,29 @@ function PackageOption({
       </Box>
       <Box component="img" src={image} alt="" sx={{ width: 38, height: 49, marginInlineStart: '4px', objectFit: 'contain', flexShrink: 0 }} />
       <Box component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', display: 'grid', gap: '4px' }}>
-        <Box component="b" sx={{ fontSize: 16, lineHeight: '24px' }}>{title}</Box>
-        <Box component="span" sx={{ fontSize: 13, lineHeight: '21px', color: tokens.muted }}>{description}</Box>
-        {extra && <Box component="span" sx={{ fontSize: 11, color: tokens.accentStrong }}>+ {extra}</Box>}
+        <Box component="b" sx={{ fontSize: 'clamp(14px, 4.45vw, 16px)', lineHeight: '24px' }}>{title}</Box>
+        <Box component="span" sx={{ display: 'flex', flexWrap: 'wrap', columnGap: '4px', fontSize: 13, lineHeight: '21px', color: tokens.muted }}>
+          <span>{description}</span>
+          {extra && <Box component="span" sx={{ fontSize: 11, color: tokens.accentStrong }}>+ {extra}</Box>}
+        </Box>
       </Box>
       <Box component="span" sx={{
-        minWidth: 79, px: '8px', textAlign: 'center', display: 'grid', gap: '4px', fontSize: 13,
-        borderInlineStart: `1px solid ${selected ? tokens.border : tokens.surfaceSunk}`,
+        flexShrink: 0, minWidth: 80, px: '8px', textAlign: 'center', display: 'grid',
+        gap: '4px', fontSize: 13, lineHeight: '21px',
+        '@media (max-width: 349px)': { px: '4px', minWidth: 72 },
+        borderInlineStart: `1px solid ${selected ? 'rgba(114, 161, 148, 0.2)' : tokens.surfaceSunk}`,
       }}>
-        <Box component="b" dir="ltr" sx={{ fontSize: 15, whiteSpace: 'nowrap' }}>{price}</Box>
+        <Box component="b" dir="ltr" sx={{ fontSize: 15, lineHeight: '24px', whiteSpace: 'nowrap' }}>{price}</Box>
         تومان
       </Box>
       {featured && (
         <Box component="span" sx={{
-          position: 'absolute', top: '-9px', insetInlineEnd: 'clamp(38px, 19vw, 69px)',
+          position: 'absolute', top: '-9px', insetInlineEnd: '69px',
+          '@media (max-width: 349px)': { insetInlineEnd: '32px', minHeight: 21 },
           display: 'flex', alignItems: 'center', gap: '4px', borderRadius: '14px', px: '8px',
           bgcolor: tokens.accent, color: tokens.accentOn, fontSize: 11, minHeight: 25,
         }}>
-          <svg width="13" height="13" viewBox="0 0 13 13" fill="currentColor" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 13 13" fill="currentColor" aria-hidden="true">
             <path d="M7 0Q8 5 13 6Q8 7 7 13Q6 7 1 6Q6 5 7 0M2 7Q2 9 4 9Q2 9 2 12Q2 9 0 9Q2 9 2 7" />
           </svg>
           پیشنهاد ویژه
