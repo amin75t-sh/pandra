@@ -26,7 +26,7 @@ test('home renders the welcome gift notice from real ledger facts', () => {
 
 test('welcome copy uses the live balance and price, not a fixed question count', () => {
   assert.match(notice, /موجودی فعلی/)
-  assert.match(notice, /هزینهٔ هر سؤال/)
+  assert.match(notice, /هزینهٔ پیام متنی/)
   assert.match(notice, /useBillingMe/)
   // No promise like «۳۰ سؤال».
   assert.ok(!/۳۰\s*سؤال|30\s*سؤال/.test(notice))
@@ -49,7 +49,7 @@ test('tutor shows follow-up chips with got-answer and records the events', () =>
   assert.match(tutor, /trackEvent\('tutor_entered'\)/)
   assert.match(tutor, /answer_display_started/)
   assert.match(tutor, /answer_display_completed/)
-  assert.match(tutor, /send_error/)
+  assert.match(read('../src/pages/Tutor/turnController.ts'), /send_error/)
   assert.ok(analytics.includes("'welcome_gift_seen'"))
 })
 
