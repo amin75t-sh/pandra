@@ -51,7 +51,7 @@ export function TutorComposer({ draft, draftRef, onChange, onSend, disabled, off
             )}
           </div>
           <button type="button" className={styles.remove} aria-label={preview ? 'لغو بارگذاری' : 'حذف عکس'}
-            onClick={() => preview ? cancel() : setPendingImage(null)} disabled={recording}>
+            onClick={() => preview ? cancel() : setPendingImage(null)} disabled={disabled || recording}>
             <X size={16} />
           </button>
         </div>

@@ -431,6 +431,6 @@ test('VoiceComposerBar hides transcribing state while TutorPage renders VoiceMes
   assert.match(bubble, /تلاش مجدد/)
   const page = read('src/pages/Tutor/TutorPage.tsx')
   assert.match(page, /<VoiceMessageBubble/)
-  assert.match(page, /phase: 'understanding'/)
-  assert.match(page, /uploadTutorVoice/)
+  assert.match(page, /<StreamStatus phase=\{converting \? 'understanding'/)
+  assert.match(read('src/pages/Tutor/useTurnVoice.ts'), /uploadTutorVoice/)
 })

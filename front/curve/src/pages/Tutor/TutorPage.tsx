@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Box, Typography } from '@mui/material'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { tokens } from '../../theme/tokens'
 import { APP_INLINE_GUTTER } from '../../theme/layout'
 import {
@@ -16,78 +16,46 @@ import { MarkdownText } from '../../shared/components/MarkdownText'
 import { useToast } from '../../shared/components/Toast'
 import { TutorHistorySheet } from './components/TutorHistorySheet'
 import { StreamStatus } from './components/StreamStatus'
-import { createTypewriter } from './typewriter'
+import { useTurn } from './turnController'
+import { useTurnVoice } from './useTurnVoice'
+import { TeachingCards } from './components/TeachingCards'
+import { TurnPrompt } from './components/TurnPrompt'
+import { useEntry } from '../../shared/entry/entryContext'
 import { prepareTutorAnswer } from '../../shared/markdown/tutorReadability'
 import { RoadmapSuggestionCard } from './components/RoadmapSuggestionCard'
 import { BambooChip } from '../../shared/components/BambooChip'
-import { refreshBambooBalance } from '../../shared/hooks/useBambooBalance'
 import { submitAnswerFeedback, trackEvent } from '../../shared/api/analyticsApi'
 import { QuizCard } from './components/QuizCard'
 import { TutorSourcesSheet } from './components/TutorSourcesSheet'
 import { ImageReadingCard } from './ImageReadingCard'
-import { useVoiceInput } from '../../shared/voice/useVoiceInput'
-import type { RecordedAudio } from '../../shared/voice/audioRecorder'
-import { routeTranscript } from '../../shared/voice/transcript'
 import { VoiceMessageBubble } from './components/VoiceMessageBubble'
 import {
   fetchSubjects,
   listSessions,
-  createSession,
   fetchSessionMessages,
-  streamSessionMessage,
-  sendMessage,
   tutorMediaUrl,
-  uploadTutorVoice,
   confirmReading,
   skipReading,
 } from '../../shared/api/tutorApi'
-import { ApiError, errorMessage } from '../../shared/api/client'
-import type { SubjectInfo, ChatMessage, EvidenceSource, TutorUpload } from '../../shared/api/tutorApi'
+import { errorMessage } from '../../shared/api/client'
+import type { SubjectInfo, ChatMessage, EvidenceSource, ChatSession } from '../../shared/api/tutorApi'
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { fetchCapabilities } from '../../shared/api/authApi'
 import {
-  EMPTY_CAPABILITIES, clearPrimaryCaches, isPrimaryUser, visibleSubjects,
+  EMPTY_CAPABILITIES, isPrimaryUser, visibleSubjects,
   type PrimaryCapabilities,
 } from '../../shared/primary'
 import { PrimaryButton } from '../../shared/components/Buttons'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
-import { useAsync } from '../../shared/hooks/useAsync'
-import { getProfile } from '../../shared/api/accountApi'
-import {
-  getChatDraft, saveChatDraft,
-  saveLastTutorSession, clearLastTutorSession,
-} from '../../utils/storage'
+import { saveLastTutorSession, clearLastTutorSession } from '../../utils/storage'
 import { toFa } from '../../utils/faDigits'
 import { todayFa, timeFa } from '../../utils/faDate'
 import pandaChatHeader from '../../assets/mascot/panda-chat-header.webp'
 import pandaAvatar from '../../assets/mascot/panda-avatar.webp'
 import chatEmptyIcon from '../../assets/img/Timer/chat.webp'
 
-/**
- * Chat message plus transient UI-only fields (not part of the API):
- * `streaming` while an AI reply is in flight, `sentAt` — the real client
- * wall-clock moment this message was created *in this session* (set at send
- * time / stream completion). Messages loaded from history have no `sentAt`
- * since the backend doesn't return per-message timestamps — we don't fabricate
- * a time for those, so only live-session messages show a clock. `phase` is
- * the stream's latest `status` (e.g. `searching`), shown until the first token.
- */
-interface VoiceRetryState {
-  capture: RecordedAudio
-  image: TutorUpload | null
-  voiceId?: string
-  transcript?: string
-}
-
-type UiMsg = ChatMessage & {
-  streaming?: boolean
-  sentAt?: string
-  phase?: string
-  localId?: string
-  voiceError?: string | null
-  voiceRetry?: VoiceRetryState | null
-}
+type UiMsg = ChatMessage & { sentAt?: string }
 
 /** How the connection badge reads for each real connection state. */
 const STATUS_META = {
@@ -116,13 +84,15 @@ function sampleQuestionFor(subject: string | null): string {
   return 'یک سؤال از درس امروزت رو اینجا بنویس'
 }
 
-/**
- * AI Teacher chat — subject-scoped. The student picks a subject (شیمی/فیزیک/
- * ریاضی/...) and each subject is its own conversation. The selected subject
- * travels to the backend on every message so the (currently stubbed) reply is
- * scoped to the right textbook — ready to be swapped for real per-subject RAG.
- */
 export function TutorPage() {
+  const [params] = useSearchParams()
+  const id = params.get('session')
+  const {user} = useAuth()
+  if (!id) return <Navigate to="/app/home" replace />
+  return <Conversation key={JSON.stringify([id,user?.id,user?.grade])} id={id} />
+}
+
+function Conversation({id}:{id:string}) {
   const nav = useNavigate()
   const toast = useToast()
   const { user } = useAuth()
@@ -130,20 +100,24 @@ export function TutorPage() {
   const [caps, setCaps] = useState<PrimaryCapabilities>(EMPTY_CAPABILITIES)
   const [capsStatus, setCapsStatus] = useState<'loading' | 'ok' | 'error'>('loading')
   const [subjects, setSubjects] = useState<SubjectInfo[]>([])
-  const [selectedSubject, setSelectedSubject] = useState<string | null>(null)
-  const [sessionId, setSessionId] = useState<string | null>(null)
-  const [messages, setMessages] = useState<UiMsg[]>([])
+  const { handoff, setHandoff, conversations } = useEntry()
+  const [initial] = useState(() => handoff?.owner === user?.id && handoff?.result.session.id === id ? handoff.result : null)
+  const [session, setSession] = useState<ChatSession | null>(initial?.session ?? null)
+  const selectedSubject = session?.subject ?? null
+  const sessionId = session?.id ?? null
+  const revision = session?.subject_revision ?? 0
+  const [fresh, setFresh] = useState(initial?.ai.id)
+  const seen = useRef<string | null>(null)
+  const [messages, setMessages] = useState<UiMsg[]>(initial ? [initial.user, initial.ai] : [])
   // Only the newest question is answerable: the backend grades the last quiz in
   // the session and nothing else (TutorService._pending_quiz), so an older card
   // must render read-only rather than posting an answer nobody will grade.
   const liveQuizIndex = messages.reduce(
     (found, m, i) => (m.quiz ? i : found), -1)
-  const [draft, setDraft] = useState('')
-  const [loadingSession, setLoadingSession] = useState(true)
-  const [sending, setSending] = useState(false)
-  const activeSession = useRef(sessionId)
-  useEffect(() => { activeSession.current = sessionId }, [sessionId])
-  const attachment = useTutorImage(sessionId)
+  const scope = JSON.stringify([user?.id,user?.grade,id])
+  const [draft, setDraft] = useState(()=>conversations.current.get(scope)?.text ?? '')
+  const [loadingSession, setLoadingSession] = useState(!initial)
+  const attachment = useTutorImage(sessionId,conversations.current.get(scope)?.image)
   const { pendingImage, setPendingImage } = attachment
   const [confirming, setConfirming] = useState<string | null>(null)
   const [hintsOpen, setHintsOpen] = useState(false)
@@ -160,11 +134,8 @@ export function TutorPage() {
   const [feedbackFor, setFeedbackFor] = useState<string | null>(null)
   const [feedbackBusy, setFeedbackBusy] = useState(false)
   const draftRef = useRef<HTMLTextAreaElement>(null)
-  const { pageRef, areaRef, threadRef, onScroll, jumpToLatest, showLatest } =
-    useTutorViewport(sessionId, loadingSession, sending)
   const connection = useOnlineStatus()
   const offline = connection !== 'online'
-  const profileRes = useAsync(getProfile)
 
   useDocumentTitle('چت')
 
@@ -189,73 +160,67 @@ export function TutorPage() {
   useEffect(() => { void loadCapabilities() }, [loadCapabilities, user?.id, user?.grade])
   useEffect(() => { void loadSubjects() }, [loadSubjects, user?.id, user?.grade])
   // Entering the tutor page is a funnel step for activation analytics.
-  useEffect(() => { trackEvent('tutor_entered') }, [])
+  const entered = useRef(false)
+  useEffect(() => {
+    if (!entered.current) trackEvent('tutor_entered')
+    entered.current = true
+  }, [])
   // a primary learner with capabilities unavailable/off must not start a new
   // educational action; high-school V1 keeps working on a capabilities outage.
   const primaryBlocked = primaryUser && (
-    capsStatus === 'error' || (capsStatus === 'ok' && !caps.primary_active)
+    capsStatus !== 'ok' || !caps.primary_active
   )
   const shownSubjects = primaryBlocked
     ? []
     : (primaryUser ? visibleSubjects(subjects, user) : subjects)
 
-  // Restore whatever was left unsent for this session, and keep it saved as the
-  // student types, so switching subjects or leaving the page never loses text.
+  const updateDraft = setDraft
   useEffect(() => {
-    setDraft(sessionId ? getChatDraft(sessionId) : '')
-  }, [sessionId])
-
-  const updateDraft = useCallback(
-    (text: string) => {
-      setDraft(text)
-      if (sessionId) saveChatDraft(sessionId, text)
-    },
-    [sessionId],
-  )
-
-  const blobUrlsRef = useRef<Set<string>>(new Set())
-  const registerBlobUrl = useCallback((blob: Blob): string => {
-    const url = URL.createObjectURL(blob)
-    blobUrlsRef.current.add(url)
-    return url
-  }, [])
-  const revokeBlobUrl = useCallback((url?: string | null) => {
-    if (!url || !blobUrlsRef.current.has(url)) return
-    URL.revokeObjectURL(url)
-    blobUrlsRef.current.delete(url)
-  }, [])
-  const revokeAllBlobUrls = useCallback(() => {
-    for (const url of blobUrlsRef.current) URL.revokeObjectURL(url)
-    blobUrlsRef.current.clear()
-  }, [])
-
-  useEffect(() => revokeAllBlobUrls, [revokeAllBlobUrls])
-
-  // Account/grade switch: drop subject cache, remembered chat id, drafts and
-  // temporary image URLs so nothing from the old scope leaks into the new one.
-  const scopeKeyRef = useRef<string>('')
-  useEffect(() => {
-    const key = `${user?.id ?? ''}:${user?.grade ?? ''}`
-    if (scopeKeyRef.current && scopeKeyRef.current !== key) {
-      revokeAllBlobUrls()
-      clearLastTutorSession()
-      clearPrimaryCaches()
-      setSessionId(null)
-      setSelectedSubject(null)
-      setMessages([])
+    if (!sessionId) return
+    if (draft || pendingImage) conversations.current.set(scope,{text:draft,image:pendingImage})
+    else conversations.current.delete(scope)
+  },[draft,pendingImage,conversations,scope,sessionId])
+  const turn = useTurn({
+    owner: sessionId ? user?.id : undefined,
+    session: sessionId ? {id:sessionId,revision} : undefined,
+    onSwitch: setSession,
+    onDone(result) {
+      if (result.session.id !== id) return
+      const sentAt = new Date().toISOString()
+      setSession(result.session)
+      setMessages(prev => [...prev.filter(m => !m.id || (m.id !== result.user.id && m.id !== result.ai.id)),
+        {...result.user,sentAt}, {...result.ai,sentAt}])
+      setFresh(result.ai.id)
+      setHistoryKey(k=>k+1)
       setPendingImage(null)
-      void loadCapabilities()
-      void loadSubjects()
-    }
-    scopeKeyRef.current = key
-  }, [user?.id, user?.grade, revokeAllBlobUrls, loadCapabilities, loadSubjects, setPendingImage])
-
-  const voice = useVoiceInput({
-    enabled: !!sessionId && !sending && !attachment.preview && !primaryBlocked && !loadingSession,
-    offline,
-    onCaptured: (capture) => void sendVoice(capture),
-    toast: (message) => toast.show(message),
+      setDraft('')
+      if (messages.some(m=>m.image_reading?.status === 'pending')) void reloadMessages().catch(()=>{})
+    },
   })
+  const { voice, converting } = useTurnVoice({
+    scope: sessionId ?? undefined,
+    enabled: !!sessionId && !turn.busy && !turn.unresolved && !attachment.preview && !primaryBlocked && !loadingSession,
+    offline, hasImage:!!pendingImage, onDraft:updateDraft,
+    onSend:(text,voice_id)=>void turn.send({text,voice_id,attachment_id:pendingImage?.attachment_id}),
+  })
+  const sending = turn.busy || converting || !!turn.unresolved
+  const { pageRef, areaRef, threadRef, onScroll, jumpToLatest, showLatest } =
+    useTutorViewport(sessionId, loadingSession, sending)
+
+  useEffect(()=>{
+    const ai = messages.at(-1)
+    if (!fresh || seen.current === fresh || ai?.id !== fresh) return
+    const options = {session_id:id,message_id:fresh}
+    const frame = requestAnimationFrame(()=>{
+      seen.current = fresh
+      trackEvent('answer_display_started',options)
+      if (ai.suggested_roadmap?.reason_code === 'user_request' && (ai.suggested_roadmap.status ?? 'pending') === 'pending') {
+        setCostSheetFor(fresh)
+      }
+      trackEvent('answer_display_completed',options)
+    })
+    return ()=>cancelAnimationFrame(frame)
+  },[fresh,id,messages])
 
   const closeSources = useCallback(() => {
     setSourcesOpen(false)
@@ -302,501 +267,40 @@ export function TutorPage() {
     }
   }, [messages, sessionId, toast])
 
-  /** Open an existing conversation. The subject comes from the caller because
-   * `fetchSessionMessages` returns only messages — without it the header's
-   * locked-subject chip would blank out on every chat opened from history. */
-  const openSession = useCallback(async (id: string, subject: string) => {
-    setLoadingSession(true)
-    setSourcesOpen(false)
-    setActiveSources([])
-    try {
-      const { messages: msgs } = await fetchSessionMessages(id)
-      setSessionId(id)
-      setSelectedSubject(subject)
-      setMessages(msgs)
-      saveLastTutorSession(id)
-      setHistoryOpen(false)
-    } catch (e: unknown) {
-      // a stale remembered id 404s — forget it rather than stranding the page
-      clearLastTutorSession()
-      toast.show(errorMessage(e, 'باز کردن گفتگو ناموفق بود.'))
-    } finally {
-      setLoadingSession(false)
-    }
-  }, [toast])
-
-  /** Start (or reuse the newest empty) conversation for a subject. */
-  const startChat = useCallback(async (subject: string) => {
-    if (primaryBlocked) {
-      toast.show('امکانات پایه‌های دبستان برای این حساب در حال حاضر فعال نیست.')
-      return
-    }
-    setLoadingSession(true)
-    try {
-      const session = await createSession(subject)
-      setSessionId(session.id)
-      setSelectedSubject(session.subject)
-      const { messages: msgs } = await fetchSessionMessages(session.id)
-      setMessages(msgs)
-      saveLastTutorSession(session.id)
-      setHistoryOpen(false)
-      setHistoryMode('list')
-    } catch (e: unknown) {
-      toast.show(errorMessage(e, 'ساخت گفتگو ناموفق بود.'))
-    } finally {
-      setLoadingSession(false)
-    }
-  }, [toast, primaryBlocked])
-
-  /** Refetch this session's messages from the server. Used after an action
-   * whose effect on the transcript is easier to re-fetch than to patch onto
-   * local state by hand — a confirmed/skipped image reading changes the
-   * card's own status *and* appends a new answer message in one round trip,
-   * same shape `openSession`/`startChat` already fetch on load. */
-  const reloadMessages = useCallback(async () => {
-    if (!sessionId) return
-    const { messages: msgs } = await fetchSessionMessages(sessionId)
-    setMessages(msgs)
-  }, [sessionId])
-
-  // First thing the student sees on entering the chat page: the subject
-  // picker, so every visit starts a blank chat instead of resuming wherever
-  // they left off. Older conversations stay reachable through the history
-  // sheet (the menu icon), not by auto-restoring one here.
   useEffect(() => {
-    setLoadingSession(false)
-    setHistoryMode('new')
-    setHistoryOpen(true)
-  }, [])
-
-  // Deleting the open conversation drops to the newest remaining one (or the
-  // empty state when none is left, or the refetch itself fails).
-  const handleDeleted = useCallback((deletedId: string) => {
-    if (deletedId !== sessionId) return
-    clearLastTutorSession()
-    setSessionId(null)
-    setSelectedSubject(null)
-    setMessages([])
-    listSessions()
-      .then((r) => {
-        const next = r.sessions[0]
-        if (next) void openSession(next.id, next.subject)
-      })
-      .catch(() => { /* stay on the empty state */ })
-  }, [sessionId, openSession])
-
-  async function send(text: string) {
-    const clean = text.trim()
-    if (!clean || !sessionId || sending || primaryBlocked) return
-    if (offline) {
-      toast.show('برای ارسال پیام باید آنلاین باشی.')
-      return
-    }
-    // A pending reading card claims the next message server-side (see
-    // TutorService._apply_reading_correction): this text may be a correction
-    // that just resolved it. Captured before the send so the closure isn't
-    // reading stale state once the request comes back.
-    const hadPendingReading = messages.some((m) => m.image_reading?.status === 'pending')
-    // optimistic user bubble + a streaming AI placeholder (tracked by streamId)
-    const streamId = `s-${Date.now()}`
-    const userMsg: UiMsg = { author: 'user', text: clean, sentAt: new Date().toISOString() }
-    const aiMsg: UiMsg = { author: 'ai', text: '', streaming: true, session_id: streamId }
-    setMessages((prev) => [...prev, userMsg, aiMsg])
-    // Only drop the saved draft once the message is genuinely in flight; the
-    // error path below puts it straight back.
-    updateDraft('')
-    setSending(true)
-    const patch = (fn: (m: UiMsg) => UiMsg) =>
-      setMessages((prev) => prev.map((m) => (m.session_id === streamId ? fn(m) : m)))
-    const typer = createTypewriter((chunk) => patch((m) => ({ ...m, text: m.text + chunk })))
-    // Set on `done`: resolves once the typewriter caught up and the saved
-    // message replaced the bubble. `sending` stays on until then.
-    let finalized: Promise<void> | null = null
-    let settled = false
-    let firstTokenAt: string | null = null
-    try {
-      await streamSessionMessage(sessionId, clean, {
-        onStatus: (phase) => patch((m) => ({ ...m, phase })),
-        onToken: (delta) => {
-          if (!firstTokenAt) firstTokenAt = new Date().toISOString()
-          typer.push(delta)
-        },
-        onDone: ({ ai }) => {
-          settled = true
-          // `done` lands right behind the last token: let the typewriter finish
-          // that text first, then swap in the saved message (which may differ —
-          // a withheld answer is replaced wholesale).
-          finalized = typer.finish().then(() => {
-            const shownSession = ai.session_id ?? sessionId ?? undefined
-            if (ai.id) {
-              // Start/complete sighting of this exact answer; the server
-              // dedupes by (learner, message, phase), so history reloads and
-              // repeated renders never count it again.
-              trackEvent('answer_display_started', {
-                session_id: shownSession, message_id: ai.id,
-                ...(firstTokenAt ? { occurred_at: firstTokenAt } : {}),
-              })
-              trackEvent('answer_display_completed', {
-                session_id: shownSession, message_id: ai.id,
-              })
-            }
-            patch((m) => ({
-              ...ai,
-              session_id: ai.session_id ?? m.session_id,
-              streaming: false,
-              sentAt: new Date().toISOString(),
-              suggested_roadmap: ai.suggested_roadmap
-                ? {
-                    ...ai.suggested_roadmap,
-                    status: ai.suggested_roadmap.status ?? 'pending',
-                  }
-                : null,
-            }))
-            // The answer was just charged: the header shows the new balance.
-            refreshBambooBalance()
-            if (ai.id && ai.suggested_roadmap?.reason_code === 'user_request'
-              && (ai.suggested_roadmap.status ?? 'pending') === 'pending') {
-              setCostSheetFor(ai.id)
-            }
-            // Message persisted — the history sheet's ordering/title/preview
-            // are now stale; bump so it refetches next time it opens.
-            setHistoryKey((k) => k + 1)
-            // This text resolved a pending reading card server-side (it was a
-            // correction) — the card's own status changed beyond what the
-            // streamed `ai` message carries, so refetch the whole transcript
-            // rather than leaving the old card's confirm/skip buttons live.
-            if (hadPendingReading) void reloadMessages()
-          })
-        },
-        onError: (msg, code) => {
-          settled = true
-          typer.stop()
-          trackEvent('send_error', {
-            session_id: sessionId ?? undefined,
-            meta: { error_code: code ?? 'STREAM_ERROR' },
-          })
-          setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
-          // Give the text back rather than losing it.
-          updateDraft(clean)
-          // A spent quota or an out-of-plan feature can never be fixed by
-          // retrying the exact same request — the quota doesn't reset until
-          // `resets_at` and PLAN_REQUIRED never resolves on its own — so
-          // don't offer an impossible retry button. Nor repeat the message:
-          // the paywall sheet PAYMENT_REQUIRED_EVENT just opened leads with it.
-          if (code !== 'PLAN_REQUIRED' && code !== 'QUOTA_EXCEEDED') {
-            toast.showRetry(msg, () => void send(clean))
-          }
-        },
-      })
-      await finalized
-    } finally {
-      // A stream that closed without `done`/`error` keeps every word it sent.
-      if (!settled) typer.flush()
-      setSending(false)
-    }
-  }
-
-  function removeFailedVoice(msg: UiMsg) {
-    revokeBlobUrl(msg.voice_url)
-    if (msg.voiceRetry?.image && !pendingImage) {
-      setPendingImage(msg.voiceRetry.image)
-    }
-    setMessages((prev) => prev.filter((m) => (msg.localId ? m.localId !== msg.localId : m !== msg)))
-  }
-
-  /**
-   * Telegram-style voice turn: shows the voice bubble + AI «در حال درک سؤال…»
-   * immediately on release, while local tinyasr transcription and compressed
-   * audio upload run silently in parallel behind the scenes.
-   */
-  async function sendVoice(
-    capture: RecordedAudio,
-    retry?: { localId: string; image: TutorUpload | null; voiceId?: string; transcript?: string },
-  ) {
-    if (!sessionId || sending) return
-    if (offline) {
-      setSending(true)
+    let ignore = false
+    setHandoff(undefined)
+    if (initial) { saveLastTutorSession(id); return }
+    async function load() {
       try {
-        const raw = await voice.transcribe(capture.pcm)
-        const route = routeTranscript({ text: raw, online: false, hasImage: !!pendingImage })
-        if (route.kind === 'empty') {
-          toast.show('صدایی تشخیص داده نشد.')
-        } else {
-          updateDraft(route.text)
-          toast.show('متن ذخیره شد؛ با وصل شدن اینترنت ارسال کنید.')
-        }
-      } catch {
-        toast.show('تبدیل صدا ناموفق بود.')
+        const {sessions} = await listSessions()
+        const current = sessions.find(chat=>chat.id === id)
+        if (ignore) return
+        if (!current) throw Error()
+        const data = await fetchSessionMessages(id)
+        if (ignore) return
+        setSession(current)
+        setMessages(data.messages)
+        saveLastTutorSession(id)
+      } catch (error) {
+        if (!ignore) toast.show(errorMessage(error,'باز کردن گفتگو ناموفق بود.'))
       } finally {
-        setSending(false)
+        if (!ignore) setLoadingSession(false)
       }
-      return
     }
+    void load()
+    return () => { ignore = true }
+  },[id,initial,toast,setHandoff])
 
-    const image = retry ? retry.image : pendingImage
-    if (!retry && image) setPendingImage(null)
-
-    const hadPendingReading = messages.some((m) => m.image_reading?.status === 'pending')
-    const localId = retry?.localId ?? `v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-    const streamId = `s-${Date.now()}`
-    const localBlobUrl = !retry && capture.audioBlob ? registerBlobUrl(capture.audioBlob) : null
-
-    const aiMsg: UiMsg = {
-      author: 'ai',
-      text: '',
-      streaming: true,
-      phase: 'understanding',
-      session_id: streamId,
-    }
-    if (retry) {
-      setMessages((prev) => [
-        ...prev.map((m) =>
-          m.localId === localId ? { ...m, voiceError: null, voiceRetry: null } : m,
-        ),
-        aiMsg,
-      ])
-    } else {
-      const userMsg: UiMsg = {
-        author: 'user',
-        localId,
-        text: '',
-        attachment_url: image?.url ?? null,
-        voice_url: localBlobUrl,
-        voice_duration_ms: capture.durationMs,
-        voice_waveform: capture.waveform,
-        sentAt: new Date().toISOString(),
-      }
-      setMessages((prev) => [...prev, userMsg, aiMsg])
-    }
-
-    setSending(true)
-    const patchUser = (fn: (m: UiMsg) => UiMsg) =>
-      setMessages((prev) => prev.map((m) => (m.localId === localId ? fn(m) : m)))
-    const patchAi = (fn: (m: UiMsg) => UiMsg) =>
-      setMessages((prev) => prev.map((m) => (m.session_id === streamId ? fn(m) : m)))
-    const failBubble = (message: string, retryState: VoiceRetryState | null) => {
-      setMessages((prev) =>
-        prev
-          .filter((m) => m.session_id !== streamId)
-          .map((m) =>
-            m.localId === localId ? { ...m, voiceError: message, voiceRetry: retryState } : m,
-          ),
-      )
-    }
-
-    let cleanText = retry?.transcript ?? ''
-    let voiceId = retry?.voiceId
-    try {
-      const [transcribeRes, uploadRes] = await Promise.allSettled([
-        cleanText ? Promise.resolve(cleanText) : voice.transcribe(capture.pcm),
-        voiceId
-          ? Promise.resolve({ voice_id: voiceId, url: null as string | null })
-          : capture.audioBlob
-            ? uploadTutorVoice(capture.audioBlob, capture.durationMs, capture.waveform)
-            : Promise.resolve(null),
-      ])
-
-      if (uploadRes.status === 'fulfilled' && uploadRes.value) {
-        voiceId = uploadRes.value.voice_id
-      }
-      if (transcribeRes.status === 'rejected') {
-        failBubble('تبدیل صدا ناموفق بود.', { capture, image, voiceId })
-        return
-      }
-      const route = routeTranscript({
-        text: transcribeRes.value,
-        online: true,
-        hasImage: !!image,
-      })
-      if (route.kind === 'empty') {
-        failBubble('صدایی تشخیص داده نشد.', null)
-        return
-      }
-      cleanText = route.text
-      patchUser((m) => ({ ...m, text: cleanText }))
-
-      if (uploadRes.status === 'rejected') {
-        const err = uploadRes.reason
-        const nonRetryable =
-          err instanceof ApiError &&
-          (err.status === 402 || err.code === 'PLAN_REQUIRED' || err.code === 'QUOTA_EXCEEDED')
-        failBubble(
-          errorMessage(err, 'آپلود ویس ناموفق بود.'),
-          nonRetryable ? null : { capture, image, transcript: cleanText },
-        )
-        return
-      }
-
-      if (image) {
-        try {
-          await sendMessage(sessionId, cleanText, image.attachment_id, voiceId)
-          refreshBambooBalance()
-          await reloadMessages()
-          setHistoryKey((k) => k + 1)
-        } catch (e: unknown) {
-          trackEvent('send_error', {
-            session_id: sessionId ?? undefined,
-            meta: {
-              error_code: e instanceof ApiError && e.details?.scope === 'credits'
-                ? 'INSUFFICIENT_CREDITS'
-                : (e instanceof ApiError ? e.code : 'SEND_ERROR'),
-            },
-          })
-          const nonRetryable = e instanceof ApiError && e.status === 402
-          failBubble(
-            errorMessage(e, 'ارسال پیام صوتی ناموفق بود.'),
-            nonRetryable ? null : { capture, image, voiceId, transcript: cleanText },
-          )
-        }
-        return
-      }
-
-      const typer = createTypewriter((chunk) => patchAi((m) => ({ ...m, text: m.text + chunk })))
-      let finalized: Promise<void> | null = null
-      let settled = false
-      let firstTokenAt: string | null = null
-      try {
-        await streamSessionMessage(
-          sessionId,
-          cleanText,
-          {
-            onStatus: (phase) => patchAi((m) => ({ ...m, phase })),
-            onToken: (delta) => {
-              if (!firstTokenAt) firstTokenAt = new Date().toISOString()
-              typer.push(delta)
-            },
-            onDone: ({ user, ai }) => {
-              settled = true
-              patchUser((m) => ({
-                ...m,
-                id: user.id ?? m.id,
-                text: user.text || m.text,
-                // Keep the in-memory blob URL during this session so active
-                // playback never glitches; history reloads use user.voice_url.
-                voice_url: m.voice_url ?? user.voice_url ?? null,
-                voice_duration_ms: user.voice_duration_ms ?? m.voice_duration_ms,
-                voice_waveform: user.voice_waveform ?? m.voice_waveform,
-              }))
-              finalized = typer.finish().then(() => {
-                if (ai.id) {
-                  const shownSession = ai.session_id ?? sessionId ?? undefined
-                  trackEvent('answer_display_started', {
-                    session_id: shownSession, message_id: ai.id,
-                    ...(firstTokenAt ? { occurred_at: firstTokenAt } : {}),
-                  })
-                  trackEvent('answer_display_completed', {
-                    session_id: shownSession, message_id: ai.id,
-                  })
-                }
-                patchAi((m) => ({
-                  ...ai,
-                  session_id: ai.session_id ?? m.session_id,
-                  streaming: false,
-                  sentAt: new Date().toISOString(),
-                  suggested_roadmap: ai.suggested_roadmap
-                    ? {
-                        ...ai.suggested_roadmap,
-                        status: ai.suggested_roadmap.status ?? 'pending',
-                      }
-                    : null,
-                }))
-                refreshBambooBalance()
-                if (
-                  ai.id &&
-                  ai.suggested_roadmap?.reason_code === 'user_request' &&
-                  (ai.suggested_roadmap.status ?? 'pending') === 'pending'
-                ) {
-                  setCostSheetFor(ai.id)
-                }
-                setHistoryKey((k) => k + 1)
-                if (hadPendingReading) void reloadMessages()
-              })
-            },
-            onError: (msg, code) => {
-              settled = true
-              typer.stop()
-              trackEvent('send_error', {
-                session_id: sessionId ?? undefined,
-                meta: { error_code: code ?? 'STREAM_ERROR' },
-              })
-              const nonRetryable = code === 'PLAN_REQUIRED' || code === 'QUOTA_EXCEEDED'
-              failBubble(
-                msg,
-                nonRetryable ? null : { capture, image, voiceId, transcript: cleanText },
-              )
-            },
-          },
-          { voiceId },
-        )
-        await finalized
-      } finally {
-        if (!settled) typer.flush()
-      }
-    } finally {
-      setSending(false)
-    }
+  async function reloadMessages() {
+    const {messages:items} = await fetchSessionMessages(id)
+    setMessages(items)
   }
 
-  /** Send the staged image (plus optional caption) through the non-streaming
-   * path — the reading is short structured JSON, not a token stream, and
-   * `/messages/stream` rejects `attachment_id` outright. An empty caption is
-   * valid: it means «توضیحش بده». */
-  async function sendImage(text: string) {
-    if (!sessionId || !pendingImage || sending || primaryBlocked) return
-    if (offline) {
-      toast.show('برای ارسال پیام باید آنلاین باشی.')
-      return
-    }
-    const clean = text.trim()
-    const image = pendingImage
-    setPendingImage(null)
-    updateDraft('')
-    setSending(true)
-    // Optimistic pair, same shape as send(): the image (from the upload we
-    // already have) plus a typing placeholder while the reading comes back.
-    const streamId = `s-${Date.now()}`
-    const userMsg: UiMsg = {
-      author: 'user', text: clean, attachment_url: image.url,
-      sentAt: new Date().toISOString(),
-    }
-    const aiMsg: UiMsg = { author: 'ai', text: '', streaming: true, session_id: streamId }
-    setMessages((prev) => [...prev, userMsg, aiMsg])
-    try {
-      const result = await sendMessage(sessionId, clean, image.attachment_id)
-      refreshBambooBalance()
-      // A successful POST already contains the reading. A second request
-      // could fail and wrongly offer to resend a paid message.
-      const sentAt = new Date().toISOString()
-      setMessages((prev) => prev.map((m) => {
-        if (m === userMsg) return { ...result.user, attachment_url: result.user.attachment_url ?? image.url, sentAt: userMsg.sentAt }
-        if (m.session_id === streamId) return { ...result.ai, sentAt }
-        return m
-      }))
-      setHistoryKey((k) => k + 1)
-    } catch (e: unknown) {
-      trackEvent('send_error', {
-        session_id: sessionId ?? undefined,
-        meta: {
-          error_code: e instanceof ApiError && e.details?.scope === 'credits'
-            ? 'INSUFFICIENT_CREDITS'
-            : (e instanceof ApiError ? e.code : 'SEND_ERROR'),
-        },
-      })
-      setMessages((prev) => prev.filter((m) => m !== userMsg && m.session_id !== streamId))
-      // Never restore a failed upload into another conversation.
-      if (activeSession.current !== sessionId) {
-        saveChatDraft(sessionId, clean)
-        return
-      }
-      setPendingImage(image)
-      updateDraft(clean)
-      // A 402 already opened the paywall sheet, which says the same thing.
-      if (!(e instanceof ApiError && e.status === 402)) {
-        toast.show(errorMessage(e, 'ارسال عکس ناموفق بود.'))
-      }
-    } finally {
-      setSending(false)
-    }
+  function send(text:string) {
+    if (sending || offline || primaryBlocked || !sessionId) return
+    if (!text.trim() && !pendingImage) return
+    return turn.send({text:text.trim(),attachment_id:pendingImage?.attachment_id})
   }
 
   // Follow-ups belong to the newest answer only: buttons under an old answer
@@ -812,20 +316,20 @@ export function TutorPage() {
       ]
   const actionsDisabled = sending || offline || primaryBlocked || !!pendingImage
     || !!attachment.preview || voice.phase !== 'idle' || hasDraft
-  const newChat = () => { setHistoryMode('new'); setHistoryOpen(true) }
+  const newChat = () => nav('/app/home', {replace:true})
   const firstDate = messages[0]?.sentAt ? todayFa(new Date(messages[0].sentAt)) : null
 
   // A user message carries no `image_reading` of its own — only the AI card
   // that follows it does. Detect "this user message had an image" from that
   // neighbour so the 30-day-expired placeholder can render without a request.
   function wasImageMessage(index: number): boolean {
-    return Boolean(messages[index + 1]?.image_reading)
+    return Boolean(messages[index + 1]?.image_reading || messages[index + 1]?.teaching?.reading)
   }
 
   return (
     <Box ref={pageRef} className={styles.page} sx={{ mt: '-20px', mx: `calc(-1 * ${APP_INLINE_GUTTER})` }}>
       <header className={styles.header}>
-        <button type="button" className={styles.icon} aria-label="بازگشت" onClick={() => nav(-1)}>
+        <button type="button" className={styles.icon} aria-label="بازگشت" onClick={() => nav('/app/home', {replace:true})}>
           <ChevronRight size={23} strokeWidth={2.25} />
         </button>
         <div className={styles.avatar}>
@@ -836,7 +340,8 @@ export function TutorPage() {
         <div className={styles.identity}>
           <h1>پاندرابات</h1>
           {selectedSubject ? (
-            <button type="button" className={styles.subject} onClick={newChat}
+            <button type="button" className={styles.subject} disabled={sending || primaryBlocked}
+              onClick={()=>{setHistoryMode('new');setHistoryOpen(true)}}
               aria-label={`تغییر درس (${selectedSubject})`}>
               <span>{selectedSubject}</span>
               <ChevronDown size={15} strokeWidth={2.15} />
@@ -854,7 +359,7 @@ export function TutorPage() {
           <Menu size={23} strokeWidth={1.9} />
         </button>
       </header>
-      {primaryBlocked && (
+      {primaryBlocked && capsStatus !== 'loading' && (
         <Alert
           severity="warning"
           sx={{ mb: '12px' }}
@@ -898,7 +403,7 @@ export function TutorPage() {
                     fontWeight: 800, cursor: 'pointer',
                   }}
                 >
-                  انتخاب درس
+                  برگشت به خانه
                 </Box>
               </Box>
             ) : !messages.length ? (
@@ -918,22 +423,29 @@ export function TutorPage() {
                 {firstDate && <div className={styles.date}>{firstDate === todayFa() ? 'امروز' : firstDate}</div>}
                 {messages.map((m, i) => (
                   <article
-                    key={m.id ?? m.localId ?? i}
+                    data-current-answer={fresh && fresh === m.id ? 'true' : undefined}
+                    key={m.id ?? i}
                     className={m.author === 'ai' ? styles.answer : styles.question}
                     aria-label={m.author === 'ai' ? 'پاندرابات' : 'شما'}
                     title={m.sentAt ? timeFa(m.sentAt) : undefined}
                   >
                     {m.author === 'ai' && <img src={pandaAvatar} alt="" />}
                     <div className={m.author === 'ai' ? styles.answerBody : undefined}>
-                      {m.author === 'ai' && m.streaming && !m.text ? (
-                        <StreamStatus phase={m.phase} />
+                      {m.author === 'user' && m.subject_at_send && i > 0 && messages[i-1]?.subject_at_send !== m.subject_at_send &&
+                        <small className={styles.switchLabel}>ادامه با درس {m.subject_at_send}</small>}
+                      {m.author === 'ai' && m.id && m.teaching?.version === 1 && m.teaching.cards.length ? (
+                        <TeachingCards message={m} fresh={fresh === m.id}
+                          disabled={actionsDisabled || (m.subject_revision != null && m.subject_revision !== revision)}
+                          onAsk={(text,focus)=>void turn.send({text,focus})}
+                          onCorrect={(text,correction_of)=>void turn.send({text,correction_of})}
+                          onSources={()=>{setActiveSources(m.evidence?.sources ?? []);setSourcesOpen(true)}}/>
                       ) : m.author === 'ai' && m.image_reading ? (
                         // m.text is a plain-text fallback of this same card, kept
                         // for clients that don't render image_reading — shown here
                         // it would just repeat the reading, so skip it.
                         <ImageReadingCard
                           reading={m.image_reading}
-                          sessionSubject={selectedSubject ?? ''}
+                          sessionSubject={m.subject_at_send ?? selectedSubject ?? ''}
                           busy={confirming === m.id}
                           onSkip={async () => {
                             if (!sessionId || !m.id) return
@@ -1001,7 +513,7 @@ export function TutorPage() {
                                 // against a picture the student can actually read.
                                 display: 'block', maxWidth: '100%', maxHeight: 360,
                                 borderRadius: '10px',
-                                mb: m.text || m.voice_url || m.voiceError ? '8px' : 0,
+                                mb: m.text || m.voice_url ? '8px' : 0,
                               }}
                             />
                           ) : wasImageMessage(i) ? (
@@ -1009,32 +521,19 @@ export function TutorPage() {
                             // reading and its answer stay.
                             <Typography
                               sx={{
-                                m: 0, mb: m.text || m.voice_url || m.voiceError ? '8px' : 0,
+                                m: 0, mb: m.text || m.voice_url ? '8px' : 0,
                                 fontSize: 11.5, fontStyle: 'italic', opacity: 0.75,
                               }}
                             >
                               تصویر پس از ۳۰ روز حذف شده است.
                             </Typography>
                           ) : null}
-                          {m.voice_url || m.voiceError ? (
+                          {m.voice_url ? (
                             <VoiceMessageBubble
                               url={m.voice_url ? tutorMediaUrl(m.voice_url) : null}
                               durationMs={m.voice_duration_ms}
                               waveform={m.voice_waveform}
                               transcript={m.text}
-                              error={m.voiceError}
-                              onRetry={
-                                m.voiceRetry && m.localId
-                                  ? () =>
-                                      void sendVoice(m.voiceRetry!.capture, {
-                                        localId: m.localId!,
-                                        image: m.voiceRetry!.image,
-                                        voiceId: m.voiceRetry!.voiceId,
-                                        transcript: m.voiceRetry!.transcript,
-                                      })
-                                  : undefined
-                              }
-                              onDelete={m.voiceError ? () => removeFailedVoice(m) : undefined}
                             />
                           ) : (
                             m.text && (
@@ -1047,7 +546,7 @@ export function TutorPage() {
                         <Box sx={{ mt: '10px' }}>
                           <QuizCard
                             quiz={m.quiz}
-                            live={i === liveQuizIndex}
+                            live={i === liveQuizIndex && (m.subject_revision == null || m.subject_revision === revision)}
                             disabled={actionsDisabled}
                             onAnswer={(option) => void send(option)}
                           />
@@ -1083,17 +582,17 @@ export function TutorPage() {
                           <ChevronLeft size={14} />
                         </button>
                       ) : null}
-                      {m.author === 'ai' && !m.streaming && i === messages.length - 1
+                      {m.author === 'ai' && i === messages.length - 1
                         && !m.image_reading && m.answer_meta?.grounding_status !== 'unsupported' && (
                         <>
                           <div className={styles.tools}>
-                            <button type="button" className={styles.hintToggle}
+                            {!m.teaching && <button type="button" className={styles.hintToggle}
                               aria-expanded={hintsOpen} aria-controls="tutor-hints"
                               onClick={() => setHintsOpen(!hintsOpen)}>
                               <Lightbulb size={17} strokeWidth={1.9} />
                               پیشنهادها
                               {hintsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                            </button>
+                            </button>}
                             {m.id && (
                               <button type="button" className={styles.feedback}
                                 disabled={gotAnswerFor === m.id}
@@ -1109,7 +608,7 @@ export function TutorPage() {
                               </button>
                             )}
                           </div>
-                          <div id="tutor-hints" hidden={!hintsOpen}>
+                          {!m.teaching && <div id="tutor-hints" hidden={!hintsOpen}>
                             <div className={styles.choices}>
                               {followUps.map((action) => (
                                 <button key={action.prompt} type="button" className={styles.hint}
@@ -1119,7 +618,7 @@ export function TutorPage() {
                                 </button>
                               ))}
                             </div>
-                          </div>
+                          </div>}
                           {m.id && gotAnswerFor === m.id && feedbackFor !== m.id && (
                             <Box
                               className="ta-answer-feedback"
@@ -1199,6 +698,7 @@ export function TutorPage() {
                 ))}
               </>
             )}
+            {(turn.busy || converting) && <StreamStatus phase={converting ? 'understanding' : 'thinking'} />}
           </div>
         </div>
         {showLatest && (
@@ -1218,23 +718,29 @@ export function TutorPage() {
         open={historyOpen}
         mode={historyMode}
         subjects={shownSubjects}
-        field={profileRes.data?.field}
+        field={user?.field}
         primary={primaryUser}
         activeSessionId={sessionId}
         reloadKey={historyKey}
         onClose={() => setHistoryOpen(false)}
-        onModeChange={setHistoryMode}
-        onPickSession={(s) => void openSession(s.id, s.subject)}
-        onPickSubject={(subject) => void startChat(subject)}
-        onDeleted={handleDeleted}
+        onModeChange={mode=>mode === 'new' ? newChat() : setHistoryMode(mode)}
+        onPickSession={item=>{
+          setHistoryOpen(false)
+          nav('/app/tutor?session=' + encodeURIComponent(item.id))
+        }}
+        onPickSubject={subject=>{
+          setHistoryOpen(false)
+          if (subject !== selectedSubject && !sending) void turn.choose(subject)
+        }}
+        onDeleted={deleted=>{conversations.current.delete(JSON.stringify([user?.id,user?.grade,deleted]));if (deleted === sessionId) {clearLastTutorSession();newChat()}}}
       />
-
+      <TurnPrompt turn={turn}/>
       {sessionId && (
         <TutorComposer
           draft={draft}
           draftRef={draftRef}
           onChange={updateDraft}
-          onSend={() => { void (pendingImage ? sendImage(draft) : send(draft)) }}
+          onSend={() => { void send(draft) }}
           disabled={sending || primaryBlocked || loadingSession}
           offline={offline}
           image={attachment}

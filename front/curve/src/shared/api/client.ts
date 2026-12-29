@@ -1,4 +1,4 @@
-export const BASE = import.meta.env.VITE_API_BASE ?? 'http://localhost:8000'
+export const BASE = import.meta.env?.VITE_API_BASE ?? 'http://localhost:8000'
 
 /** Requests that outlive this are aborted, so a hung backend can't wedge a screen. */
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -123,6 +123,7 @@ function isRetryable(status: number): boolean {
  */
 export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const { timeoutMs = DEFAULT_TIMEOUT_MS, signal, ...init } = options
+  if (signal?.aborted) throw new ApiError(0, 'ABORTED', 'درخواست لغو شد.')
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), timeoutMs)
   // Honour a caller-supplied signal alongside our timeout.

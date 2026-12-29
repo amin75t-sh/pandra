@@ -38,6 +38,17 @@ export function useTutorViewport(sessionId: string | null, loading: boolean, sen
     if (sending) jumpToLatest()
   }, [sending, jumpToLatest])
 
+  // Start at the top of a long new answer. Expanding one of its steps
+  // should leave the reader where they were in the explanation.
+  useLayoutEffect(() => {
+    if (sending || loading) return
+    const answer = threadRef.current?.querySelector('[data-current-answer]')
+    if (answer) {
+      following.current = false
+      answer.scrollIntoView({block:'start'})
+    }
+  },[sending,loading,sessionId])
+
   // An attachment or a growing draft resizes the scroll area. Streaming,
   // suggestions and loaded images resize its contents. Respect manual scroll.
   useLayoutEffect(() => {
@@ -45,7 +56,8 @@ export function useTutorViewport(sessionId: string | null, loading: boolean, sen
     const thread = threadRef.current
     if (!area || !thread) return
     const observer = new ResizeObserver(() => {
-      if (following.current || area.scrollHeight <= area.clientHeight) jumpToLatest()
+      if (following.current && !thread.querySelector('[data-step]')) jumpToLatest()
+      else setShowLatest(area.scrollHeight - area.clientHeight - area.scrollTop >= 36)
     })
     observer.observe(area)
     observer.observe(thread)

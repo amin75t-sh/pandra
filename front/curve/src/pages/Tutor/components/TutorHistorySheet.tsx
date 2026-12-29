@@ -112,7 +112,8 @@ export function TutorHistorySheet({
 
   const chips: SubjectInfo[] = [
     { subject: 'همه', subject_en: 'all', available: true },
-    ...subjects.filter((s) => s.available),
+    ...(subjects.length ? subjects.filter((s) => s.available) :
+      [...new Set(sessions.map(s=>s.subject))].map(subject=>({subject,subject_en:subject,available:true}))),
   ]
 
   return (
@@ -154,7 +155,7 @@ export function TutorHistorySheet({
             component="h2"
             sx={{ m: 0, fontSize: 15, fontWeight: 900, textAlign: 'center' }}
           >
-            {mode === 'new' ? 'گفتگوی جدید' : 'گفتگوهای من'}
+            {mode === 'new' ? 'تغییر درس' : 'گفتگوهای من'}
           </Typography>
           {mode === 'new' ? (
             // Back out of the subject picker to the list — the only path back
@@ -182,7 +183,7 @@ export function TutorHistorySheet({
       {mode === 'new' ? (
         <Box sx={{ p: '20px', overflowY: 'auto' }}>
           <Typography sx={{ color: tokens.muted, fontSize: 12.5, mb: '14px', lineHeight: 1.9 }}>
-            درس این گفتگو را انتخاب کن. درس بعد از ساخت گفتگو ثابت می‌ماند.
+            از اینجا به بعد با کتاب درس جدید ادامه می‌دیم. پیام‌های قبلی سر جاشون می‌مونن.
           </Typography>
           <SubjectGrid subjects={subjects} field={field} primary={primary} onPick={onPickSubject} />
         </Box>

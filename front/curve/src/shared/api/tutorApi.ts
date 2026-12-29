@@ -1,4 +1,4 @@
-import { apiFetch, ApiError, BASE, dispatchPaymentRequired, type ErrorEnvelope } from './client'
+import { apiFetch, ApiError, BASE, UNAUTHORIZED_EVENT, dispatchPaymentRequired, type ErrorEnvelope } from './client'
 import { getToken } from '../../utils/storage'
 import { downscaleImage } from '../../utils/downscaleImage'
 
@@ -13,9 +13,10 @@ export interface SubjectInfo {
   for_learner?: boolean | null
 }
 
-/** One conversation. The subject is fixed for the chat's whole life; the
+/** One conversation. The subject can change at an explicit revision boundary. The
  * summary fields exist for the history list and are derived server-side. */
 export interface ChatSession {
+  subject_revision?: number
   id: string
   subject: string
   subject_en: string | null
@@ -116,7 +117,21 @@ export interface TutorVoiceUpload {
   waveform: number[]
 }
 
+export interface TeachingCard {
+  id: string
+  number: string
+  title: string
+  status: 'solved' | 'insufficient' | 'unclear'
+  steps: { id: string; body: string; source_indices: number[] }[]
+  final: string | null
+  guidance?: string
+  suggestions: NextAction[]
+}
+
 export interface ChatMessage {
+  subject_at_send?: string
+  subject_revision?: number
+  teaching?: { version: 1; reading?: string; cards: TeachingCard[] }
   author: 'ai' | 'user'
   text: string
   id?: string | null
@@ -206,6 +221,7 @@ export function tutorMediaUrl(url: string): string {
 /** Upload one image. The caller downscales first — see downscaleImage(). */
 export async function uploadTutorImage(file: File, signal?: AbortSignal): Promise<TutorUpload> {
   const blob = await downscaleImage(file)
+  signal?.throwIfAborted()
   const body = new FormData()
   body.append('file', blob, 'image.jpg')
   const res = await fetch(`${BASE}/api/app/tutor/uploads`, {
@@ -215,6 +231,7 @@ export async function uploadTutorImage(file: File, signal?: AbortSignal): Promis
     body, // no Content-Type: the browser sets the multipart boundary
   })
   if (!res.ok) {
+    if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
     // Two error shapes reach this route: the APIError envelope
     // {"error": {...}} (the 402 billing gate, 401 auth, 429/5xx) and the raw
     // FastAPI HTTPException from UploadRejected, {"detail": {"code","message"}}.
@@ -239,6 +256,7 @@ export async function uploadTutorVoice(
   blob: Blob,
   durationMs: number,
   waveform: number[],
+  signal?: AbortSignal,
 ): Promise<TutorVoiceUpload> {
   const ext = blob.type.includes('mp4')
     ? 'm4a'
@@ -254,9 +272,10 @@ export async function uploadTutorVoice(
   const res = await fetch(`${BASE}/api/app/tutor/voices`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${getToken() ?? ''}` },
-    body,
+    body, signal,
   })
   if (!res.ok) {
+    if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
     const errBody = (await res.json().catch(() => null)) as
       | { error?: ErrorEnvelope; detail?: ErrorEnvelope }
       | null

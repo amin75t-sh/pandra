@@ -21,7 +21,7 @@ export interface SubjectGridProps {
  * (`for_learner` null) every available subject is shown, the رشته's first.
  */
 export function SubjectGrid({ subjects, field, primary = false, onPick }: SubjectGridProps) {
-  const available = subjects.filter((s) => s.available)
+  const available = subjects.filter((s) => s.available && s.for_learner !== false)
   const mine = available.filter((s) => s.for_learner)
   if (primary) {
     const primaryItems = available.filter((s) => s.for_learner !== false)

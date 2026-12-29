@@ -1072,7 +1072,7 @@ check('the plans page restates bamboo in prices, lessons and tiers', () => {
     'final_exam.open': { locked: true, label_fa: 'امتحان‌های نهایی', credit_price: null },
   }
   assert.deepEqual(bambooPrices(features).map((p) => [p.label, p.price]), [['گفتگو', 1], ['تصویر', 2], ['درس', 5]])
-  assert.equal(planUnitPriceLabel({ price_rials: 4490000, period_credits: 400 }), 'هر بامبو ≈ ۱,۱۲۳ تومان')
+  assert.equal(planUnitPriceLabel({ price_rials: 4490000, period_credits: 400 }), 'هر بامبو حدود ۱,۱۲۳ تومان')
   assert.equal(planUnitPriceLabel({ price_rials: 4490000, period_credits: null }), null)
   assert.equal(bambooWorthLabel(400, features), 'حدود ۸۰ درس')
   assert.equal(bambooWorthLabel(100, features, { messages: true }), 'حدود ۲۰ درس یا ۱۰۰ پیام')

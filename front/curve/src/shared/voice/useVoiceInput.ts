@@ -389,7 +389,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInputController 
 
   useEffect(() => {
     mountedRef.current = true
-    if (supported) {
+    if (supported && optionsRef.current.enabled) {
       // Warm manifest.json (~300 B) so the first mic press starts instantly.
       void getAsrAssets()
         .manifest()
