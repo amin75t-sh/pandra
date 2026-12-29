@@ -167,7 +167,8 @@ class TutorRepository:
                     quiz: Optional[dict] = None,
                     quiz_status: Optional[str] = None,
                     image_reading: Optional[dict] = None,
-                    image_reading_status: Optional[str] = None) -> TutorMessage:
+                    image_reading_status: Optional[str] = None,
+                    commit: bool = True) -> TutorMessage:
         m = TutorMessage(
             session_id=session_id, author=author, text=text,
             grounding_status=grounding_status,
@@ -185,8 +186,11 @@ class TutorRepository:
         parent = self.db.get(TutorSession, session_id)
         if parent is not None:
             parent.updated_at = _now()
-        self.db.commit()
-        self.db.refresh(m)
+        if commit:
+            self.db.commit()
+            self.db.refresh(m)
+        else:
+            self.db.flush()
         return m
 
     def get_message(self, message_id: str) -> Optional[TutorMessage]:
@@ -335,11 +339,32 @@ class TutorRepository:
         from backend.app.models.tutor_attachment import TutorAttachment
         return self.db.get(TutorAttachment, attachment_id)
 
-    def link_attachment(self, attachment_id: str, message_id: str) -> None:
+    def link_attachment(self, attachment_id: str, message_id: str, *,
+                        commit: bool = True) -> None:
         a = self.get_attachment(attachment_id)
         if a is not None:
             a.message_id = message_id
+            if commit:
+                self.db.commit()
+            else:
+                self.db.flush()
+
+    def claim_attachment(self, attachment_id: str, user_id: str, message_id: str, *,
+                         commit: bool = False) -> bool:
+        """Atomically link an unconsumed attachment owned by `user_id`."""
+        from backend.app.models.tutor_attachment import TutorAttachment
+        result = self.db.execute(
+            update(TutorAttachment)
+            .where(TutorAttachment.id == attachment_id,
+                   TutorAttachment.user_id == user_id,
+                   TutorAttachment.message_id.is_(None))
+            .values(message_id=message_id)
+            .execution_options(synchronize_session=False))
+        if commit:
             self.db.commit()
+        else:
+            self.db.flush()
+        return result.rowcount == 1
 
     def attachment_for_message(self, message_id: str):
         from backend.app.models.tutor_attachment import TutorAttachment
@@ -390,11 +415,32 @@ class TutorRepository:
         from backend.app.models.tutor_voice import TutorVoice
         return self.db.get(TutorVoice, voice_id)
 
-    def link_voice(self, voice_id: str, message_id: str) -> None:
+    def link_voice(self, voice_id: str, message_id: str, *,
+                   commit: bool = True) -> None:
         v = self.get_voice(voice_id)
         if v is not None:
             v.message_id = message_id
+            if commit:
+                self.db.commit()
+            else:
+                self.db.flush()
+
+    def claim_voice(self, voice_id: str, user_id: str, message_id: str, *,
+                    commit: bool = False) -> bool:
+        """Atomically link an unconsumed voice clip owned by `user_id`."""
+        from backend.app.models.tutor_voice import TutorVoice
+        result = self.db.execute(
+            update(TutorVoice)
+            .where(TutorVoice.id == voice_id,
+                   TutorVoice.user_id == user_id,
+                   TutorVoice.message_id.is_(None))
+            .values(message_id=message_id)
+            .execution_options(synchronize_session=False))
+        if commit:
             self.db.commit()
+        else:
+            self.db.flush()
+        return result.rowcount == 1
 
     def voice_for_message(self, message_id: str):
         from backend.app.models.tutor_voice import TutorVoice
@@ -448,63 +494,3 @@ class TutorRepository:
             self.db.delete(r)
         self.db.commit()
         return ids
-
-    # ---- voices -------------------------------------------------------------
-    def add_voice(self, *, user_id: str, meta: dict):
-        from backend.app.models.tutor_voice import TutorVoice
-        v = TutorVoice(
-            id=meta["id"], user_id=user_id, mime=meta["mime"], ext=meta["ext"],
-            bytes=meta["bytes"], duration_ms=meta["duration_ms"],
-            waveform=meta.get("waveform") or [], sha256=meta["sha256"])
-        self.db.add(v)
-        self.db.commit()
-        self.db.refresh(v)
-        return v
-
-    def get_voice(self, voice_id: str):
-        from backend.app.models.tutor_voice import TutorVoice
-        return self.db.get(TutorVoice, voice_id)
-
-    def link_voice(self, voice_id: str, message_id: str) -> None:
-        v = self.get_voice(voice_id)
-        if v is not None:
-            v.message_id = message_id
-            self.db.commit()
-
-    def voice_for_message(self, message_id: str):
-        from backend.app.models.tutor_voice import TutorVoice
-        return (self.db.query(TutorVoice)
-                .filter(TutorVoice.message_id == message_id).first())
-
-    def voices_for_messages(self, message_ids: List[str]) -> dict:
-        from backend.app.models.tutor_voice import TutorVoice
-        if not message_ids:
-            return {}
-        rows = (self.db.query(TutorVoice)
-                .filter(TutorVoice.message_id.in_(message_ids)).all())
-        return {r.message_id: r for r in rows}
-
-    def sweep_expired_voices(self, older_than_days: int = 30) -> List[tuple]:
-        from datetime import timedelta
-        from backend.app.models.tutor_voice import TutorVoice
-        cutoff = _now() - timedelta(days=older_than_days)
-        rows = (self.db.query(TutorVoice)
-                .filter(TutorVoice.created_at < cutoff).all())
-        removed = [(r.id, r.ext) for r in rows]
-        for r in rows:
-            self.db.delete(r)
-        self.db.commit()
-        return removed
-
-    def sweep_orphan_voices(self, older_than_hours: int = 24) -> List[tuple]:
-        from datetime import timedelta
-        from backend.app.models.tutor_voice import TutorVoice
-        cutoff = _now() - timedelta(hours=older_than_hours)
-        rows = (self.db.query(TutorVoice)
-                .filter(TutorVoice.message_id.is_(None),
-                        TutorVoice.created_at < cutoff).all())
-        removed = [(r.id, r.ext) for r in rows]
-        for r in rows:
-            self.db.delete(r)
-        self.db.commit()
-        return removed

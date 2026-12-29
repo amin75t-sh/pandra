@@ -448,9 +448,22 @@ class EntitlementService:
         self.repo.bump(user_id, feature_key, day or windows.tehran_today(), -amount)
 
     # ---- reserve before the work ----------------------------------------
+    def acquire_charge(self, user_id: str, feature_key: str, *, ref: str,
+                       amount: int = 1, day: Optional[date] = None) -> Charge:
+        """Charge one unit up front and return the receipt needed to refund it."""
+        charge = Charge(
+            feature_key=feature_key,
+            ref=ref,
+            day=day or windows.tehran_today(),
+            amount=amount,
+        )
+        self.consume(user_id, feature_key, amount=amount, ref=charge.ref, day=charge.day)
+        return charge
+
     @contextmanager
     def reserve(self, user_id: str, feature_key: str, amount: int = 1,
-                ref: Optional[str] = None) -> Iterator[Charge]:
+                ref: Optional[str] = None,
+                day: Optional[date] = None) -> Iterator[Charge]:
         """Charge one use BEFORE the work, and give it back if the work raises.
 
         The paid unit is what makes a concurrent request wait its turn: the
@@ -465,10 +478,13 @@ class EntitlementService:
         did no billable work (a cache hit, an idempotent retry) calls
         `release` itself.
         """
-        charge = Charge(feature_key=feature_key,
-                        ref=ref or f"{feature_key}:{uuid4()}",
-                        day=windows.tehran_today(), amount=amount)
-        self.consume(user_id, feature_key, amount=amount, ref=charge.ref, day=charge.day)
+        charge = self.acquire_charge(
+            user_id,
+            feature_key,
+            ref=ref or f"{feature_key}:{uuid4()}",
+            amount=amount,
+            day=day,
+        )
         try:
             yield charge
         except Exception:

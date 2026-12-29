@@ -47,6 +47,14 @@ class CreditService:
     def ledger_sum(self, user_id: str) -> int:
         return self.repo.ledger_sum(user_id)
 
+    def has_spend(self, user_id: str, ref: str) -> bool:
+        entry = self.repo.entry("spend", ref)
+        return entry is not None and entry.user_id == user_id
+
+    def has_refund(self, user_id: str, ref: str) -> bool:
+        entry = self.repo.entry("refund", ref)
+        return entry is not None and entry.user_id == user_id
+
     def spend(self, user_id: str, feature_key: str, ref: str, units: int = 1) -> bool:
         """Charge `units` uses of `feature_key`. False — with nothing written —
         when the feature has no bamboo price or the balance cannot cover it.
