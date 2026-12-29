@@ -21,7 +21,8 @@ from ai.primary.paths import PRIMARY_OUTPUT_ROOT
 from ai.primary.retrieve import (
     PROMPT_SOURCE_BUDGET, SearchResult, search as primary_search)
 from backend.app.services.primary.access import SUBJECT_LABELS, GRADE_LABELS
-from backend.app.services.primary.topics import resolve_primary_topic
+from backend.app.services.primary.topics import (
+    is_roadmap_topic_worthy, resolve_primary_topic)
 
 log = logging.getLogger("primary.tutor")
 PROMPT_PATH = Path(__file__).resolve().parents[4] / "ai" / "primary" / "prompts" / "tutor.yaml"
@@ -774,7 +775,7 @@ class PrimaryTutor:
         suggestion = None
         if self.learning_enabled:
             topic, meta_only = resolve_primary_topic(scope, sources, self.release)
-            if not meta_only:
+            if not meta_only and is_roadmap_topic_worthy(text):
                 suggestion = {
                     "title": (f"درس‌نامه: {topic[:60]}" if topic
                               else _suggestion_title(text)),

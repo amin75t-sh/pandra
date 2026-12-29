@@ -841,7 +841,7 @@ def test_primary_roadmap_suggestion_uses_canonical_topic_and_skips_outline(
     monkeypatch.setattr(tutor_mod, "resolve_primary_topic",
                         lambda scope, sources, release: ("درس ۱: نصف و کسر", False))
     ans = PrimaryTutor(release, provider=ScriptedProvider("نصف کوچک‌تر است [1]."),
-                       learning_enabled=True).answer(scope, {"text": "این چیه"})
+                       learning_enabled=True).answer(scope, {"text": "نصف و کسر چیه"})
     assert ans.roadmap_suggestion["title"] == "درس‌نامه: درس ۱: نصف و کسر"
 
     monkeypatch.setattr(tutor_mod, "resolve_primary_topic",
@@ -850,3 +850,19 @@ def test_primary_roadmap_suggestion_uses_canonical_topic_and_skips_outline(
                         learning_enabled=True).answer(
         scope, {"text": "فصل‌های کتابم چیه"})
     assert meta.roadmap_suggestion is None
+
+
+def test_primary_roadmap_suggestion_skips_topicless_messages(
+        primary_release, monkeypatch):
+    root, release_id = primary_release
+    release = open_release(release_id, root=root)
+    scope = Scope("4", "primary_1405_405", "math", release_id)
+    monkeypatch.setattr("ai.primary.retrieve.embed_query",
+                        lambda text: [0.1, 0.2, 0.3, 0.4])
+    import backend.app.services.primary.tutor as tutor_mod
+    monkeypatch.setattr(tutor_mod, "resolve_primary_topic",
+                        lambda scope, sources, release: ("درس 1", False))
+    for text in ("این چیه", "سلام خوبی؟", "فارسی ششم", "ریاضی چهارم"):
+        ans = PrimaryTutor(release, provider=ScriptedProvider("نصف کوچک‌تر است [1]."),
+                           learning_enabled=True).answer(scope, {"text": text})
+        assert ans.roadmap_suggestion is None, text

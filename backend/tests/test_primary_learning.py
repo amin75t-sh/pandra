@@ -452,3 +452,12 @@ def test_roadmap_suggestion_build_resolves_topic_from_message_evidence(monkeypat
     # no primary scope / no evidence stays untouched
     assert RoadmapSuggestionService._resolve_primary_topic(
         None, types.SimpleNamespace(), message) is None
+
+
+def test_is_roadmap_topic_worthy():
+    from backend.app.services.primary.topics import is_roadmap_topic_worthy
+    for text in ("فارسی ششم", "این چیه", "سلام خوبی؟", "کتابم چیه", "ریاضی چهارم"):
+        assert is_roadmap_topic_worthy(text) is False, text
+    for text in ("درباره چوب تو علوم چی گفته هرچی گفته بگو", "درس ۲ رو توضیح بده",
+                 "صفحه ۴۲ تمرین ۲", "شعر ستایش", "مخلوط‌ها در زندگی", "خاک"):
+        assert is_roadmap_topic_worthy(text) is True, text
