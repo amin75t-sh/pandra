@@ -11,6 +11,7 @@
     "test:responsive": "node scripts/responsive-audit.mjs",
     "test:theme": "node scripts/light-theme-audit.mjs",
     "test:api": "node scripts/api-mapping-check.ts",
+    "test:checkout": "node scripts/checkout-smoke.mjs",
     "test:chat-entry": "node scripts/chat-first-smoke.cjs",
     "test:unit": "node --import ./test/register.mjs --test test/*.test.ts",
     "make-app-icon": "node scripts/make-app-icon.mjs",

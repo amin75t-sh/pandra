@@ -2,14 +2,17 @@ import { useCallback, useState } from 'react'
 import { Box } from '@mui/material'
 import { PageSkeleton } from '../../shared/components/Skeletons'
 import { useNavigate } from 'react-router-dom'
-import { BackHeader } from '../../shared/components/AppHeader'
+import { APP_INLINE_GUTTER } from '../../theme/layout'
+import { tokens } from '../../theme/tokens'
+import { AppIcon } from '../../shared/icons/AppIcon'
+import coin from '../../assets/plans/coin.webp'
 import { ErrorState, EmptyState } from '../../shared/components/ErrorState'
 import { Paywall } from '../../shared/components/Paywall'
 import { useAsync } from '../../shared/hooks/useAsync'
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
 import { useToast } from '../../shared/components/Toast'
 import { billingApi, billingChannel } from '../../shared/api/billingApi'
-import { formatBamboo, planExpiryLabel } from '../../shared/api/billingMappers'
+import { formatBamboo } from '../../shared/api/billingMappers'
 import { refreshBambooBalance } from '../../shared/hooks/useBambooBalance'
 
 /**
@@ -24,7 +27,7 @@ import { refreshBambooBalance } from '../../shared/hooks/useBambooBalance'
 export function PlansPage() {
   const nav = useNavigate()
   const toast = useToast()
-  useDocumentTitle('خرید بامبو و اشتراک')
+  useDocumentTitle('خرید پکیج')
   // Fixed for the page's life, so the plan list and the checkout agree.
   const [channel] = useState(billingChannel)
   const res = useAsync(
@@ -36,20 +39,33 @@ export function PlansPage() {
     { fallbackMessage: 'دریافت پلن‌ها ناموفق بود.' },
   )
 
-  // The header carries the standing that used to sit in a second balance card:
-  // the next free top-up when there is one, else the current plan and its end.
-  const mePlan = res.data?.plan
-  const topUp = mePlan ? planExpiryLabel(mePlan.next_top_up_at ?? null) : null
-  const ends = mePlan ? planExpiryLabel(mePlan.ends_at) : null
-  const headerSubtitle = topUp
-    ? `شارژ رایگان بعدی: ${topUp}`
-    : mePlan?.title_fa && ends
-      ? `${mePlan.title_fa} تا ${ends}`
-      : undefined
-
+  const balance = res.data?.balance
   return (
-    <Box className="ta-plans-page">
-      <BackHeader title="خرید بامبو و اشتراک" subtitle={headerSubtitle} onBack={() => nav(-1)} />
+    <Box className="ta-plans-page" sx={{
+      display: 'flex', flexDirection: 'column', height: '100dvh',
+      mt: '-20px', mx: `calc(-1 * ${APP_INLINE_GUTTER})`,
+    }}>
+      <Box component="header" sx={{
+        display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center',
+        px: '16px', minHeight: 40, flexShrink: 0, color: tokens.accent,
+      }}>
+        <Box component="button" type="button" onClick={() => nav(-1)} sx={{
+          justifySelf: 'start', display: 'flex', alignItems: 'center', gap: 0,
+          height: 40, p: 0, border: 0, bgcolor: 'transparent', fontSize: 14, cursor: 'pointer',
+        }}>
+          <AppIcon name="back" sx={{ width: 24 }} /> بازگشت
+        </Box>
+        <Box component="h1" sx={{ m: 0, fontSize: 15, fontWeight: 400, color: tokens.muted }}>خرید پکیج</Box>
+        {balance != null && (
+          <Box aria-label={`موجودی بامبو: ${balance}`} sx={{
+            justifySelf: 'end', display: 'flex', alignItems: 'center', gap: '4px', px: '7px',
+            border: '1px solid currentColor', borderRadius: '8px', minHeight: 40, fontWeight: 500, fontSize: 13,
+          }}>
+            {balance}
+            <img src={coin} alt="" width="20" height="20" />
+          </Box>
+        )}
+      </Box>
 
       {res.error ? (
         <ErrorState message={res.error} onRetry={() => void res.reload()} />
@@ -81,7 +97,7 @@ export function PlansPage() {
           />
         )
       ) : (
-        <Box aria-busy="true"><PageSkeleton cards={5} /></Box>
+        <Box aria-busy="true" sx={{ px: '16px', overflowY: 'auto' }}><PageSkeleton cards={5} /></Box>
       )}
     </Box>
   )

@@ -129,7 +129,6 @@ export const router = createBrowserRouter([
           { path: '/app/profile/support', element: suspended(<SupportPage />) },
           { path: '/app/profile/legal', element: suspended(<LegalPage />) },
           { path: '/app/profile/about', element: suspended(<AboutPage />) },
-          { path: '/app/plans', element: suspended(<PlansPage />) },
           { path: '/app/plans/mock-pay', element: suspended(<MockPayPage />) },
           { path: '/app/plans/callback', element: suspended(<CallbackPage />) },
         ],
@@ -148,11 +147,12 @@ export const router = createBrowserRouter([
         element: <AppLayout noNav pb="32px" />,
         children: [{ path: '/app/final-exams', element: suspended(<PrimaryBlocked><FinalExamsPage /></PrimaryBlocked>) }],
       },
-      // Sitting, grading and going over an exam: full screen, each with its
+      // Checkout and exam attempts run full screen, each with its
       // own sticky header and footer, so no bottom nav and no extra padding.
       {
         element: <AppLayout noNav pb="0" />,
         children: [
+          { path: '/app/plans', element: suspended(<PlansPage />) },
           { path: '/app/final-exams/attempts/:id', element: suspended(<PrimaryBlocked><FinalExamAttemptPage /></PrimaryBlocked>) },
           { path: '/app/final-exams/attempts/:id/chat', element: suspended(<PrimaryBlocked><ExamChatPage /></PrimaryBlocked>) },
           { path: '/app/final-exams/attempts/:id/chat/:questionId', element: suspended(<PrimaryBlocked><ExamChatPage /></PrimaryBlocked>) },
