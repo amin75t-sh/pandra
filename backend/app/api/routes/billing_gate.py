@@ -170,6 +170,7 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/app/tutor/subjects"),
     ("GET", "/api/app/tutor/sessions"),
     ("POST", "/api/app/tutor/sessions"),
+    ("PATCH", "/api/app/tutor/sessions/{session_id}/subject"),
     ("DELETE", "/api/app/tutor/sessions/{session_id}"),
     ("GET", "/api/app/tutor/sessions/{session_id}/messages"),
     # serves a previously-stored image by signed URL — no LLM, no re-read of

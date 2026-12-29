@@ -37,8 +37,9 @@ from backend.app.services.tutor_service import TutorService
 from backend.app.services.analytics import events as analytics_events
 from backend.app.schemas.tutor import (
     SubjectsResponse, SessionsResponse, ChatSession, CreateSessionRequest,
-    MessagesResponse, PostMessageRequest, PostMessageResponse, UploadResponse,
-    VoiceUploadResponse)
+    SwitchSubjectRequest, MessagesResponse, PostMessageRequest, PostMessageResponse,
+    UploadResponse, VoiceUploadResponse)
+from backend.app.services.tutor_scope import switch_subject
 from ai.rag.clients import AnswerIncomplete, RateLimitError
 from ai.rag.vision import VisionError
 
@@ -140,6 +141,23 @@ def create_session(req: CreateSessionRequest, user=Depends(get_current_user),
 
 # ---- 3b. delete a conversation (204 is safe for the client: apiFetch reads
 #          res.text(), and parseBody returns null for an empty body) ---------
+@router.patch("/sessions/{session_id}/subject", response_model=ChatSession)
+def patch_session_subject(
+    session_id: str,
+    req: SwitchSubjectRequest,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Explicitly switch a conversation's subject at a revision boundary."""
+    return switch_subject(
+        db,
+        user,
+        session_id,
+        req.subject,
+        req.expected_revision,
+    )
+
+
 @router.delete("/sessions/{session_id}", status_code=204)
 def delete_session(session_id: str, user=Depends(get_current_user),
                    db: Session = Depends(get_db)):

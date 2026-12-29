@@ -151,10 +151,14 @@ class TutorRepository:
         self.db.commit()
 
     # ---- messages -----------------------------------------------------------
-    def list_messages(self, session_id: str) -> List[TutorMessage]:
-        stmt = (select(TutorMessage)
-                .where(TutorMessage.session_id == session_id)
-                .order_by(TutorMessage.created_at))
+    def list_messages(self, session_id: str, *,
+                      subject_revision: Optional[int] = None) -> List[TutorMessage]:
+        stmt = select(TutorMessage).where(TutorMessage.session_id == session_id)
+        if subject_revision is not None:
+            stmt = stmt.where(
+                func.coalesce(TutorMessage.subject_revision, 0) == int(subject_revision)
+            )
+        stmt = stmt.order_by(TutorMessage.created_at)
         return list(self.db.scalars(stmt).all())
 
     def add_message(self, *, session_id: str, author: str, text: str,
@@ -168,7 +172,14 @@ class TutorRepository:
                     quiz_status: Optional[str] = None,
                     image_reading: Optional[dict] = None,
                     image_reading_status: Optional[str] = None,
+                    subject_at_send: Optional[str] = None,
+                    subject_revision: Optional[int] = None,
                     commit: bool = True) -> TutorMessage:
+        parent = self.db.get(TutorSession, session_id)
+        if subject_at_send is None and parent is not None:
+            subject_at_send = parent.subject
+        if subject_revision is None and parent is not None:
+            subject_revision = int(getattr(parent, "subject_revision", 0) or 0)
         m = TutorMessage(
             session_id=session_id, author=author, text=text,
             grounding_status=grounding_status,
@@ -179,11 +190,12 @@ class TutorRepository:
             roadmap_suggestion_status=roadmap_suggestion_status,
             quiz=quiz, quiz_status=quiz_status,
             image_reading=image_reading,
-            image_reading_status=image_reading_status)
+            image_reading_status=image_reading_status,
+            subject_at_send=subject_at_send,
+            subject_revision=subject_revision)
         self.db.add(m)
         # Touch the parent so history sorts by last use. `onupdate` fires only
         # on an UPDATE of the session row, which inserting a message is not.
-        parent = self.db.get(TutorSession, session_id)
         if parent is not None:
             parent.updated_at = _now()
         if commit:
@@ -313,6 +325,8 @@ class TutorRepository:
         voice_url = (voice_store.signed_path(voice.id) if voice else None)
         return ChatMessage(author=m.author, text=m.text,
                            id=m.id, session_id=m.session_id,
+                           subject_at_send=getattr(m, "subject_at_send", None),
+                           subject_revision=getattr(m, "subject_revision", None),
                            answer_meta=answer_meta,
                            evidence=evidence,
                            next_actions=next_actions,

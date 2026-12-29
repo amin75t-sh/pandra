@@ -97,7 +97,13 @@ class Mem0Memory:
         if n <= 0:
             return []
         try:
-            db_rows = self.repo.list_messages(session_id) or []
+            from backend.app.services.tutor_scope import parse_memory_scope
+            sid, rev = parse_memory_scope(session_id)
+            target_rev = rev if rev is not None else 0
+            try:
+                db_rows = self.repo.list_messages(sid, subject_revision=target_rev) or []
+            except TypeError:
+                db_rows = self.repo.list_messages(sid) or []
             if not db_rows:
                 return []
             rows = self._turn_rows(session_id)
@@ -157,8 +163,9 @@ class Mem0Memory:
         except Exception:
             log.exception("tutor memory: could not schedule extraction")
 
-    def forget_session(self, session_id: str) -> None:
-        """Remove the chat from Chroma AND from mem0's SQLite side tables.
+    def forget_session(self, session_id: str, *, max_revision: int = 0) -> None:
+        """Remove the chat (and every subject-switch segment) from Chroma AND
+        from mem0's SQLite side tables.
 
         mem0's own delete leaves the text behind: `messages` keeps the last
         turns of every scope as extraction context, and `history` records each
@@ -168,8 +175,10 @@ class Mem0Memory:
         Queued behind any extraction still pending for this chat (the worker is
         FIFO), so a late extraction cannot write the chat back after the purge.
         `recent` already returns nothing once the chat's DB rows are gone."""
+        from backend.app.services.tutor_scope import memory_scope_key
+        keys = [memory_scope_key(session_id, r) for r in range(0, max(0, int(max_revision or 0)) + 1)]
         try:
-            self._run_async(lambda: self._forget_now(session_id))
+            self._run_async(lambda: [self._forget_now(k) for k in keys])
         except Exception:
             log.exception("tutor memory: could not schedule forget for %s", session_id)
 

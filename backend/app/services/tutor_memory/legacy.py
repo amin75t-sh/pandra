@@ -14,7 +14,19 @@ class LegacyMemory:
 
     def recent(self, session_id: str, n: int) -> List[Dict[str, str]]:
         # The DB stores author "user"|"ai"; the chat API expects "user"|"assistant".
-        rows = (self.repo.list_messages(session_id) or [])[-n:] if n > 0 else []
+        if n <= 0:
+            return []
+        from backend.app.services.tutor_scope import parse_memory_scope
+        sid, rev = parse_memory_scope(session_id)
+        if rev is None:
+            parent = self.repo.get_session(sid) if hasattr(self.repo, "get_session") else None
+            if parent is not None:
+                rev = int(getattr(parent, "subject_revision", 0) or 0)
+        try:
+            all_rows = self.repo.list_messages(sid, subject_revision=rev) if rev is not None else self.repo.list_messages(sid)
+        except TypeError:
+            all_rows = self.repo.list_messages(sid)
+        rows = (all_rows or [])[-n:]
         return [{"role": ("assistant" if m.author == "ai" else "user"),
                  "content": m.text} for m in rows]
 

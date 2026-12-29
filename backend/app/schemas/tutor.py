@@ -31,6 +31,7 @@ class ChatSession(BaseModel):
     subject_en: Optional[str] = None
     title: Optional[str] = None
     primary_scope: Optional[dict] = None
+    subject_revision: int = 0
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
     # derived summary for the history list
@@ -45,6 +46,11 @@ class SessionsResponse(BaseModel):
 class CreateSessionRequest(BaseModel):
     # accepts either the Persian label or the english id; backend normalizes
     subject: str = Field(min_length=1)
+
+
+class SwitchSubjectRequest(BaseModel):
+    subject: str = Field(min_length=1)
+    expected_revision: int = Field(ge=0)
 
 
 # ---- messages ---------------------------------------------------------------
@@ -137,6 +143,8 @@ class ChatMessage(BaseModel):
     text: str
     id: Optional[str] = None
     session_id: Optional[str] = None
+    subject_at_send: Optional[str] = None
+    subject_revision: Optional[int] = None
     answer_meta: Optional[AnswerMeta] = None
     evidence: Evidence = Field(default_factory=Evidence)
     next_actions: List[NextAction] = Field(default_factory=list)

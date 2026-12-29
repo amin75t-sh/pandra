@@ -2,7 +2,9 @@
 # -*- coding: utf-8 -*-
 """What the tutor needs from a conversation memory.
 
-One chat (session) is the whole scope: nothing crosses between chats. Every
+One chat (session) is the whole scope: nothing crosses between chats. A scope
+key may be either a bare ``session_id`` (revision 0) or ``f"{session_id}:r{rev}"``
+for a switched subject segment so revisions never leak into one another. Every
 method is best-effort — a memory problem must never surface to the learner, so
 implementations log and degrade instead of raising.
 """

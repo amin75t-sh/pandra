@@ -322,8 +322,13 @@ class TutorService:
         """Delete one owned conversation. A roadmap built from it survives —
         `linked_roadmap_id` is a plain string, not a foreign key, and the
         student's roadmap shouldn't vanish because they tidied their chats."""
-        self.repo.delete_session(self._owned_session(user, session_id))
-        self.memory.forget_session(session_id)
+        session = self._owned_session(user, session_id)
+        max_rev = int(getattr(session, "subject_revision", 0) or 0)
+        self.repo.delete_session(session)
+        try:
+            self.memory.forget_session(session_id, max_revision=max_rev)
+        except TypeError:
+            self.memory.forget_session(session_id)
 
     def _owned_session(self, user: User, session_id: str) -> TutorSession:
         s = self.repo.get_session(session_id)
@@ -393,11 +398,29 @@ class TutorService:
             learning_enabled=bool(learning_enabled and settings.PRIMARY_V2_LEARNING_ENABLED),
         )
 
-    def _primary_context(self, session_id: str, text: str):
+    def _segment_rev(self, session_id: str) -> int:
+        s = self.repo.get_session(session_id)
+        return int(getattr(s, "subject_revision", 0) or 0) if s is not None else 0
+
+    def _memory_key(self, session_id: str, revision: Optional[int] = None) -> str:
+        from backend.app.services.tutor_scope import memory_scope_key
+        rev = self._segment_rev(session_id) if revision is None else int(revision or 0)
+        return memory_scope_key(session_id, rev)
+
+    def _segment_messages(self, session_id: str, revision: Optional[int] = None):
+        rev = self._segment_rev(session_id) if revision is None else int(revision or 0)
+        try:
+            return self.repo.list_messages(session_id, subject_revision=rev) or []
+        except TypeError:
+            return self.repo.list_messages(session_id) or []
+
+    def _primary_context(self, session_id: str, text: str, *,
+                         revision: Optional[int] = None):
         """(history, notes) for a primary turn, both from the conversation
         memory — same contract as the V1 path's `_context_for`."""
-        history = self.memory.recent(session_id, MAX_HISTORY_TURNS)
-        notes = self.memory.recall(session_id, text, MAX_HISTORY_TURNS) if text else []
+        scope_key = self._memory_key(session_id, revision)
+        history = self.memory.recent(scope_key, MAX_HISTORY_TURNS)
+        notes = self.memory.recall(scope_key, text, MAX_HISTORY_TURNS) if text else []
         return history, notes
 
     @staticmethod
@@ -683,14 +706,16 @@ class TutorService:
             log.warning("turn planner unavailable, reporting busy: %s", e)
             raise service_busy(e.user_message) from e
 
-    def _context_for(self, session_id: str, text: str):
+    def _context_for(self, session_id: str, text: str, *,
+                     revision: Optional[int] = None):
         """(history, notes) for a turn, both from the conversation memory.
 
         `history` is the last MAX_HISTORY_TURNS messages, oldest first, so
         follow-ups like «توضیح ساده‌تر بده» see the answer they refer to.
         `notes` are facts from earlier in the chat than that window reaches."""
-        history = self.memory.recent(session_id, MAX_HISTORY_TURNS)
-        notes = self.memory.recall(session_id, text, MAX_HISTORY_TURNS) if text else []
+        scope_key = self._memory_key(session_id, revision)
+        history = self.memory.recent(scope_key, MAX_HISTORY_TURNS)
+        notes = self.memory.recall(scope_key, text, MAX_HISTORY_TURNS) if text else []
         exam_note = self._exam_note(session_id)
         if exam_note:
             # the router, both answer builders and the image path all read notes
@@ -734,13 +759,14 @@ class TutorService:
         return {"notes": notes} if notes else {}
 
     def _remember_pair(self, session_id: str, user_text: Optional[str],
-                       ai_text: str) -> None:
+                       ai_text: str, *, revision: Optional[int] = None) -> None:
         """Every persisted exchange goes to the memory: both messages now (the
         next turn's `recent` must see them), fact extraction in the background."""
+        scope_key = self._memory_key(session_id, revision)
         if user_text:
-            self.memory.remember(session_id, "user", user_text)
-        self.memory.remember(session_id, "assistant", ai_text)
-        self.memory.extract(session_id, user_text or "", ai_text)
+            self.memory.remember(scope_key, "user", user_text)
+        self.memory.remember(scope_key, "assistant", ai_text)
+        self.memory.extract(scope_key, user_text or "", ai_text)
 
     # Module-level deterministic helpers, also reachable on the class for
     # callers/tests that prefer `TutorService._...`.
@@ -753,13 +779,13 @@ class TutorService:
                      "الف": 1, "ب": 2, "ج": 3, "د": 4, "یک": 1, "دو": 2,
                      "سه": 3, "چهار": 4}
 
-    def _pending_quiz(self, session_id: str):
+    def _pending_quiz(self, session_id: str, *, revision: Optional[int] = None):
         """The newest AI message still waiting for an answer, or None.
 
         Only the LAST message counts: if the student asked something else in
         between, the quiz is stale and their message is an ordinary question.
         """
-        rows = self.repo.list_messages(session_id) or []
+        rows = self._segment_messages(session_id, revision)
         for m in reversed(rows):
             if m.author != "ai":
                 continue
@@ -768,10 +794,10 @@ class TutorService:
             return None            # the newest AI turn is not an open quiz
         return None
 
-    def _pending_reading(self, session_id: str):
+    def _pending_reading(self, session_id: str, *, revision: Optional[int] = None):
         """The newest AI message if it is still waiting on the student to confirm
         its image reading, else None. Mirrors `_pending_quiz`."""
-        rows = self.repo.list_messages(session_id)
+        rows = self._segment_messages(session_id, revision)
         for m in reversed(rows):
             if m.author != "ai":
                 continue
@@ -1502,13 +1528,13 @@ class TutorService:
 
     def _latest_evidence(self, session_id: str) -> dict:
         """Carry the latest textbook provenance into a pure restatement turn."""
-        for message in reversed(self.repo.list_messages(session_id) or []):
+        for message in reversed(self._segment_messages(session_id)):
             evidence = message.evidence or {}
             if message.author == "ai" and evidence.get("sources"):
                 return evidence
         return {"sources": []}
 
-    def _quiz_context(self, session_id: str):
+    def _quiz_context(self, session_id: str, *, revision: Optional[int] = None):
         """(sources, fallback_topic) for a quiz from the book context that is
         still current — or ([], "") when the previous turns are not anchored to
         a book answer.
@@ -1522,7 +1548,7 @@ class TutorService:
         inherited — would quiz the wrong topic. The router's `topic` + a fresh
         book search replace it.
         """
-        rows = self.repo.list_messages(session_id) or []
+        rows = self._segment_messages(session_id, revision)
         for i in range(len(rows) - 1, -1, -1):
             message = rows[i]
             if message.author != "ai":
@@ -1588,6 +1614,7 @@ class TutorService:
         return ChatSession(
             id=s.id, subject=s.subject, subject_en=s.subject_en, title=s.title,
             primary_scope=getattr(s, "primary_scope", None),
+            subject_revision=int(getattr(s, "subject_revision", 0) or 0),
             created_at=s.created_at.isoformat() if s.created_at else None,
             updated_at=s.updated_at.isoformat() if s.updated_at else None,
             message_count=message_count, last_message_preview=preview)

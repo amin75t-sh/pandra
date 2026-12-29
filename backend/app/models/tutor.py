@@ -7,7 +7,7 @@ A TutorSession is one conversation owned by a user, tagged with a subject.
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import JSON, String, Text, DateTime, ForeignKey
+from sqlalchemy import Integer, JSON, String, Text, DateTime, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.database import Base
 
@@ -43,6 +43,7 @@ class TutorSession(Base):
     # {grade, book_id, subject_id, release_id}. NULL belongs to V1 only and
     # must never be mixed with a primary conversation.
     primary_scope: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    subject_revision: Mapped[Optional[int]] = mapped_column(Integer, default=0, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
@@ -84,6 +85,8 @@ class TutorMessage(Base):
     # read as a CORRECTION of the reading rather than as a fresh question.
     image_reading: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     image_reading_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    subject_at_send: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    subject_revision: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
     session: Mapped["TutorSession"] = relationship(back_populates="messages")
