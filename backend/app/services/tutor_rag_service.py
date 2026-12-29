@@ -597,14 +597,7 @@ class TutorRagService:
 
     def _image_hits(self, subject: str, queries: List[str], rerank_q: str,
                     grade: Optional[str], field: Optional[str]) -> List[Dict]:
-        hits = self._retrieve_image(subject, queries, rerank_q, grade, field)
-        if not hits and grade is not None:
-            # A topic may live in a lower/other grade's book («نسبت و تناسب»
-            # in grade 10 for a grade-12 learner). One grade-agnostic retry.
-            log.info("image teaching: no hits for grade %r; retrying all grades",
-                     grade)
-            hits = self._retrieve_image(subject, queries, rerank_q, None, field)
-        return hits
+        return self._retrieve_image(subject, queries, rerank_q, grade, field)
 
     def generate_image_teaching_reply(
             self, subject: str, reading: Dict[str, Any],
@@ -646,25 +639,27 @@ class TutorRagService:
 
         hits = self._image_hits(subject, clean_queries, rerank_q, grade, field)
         sources = self._sources(hits) if hits else []
+        meta = self._answer_meta(None, "insufficient")
+        meta["mode"] = "image_teaching"
+        if not sources:
+            return {"text": _insufficient_message(subject),
+                    "grounding_status": "insufficient", "sources": [],
+                    "evidence": {"sources": []}, "answer_meta": meta}
         reply = answer_image_teaching(
             reading, hits, subject=subject, history=history,
             original_text=original_text or "",
             focus_instruction=focus_instruction or "", notes=notes)
         reply = self.ensure_source_references(reply or "", len(sources))
-        meta = self._answer_meta(None, "direct")
-        meta["mode"] = "image_teaching"
         if sources and self.has_source_reference(reply, len(sources)):
             reply = self.attach_figures(reply, sources)
             meta = {**meta, "grounding_status": "grounded"}
             return {"text": reply, "grounding_status": "grounded",
                     "sources": sources, "evidence": {"sources": sources},
                     "answer_meta": meta}
-        # Direct replies carry no sources, so any [منبع N] the model emitted is
-        # a fabricated attribution: strip it rather than show fake provenance.
-        reply = re.sub(r"[ \t]{2,}", " ", _SOURCE_REF_RE.sub("", reply or "")).strip()
-        log.info("image teaching reply delivered directly (subject=%s, "
-                 "no valid citation)", subject)
-        return {"text": reply, "grounding_status": "direct", "sources": [],
+        # Strict textbook-only grounding: never deliver an uncited general-knowledge
+        # reply from image teaching.
+        return {"text": _insufficient_message(subject),
+                "grounding_status": "insufficient", "sources": [],
                 "evidence": {"sources": []}, "answer_meta": meta}
 
     # ---- direct (non-grounded) reply for follow-ups / chitchat ----------------

@@ -1618,6 +1618,36 @@ class TutorService:
         svc.decline(message_id, user.id)
 
     # ---- serializers --------------------------------------------------------
+    def generate_teaching_bundle(self, user: User, session: TutorSession,
+                                 questions, *, focus=None, reading_text=None,
+                                 history=None, notes=None, llm_fn=None,
+                                 mode: str = "teaching_v1"):
+        """Generate strictly grounded TeachingV1 cards scoped to `session`."""
+        from backend.app.services.teaching_generator import generate_teaching_bundle
+        primary_tutor = None
+        if getattr(session, "primary_scope", None):
+            from ai.primary.scope import Scope
+            scope = Scope(**{
+                k: session.primary_scope[k]
+                for k in ("grade", "book_id", "subject_id", "release_id")
+            })
+            primary_tutor = self._make_primary_tutor(
+                scope, learning_enabled=settings.PRIMARY_V2_LEARNING_ENABLED
+            )
+        return generate_teaching_bundle(
+            user=user,
+            session=session,
+            questions=questions,
+            focus=focus,
+            reading_text=reading_text,
+            history=history,
+            notes=notes,
+            rag=self.rag,
+            primary_tutor=primary_tutor,
+            llm_fn=llm_fn,
+            mode=mode,
+        )
+
     def _msg_out(self, m: TutorMessage) -> ChatMessage:
         return self.repo.to_chat_message(m)
 

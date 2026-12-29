@@ -171,15 +171,14 @@ def image_rag(monkeypatch):
     return calls
 
 
-def test_uncited_image_teaching_reply_is_direct_not_withheld(monkeypatch, image_rag):
+def test_uncited_image_teaching_reply_is_withheld_not_direct(monkeypatch, image_rag):
     monkeypatch.setattr(retrieve_mod, "chat",
                         lambda messages, *a, **k: "مبحث: قاعدهٔ توان. اول توان را کم می‌کنیم چون...")
     out = TutorRagService(store=object()).generate_image_teaching_reply(
         "ریاضی", READING, queries=READING["topics"], grade="10")
-    assert out["grounding_status"] == "direct"
-    assert "پیدا نکردم" not in out["text"]
-    assert "قاعدهٔ توان" in out["text"]
+    assert out["grounding_status"] == "insufficient"
     assert out["evidence"] == {"sources": []}
+    assert out["sources"] == []
     assert out["answer_meta"]["mode"] == "image_teaching"
     assert image_rag["k"][0] == 8 and image_rag["n_dense"][0] == 25
 
@@ -197,28 +196,25 @@ def test_cited_image_teaching_reply_stays_grounded_with_figures(monkeypatch, ima
     assert out["answer_meta"]["mode"] == "image_teaching"
 
 
-def test_no_hits_is_still_taught_directly(monkeypatch, image_rag):
+def test_no_hits_returns_insufficient_without_calling_llm(monkeypatch, image_rag):
     image_rag["hits"] = []
     monkeypatch.setattr(retrieve_mod, "chat",
-                        lambda messages, *a, **k: "این سؤال دربارهٔ [منبع ۱] مشتق است؛ قاعده‌اش این است...")
+                        lambda messages, *a, **k: pytest.fail("chat must not run on zero hits"))
     out = TutorRagService(store=object()).generate_image_teaching_reply(
         "ریاضی", READING, queries=READING["topics"], grade="10")
-    assert out["grounding_status"] == "direct"
-    assert "مشتق" in out["text"]
-    assert "[منبع" not in out["text"]
+    assert out["grounding_status"] == "insufficient"
+    assert out["sources"] == []
     assert out["evidence"] == {"sources": []}
 
 
-def test_grade_filtered_miss_falls_back_to_all_grades(monkeypatch, image_rag):
+def test_grade_filtered_miss_does_not_fall_back_to_all_grades(monkeypatch, image_rag):
     calls = []
     monkeypatch.setattr(rag_mod, "retrieve_multi",
                         lambda queries, store, rerank_query=None, **kw:
-                        (calls.append(kw.get("where")),
-                         [] if len(calls) == 1 else [_hit()])[1])
+                        (calls.append(kw.get("where")), [])[1])
     monkeypatch.setattr(retrieve_mod, "chat",
-                        lambda messages, *a, **k: "توضیح [منبع ۱]")
+                        lambda messages, *a, **k: pytest.fail("chat must not run on zero hits"))
     out = TutorRagService(store=object()).generate_image_teaching_reply(
         "ریاضی", READING, queries=READING["topics"], grade="10")
-    assert len(calls) == 2
-    assert calls[1] == {"subject": "ریاضی"}
-    assert out["grounding_status"] == "grounded"
+    assert len(calls) == 1
+    assert out["grounding_status"] == "insufficient"

@@ -879,12 +879,7 @@ def _image_teaching_msgs(reading, hits, subject=None, history=None,
 
 def answer_image_teaching(reading, hits, subject=None, history=None,
                           original_text=None, focus_instruction="", notes=None):
-    """Non-streamed teaching reply for the image -> topic -> teaching flow.
-
-    Unlike `answer()`, the caller never withholds an uncited reply: when the
-    retrieved chunks are thin (or the model teaches a worked rule without
-    quoting them), the learner still gets a complete lesson, marked `direct`.
-    """
+    """Non-streamed teaching reply for the image -> topic -> teaching flow."""
     log.info("answer_image_teaching: subject=%s hits=%d history=%d",
              subject, len(hits), len(history) if history else 0)
     with step("answer_image_teaching.llm", log, subject=subject, hits=len(hits)):
@@ -892,6 +887,34 @@ def answer_image_teaching(reading, hits, subject=None, history=None,
             reading, hits, subject=subject, history=history,
             original_text=original_text, focus_instruction=focus_instruction,
             notes=notes), max_tokens=_answer_max_tokens(), strict=True)
+
+
+def answer_teaching_steps(question_text, sources, *, subject=None,
+                          tone_guidance="", first_name="", focus_text="",
+                          history=None, notes=None):
+    """Return raw JSON text for one textbook-grounded TeachingV1 card."""
+    ctx = "\n\n".join(
+        f"[منبع {i} | کتاب {s.get('book') or ''} | صفحه {s.get('page_start') or ''}]\n"
+        f"{s.get('content') or ''}"
+        for i, s in enumerate(sources, start=1)
+    )
+    sys_msg = render_prompt(
+        "teaching_card.system",
+        subject=subject or "درس",
+        tone_guidance=tone_guidance or "",
+        first_name=first_name or "",
+        focus_text=focus_text or "",
+        sources=ctx,
+    )
+    notes_block = format_notes(notes)
+    if notes_block:
+        sys_msg = f"{sys_msg}\n\n{notes_block}"
+    msgs = [{"role": "system", "content": sys_msg}]
+    if history:
+        msgs.extend({"role": m["role"], "content": m["content"]} for m in history[-8:])
+    msgs.append({"role": "user", "content": question_text})
+    with step("answer_teaching_steps.llm", log, subject=subject, sources=len(sources)):
+        return chat(msgs, max_tokens=_answer_max_tokens(), temperature=0.2, strict=True)
 
 # ---- guard replies (the tutor cannot answer from the books) -----------------
 # These three cases used to return fixed strings, which is what made the tutor

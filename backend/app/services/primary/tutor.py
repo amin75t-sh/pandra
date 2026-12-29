@@ -902,6 +902,56 @@ class PrimaryTutor:
                       answer_meta={**base_meta, "grounding_status": "quiz"},
                       quiz=question, billable=True, provider_calls=calls)
 
+    # ---- structured TeachingV1 helpers ------------------------------------
+    def retrieve_for_teaching(self, scope, query: str) -> List[Dict]:
+        """Return verified, printed-page sources strictly within `scope`."""
+        result = self._search(scope, query)
+        if result is None or result.action != "answer" or not result.hits:
+            return []
+        return self._sources_from_result(result, scope, release=self.release)
+
+    def generate_teaching_card_json(
+        self,
+        scope,
+        *,
+        question_text: str,
+        sources: List[Dict],
+        tone_guidance: str = "",
+        first_name: str = "",
+        focus_text: str = "",
+        history: Optional[List[Dict]] = None,
+        notes: Optional[List[str]] = None,
+    ) -> str:
+        """Ask the primary model for one cited TeachingV1 card JSON object."""
+        sources_block = "\n\n".join(
+            f"[{i}] صفحه {s.get('page_start')} کتاب {s.get('book_id')}:\n{s.get('content', '')}"
+            for i, s in enumerate(sources, start=1)
+        )
+        tmpl_text = self.prompt_cfg.get("teaching_template") or (
+            "تو معلم مهربان دبستان هستی. فقط از منابع زیر JSON بساز:\n"
+            '{"title":"...","steps":[{"body":"...[1]","source_indices":[1]}],"final":"...","suggestions":[]}\n'
+            "لحن: $tone_guidance\nنام دانش‌آموز: $first_name\n$focus_text\nمنابع:\n$sources\n"
+        )
+        system = Template(tmpl_text).safe_substitute(
+            grade_label=GRADE_LABELS.get(str(scope.grade), str(scope.grade)),
+            subject_label=SUBJECT_LABELS.get(scope.subject_id, scope.subject_id),
+            tone_guidance=tone_guidance,
+            first_name=first_name,
+            focus_text=focus_text,
+            sources=sources_block,
+        )
+        notes_text = _notes_block(notes)
+        if notes_text:
+            system = f"{system}\n\n{notes_text}"
+        messages = [{"role": "system", "content": system}]
+        for item in (history or [])[-8:]:
+            role = item.get("role", "user")
+            content = item.get("content", "")
+            if content:
+                messages.append({"role": role, "content": str(content)})
+        messages.append({"role": "user", "content": question_text})
+        return self._call_provider(messages)
+
     # ---- buffered stream --------------------------------------------------
     def stream(self, scope, turn) -> Iterator[Dict]:
         """Yield tutor-style frames; the scientific text is computed and
