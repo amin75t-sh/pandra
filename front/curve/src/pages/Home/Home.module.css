@@ -1,0 +1,472 @@
+.home,
+.exams {
+  --ink: #143a34;
+  --green: #146b5d;
+  --line: #dfebe6;
+  color: var(--ink);
+  font-size: 15px;
+}
+.home {
+  height: 100dvh;
+  background: white;
+  display: flex;
+  flex-direction: column;
+  margin: auto;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.home button,
+.resume {
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    transform 0.15s;
+}
+.home button:active,
+.resume:active {
+  transform: scale(0.982);
+}
+.home button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.header,
+.icon,
+.camera,
+.gallery,
+.list button,
+.resume,
+.input,
+.line,
+.attachment {
+  display: flex;
+  align-items: center;
+}
+.header {
+  min-height: 64px;
+  flex: none;
+  margin-inline: 16px;
+  border-bottom: 1px solid var(--line);
+  gap: 8px;
+}
+.header strong {
+  font-weight: 900;
+  font-size: 19px;
+  margin-inline-end: auto;
+}
+.icon,
+.gallery,
+.list button,
+.send,
+.camera,
+.login,
+.resume {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.icon {
+  width: 42px;
+  height: 44px;
+  justify-content: center;
+  flex: none;
+}
+.header > .icon:first-child {
+  margin-inline-start: -6px;
+}
+.login {
+  padding: 8px 14px;
+  border-radius: 13px;
+  font-size: 13px;
+  font-weight: 800;
+  background: #e9f6f1;
+  color: var(--green);
+}
+.scroll {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: clamp(12px, 3dvh, 40px) clamp(16px, 5.7vw, 26px) 12px;
+  overscroll-behavior: contain;
+}
+.scroll > * {
+  flex: none;
+}
+.hero {
+  text-align: center;
+}
+.art {
+  position: relative;
+  margin: auto;
+  width: 194px;
+  height: clamp(98px, 15dvh, 166px);
+  color: #60ab93;
+  background: radial-gradient(ellipse, #d8f4e8 0%, #eef9f4 47%, #fff0 72%);
+}
+.art > * {
+  position: absolute;
+}
+.art img {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 5px 4px #13483c0c);
+}
+.art svg {
+  inset-inline-start: 10%;
+  top: 17%;
+  color: #daa42b;
+}
+.art span {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+}
+.art span:nth-of-type(1) {
+  inset-inline-end: 12%;
+  bottom: 22%;
+}
+.art span:nth-of-type(2) {
+  inset-inline-end: 20%;
+  top: 10%;
+  transform: rotate(11deg);
+}
+.art span:nth-of-type(3) {
+  inset-inline-start: 14%;
+  bottom: 15%;
+}
+.greeting {
+  color: var(--green);
+  margin-top: 9px;
+  font-size: 15px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.hero h1,
+.exams h1 {
+  font-size: clamp(22px, 6.4vw, 26px);
+  font-weight: 950;
+  line-height: 1.55;
+  margin: 9px 0 0;
+}
+.greeting + h1 {
+  margin-top: 0;
+}
+.hero p {
+  font-size: clamp(12px, 3.6vw, 15px);
+  color: #57716b;
+  margin: 2px 0 19px;
+}
+.camera,
+.gallery {
+  justify-content: center;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 800;
+  margin: auto;
+}
+.camera {
+  width: min(100%, 316px);
+  height: 55px;
+  background: var(--green);
+  color: white;
+  border-radius: 17px;
+  box-shadow: 0 4px 10px #146b5d21;
+}
+.gallery {
+  margin-top: 7px;
+  color: var(--green);
+  height: 42px;
+  font-size: 14px;
+  gap: 7px;
+}
+.list {
+  margin: auto 0;
+}
+.list h2 {
+  font-size: 16px;
+  font-weight: 850;
+  margin: 0 0 6px;
+}
+.list button {
+  width: 100%;
+  min-height: clamp(49px, 6.75dvh, 62px);
+  gap: 12px;
+  font-weight: 620;
+  text-align: start;
+  font-size: clamp(13px, 3.85vw, 15px);
+}
+.list button + button {
+  border-top: 1px solid #edf2ef;
+}
+.list button > svg {
+  margin-inline-start: auto;
+  color: #68817a;
+  flex: none;
+}
+.list span {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border-radius: 12px;
+  background: #e5f4ed;
+  color: #19775f;
+  flex: none;
+}
+.list [data-color='1'] {
+  background: #e8f1fb;
+  color: #396a9d;
+}
+.list [data-color='2'] {
+  background: #f3eefb;
+  color: #7754a2;
+}
+.list [data-color='3'] {
+  background: #fff3dd;
+  color: #a86a10;
+}
+.resume {
+  background: #edf7f3;
+  color: var(--green);
+  border-radius: 17px;
+  padding: 12px 14px;
+  width: 100%;
+  gap: 9px;
+  font-weight: 800;
+  font-size: 14px;
+}
+.resume span {
+  flex: 1;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.resume small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: #506e67;
+  white-space: normal;
+}
+.composer {
+  padding: 8px 16px 21px;
+  flex: none;
+  display: grid;
+  gap: 7px;
+}
+.status {
+  color: var(--green);
+  font-size: 13px;
+  text-align: center;
+}
+.line {
+  gap: 9px;
+}
+.input {
+  flex: 1;
+  min-width: 0;
+  background: #f5f8f7;
+  border: 1px solid #d6e5df;
+  border-radius: 21px;
+  padding: 3px 6px;
+  color: #527269;
+}
+.input:focus-within {
+  border-color: #389380;
+  box-shadow: 0 0 0 3px #38938012;
+}
+.input .icon {
+  width: 36px;
+}
+.input textarea {
+  flex: 1;
+  min-width: 0;
+  field-sizing: content;
+  max-height: 105px;
+  line-height: 24px;
+  border: 0;
+  padding: 0 10px;
+  margin-inline-start: 5px;
+  background: none;
+  outline: none;
+  color: var(--ink);
+  font-size: 14px;
+  border-inline-start: 1px solid #d4e4de;
+  resize: none;
+}
+.input textarea::placeholder {
+  color: #637d77;
+}
+.send {
+  background: var(--green);
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  color: white;
+}
+.send[type='submit'] svg {
+  transform: scaleX(-1);
+}
+.attachment {
+  gap: 6px;
+  width: fit-content;
+  background: #edf7f3;
+  border-radius: 12px;
+  padding: 4px;
+}
+.attachment img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.exams {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding-block: 8px;
+}
+.exams > :global(.ta-card) {
+  margin: 0;
+  min-height: 82px;
+}
+.exams .resume {
+  min-height: 82px;
+  padding-inline: 20px;
+  gap: 14px;
+}
+.examHero {
+  text-align: center;
+  margin: 4px 0 15px;
+}
+.examHero img {
+  width: 160px;
+  height: clamp(110px, 22dvh, 180px);
+  object-fit: contain;
+}
+.examHero p {
+  font-size: 14px;
+  color: #57716b;
+  margin: 4px 0 0;
+}
+.mobileGreeting {
+  display: none;
+}
+
+.scroll:has(.resume) {
+  gap: 9px;
+  padding-block: 12px;
+}
+.scroll:has(.resume) .art {
+  height: clamp(90px, 11.8dvh, 130px);
+}
+.scroll:has(.resume) .gallery {
+  margin-top: 1px;
+}
+.scroll:has(.resume) .hero p {
+  margin-bottom: 12px;
+}
+.scroll:has(.resume) .list button {
+  min-height: clamp(46px, 5.75dvh, 58px);
+}
+.scroll:has(.resume) .greeting {
+  margin-top: 2px;
+}
+.scroll:has(.resume) .resume {
+  padding-block: 8px;
+}
+@media (min-height: 741px) and (max-height: 829px) {
+  .scroll {
+    padding-block: 15px;
+    gap: 11px;
+  }
+  .art {
+    height: 115px;
+  }
+  .hero p {
+    margin-bottom: 14px;
+  }
+}
+@media (hover: hover) {
+  .camera:hover,
+  .send:hover {
+    background: #11594e;
+  }
+  .list button:hover,
+  .gallery:hover {
+    color: #07836b;
+  }
+}
+@media (max-height: 810px) {
+  .home:has(.resume) .greeting {
+    display: none;
+  }
+  .home:has(.resume) .mobileGreeting {
+    display: block;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--green);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .header strong {
+    min-width: 0;
+  }
+  .scroll:has(.resume) {
+    gap: 6px;
+    padding-block: 8px;
+  }
+  .scroll:has(.resume) .hero h1 {
+    margin-top: 1px;
+  }
+}
+@media (max-height: 740px) {
+  .scroll {
+    padding-block: 12px;
+    gap: 10px;
+  }
+  .scroll:has(.resume) .art {
+    height: 74px;
+  }
+  .scroll:has(.resume) .camera {
+    height: 48px;
+  }
+  .home:has(.resume) .composer {
+    padding-top: 5px;
+    padding-bottom: 16px;
+  }
+  .scroll:has(.resume) .hero h1 {
+    font-size: 21px;
+  }
+  .art {
+    height: 96px;
+  }
+  .hero h1 {
+    margin-top: 3px;
+  }
+  .hero p {
+    margin-bottom: 12px;
+  }
+  .header {
+    min-height: 54px;
+  }
+  .gallery {
+    margin-top: 1px;
+  }
+}
+@media (max-height: 490px) {
+  .art {
+    display: none;
+  }
+  .composer {
+    padding-bottom: 12px;
+  }
+}

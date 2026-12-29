@@ -23,12 +23,8 @@ export function AuthGuard() {
     )
   }
 
-  if (!token) {
-    return <Navigate to="/phone" replace state={{ from: loc.pathname + loc.search }} />
-  }
-
-  if (user && !user.is_complete) {
-    return <Navigate to="/complete-profile" replace />
+  if (!token || !user?.id || !user.is_complete) {
+    return <Navigate to="/app/home" replace state={{ from: loc.pathname + loc.search }} />
   }
 
   return <Outlet />

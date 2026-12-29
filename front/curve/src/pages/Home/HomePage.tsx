@@ -1,112 +1,423 @@
-import { Box, Typography } from '@mui/material'
-import { useNavigate } from 'react-router-dom'
-import { tokens, iconSize } from '../../theme/tokens'
-import { PrimaryButton } from '../../shared/components/Buttons'
-import { AppIcon } from '../../shared/icons/AppIcon'
-import { HomeHeader } from './components/HomeHeader'
-import { HeroCarousel } from './components/HeroCarousel'
-import { QuickTileGrid } from './components/QuickTileGrid'
-import { DailyChallengeCard } from './components/DailyChallengeCard'
-import { FinalExamCard } from './components/FinalExamCard'
-import { PlanList } from './components/PlanList'
-import { RoadmapTeaser } from './components/RoadmapTeaser'
-import { NotificationPermissionSheet } from './components/NotificationPermissionSheet'
-import { FreeCreditNotice } from './components/FreeCreditNotice'
-import { useHomeData } from './useHomeData'
-import { HomeSkeleton } from '../../shared/components/Skeletons'
-import { toFa } from '../../utils/faDigits'
-import { homeProgressSummary } from '../../shared/api/roadmapMappers'
-import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import {
+  Bell,
+  BookOpen,
+  Camera,
+  ChevronLeft,
+  ClipboardCheck,
+  Flame,
+  GraduationCap,
+  History,
+  Images,
+  Menu,
+  Mic,
+  Paperclip,
+  Send,
+  Sparkles,
+  Timer,
+  X,
+} from 'lucide-react'
+import { APP_MAX_WIDTH, BOTTOM_NAV_HEIGHT, BOTTOM_SAFE_AREA } from '../../theme/layout'
+import panda from '../../assets/mascot/panda-chat-header.webp'
 import { useAuth } from '../../shared/hooks/useAuth'
+import { useBottomNavHidden } from '../../shared/hooks/useBottomNavHidden'
+import { APP_BLOCKER_URL, useSupportsNativeBlocker } from '../../shared/hooks/useInAppHost'
+import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle'
+import { BottomNav } from '../../shared/components/BottomNav'
+import { BambooChip } from '../../shared/components/BambooChip'
+import { useToast } from '../../shared/components/Toast'
+import { useEntry, type EntryIntent } from '../../shared/entry/entryContext'
+import { AuthSheet } from '../../shared/entry/AuthSheet'
+import { trackEntry } from '../../shared/entry/visit'
 import { isPrimaryUser } from '../../shared/primary'
-import heroBanner from '../../assets/mascot/hero-panda-banner.webp'
+import { listSessions, type ChatSession } from '../../shared/api/tutorApi'
+import { TutorHistorySheet } from '../Tutor/components/TutorHistorySheet'
+import { VoiceComposerBar, VoiceMicButton } from '../Tutor/components/VoiceComposerBar'
+import { useTurn } from '../Tutor/turnController'
+import { useTurnVoice } from '../Tutor/useTurnVoice'
+import { TurnPrompt } from '../Tutor/components/TurnPrompt'
+import { toHistoryRow } from '../Tutor/historyMappers'
+import { FreeCreditNotice } from './components/FreeCreditNotice'
+import { NotificationPermissionSheet } from './components/NotificationPermissionSheet'
+import { destination, latestChat } from './homeActions'
+import s from './Home.module.css'
+
+const actions = [
+  { icon: BookOpen, label: 'یه مبحث رو بهم یاد بده', path: '/app/learn/new' },
+  { icon: ClipboardCheck, label: 'ازم امتحان بگیر', path: '/app/exams' },
+  import.meta.env.VITE_FINAL_EXAM_ENABLED === 'true'
+    ? { icon: GraduationCap, label: 'سؤال‌های امتحان نهایی رو ببینم', path: '/app/final-exams' }
+    : { icon: Flame, label: 'چالش امروز رو شروع کنم', path: '/app/daily-challenge' },
+  { icon: Timer, label: 'می‌خوام با تمرکز درس بخونم', path: '/app/focus' },
+]
+
+function usePreview(file?: File) {
+  const [preview, setPreview] = useState<string>()
+  useEffect(() => {
+    if (!file) {
+      setPreview(undefined)
+      return
+    }
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+  return file ? preview : undefined
+}
+
+function Resume({ open, reload }: { open: (id: string) => void; reload: number }) {
+  const [session, setSession] = useState<ChatSession | null>(null)
+  useEffect(() => {
+    let ignore = false
+    listSessions()
+      .then((data) => {
+        if (!ignore) setSession(latestChat(data.sessions))
+      })
+      .catch(() => {})
+    return () => {
+      ignore = true
+    }
+  }, [reload])
+  if (!session) return null
+  const row = toHistoryRow(session)
+  return (
+    <button className={s.resume} onClick={() => open(row.id)}>
+      <History size={22} />
+      <span>
+        {row.title}
+        <small>{[row.subject, row.when].filter(Boolean).join(' · ')}</small>
+      </span>
+      ادامه <ChevronLeft size={17} />
+    </button>
+  )
+}
 
 export function HomePage() {
+  useDocumentTitle('پاندرابات')
   const nav = useNavigate()
-  const { user } = useAuth()
-  const primaryUser = isPrimaryUser(user)
-  const home = useHomeData()
-  useDocumentTitle('خانه')
+  const location = useLocation()
+  const hidden = useBottomNavHidden()
+  const nativeFocus = useSupportsNativeBlocker()
+  const toast = useToast()
+  const { user, hydrating } = useAuth()
+  const { ready, draft, edit, intent, request, take, setHandoff } = useEntry()
+  const member = ready ? user : null
+  const primary = isPrimaryUser(member)
+  const preview = usePreview(draft.file)
+  const [history, setHistory] = useState(false)
+  const [reload, setReload] = useState(0)
+  const [keyboard, setKeyboard] = useState(false)
+  const page = useRef<HTMLDivElement>(null)
+  const camera = useRef<HTMLInputElement>(null)
+  const gallery = useRef<HTMLInputElement>(null)
+  const started = useRef(false)
+  const entered = useRef(false)
+  function open(id: string) {
+    nav('/app/tutor?session=' + encodeURIComponent(id))
+  }
+  const turn = useTurn({
+    owner: member?.id,
+    onDone(result) {
+      edit({ text: '' })
+      if (member) setHandoff({ owner: member.id, result })
+      open(result.session.id)
+    },
+  })
+  const { voice, converting } = useTurnVoice({
+    scope: member?.id,
+    enabled: ready && !turn.busy && !turn.unresolved,
+    offline: !navigator.onLine,
+    hasImage: !!draft.file,
+    onDraft: (text) => edit({ ...draft, text }),
+    onSend: (text, voice_id) => void turn.send({ text, voice_id, file: draft.file }),
+  })
+  const busy = turn.busy || converting || !!turn.unresolved
+  const recording = voice.phase !== 'idle'
+  const hasDraft = Boolean(draft.text.trim() || draft.file)
 
-  const continueTo = home.active && home.continueNode
-    ? `/app/roadmap/${home.active.roadmapId}/lesson/${home.continueNode.nodeId}`
-    : null
-  const quizTo = home.active && home.continueNode
-    ? `/app/quiz?roadmap=${home.active.roadmapId}&node=${home.continueNode.nodeId}`
-    : null
+  function perform(action: EntryIntent) {
+    if (action.kind === 'send') {
+      if (hasDraft) void turn.send({ id: action.id, text: draft.text.trim(), file: draft.file })
+    } else if (action.kind === 'navigate') {
+      const path = action.path
+      if (path === 'history') setHistory(true)
+      else if (path === '/app/focus' && nativeFocus) window.location.assign(APP_BLOCKER_URL)
+      else if (primary && /^\/app\/(final-exams|daily-challenge)/.test(path))
+        toast.show('این بخش هنوز برای پایه‌ات آماده نیست.')
+      else if (destination(path)) nav(path)
+    } else if (action.kind === 'record')
+      toast.show(
+        voice.supported ? 'برای ضبط، دکمهٔ میکروفون رو نگه دار.' : 'ضبط صدا توی این مرورگر پشتیبانی نمی‌شه.',
+      )
+  }
 
+  function gate(action: EntryIntent, deep = false) {
+    if (hydrating || busy) return
+    const entry = deep ? 'deeplink' : action.kind === 'navigate' ? 'feature' : action.kind
+    if (ready) return perform(action)
+    trackEntry(
+      'action_requested',
+      entry,
+      action.kind === 'send' ? (draft.file ? 'photo' : 'text') : undefined,
+    )
+    trackEntry('auth_opened', entry)
+    request(action)
+  }
+  function go(path: string) {
+    gate({ kind: 'navigate', path })
+  }
+  const openInitial = useEffectEvent(() => {
+    if (hydrating || entered.current) return
+    entered.current = true
+    const path = destination(location.state?.from)
+    trackEntry('home_viewed', path ? 'deeplink' : 'signin')
+    if (path || location.state?.login) {
+      nav('/app/home', { replace: true, state: null })
+      if (path) gate({ kind: 'navigate', path }, true)
+      else if (!ready) gate({ kind: 'signin' })
+    }
+  })
+  useEffect(() => {
+    openInitial()
+  }, [hydrating, location.state])
+  const resume = useEffectEvent(() => {
+    if (intent && ready) {
+      const action = take()
+      if (action) perform(action)
+    }
+  })
+  useEffect(() => {
+    resume()
+  }, [intent, ready])
+  const previous = useRef(member?.id)
+  useEffect(() => {
+    if (previous.current && !member) {
+      setHistory(false)
+      request({ kind: 'signin' })
+    }
+    previous.current = member?.id
+  }, [member, request])
+
+  useEffect(() => {
+    const vp = window.visualViewport
+    if (!vp) return
+    function resize() {
+      if (!vp || vp.scale !== 1) return
+      const small = vp.height < window.innerHeight - 100
+      setKeyboard(small)
+      if (page.current) page.current.style.height = small ? vp.height + 'px' : '100dvh'
+    }
+    resize()
+    vp.addEventListener('resize', resize)
+    return () => vp.removeEventListener('resize', resize)
+  }, [])
+
+  function choose(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || busy) return
+    if (!file.type.startsWith('image/')) return toast.show('لطفاً یک عکس انتخاب کن.')
+    if (!ready) trackEntry('photo_selected', 'send', 'photo')
+    edit({ ...draft, file })
+  }
+  const showNav = !hidden && !keyboard
   return (
-    <Box className="ta-stagger">
-      <HomeHeader />
-      <FreeCreditNotice />
-      <HeroCarousel slides={[{ src: heroBanner, alt: 'پاندرابات — دستیار هوش مصنوعی شما، همیشه آنلاین' }]} />
-      {home.status === 'loading' && (
-        <Box aria-busy="true"><HomeSkeleton /></Box>
-      )}
-
-      {home.status === 'error' && (
-        <Box sx={{ textAlign: 'center', mt: '40px' }}>
-          <Typography sx={{ color: tokens.muted, fontSize: 13, mb: '12px' }}>{home.error}</Typography>
-          <PrimaryButton onClick={home.reload}>تلاش دوباره</PrimaryButton>
-        </Box>
-      )}
-
-      {home.status === 'empty' && (
-        <>
-        <Box className="ta-home-empty" sx={{ textAlign: 'center', mt: '32px', px: 2 }}>
-          <Typography sx={{ fontSize: 15, fontWeight: 700, mb: '6px' }}>هنوز درسنامه‌ای نساخته‌ای</Typography>
-          <Typography sx={{ color: tokens.muted, fontSize: 12, mb: '16px' }}>
-            با پاندرابات صحبت کن تا اولین درسنامهٔ یادگیری‌ات را از روی کتاب بسازد.
-          </Typography>
-          <PrimaryButton startIcon={<AppIcon name="chat" sx={{ '& svg': { width: iconSize.sm, height: iconSize.sm } }} />} onClick={() => nav('/app/tutor')}>
-            ساخت اولین درسنامه
-          </PrimaryButton>
-        </Box>
-        {!primaryUser && (
-          <Box sx={{ mt: '24px' }}>
-            <FinalExamCard />
-          </Box>
+    <div
+      className={s.home}
+      ref={page}
+      style={{
+        maxWidth: APP_MAX_WIDTH,
+        paddingBottom: 'calc(' + (showNav ? BOTTOM_NAV_HEIGHT : 0) + 'px + ' + BOTTOM_SAFE_AREA + ')',
+      }}
+    >
+      <header className={s.header}>
+        <button className={s.icon} aria-label="گفتگوهای من" onClick={() => go('history')}>
+          <Menu size={25} />
+        </button>
+        <strong>
+          پاندرابات
+          {member?.display_name && <small className={s.mobileGreeting}>سلام {member.display_name}!</small>}
+        </strong>
+        {member ? (
+          <>
+            <button className={s.icon} aria-label="اعلان‌ها" onClick={() => go('/notifications')}>
+              <Bell size={21} />
+            </button>
+            <BambooChip tone="light" />
+          </>
+        ) : (
+          <button disabled={hydrating} className={s.login} onClick={() => gate({ kind: 'signin' })}>
+            ورود و ثبت‌نام
+          </button>
         )}
-        </>
-      )}
-
-      {home.status === 'ready' && (
-        <>
-          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '7px', minHeight: 36, px: '12px', mb: '14px', borderRadius: '12px', backgroundColor: tokens.aquaSoft, color: tokens.accent, fontSize: 11.5, fontWeight: 750 }}>
-            <AppIcon name="map" sx={{ '& svg': { width: 15, height: 15 } }} />
-            {homeProgressSummary(home.roadmapCount, home.totalSteps)}
-          </Box>
-
-          <QuickTileGrid continueTo={continueTo} quizTo={quizTo} />
-
-          {!primaryUser && <DailyChallengeCard />}
-
-          {!primaryUser && <FinalExamCard />}
-
-          {home.active && home.plan.length > 0 && (
-            <Box sx={{ mb: '16px' }}>
-              <PlanList
-                items={home.plan}
-                roadmapId={home.active.roadmapId}
-                title="برنامهٔ امروز"
-                meta={`${toFa(home.plan.length)} مرحله`}
-              />
-            </Box>
+      </header>
+      <main className={s.scroll}>
+        <section className={s.hero}>
+          <div className={s.art}>
+            <img src={panda} alt="" />
+            <Sparkles size={20} />
+            <span>+</span>
+            <span>÷</span>
+            <span>×</span>
+          </div>
+          {member?.display_name && <div className={s.greeting}>سلام {member.display_name}!</div>}
+          <h1>کجای درست گیر کردی؟</h1>
+          <p>از روی کتاب خودت، قدم‌به‌قدم با هم حلش می‌کنیم.</p>
+          <button className={s.camera} disabled={busy || recording} onClick={() => camera.current?.click()}>
+            <Camera size={24} />
+            از سؤالت عکس بگیر
+          </button>
+          <button className={s.gallery} disabled={busy || recording} onClick={() => gallery.current?.click()}>
+            <Images size={18} />
+            انتخاب از گالری
+          </button>
+        </section>
+        {member && (
+          <>
+            <Resume key={member.id} open={open} reload={reload} />
+            {!intent && !turn.busy && !hasDraft && <FreeCreditNotice />}
+          </>
+        )}
+        <section className={s.list}>
+          <h2>دیگه چه کمکی می‌تونم بکنم؟</h2>
+          {actions.map(({ label, path, icon: Icon }, i) =>
+            primary && (path === '/app/final-exams' || path === '/app/daily-challenge') ? null : (
+              <button key={path} disabled={busy} onClick={() => go(path)}>
+                <span data-color={i}>
+                  <Icon size={21} />
+                </span>
+                {label}
+                <ChevronLeft size={19} />
+              </button>
+            ),
           )}
-
-          <Box sx={{ mb: '12px' }}>
-            <RoadmapTeaser
-              items={home.teaser}
-              title="درسنامه"
-              meta={`${toFa(home.totalSteps)} مرحله`}
-            />
-          </Box>
-
-         
+        </section>
+      </main>
+      <input
+        hidden
+        ref={camera}
+        aria-label="دوربین"
+        type="file"
+        capture="environment"
+        accept="image/*"
+        onChange={choose}
+      />
+      <input hidden ref={gallery} aria-label="گالری" type="file" accept="image/*" onChange={choose} />
+      <form
+        className={s.composer}
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (hasDraft) gate({ kind: 'send', id: crypto.randomUUID() })
+        }}
+      >
+        {preview && (
+          <div className={s.attachment}>
+            <img src={preview} alt="عکس انتخاب‌شده" />
+            <button
+              type="button"
+              className={s.icon}
+              disabled={busy}
+              onClick={() => edit({ text: draft.text })}
+              aria-label="حذف عکس"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        )}
+        <TurnPrompt turn={turn} />
+        {(turn.busy || converting) && (
+          <div className={s.status} role="status">
+            {converting ? 'دارم به صدات گوش می‌دم…' : 'دارم سؤالت رو بررسی می‌کنم…'}
+          </div>
+        )}
+        <VoiceComposerBar voice={voice} />
+        {!recording && (
+          <div className={s.line}>
+            <div className={s.input}>
+              <button
+                type="button"
+                className={s.icon}
+                disabled={busy}
+                onClick={() => camera.current?.click()}
+                aria-label="عکس بگیر"
+              >
+                <Camera size={21} />
+              </button>
+              <button
+                type="button"
+                className={s.icon}
+                disabled={busy}
+                onClick={() => gallery.current?.click()}
+                aria-label="پیوست عکس"
+              >
+                <Paperclip size={20} />
+              </button>
+              <textarea
+                id="home-question"
+                rows={1}
+                placeholder="سؤالت رو بنویس…"
+                aria-label="سؤال"
+                value={draft.text}
+                disabled={busy}
+                onChange={(e) => {
+                  if (!ready && !started.current && e.target.value) {
+                    started.current = true
+                    trackEntry('draft_started', 'send', 'text')
+                  }
+                  edit({ ...draft, text: e.target.value })
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === 'Enter' &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing &&
+                    !matchMedia('(pointer:coarse)').matches
+                  ) {
+                    e.preventDefault()
+                    e.currentTarget.form?.requestSubmit()
+                  }
+                }}
+              />
+            </div>
+            {hasDraft ? (
+              <button className={s.send} type="submit" disabled={busy || hydrating} aria-label="ارسال">
+                <Send size={21} />
+              </button>
+            ) : !ready ? (
+              <button
+                type="button"
+                className={s.send}
+                aria-label="ورودی صوتی"
+                onClick={() => gate({ kind: 'record' })}
+              >
+                <Mic size={24} />
+              </button>
+            ) : (
+              voice.supported && <VoiceMicButton voice={voice} disabled={busy} />
+            )}
+          </div>
+        )}
+      </form>
+      {showNav && <BottomNav active="chat" onRequest={ready && !busy ? undefined : go} />}
+      {intent && !ready && !hydrating && <AuthSheet preview={preview} />}
+      {member && (
+        <>
+          <NotificationPermissionSheet ready={!busy && !intent && !history && !hasDraft} />
+          <TutorHistorySheet
+            open={history}
+            mode="list"
+            subjects={[]}
+            activeSessionId={null}
+            reloadKey={reload}
+            onClose={() => setHistory(false)}
+            onModeChange={() => setHistory(false)}
+            onPickSession={(item) => open(item.id)}
+            onPickSubject={() => {}}
+            onDeleted={() => setReload((n) => n + 1)}
+          />
         </>
       )}
-
-      <NotificationPermissionSheet ready={home.status !== 'loading'} />
-    </Box>
+    </div>
   )
 }

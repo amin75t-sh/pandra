@@ -152,7 +152,7 @@ export function SplashPage() {
                       ? {
                           position: 'absolute',
                           top: '-60px',
-                          left: '47%',
+                          insetInlineEnd: '47%',
                           transform: 'translateX(-50%)',
                           width: '581px',
                           maxWidth: 'none',
@@ -163,7 +163,7 @@ export function SplashPage() {
                       ? {
                           position: 'absolute',
                           top: '60%',
-                          left: '52%',
+                          insetInlineEnd: '52%',
                           transform: 'translate(-50%, -50%)',
                           width: '120%',
                           maxWidth: 'none',
@@ -176,7 +176,7 @@ export function SplashPage() {
                       ? {
                           position: 'absolute',
                           top: '54%',
-                          left: '48%',
+                          insetInlineEnd: '48%',
                           transform: 'translate(-50%, -50%)',
                           width: '120%',
                           maxWidth: 'none',

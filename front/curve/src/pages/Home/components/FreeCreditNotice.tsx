@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Box, Typography } from '@mui/material'
-import { useNavigate } from 'react-router-dom'
 import { tokens } from '../../../theme/tokens'
 import { toFa } from '../../../utils/faDigits'
 import { useAuth } from '../../../shared/hooks/useAuth'
@@ -24,12 +23,12 @@ const safeSet = (key: string, value: string): void => {
  * once per recorded month reference.
  */
 export function FreeCreditNotice() {
-  const nav = useNavigate()
   const { user } = useAuth()
   const me = useBillingMe()
   const [showWelcome, setShowWelcome] = useState(false)
   const [monthlyAmount, setMonthlyAmount] = useState<number | null>(null)
 
+  const displayed = useRef('')
   const credit = me?.free_credit
   const uid = user?.id ?? ''
   const balance = me?.credits?.balance ?? null
@@ -42,6 +41,8 @@ export function FreeCreditNotice() {
       return
     }
     const welcomeKey = `ta.welcomeGiftSeen.${uid}`
+    if (displayed.current === uid) return
+    displayed.current = uid
     if (credit.welcome.granted && credit.welcome.amount > 0
         && !credit.welcome.seen && !safeGet(welcomeKey)) {
       setShowWelcome(true)
@@ -99,13 +100,13 @@ export function FreeCreditNotice() {
       {balance != null && (
         <Typography sx={{ m: '6px 0 10px', fontSize: 11.5, lineHeight: 1.8 }}>
           موجودی فعلی: {toFa(balance)} بامبو
-          {price != null ? ` · هزینهٔ هر سؤال: ${toFa(price)} بامبو` : ''}
+          {price != null ? ` · هزینهٔ پیام متنی: ${toFa(price)} بامبو` : ''}
         </Typography>
       )}
       <Box
         component="button"
         type="button"
-        onClick={() => nav('/app/tutor')}
+        onClick={() => document.getElementById('home-question')?.focus()}
         sx={{
           px: '14px', py: '9px', border: 0, borderRadius: '11px',
           bgcolor: tokens.tealDark, color: tokens.accentOn,

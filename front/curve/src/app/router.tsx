@@ -4,22 +4,12 @@ import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { Box } from '@mui/material'
 import { PageSkeleton } from '../shared/components/Skeletons'
 import { RouteError } from './RouteError'
-import { AuthLayout } from '../layouts/AuthLayout'
 import { AppLayout } from '../layouts/AppLayout'
 import { BOTTOM_NAV_OFFSET } from '../theme/layout'
 import { AuthGuard } from '../shared/components/AuthGuard'
-import { GuestGuard } from '../shared/components/GuestGuard'
-import { ProfileCompletionGuard } from '../shared/components/ProfileCompletionGuard'
 import { useAuth } from '../shared/hooks/useAuth'
 import { isPrimaryUser } from '../shared/primary'
-// Splash is the first paint on a cold start, so it stays in the main bundle;
-// everything else is split so the onboarding flow doesn't ship the whole app.
-import { SplashPage } from '../pages/Splash/SplashPage'
-
-const PhonePage = lazy(() => import('../pages/Phone/PhonePage').then((m) => ({ default: m.PhonePage })))
-const OtpPage = lazy(() => import('../pages/Otp/OtpPage').then((m) => ({ default: m.OtpPage })))
-const WelcomePage = lazy(() => import('../pages/Welcome/WelcomePage').then((m) => ({ default: m.WelcomePage })))
-const CompleteProfilePage = lazy(() => import('../pages/CompleteProfile/CompleteProfilePage').then((m) => ({ default: m.CompleteProfilePage })))
+const ExamsPage = lazy(() => import('../pages/Home/ExamsPage'))
 const HomePage = lazy(() => import('../pages/Home/HomePage').then((m) => ({ default: m.HomePage })))
 const RoadmapPage = lazy(() => import('../pages/Roadmap/RoadmapPage').then((m) => ({ default: m.RoadmapPage })))
 const RoadmapDetailPage = lazy(() => import('../pages/RoadmapDetail/RoadmapDetailPage').then((m) => ({ default: m.RoadmapDetailPage })))
@@ -73,36 +63,13 @@ function PrimaryBlocked({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
-/**
- * Routes — the onboarding (auth) flow plus the authenticated app.
- *
- * Everything under `/app/*` (and the notifications screen, which shows the
- * learner's own alerts) sits behind <AuthGuard>: no token means a redirect to
- * /phone carrying the attempted path, so verification returns you where you
- * were going. `/welcome` redirects to the real home so post-login lands there.
- */
 export const router = createBrowserRouter([
-  {
-    element: <AuthLayout />,
-    errorElement: <RouteError />,
-    children: [
-      {
-        element: <GuestGuard />,
-        children: [
-          { path: '/', element: <SplashPage /> },
-          { path: '/phone', element: suspended(<PhonePage />) },
-          { path: '/otp', element: suspended(<OtpPage />) },
-          { path: '/welcome', element: suspended(<WelcomePage />) },
-        ],
-      },
-      {
-        element: <ProfileCompletionGuard />,
-        children: [
-          { path: '/complete-profile', element: suspended(<CompleteProfilePage />) },
-        ],
-      },
-    ],
-  },
+  { path: '/', element: <Navigate to="/app/home" replace /> },
+  { path: '/welcome', element: <Navigate to="/app/home" replace /> },
+  ...['/phone', '/otp', '/complete-profile'].map(path => ({
+    path, element: <Navigate to="/app/home" state={{ login:true }} replace />,
+  })),
+  { path: '/app/home', element: suspended(<HomePage />), errorElement: <RouteError /> },
   // ---- authenticated app ----------------------------------------------------
   {
     element: <AuthGuard />,
@@ -110,8 +77,8 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     children: [
       {
-        element: <AppLayout nav="home" />,
-        children: [{ path: '/app/home', element: suspended(<HomePage />) }],
+        element: <AppLayout nav="exams" />,
+        children: [{ path: '/app/exams', element: suspended(<ExamsPage />) }],
       },
       {
         element: <AppLayout nav="roadmap" />,
@@ -167,14 +134,13 @@ export const router = createBrowserRouter([
           { path: '/app/plans/callback', element: suspended(<CallbackPage />) },
         ],
       },
-      // Quiz uses the subtle nav variant (no highlighted tab).
       {
-        element: <AppLayout subtle pb="180px" />,
+        element: <AppLayout nav="exams" pb="180px" />,
         children: [{ path: '/app/quiz', element: suspended(<QuizPage />) }],
       },
       // Daily Challenge is its own destination, not a nav-tab screen.
       {
-        element: <AppLayout subtle pb="180px" />,
+        element: <AppLayout nav="exams" pb="180px" />,
         children: [{ path: '/app/daily-challenge', element: suspended(<PrimaryBlocked><DailyChallengePage /></PrimaryBlocked>) }],
       },
       // Final exam bank: its own destination, like the daily challenge.

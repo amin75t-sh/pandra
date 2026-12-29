@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { getProgress } from '../api/progressApi'
 import type { Progress, XpAward } from '../api/progressApi'
 import { ApiError } from '../api/client'
+import { useAuth } from '../hooks/useAuth'
 import { getToken } from '../../utils/storage'
 import { useToast } from '../components/Toast'
 import { toFa } from '../../utils/faDigits'
@@ -27,28 +28,34 @@ const ProgressContext = createContext<ProgressContextValue | null>(null)
  */
 export function ProgressProvider({ children }: { children: ReactNode }) {
   const toast = useToast()
+  const {user} = useAuth()
+  const owner = user?.is_complete ? user.id : null
   const [progress, setProgress] = useState<Progress | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [levelUpTo, setLevelUpTo] = useState<number | null>(null)
 
   const refresh = useCallback(async () => {
-    if (!getToken()) {
+    const token = getToken()
+    if (!owner || !token) {
       setProgress(null)
       return
     }
     setLoading(true)
     setError(null)
     try {
-      setProgress(await getProgress())
+      const value = await getProgress()
+      if (getToken() === token) setProgress(value)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'دریافت پیشرفت ناموفق بود.')
+      if (getToken() === token) setError(e instanceof ApiError ? e.message : 'دریافت پیشرفت ناموفق بود.')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [owner])
 
   useEffect(() => {
+    setLevelUpTo(null)
+    setProgress(null)
     void refresh()
   }, [refresh])
 
