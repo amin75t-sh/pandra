@@ -11,7 +11,7 @@ import json
 import logging
 import os
 from typing import Optional
-from uuid import uuid4
+from uuid import UUID, uuid4
 from urllib.error import URLError
 
 from fastapi import (APIRouter, BackgroundTasks, Depends, File, Form, HTTPException,
@@ -39,6 +39,8 @@ from backend.app.schemas.tutor import (
     SubjectsResponse, SessionsResponse, ChatSession, CreateSessionRequest,
     SwitchSubjectRequest, MessagesResponse, PostMessageRequest, PostMessageResponse,
     UploadResponse, VoiceUploadResponse)
+from backend.app.schemas.tutor_turn import TurnRequest
+from backend.app.services.tutor_dispatch import dispatch_turn, read_turn_status
 from backend.app.services.tutor_scope import switch_subject
 from ai.rag.clients import AnswerIncomplete, RateLimitError
 from ai.rag.vision import VisionError
@@ -156,6 +158,50 @@ def patch_session_subject(
         req.subject,
         req.expected_revision,
     )
+
+
+@router.post("/turns")
+def post_turn(
+    req: TurnRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Idempotent chat-first turn endpoint.
+
+    Returns JSON by default. When ``Accept: text/event-stream`` is sent for a
+    text turn, streams validated ``status`` + ``done`` frames ONLY after
+    grounding validation finishes (never raw unvalidated tokens).
+    """
+    from fastapi.responses import JSONResponse
+    accept = (request.headers.get("accept") or "").lower()
+    wants_sse = "text/event-stream" in accept and not req.attachment_id
+    status_code, body = dispatch_turn(
+        db,
+        user,
+        req,
+        background_tasks=background_tasks,
+    )
+    if wants_sse and status_code == 200 and body.get("status") == "done":
+        def _sse():
+            yield f"event: status\ndata: {json.dumps({'phase': 'validated'}, ensure_ascii=False)}\n\n"
+            yield f"event: done\ndata: {json.dumps(body, ensure_ascii=False)}\n\n"
+
+        return StreamingResponse(_sse(), media_type="text/event-stream")
+    return JSONResponse(status_code=status_code, content=body)
+
+
+@router.get("/turns/{request_id}")
+def get_turn(
+    request_id: UUID,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Owner-only receipt status/replay endpoint."""
+    from fastapi.responses import JSONResponse
+    status_code, body = read_turn_status(db, user, request_id)
+    return JSONResponse(status_code=status_code, content=body)
 
 
 @router.delete("/sessions/{session_id}", status_code=204)

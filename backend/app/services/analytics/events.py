@@ -310,6 +310,7 @@ def note_turn(db: Session, user_id: str, session_id: str,
               record_question: bool = True,
               has_image: bool = False,
               has_voice: bool = False,
+              meta_extra: Optional[dict[str, Any]] = None,
               commit: bool = True) -> None:
     """Record the server-side events of one completed tutor turn.
 
@@ -318,11 +319,12 @@ def note_turn(db: Session, user_id: str, session_id: str,
     already existed in the same session. Never records display witnesses —
     those come from the client after it actually renders the answer.
     """
+    extra = dict(meta_extra or {})
     if record_question:
         record_event(
             db, user_id, "question_accepted", session_id=session_id,
             message_id=_field(user_msg, "id"),
-            meta={"has_image": bool(has_image), "has_voice": bool(has_voice)},
+            meta={"has_image": bool(has_image), "has_voice": bool(has_voice), **extra},
             dedupe_key=f"question:{pseudonym(user_id)}:{_field(user_msg, 'id')}"
             if _field(user_msg, "id") else None,
             commit=False)
@@ -331,13 +333,14 @@ def note_turn(db: Session, user_id: str, session_id: str,
         record_event(
             db, user_id, "valid_continuation", session_id=session_id,
             message_id=_field(user_msg, "id"),
+            meta=extra or None,
             dedupe_key=f"continuation:{pseudonym(user_id)}:{_field(user_msg, 'id')}",
             commit=False)
     if is_real_answer(ai_msg):
         record_event(
             db, user_id, "answer_completed", session_id=session_id,
             message_id=_field(ai_msg, "id"),
-            meta={"grounding_status": _grounding_of(ai_msg) or None},
+            meta={"grounding_status": _grounding_of(ai_msg) or None, **extra},
             dedupe_key=f"answer:{pseudonym(user_id)}:{_field(ai_msg, 'id')}"
             if _field(ai_msg, "id") else None,
             commit=False)

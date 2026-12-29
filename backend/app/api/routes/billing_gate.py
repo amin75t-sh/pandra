@@ -74,6 +74,7 @@ ROUTE_GATING: dict[tuple[str, str], object] = {
     # -- tutor ---------------------------------------------------------------
     # body-dependent: an attachment makes this an image read, not a message
     ("POST", f"{_TUTOR}/sessions/{{session_id}}/messages"): HANDLER_RESOLVED,
+    ("POST", f"{_TUTOR}/turns"): HANDLER_RESOLVED,
     ("POST", f"{_TUTOR}/sessions/{{session_id}}/messages/stream"): TUTOR_MESSAGE,
     # check only, charged at the read: a learner who uploads and then changes
     # their mind should not pay, but one with no image entitlement at all should
@@ -170,6 +171,7 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/app/tutor/subjects"),
     ("GET", "/api/app/tutor/sessions"),
     ("POST", "/api/app/tutor/sessions"),
+    ("GET", "/api/app/tutor/turns/{request_id}"),
     ("PATCH", "/api/app/tutor/sessions/{session_id}/subject"),
     ("DELETE", "/api/app/tutor/sessions/{session_id}"),
     ("GET", "/api/app/tutor/sessions/{session_id}/messages"),
