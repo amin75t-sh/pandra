@@ -13,7 +13,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from sqlalchemy import DateTime, Index, JSON, String, Text
+from sqlalchemy import DateTime, Index, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.database import Base
@@ -73,3 +73,67 @@ class ActivationFeedback(Base):
     message_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     version: Mapped[str] = mapped_column(String(20), default="1", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)
+
+
+VISIT_CHANNELS = ("myket", "bazaar", "web", "unknown")
+VISIT_ENTRIES = ("send", "signin", "record", "feature", "deeplink")
+VISIT_EVENT_TYPES = (
+    "home_viewed",
+    "draft_started",
+    "photo_selected",
+    "action_requested",
+    "auth_opened",
+)
+VISIT_INPUT_KINDS = ("text", "photo", "voice")
+
+
+class AnalyticsVisit(Base):
+    """One app-open visit for a guest or returning learner (pseudonymous)."""
+    __tablename__ = "analytics_visits"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    install_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    open_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    token_expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    app_version: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    user_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    bound_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)
+
+    __table_args__ = (
+        UniqueConstraint("install_key", "open_key", name="uq_analytics_visit_install_open"),
+        Index("analytics_visits_install_created_idx", "install_key", "created_at"),
+    )
+
+
+class AnalyticsVisitEvent(Base):
+    """Closed-vocabulary guest event tied to one AnalyticsVisit."""
+    __tablename__ = "analytics_visit_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    event_id: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+    visit_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    install_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    entry: Mapped[str] = mapped_column(String(24), nullable=False)
+    input_kind: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)
+
+    __table_args__ = (
+        Index("analytics_visit_events_visit_time_idx", "visit_id", "occurred_at"),
+    )
+
+
+class AnalyticsAccountAttribution(Base):
+    """First-touch guest visit attribution recorded once per account."""
+    __tablename__ = "analytics_account_attributions"
+
+    user_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    first_visit_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    install_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    app_version: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    first_entry: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    bound_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)

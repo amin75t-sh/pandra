@@ -15,6 +15,8 @@ from backend.app.database import get_db
 from backend.app.errors import unauthorized
 from backend.app.repositories.auth_repository import AuthRepository
 from backend.app.services.auth_service import AuthService, _user_public
+from backend.app.services.analytics import events as ev
+from backend.app.services.analytics import visits as visit_svc
 from backend.app.schemas.auth import (
     RequestOtpRequest, RequestOtpResponse, VerifyOtpRequest, VerifyOtpResponse,
     UpdateMeRequest, UserPublic, CapabilitiesResponse,
@@ -66,7 +68,25 @@ def request_otp(req: RequestOtpRequest, db: Session = Depends(get_db)):
 # ---- 2. verify otp ----------------------------------------------------------
 @router.post("/verify-otp", response_model=VerifyOtpResponse)
 def verify_otp(req: VerifyOtpRequest, db: Session = Depends(get_db)):
-    return _service(db).verify_otp(req.phone, req.code)
+    res = _service(db).verify_otp(req.phone, req.code)
+    # Best-effort analytics after auth commit: never fail login on analytics error.
+    try:
+        if req.visit_token:
+            visit_svc.bind_visit(db, req.visit_token, res.user.id)
+        ev.record_event(
+            db,
+            res.user.id,
+            "otp_verified",
+            meta={"is_new_user": bool(res.is_new_user)},
+            commit=True,
+        )
+    except Exception:  # noqa: BLE001
+        log.exception("auth: post-otp analytics failed user=%s", res.user.id)
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+    return res
 
 
 # ---- 3. current user --------------------------------------------------------
@@ -78,12 +98,29 @@ def me(user=Depends(get_current_user)):
 @router.patch("/me", response_model=UserPublic)
 def update_me(req: UpdateMeRequest, user=Depends(get_current_user),
               db: Session = Depends(get_db)):
-    return _service(db).update_profile(
+    res = _service(db).update_profile(
         user,
         display_name=req.display_name,
         grade=req.grade,
         field=req.field,
     )
+    if res.is_complete:
+        try:
+            ev.record_event(
+                db,
+                user.id,
+                "profile_completed",
+                meta={"grade": res.grade, "field": res.field},
+                dedupe_key=f"profile_completed:{ev.pseudonym(user.id)}",
+                commit=True,
+            )
+        except Exception:  # noqa: BLE001
+            log.exception("auth: profile_completed analytics failed user=%s", user.id)
+            try:
+                db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+    return res
 
 
 @router.get("/capabilities", response_model=CapabilitiesResponse)
@@ -100,4 +137,19 @@ def post_grade_interest(
 ):
     """Idempotently register interest for a grade that is not yet available."""
     register_interest(db, user, req.grade)
+    try:
+        ev.record_event(
+            db,
+            user.id,
+            "grade_interest",
+            meta={"grade": req.grade},
+            dedupe_key=f"grade_interest:{ev.pseudonym(user.id)}:{req.grade}",
+            commit=True,
+        )
+    except Exception:  # noqa: BLE001
+        log.exception("auth: grade_interest analytics failed user=%s", user.id)
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
     return GradeInterestResponse(registered=True)

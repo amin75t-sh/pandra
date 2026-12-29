@@ -14,6 +14,7 @@ class RequestOtpRequest(BaseModel):
 class VerifyOtpRequest(BaseModel):
     phone: str = Field(min_length=3, max_length=32)
     code: str = Field(min_length=1, max_length=12)
+    visit_token: Optional[str] = Field(default=None, max_length=128)
 
 
 class UpdateMeRequest(BaseModel):

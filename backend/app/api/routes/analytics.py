@@ -14,20 +14,21 @@ fail-closed when the token is unset (same rule as the win-back tick).
 import hmac
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from backend.app.api.routes.auth import get_current_user
 from backend.app.config import settings
 from backend.app.database import get_db
-from backend.app.errors import forbidden, not_found
+from backend.app.errors import APIError, forbidden, not_found
 from backend.app.models.analytics import FEEDBACK_REASONS
 from backend.app.models.tutor import TutorMessage, TutorSession
 from backend.app.services.analytics import events as ev
+from backend.app.services.analytics import visits as visit_svc
 from backend.app.services.analytics.activation_report import build_activation_report
 from backend.app.services.analytics.cause_report import (
     build_cause_report, feedback_summary, record_feedback)
@@ -54,6 +55,99 @@ class FeedbackRequest(BaseModel):
     message_id: Optional[str] = None
 
 
+class VisitCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    install_id: str = Field(min_length=1, max_length=128)
+    open_id: str = Field(min_length=1, max_length=128)
+    channel: Literal["myket", "bazaar", "web", "unknown"]
+    version: str = Field(default="unknown", max_length=32)
+
+
+class VisitCreateResponse(BaseModel):
+    visit_id: str
+    token: str
+
+
+class VisitEventRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str = Field(min_length=1, max_length=80)
+    type: Literal[
+        "home_viewed",
+        "draft_started",
+        "photo_selected",
+        "action_requested",
+        "auth_opened",
+    ]
+    entry: Literal["send", "signin", "record", "feature", "deeplink"]
+    input_kind: Optional[Literal["text", "photo", "voice"]] = None
+
+
+async def _parse_strict(request: Request, model_cls):
+    try:
+        payload = await request.json()
+    except Exception:
+        raise APIError(422, "VALIDATION_ERROR", "درخواست نامعتبر است.")
+    if not isinstance(payload, dict):
+        raise APIError(422, "VALIDATION_ERROR", "درخواست نامعتبر است.")
+    try:
+        return model_cls.model_validate(payload)
+    except ValidationError:
+        raise APIError(422, "VALIDATION_ERROR", "مقادیر رویداد نامعتبر است.")
+
+
+@router.post("/analytics/visits", response_model=VisitCreateResponse)
+async def post_visit(request: Request, db: Session = Depends(get_db)):
+    """Create or resume a pseudonymous guest visit and return a short-lived token."""
+    req = await _parse_strict(request, VisitCreateRequest)
+    visit_id, token = visit_svc.create_or_resume_visit(
+        db,
+        install_id=req.install_id,
+        open_id=req.open_id,
+        channel=req.channel,
+        version=req.version,
+    )
+    return VisitCreateResponse(visit_id=visit_id, token=token)
+
+
+@router.post("/analytics/visits/events", status_code=204)
+async def post_visit_event(
+    request: Request,
+    visit_token: Optional[str] = Header(default=None, alias="Visit-Token"),
+    db: Session = Depends(get_db),
+):
+    """Record one closed-vocabulary guest entry event for a valid visit token."""
+    req = await _parse_strict(request, VisitEventRequest)
+    visit_svc.record_visit_event(
+        db,
+        token=visit_token,
+        event_id=req.event_id,
+        event_type=req.type,
+        entry=req.entry,
+        input_kind=req.input_kind,
+    )
+    return None
+
+
+@router.post("/analytics/visits/bind", status_code=204)
+def post_visit_bind(
+    visit_token: Optional[str] = Header(default=None, alias="Visit-Token"),
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """One-way bind a guest visit to the authenticated learner (never rebinds)."""
+    try:
+        visit_svc.bind_visit(db, visit_token, user.id)
+    except Exception:  # noqa: BLE001 - analytics must never break authenticated flow
+        log.exception("analytics: visit bind failed user=%s", user.id)
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+    return None
+
+
 def _owned_message(db: Session, user_id: str, message_id: str) -> TutorMessage:
     message = db.get(TutorMessage, message_id)
     if message is None:
@@ -77,7 +171,7 @@ def post_events(req: EventRequest, user=Depends(get_current_user),
     if req.event_type not in ev.CLIENT_EVENT_TYPES:
         raise forbidden("EVENT_NOT_ALLOWED", "این رویداد از کلاینت پذیرفته نیست.")
     if req.event_type in ("answer_display_started", "answer_display_completed",
-                          "got_answer"):
+                          "got_answer", "first_step_seen"):
         if not req.message_id:
             raise forbidden("EVENT_NOT_ALLOWED", "شناسهٔ پاسخ لازم است.")
     if req.session_id:
@@ -93,6 +187,10 @@ def post_events(req: EventRequest, user=Depends(get_current_user),
         dedupe_key = ev.display_dedupe_key(user.id, req.message_id, "started")
     elif req.event_type == "answer_display_completed":
         dedupe_key = ev.display_dedupe_key(user.id, req.message_id, "completed")
+    elif req.event_type == "first_step_seen":
+        if message is not None and message.author != "ai":
+            raise forbidden("EVENT_NOT_ALLOWED", "این پیام پاسخ همدرس نیست.")
+        dedupe_key = f"first_step:{ev.pseudonym(user.id)}:{req.message_id}"
     elif req.event_type == "got_answer":
         dedupe_key = f"got_answer:{ev.pseudonym(user.id)}:{req.message_id}"
         if message is not None and message.author != "ai":

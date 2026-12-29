@@ -311,6 +311,9 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     # -- activation analytics / feedback / campaigns: no LLM, aggregate or
     #    learner's own consent/click; internal cron endpoints are token-gated --
     ("POST", "/api/app/analytics/events"),
+    ("POST", "/api/app/analytics/visits"),
+    ("POST", "/api/app/analytics/visits/events"),
+    ("POST", "/api/app/analytics/visits/bind"),
     ("POST", "/api/app/feedback/after-first-answer"),
     ("GET", "/api/app/marketing/sms-consent"),
     ("POST", "/api/app/marketing/sms-consent"),

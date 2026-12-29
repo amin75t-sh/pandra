@@ -41,12 +41,25 @@ EVENT_TYPES = frozenset({
     "welcome_gift_seen",      # the first-login 10-bamboo welcome message was shown
     "image_reading_corrected",  # student corrected an image reading, not a question
     "feedback_submitted",     # optional post-first-answer survey
+    "otp_verified",           # server verified OTP login/signup
+    "profile_completed",      # server confirmed profile became complete
+    "grade_interest",         # server recorded unavailable-grade interest
+    "profile_viewed",         # client opened profile completion step
+    "grade_selected",         # client selected a grade option
+    "upload_attempt",         # client initiated photo upload
+    "upload_error",           # client photo upload failed
+    "first_step_seen",        # client rendered first solved step of a new answer
+    "step_opened",            # client expanded a teaching step
+    "card_opened",            # client opened a question card
+    "solution_opened",        # client revealed a full solution
 })
 
 # Only non-PII, bounded metadata is allowed into the table.
 ALLOWED_META_KEYS = frozenset({
     "has_image", "has_voice", "error_code", "status", "channel",
     "entry", "source", "attempt", "grounding_status", "if_first_answer",
+    "grade", "field", "subject", "input_kind", "request_id",
+    "question_id", "step_id", "mode", "is_new_user", "app_version",
 })
 
 # Client-originated event types accepted by the public events endpoint.
@@ -54,6 +67,8 @@ CLIENT_EVENT_TYPES = frozenset({
     "tutor_entered", "send_attempt", "send_error",
     "answer_display_started", "answer_display_completed", "got_answer",
     "welcome_gift_seen",
+    "profile_viewed", "grade_selected", "upload_attempt", "upload_error",
+    "first_step_seen", "step_opened", "card_opened", "solution_opened",
 })
 
 
