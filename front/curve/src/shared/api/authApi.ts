@@ -19,7 +19,21 @@ export interface UpdateMeInput {
   field: string | null
 }
 
+export interface GradeChoice {
+  grade: number
+  label: string
+  state: 'available' | 'interest' | 'retry'
+  requires_field: boolean
+}
+
+export const registerGradeInterest = (grade: number) =>
+  apiFetch<{ registered: true }>('/api/auth/grade-interest', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + getToken() },
+    body: JSON.stringify({ grade }),
+  })
+
 export interface Capabilities {
+  grades?: GradeChoice[]
   primary_grades: string[]
   primary_active: boolean
   primary_learning: boolean
@@ -45,10 +59,10 @@ export const requestOtp = (phone: string) =>
   })
 
 /** Verify the code; returns a token + whether this created a new account. */
-export const verifyOtp = (phone: string, code: string) =>
+export const verifyOtp = (phone: string, code: string, visit_token?: string) =>
   apiFetch<VerifyOtpResponse>('/api/auth/verify-otp', {
     method: 'POST',
-    body: JSON.stringify({ phone, code }),
+    body: JSON.stringify({ phone, code, visit_token }),
   })
 
 /** Current user for the stored bearer token. */
