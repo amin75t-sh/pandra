@@ -399,3 +399,56 @@ def test_roadmap_suggestion_build_attaches_primary_scope(primary_release, monkey
         assert v1_req.selected_book is None
     finally:
         db.close()
+
+
+def test_resolve_primary_topic_uses_lesson_and_flags_outline(monkeypatch):
+    import types
+    from backend.app.services.primary import topics
+
+    unit = types.SimpleNamespace(lesson_id="ls5", chapter_id="ch1",
+                                 section="فکر کنید", kind="question")
+    release = types.SimpleNamespace(
+        unit=lambda uid: unit if uid == "u1" else None)
+    monkeypatch.setattr(topics, "outline_for_book", lambda rel, bid: {
+        "lessons": [{"lesson_id": "ls5", "title": "درس ۵: گرما و ماده"}],
+        "chapters": [{"chapter_id": "ch1", "title": "فصل ۱: انرژی"}],
+    })
+    scope = Scope("4", "primary_1405_406", "science", "rel")
+    assert topics.resolve_primary_topic(
+        scope, [{"chunk_id": "u1"}], release) == ("درس ۵: گرما و ماده", False)
+    # book/chapter outline lookups name no single topic -> no roadmap suggestion
+    assert topics.resolve_primary_topic(
+        scope, [{"chunk_id": "outline:primary_1405_406:ls1"}], release) == (None, True)
+    # chapter title when no lesson title resolves
+    unit2 = types.SimpleNamespace(lesson_id=None, chapter_id="ch1",
+                                  section="x", kind="textbook")
+    release2 = types.SimpleNamespace(unit=lambda uid: unit2)
+    assert topics.resolve_primary_topic(
+        scope, [{"chunk_id": "u1"}], release2) == ("فصل ۱: انرژی", False)
+
+
+def test_roadmap_suggestion_build_resolves_topic_from_message_evidence(monkeypatch):
+    import types
+    from backend.app.services.roadmap_suggestion_service import RoadmapSuggestionService
+    from backend.app.services.primary import access as primary_access
+    from backend.app.services.primary import topics
+
+    unit = types.SimpleNamespace(lesson_id="ls5", chapter_id=None,
+                                 section="فکر کنید", kind="question")
+    release = types.SimpleNamespace(
+        unit=lambda uid: unit if uid == "u1" else None)
+    monkeypatch.setattr(topics, "outline_for_book", lambda rel, bid: {
+        "lessons": [{"lesson_id": "ls5", "title": "درس ۵: گرما و ماده"}],
+    })
+    monkeypatch.setattr(primary_access, "load_primary_release", lambda *a, **k: release)
+    req = types.SimpleNamespace()
+    object.__setattr__(req, "_primary_scope", {
+        "grade": "4", "book_id": "primary_1405_406",
+        "subject_id": "science", "release_id": "rel"})
+    message = types.SimpleNamespace(
+        evidence={"sources": [{"chunk_id": "u1"}]})
+    assert RoadmapSuggestionService._resolve_primary_topic(
+        None, req, message) == "درس ۵: گرما و ماده"
+    # no primary scope / no evidence stays untouched
+    assert RoadmapSuggestionService._resolve_primary_topic(
+        None, types.SimpleNamespace(), message) is None

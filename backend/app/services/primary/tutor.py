@@ -21,6 +21,7 @@ from ai.primary.paths import PRIMARY_OUTPUT_ROOT
 from ai.primary.retrieve import (
     PROMPT_SOURCE_BUDGET, SearchResult, search as primary_search)
 from backend.app.services.primary.access import SUBJECT_LABELS, GRADE_LABELS
+from backend.app.services.primary.topics import resolve_primary_topic
 
 log = logging.getLogger("primary.tutor")
 PROMPT_PATH = Path(__file__).resolve().parents[4] / "ai" / "primary" / "prompts" / "tutor.yaml"
@@ -772,12 +773,15 @@ class PrimaryTutor:
         evidence = {"sources": public_sources}
         suggestion = None
         if self.learning_enabled:
-            suggestion = {
-                "title": _suggestion_title(text),
-                "subject": SUBJECT_LABELS.get(scope.subject_id, scope.subject_id),
-                "closing_line": "", "reason_code": "primary_learning",
-                "reason": "پیشنهاد درس‌نامه برای تمرین بیشتر",
-            }
+            topic, meta_only = resolve_primary_topic(scope, sources, self.release)
+            if not meta_only:
+                suggestion = {
+                    "title": (f"درس‌نامه: {topic[:60]}" if topic
+                              else _suggestion_title(text)),
+                    "subject": SUBJECT_LABELS.get(scope.subject_id, scope.subject_id),
+                    "closing_line": "", "reason_code": "primary_learning",
+                    "reason": "پیشنهاد درس‌نامه برای تمرین بیشتر",
+                }
         meta = {**base_meta, "grounding_status": "grounded"}
         if problem == "citation_missing":
             meta["citation_missing"] = True

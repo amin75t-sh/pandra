@@ -73,7 +73,10 @@ class RoadmapSuggestionService:
         failed = False
         try:
             req = self._roadmap_request(title=title, subject=subject, user_id=user_id)
-            self._attach_primary_scope(db, req, message_id, user_id)
+            message = self._attach_primary_scope(db, req, message_id, user_id)
+            resolved = self._resolve_primary_topic(db, req, message)
+            if resolved:
+                req.user_request = resolved
             rm = EvidenceFirstRoadmapService(
                 repository=RoadmapRepository(db)).create(req, mode="structure")
             repo = TutorRepository(db)
@@ -117,7 +120,7 @@ class RoadmapSuggestionService:
         return m
 
     @staticmethod
-    def _attach_primary_scope(db, req, message_id: str, user_id: str) -> None:
+    def _attach_primary_scope(db, req, message_id: str, user_id: str):
         """Build elementary suggestions against the chat's fixed primary scope.
 
         A primary tutor session carries `primary_scope`; without copying it onto
@@ -130,7 +133,7 @@ class RoadmapSuggestionService:
         message = TutorRepository(db).get_message(message_id)
         session = getattr(message, "session", None) if message is not None else None
         if session is None or not getattr(session, "primary_scope", None):
-            return
+            return message
         from backend.app.models.auth import User
         from backend.app.services.primary.learning import PrimaryLearning
         user = db.get(User, user_id)
@@ -138,6 +141,24 @@ class RoadmapSuggestionService:
         object.__setattr__(req, "_primary_scope", scope.to_dict())
         req.selected_book = scope.book_id
         req.selected_grade = scope.grade
+        return message
+
+    @staticmethod
+    def _resolve_primary_topic(db, req, message):
+        """Use the grounded book topic, not the learner's raw words, as the
+        roadmap request. LS-captured suggestions may still carry a vague title
+        like «فصل‌هایی که داری رو بهم بده»; the evidence sources of that answer
+        name the actual lesson/chapter to build from."""
+        primary_scope = getattr(req, "_primary_scope", None)
+        if not primary_scope or message is None:
+            return None
+        from ai.primary.scope import Scope
+        from backend.app.services.primary.access import load_primary_release
+        from backend.app.services.primary.topics import resolve_primary_topic
+        sources = ((getattr(message, "evidence", None) or {}).get("sources") or [])
+        topic, _meta_only = resolve_primary_topic(
+            Scope(**primary_scope), sources, load_primary_release())
+        return topic
 
     @staticmethod
     def _roadmap_request(title: str, subject: str,

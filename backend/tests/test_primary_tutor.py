@@ -597,6 +597,9 @@ def test_primary_roadmap_suggestion_title_drops_greeting(primary_release, monkey
     scope = Scope("4", "primary_1405_405", "math", release_id)
     monkeypatch.setattr("ai.primary.retrieve.embed_query",
                         lambda text: [0.1, 0.2, 0.3, 0.4])
+    import backend.app.services.primary.tutor as tutor_mod
+    monkeypatch.setattr(tutor_mod, "resolve_primary_topic",
+                        lambda scope, sources, release: (None, False))
     provider = ScriptedProvider("نصف کوچک‌تر است [1].")
     ans = PrimaryTutor(release, provider=provider, learning_enabled=True).answer(
         scope, {"text": "سلام، تمرین ۲ صفحه ۴۲"})
@@ -824,3 +827,26 @@ def test_primary_stream_reports_searching_phase(primary_release, monkeypatch):
             phases.append(data.get("phase"))
     assert phases[:2] == ["understanding", "searching"]
     assert "writing" in phases
+
+
+def test_primary_roadmap_suggestion_uses_canonical_topic_and_skips_outline(
+        primary_release, monkeypatch):
+    root, release_id = primary_release
+    release = open_release(release_id, root=root)
+    scope = Scope("4", "primary_1405_405", "math", release_id)
+    monkeypatch.setattr("ai.primary.retrieve.embed_query",
+                        lambda text: [0.1, 0.2, 0.3, 0.4])
+    import backend.app.services.primary.tutor as tutor_mod
+
+    monkeypatch.setattr(tutor_mod, "resolve_primary_topic",
+                        lambda scope, sources, release: ("درس ۱: نصف و کسر", False))
+    ans = PrimaryTutor(release, provider=ScriptedProvider("نصف کوچک‌تر است [1]."),
+                       learning_enabled=True).answer(scope, {"text": "این چیه"})
+    assert ans.roadmap_suggestion["title"] == "درس‌نامه: درس ۱: نصف و کسر"
+
+    monkeypatch.setattr(tutor_mod, "resolve_primary_topic",
+                        lambda scope, sources, release: (None, True))
+    meta = PrimaryTutor(release, provider=ScriptedProvider("نصف کوچک‌تر است [1]."),
+                        learning_enabled=True).answer(
+        scope, {"text": "فصل‌های کتابم چیه"})
+    assert meta.roadmap_suggestion is None
