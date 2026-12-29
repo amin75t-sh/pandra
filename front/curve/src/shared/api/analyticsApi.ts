@@ -1,7 +1,9 @@
-import { apiFetch } from './client'
+import { BASE, apiFetch } from './client'
 import { getToken } from '../../utils/storage'
 
 export type ClientAnalyticsEvent =
+  | 'profile_viewed' | 'grade_selected' | 'upload_attempt' | 'upload_error'
+  | 'first_step_seen' | 'step_opened' | 'card_opened' | 'solution_opened'
   | 'tutor_entered'
   | 'send_attempt'
   | 'send_error'
@@ -22,9 +24,9 @@ export interface TrackEventOptions {
 export function trackEvent(event_type: ClientAnalyticsEvent, opts: TrackEventOptions = {}): void {
   const token = getToken()
   if (!token) return
-  void apiFetch('/api/app/analytics/events', {
+  void fetch(BASE + '/api/app/analytics/events', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify({ event_type, ...opts }),
   }).catch(() => { /* analytics must never surface an error to the learner */ })
 }

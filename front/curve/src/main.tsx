@@ -1,5 +1,6 @@
 // First, before anything that builds the router: see the module's comment.
 import './shared/push/captureDeviceClaim'
+import { startVisit } from './shared/entry/visit'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 // Vazirmatn only: the Figma type variables resolve to it for every role, so the
@@ -16,7 +17,7 @@ import { initServiceWorker } from './shared/pwa/serviceWorker'
 // Capture `?b=none` and `?src=twa` before any redirect (splash, login) can
 // drop the query.
 resolveBottomNavHidden(window.location.search)
-resolveInAppHost(window.location.search)
+startVisit(resolveInAppHost(window.location.search), __APP_VERSION__)
 captureReferral(window.location.search)
 
 // Prompt-mode worker: a new build waits for the update sheet (AppUpdateSheet).
