@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Pydantic schemas for phone/OTP authentication (requests + responses)."""
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -64,7 +64,23 @@ class VerifyOtpResponse(BaseModel):
     user: UserPublic
 
 
+class GradeChoice(BaseModel):
+    grade: int = Field(ge=1, le=12)
+    label: str
+    state: Literal["available", "interest", "retry"]
+    requires_field: bool
+
+
+class GradeInterestRequest(BaseModel):
+    grade: int = Field(ge=1, le=12)
+
+
+class GradeInterestResponse(BaseModel):
+    registered: bool = True
+
+
 class CapabilitiesResponse(BaseModel):
     primary_grades: List[str] = Field(default_factory=list)
     primary_active: bool = False
     primary_learning: bool = False
+    grades: List[GradeChoice] = Field(default_factory=list)

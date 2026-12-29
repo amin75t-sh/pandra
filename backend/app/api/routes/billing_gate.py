@@ -323,6 +323,7 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/internal/free-credit/monthly-batch"),
     # -- primary education V2 static/capabilities reads (no generation) -------
     ("GET", "/api/auth/capabilities"),
+    ("POST", "/api/auth/grade-interest"),
     ("GET", "/api/app/tutor/primary-figures/{release_id}/{figure_id}"),
 })
 

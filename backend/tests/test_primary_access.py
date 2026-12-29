@@ -131,8 +131,10 @@ def test_primary_access_contract(monkeypatch, primary_release):
     # default: capabilities are completely off
     caps = client.get("/api/auth/capabilities", headers=_auth(token))
     assert caps.status_code == 200
-    assert caps.json() == {"primary_grades": [], "primary_active": False,
-                           "primary_learning": False}
+    data = caps.json()
+    assert {k: data[k] for k in ("primary_grades", "primary_active", "primary_learning")} == {
+        "primary_grades": [], "primary_active": False, "primary_learning": False}
+    assert len(data["grades"]) == 12
 
     # primary profile needs no field; stored field is cleared server-side
     r = _patch(token, "سوم", None)
@@ -170,8 +172,9 @@ def test_primary_access_contract(monkeypatch, primary_release):
     root, release_id = primary_release
     _enable(monkeypatch, release_id, root, grades="3,4")
     caps = client.get("/api/auth/capabilities", headers=_auth(token)).json()
-    assert caps == {"primary_grades": ["3", "4"], "primary_active": True,
-                    "primary_learning": False}
+    assert {k: caps[k] for k in ("primary_grades", "primary_active", "primary_learning")} == {
+        "primary_grades": ["3", "4"], "primary_active": True, "primary_learning": False}
+    assert len(caps["grades"]) == 12
     monkeypatch.setattr(settings, "PRIMARY_V2_LEARNING_ENABLED", True)
     caps = client.get("/api/auth/capabilities", headers=_auth(token)).json()
     assert caps["primary_learning"] is True
@@ -179,8 +182,9 @@ def test_primary_access_contract(monkeypatch, primary_release):
     # user outside the allowlist sees no primary options
     monkeypatch.setattr(settings, "PRIMARY_V2_USER_IDS", "someone-else")
     caps = client.get("/api/auth/capabilities", headers=_auth(token)).json()
-    assert caps == {"primary_grades": [], "primary_active": False,
-                    "primary_learning": False}
+    assert {k: caps[k] for k in ("primary_grades", "primary_active", "primary_learning")} == {
+        "primary_grades": [], "primary_active": False, "primary_learning": False}
+    assert len(caps["grades"]) == 12
     user = types.SimpleNamespace(id=uid, grade="چهارم")
     with pytest.raises(PrimaryDomainError) as exc:
         resolve_scope(user, "ریاضی")

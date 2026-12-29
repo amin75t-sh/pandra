@@ -137,24 +137,42 @@ def _release_root(settings_obj) -> Optional[Path]:
     return Path(override) if str(override).strip() else None
 
 
-def load_primary_release(settings_obj=None, release_loader=None):
-    """Open the configured sealed release, or None when unavailable."""
+def probe_primary_release(settings_obj=None, release_loader=None):
+    """Return ``(release, failed)`` distinguishing unconfigured from load failure."""
     s = settings_obj or _default_settings
     if not getattr(s, "PRIMARY_V2_ENABLED", False):
-        return None
+        return None, False
     release_id = str(getattr(s, "PRIMARY_V2_RELEASE", "") or "").strip()
     if not release_id:
-        return None
+        return None, False
     root = _release_root(s)
     if release_loader is not None:
         try:
-            return release_loader(release_id, root)
+            release = release_loader(release_id, root)
         except Exception:  # noqa: BLE001
-            return None
+            return None, True
+        return (release, False) if release is not None else (None, True)
     try:
-        return open_release(release_id, root=root)
-    except Exception:  # noqa: BLE001 -- missing/corrupt release means not ready
-        return None
+        release = open_release(release_id, root=root)
+    except Exception:  # noqa: BLE001
+        return None, True
+    return (release, False) if release is not None else (None, True)
+
+
+def load_primary_release(settings_obj=None, release_loader=None):
+    """Open the configured sealed release, or None when unavailable."""
+    release, _ = probe_primary_release(settings_obj=settings_obj, release_loader=release_loader)
+    return release
+
+
+def grade_has_ready_book(release, grade: str) -> bool:
+    """True when at least one subject book for `grade` is ready in `release`."""
+    if release is None or grade not in PRIMARY_GRADES:
+        return False
+    try:
+        return any(subject_ready(release, grade, subj) for subj in SUBJECT_SUFFIX)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def ready_grades(release) -> List[str]:

@@ -17,7 +17,9 @@ from backend.app.repositories.auth_repository import AuthRepository
 from backend.app.services.auth_service import AuthService, _user_public
 from backend.app.schemas.auth import (
     RequestOtpRequest, RequestOtpResponse, VerifyOtpRequest, VerifyOtpResponse,
-    UpdateMeRequest, UserPublic, CapabilitiesResponse)
+    UpdateMeRequest, UserPublic, CapabilitiesResponse,
+    GradeInterestRequest, GradeInterestResponse)
+from backend.app.services.grade_choices import grade_choices, register_interest
 from backend.app.services.primary.access import capabilities as primary_capabilities
 
 log = logging.getLogger("auth")
@@ -86,5 +88,16 @@ def update_me(req: UpdateMeRequest, user=Depends(get_current_user),
 
 @router.get("/capabilities", response_model=CapabilitiesResponse)
 def get_capabilities(user=Depends(get_current_user)):
-    """Effective Primary V2 capabilities; the client only mirrors server state."""
-    return CapabilitiesResponse(**primary_capabilities(user))
+    """Effective Primary V2 capabilities and 1..12 grade catalog."""
+    return CapabilitiesResponse(**primary_capabilities(user), grades=grade_choices(user))
+
+
+@router.post("/grade-interest", response_model=GradeInterestResponse)
+def post_grade_interest(
+    req: GradeInterestRequest,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Idempotently register interest for a grade that is not yet available."""
+    register_interest(db, user, req.grade)
+    return GradeInterestResponse(registered=True)

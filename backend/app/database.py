@@ -236,6 +236,7 @@ def init_db() -> None:
     import backend.app.models.marketing  # noqa: F401  win-back flows / sends / events
     import backend.app.models.analytics  # noqa: F401  activation events / feedback
     import backend.app.models.campaigns  # noqa: F401  campaign engine tables
+    import backend.app.models.grade_interest  # noqa: F401  unavailable-grade interest
     Base.metadata.create_all(bind=engine)
     _sync_missing_columns(engine)
     _ensure_winback_indexes(engine)
