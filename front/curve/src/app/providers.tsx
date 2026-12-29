@@ -4,6 +4,7 @@ import { ThemeProvider, CssBaseline } from '@mui/material'
 import { rtlCache } from '../theme/rtlCache'
 import { theme } from '../theme/theme'
 import { ThemeVars } from '../theme/ThemeVars'
+import { EntryProvider } from '../shared/entry/EntryProvider'
 import { AuthProvider } from '../shared/context/AuthProvider'
 import { ToastProvider } from '../shared/components/Toast'
 import { ProgressProvider } from '../shared/context/ProgressProvider'
@@ -31,7 +32,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <CssBaseline />
         <AuthProvider>
           <ToastProvider>
-            <ProgressProvider>{children}</ProgressProvider>
+            <EntryProvider><ProgressProvider>{children}</ProgressProvider></EntryProvider>
             <UpgradeSheet />
             <AppUpdateSheet />
           </ToastProvider>

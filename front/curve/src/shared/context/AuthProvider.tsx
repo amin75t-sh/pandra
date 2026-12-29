@@ -1,3 +1,4 @@
+import { bindVisit, restartVisit } from '../entry/visit'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { UserPublic } from '../api/authApi'
@@ -43,19 +44,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // whoever logs in next claims the phone anyway.
   const logout = useCallback(() => {
     unlinkThisDevice(getToken())
+    restartVisit()
+    window.dispatchEvent(new Event('entry:logout'))
     clearSession()
   }, [clearSession])
 
   // Inside the Android app, bind this phone's push notifications to the
   // session as soon as there is one. A no-op in a browser tab.
   useEffect(() => {
-    if (token) void claimThisDevice()
-  }, [token])
+    if (token && user?.id) {
+      void claimThisDevice()
+      bindVisit(token)
+    }
+  }, [token, user?.id])
 
   // Validate a stored token once on boot. An expired token is cleared here, so
   // the guard sees the truth rather than trusting whatever is in localStorage.
   useEffect(() => {
-    if (!token) {
+    if (!token || !hydrating) {
       setHydrating(false)
       return
     }
@@ -75,11 +81,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [token])
+  }, [token, hydrating])
 
   // One place handles an expired/invalid token for the whole app.
   useEffect(() => {
-    const onUnauthorized = () => clearSession()
+    const onUnauthorized = () => {
+      if (getToken()) restartVisit()
+      clearSession()
+    }
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
   }, [clearSession])
