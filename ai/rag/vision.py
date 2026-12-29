@@ -134,15 +134,43 @@ def _norm_topics(raw) -> list:
 def _norm_questions(raw) -> list:
     if not isinstance(raw, (list, tuple)):
         return []
+    new_keys = ("id", "number", "text", "subject", "unclear")
+    is_new_format = any(
+        isinstance(item, dict) and any(k in item for k in new_keys)
+        for item in raw
+    )
+    cap = 60 if is_new_format else 15
     out = []
     for item in raw:
         if not isinstance(item, dict):
             continue
-        q = {key: str(item.get(key) or "").strip()
-             for key in ("num", "summary", "topic")}
-        if any(q.values()):
+        if is_new_format:
+            num = str(item.get("number") or item.get("num") or "").strip()
+            text = str(item.get("text") or item.get("summary") or "").strip()
+            subject = str(item.get("subject") or "").strip()
+            topic = str(item.get("topic") or "").strip()
+            qid = str(item.get("id") or "").strip()
+            unclear = bool(item.get("unclear", False))
+            if not (num or text or topic or subject):
+                continue
+            q = {
+                "num": num,
+                "number": num,
+                "summary": str(item.get("summary") or text).strip(),
+                "topic": topic,
+                "text": text,
+                "subject": subject,
+                "unclear": unclear,
+            }
+            if qid:
+                q["id"] = qid
             out.append(q)
-        if len(out) == 15:
+        else:
+            q = {key: str(item.get(key) or "").strip()
+                 for key in ("num", "summary", "topic")}
+            if any(q.values()):
+                out.append(q)
+        if len(out) == cap:
             break
     return out
 

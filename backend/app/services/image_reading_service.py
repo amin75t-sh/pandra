@@ -48,3 +48,12 @@ class ImageReadingService:
     def revise_primary(self, previous: dict, correction: str, scope) -> dict:
         from backend.app.services.primary.vision import PrimaryVisionService
         return PrimaryVisionService().revise_primary(previous, correction, scope)
+
+    def read_neutral(self, user, attachment, *, user_text: str = "") -> dict:
+        """Read an attachment once before subject selection (V1 or Primary V2)."""
+        from backend.app.services.primary.access import primary_grade_of
+        if primary_grade_of(user) is not None:
+            from backend.app.services.primary.vision import PrimaryVisionService
+            return PrimaryVisionService().read_primary_neutral(
+                attachment, user=user, user_text=user_text)
+        return self.read(attachment, subject="", user_text=user_text)

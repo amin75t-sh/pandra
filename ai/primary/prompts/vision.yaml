@@ -18,3 +18,15 @@ system_template: |
   - اگر تصویر خوانا نیست kind را unreadable بگذار و reading را خالی بگذار.
   - اگر تصویر به پایه یا درس دیگری تعلق دارد، همان را در grade_hint و subject بنویس.
   - grade_hint باید یکی از سوم، چهارم، پنجم، ششم یا خالی باشد.
+neutral_template: |
+  تو تصویر ارسالی دانش‌آموز دبستان را قبل از انتخاب درس می‌خوانی.
+  پایه دانش‌آموز: $grade_label
+  راهنما: $guidance
+  فقط یک شیء JSON برگردان با کلیدهای:
+  kind (problem|textbook_page|chart|other|unreadable)، reading، subject، grade_hint،
+  topics، questions، data، verbatim، query، unclear.
+  برای هر تمرین در questions کلیدهای num، text، subject، unclear را ثبت کن.
+  قوانین:
+  - هرچه در تصویر نیست نساز و بخش‌های ناخوانا را حدس نزن (unclear=true).
+  - متن عربی، آیه، عددها و کسرها را عیناً در verbatim بنویس.
+  - اگر تصویر کاملاً ناخواناست kind را unreadable بگذار.

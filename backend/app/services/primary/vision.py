@@ -226,3 +226,86 @@ class PrimaryVisionService:
         reading["conflict"] = conflict
         reading["status"] = "corrected"
         return reading
+
+    def read_primary_neutral(self, attachment, *, user, user_text: str = "",
+                             settings_obj=None, release_loader=None) -> Dict:
+        """Grade-aware, subject-neutral read for initial routing before a subject
+        is picked. Never falls back to V1 and enforces flag/allowlist/release."""
+        from backend.app.config import settings as _default_settings
+        from backend.app.services import attachment_store
+        from backend.app.services.image_reading_service import ImageUnreadable
+        from backend.app.services.primary.access import (
+            PrimaryDomainError,
+            configured_grades,
+            load_primary_release,
+            primary_grade_of,
+            user_allowed,
+        )
+
+        s = settings_obj or _default_settings
+        user_grade = primary_grade_of(user)
+        if user_grade is None:
+            raise PrimaryDomainError(
+                "PRIMARY_GRADE_REQUIRED", 400, "پایه دبستان برای این حساب تنظیم نشده است."
+            )
+        if not getattr(s, "PRIMARY_V2_ENABLED", False):
+            raise PrimaryDomainError(
+                "PRIMARY_DISABLED", 403, "قابلیت پایه‌های دبستان در حال حاضر فعال نیست."
+            )
+        if not user_allowed(user, s):
+            raise PrimaryDomainError(
+                "PRIMARY_NOT_ALLOWED", 403, "دسترسی به محتوای دبستان برای این حساب فعال نیست."
+            )
+        if user_grade not in configured_grades(s):
+            raise PrimaryDomainError(
+                "PRIMARY_GRADE_DISABLED", 403, "پایه تحصیلی شما در حال حاضر پشتیبانی نمی‌شود."
+            )
+        release = load_primary_release(s, release_loader)
+        if release is None:
+            raise PrimaryDomainError(
+                "PRIMARY_RELEASE_UNAVAILABLE", 503, "نسخه محتوای دبستان در دسترس نیست."
+            )
+
+        raw = attachment_store.read_bytes(attachment.id)
+        b64 = base64.b64encode(raw).decode()
+        band = "3-4" if str(user_grade) in ("3", "4") else "5-6"
+        band_cfg = (self.prompt_cfg.get("grade_bands") or {}).get(band, {})
+        tmpl_text = (
+            self.prompt_cfg.get("neutral_template")
+            or _DEFAULT_PROMPT["system_template"]
+        )
+        system = Template(tmpl_text).safe_substitute(
+            grade_label=GRADE_LABELS.get(str(user_grade), str(user_grade)),
+            subject_label="نامشخص",
+            guidance=band_cfg.get("guidance", ""),
+        )
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user_text or "این تصویر را بخوان."},
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:{getattr(attachment, 'mime', 'image/jpeg') or 'image/jpeg'};base64,{b64}"
+                        },
+                    }
+                ],
+            },
+        ]
+        content = self._call(messages)
+        reading = _normalize_reading(_parse_json(content))
+        if reading["kind"] == "unreadable":
+            raise ImageUnreadable()
+        reading["source"] = {
+            "kind": "user_attachment",
+            "attachment_id": getattr(attachment, "id", None),
+            "release_id": release.release_id,
+            "grade": user_grade,
+            "sha256": getattr(attachment, "sha256", None),
+        }
+        reading["action"] = "pending"
+        reading["conflict"] = None
+        reading["status"] = "pending"
+        return reading
