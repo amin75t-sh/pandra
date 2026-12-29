@@ -262,6 +262,20 @@ class TutorService:
                             for_learner=is_learner_subject(s["subject"], grade, field))
                 for s in CFG.SUBJECTS]
 
+    def choose_subject(self, user: Optional[User], text: str, *,
+                       manual: Optional[str] = None,
+                       current: Optional[str] = None,
+                       decide_fn=None):
+        """Route free text/OCR caption to an allowed subject via Jev or manual override."""
+        from backend.app.services.tutor_subject import choose_subject as _choose_subject
+        return _choose_subject(
+            text,
+            self.subjects(user),
+            manual=manual,
+            current=current,
+            decide_fn=decide_fn,
+        )
+
     def _resolve_subject(self, token: str) -> dict:
         """Normalize any subject token (Persian/english/collection) to its record
         and validate it against the available corpus. Raises a structured error
