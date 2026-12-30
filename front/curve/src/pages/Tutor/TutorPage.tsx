@@ -16,6 +16,7 @@ import { MarkdownText } from '../../shared/components/MarkdownText'
 import { useToast } from '../../shared/components/Toast'
 import { TutorHistorySheet } from './components/TutorHistorySheet'
 import { StreamStatus } from './components/StreamStatus'
+import { usePreview } from './usePreview'
 import { useTurn } from './turnController'
 import { useTurnVoice } from './useTurnVoice'
 import { TeachingCards } from './components/TeachingCards'
@@ -86,9 +87,15 @@ function sampleQuestionFor(subject: string | null): string {
 
 export function TutorPage() {
   const [params] = useSearchParams()
-  const id = params.get('session')
+  const id = params.get('session') ?? ''
   const {user} = useAuth()
-  if (!id) return <Navigate to="/app/home" replace />
+  const { firstTurn, handoff } = useEntry()
+  if (!id) {
+    if (handoff && handoff.owner === user?.id)
+      return <Navigate to={'/app/tutor?session=' + encodeURIComponent(handoff.result.session.id)} replace />
+    if (!firstTurn.busy && !firstTurn.waiting && !firstTurn.unresolved)
+      return <Navigate to="/app/home" replace />
+  }
   return <Conversation key={JSON.stringify([id,user?.id,user?.grade])} id={id} />
 }
 
@@ -100,7 +107,7 @@ function Conversation({id}:{id:string}) {
   const [caps, setCaps] = useState<PrimaryCapabilities>(EMPTY_CAPABILITIES)
   const [capsStatus, setCapsStatus] = useState<'loading' | 'ok' | 'error'>('loading')
   const [subjects, setSubjects] = useState<SubjectInfo[]>([])
-  const { handoff, setHandoff, conversations } = useEntry()
+  const { handoff, setHandoff, conversations, firstTurn } = useEntry()
   const [initial] = useState(() => handoff?.owner === user?.id && handoff?.result.session.id === id ? handoff.result : null)
   const [session, setSession] = useState<ChatSession | null>(initial?.session ?? null)
   const selectedSubject = session?.subject ?? null
@@ -116,7 +123,7 @@ function Conversation({id}:{id:string}) {
     (found, m, i) => (m.quiz ? i : found), -1)
   const scope = JSON.stringify([user?.id,user?.grade,id])
   const [draft, setDraft] = useState(()=>conversations.current.get(scope)?.text ?? '')
-  const [loadingSession, setLoadingSession] = useState(!initial)
+  const [loadingSession, setLoadingSession] = useState(!!id && !initial)
   const attachment = useTutorImage(sessionId,conversations.current.get(scope)?.image)
   const { pendingImage, setPendingImage } = attachment
   const [confirming, setConfirming] = useState<string | null>(null)
@@ -157,14 +164,15 @@ function Conversation({id}:{id:string}) {
       toast.show(errorMessage(e, 'بارگذاری درس‌ها ناموفق بود.'))
     }
   }, [toast])
-  useEffect(() => { void loadCapabilities() }, [loadCapabilities, user?.id, user?.grade])
-  useEffect(() => { void loadSubjects() }, [loadSubjects, user?.id, user?.grade])
+  useEffect(() => { if (id) void loadCapabilities() }, [id, loadCapabilities, user?.id, user?.grade])
+  useEffect(() => { if (id) void loadSubjects() }, [id, loadSubjects, user?.id, user?.grade])
   // Entering the tutor page is a funnel step for activation analytics.
   const entered = useRef(false)
   useEffect(() => {
+    if (!id) return
     if (!entered.current) trackEvent('tutor_entered')
     entered.current = true
-  }, [])
+  }, [id])
   // a primary learner with capabilities unavailable/off must not start a new
   // educational action; high-school V1 keeps working on a capabilities outage.
   const primaryBlocked = primaryUser && (
@@ -180,7 +188,7 @@ function Conversation({id}:{id:string}) {
     if (draft || pendingImage) conversations.current.set(scope,{text:draft,image:pendingImage})
     else conversations.current.delete(scope)
   },[draft,pendingImage,conversations,scope,sessionId])
-  const turn = useTurn({
+  const sessionTurn = useTurn({
     owner: sessionId ? user?.id : undefined,
     session: sessionId ? {id:sessionId,revision} : undefined,
     onSwitch: setSession,
@@ -197,15 +205,19 @@ function Conversation({id}:{id:string}) {
       if (messages.some(m=>m.image_reading?.status === 'pending')) void reloadMessages().catch(()=>{})
     },
   })
+  const turn = id ? sessionTurn : firstTurn
+  const outgoing = turn.outgoing
+  const localPreview = usePreview(outgoing?.file)
+  const outgoingImage = localPreview ?? (outgoing?.attachment_id ? pendingImage?.url : null)
   const { voice, converting } = useTurnVoice({
     scope: sessionId ?? undefined,
     enabled: !!sessionId && !turn.busy && !turn.unresolved && !attachment.preview && !primaryBlocked && !loadingSession,
     offline, hasImage:!!pendingImage, onDraft:updateDraft,
     onSend:(text,voice_id)=>void turn.send({text,voice_id,attachment_id:pendingImage?.attachment_id}),
   })
-  const sending = turn.busy || converting || !!turn.unresolved
+  const sending = turn.busy || converting || !!turn.unresolved || !!turn.waiting
   const { pageRef, areaRef, threadRef, onScroll, jumpToLatest, showLatest } =
-    useTutorViewport(sessionId, loadingSession, sending)
+    useTutorViewport(sessionId, loadingSession, sending, fresh)
 
   useEffect(()=>{
     const ai = messages.at(-1)
@@ -268,6 +280,7 @@ function Conversation({id}:{id:string}) {
   }, [messages, sessionId, toast])
 
   useEffect(() => {
+    if (!id) return
     let ignore = false
     setHandoff(undefined)
     if (initial) { saveLastTutorSession(id); return }
@@ -380,7 +393,7 @@ function Conversation({id}:{id:string}) {
       <div className={styles.conversation}>
         <div ref={areaRef} className={styles.area} role="log" aria-label="پیام‌های گفتگو" onScroll={onScroll}>
           <div className={styles.thread} ref={threadRef}>
-            {loadingSession ? (
+            {!id ? null : loadingSession ? (
               <GeneratingLoader title="در حال باز کردن گفتگو" subtitle="گفتگوی این درس را آماده می‌کنم…" lines={2} />
             ) : !sessionId ? (
               <Box className="ta-chat-empty" sx={{ m: 'auto', textAlign: 'center', color: tokens.muted, fontSize: 13, maxWidth: 280, lineHeight: 1.8 }}>
@@ -583,6 +596,7 @@ function Conversation({id}:{id:string}) {
                         </button>
                       ) : null}
                       {m.author === 'ai' && i === messages.length - 1
+                        && !outgoing && m.answer_meta?.question_type !== 'greeting'
                         && !m.image_reading && m.answer_meta?.grounding_status !== 'unsupported' && (
                         <>
                           <div className={styles.tools}>
@@ -698,7 +712,18 @@ function Conversation({id}:{id:string}) {
                 ))}
               </>
             )}
-            {(turn.busy || converting) && <StreamStatus phase={converting ? 'understanding' : 'thinking'} />}
+            {outgoing && (
+              <article className={styles.question} aria-label="شما">
+                {outgoingImage && <img className={styles.outgoingImage} src={tutorMediaUrl(outgoingImage)} alt="عکس ارسالی" />}
+                {outgoing.text && <p>{outgoing.text}</p>}
+              </article>
+            )}
+            {(turn.busy || converting) && (
+              <div className={styles.answer}>
+                <img src={pandaAvatar} alt="" />
+                <StreamStatus phase={converting ? 'understanding' : 'thinking'} />
+              </div>
+            )}
           </div>
         </div>
         {showLatest && (
@@ -735,15 +760,15 @@ function Conversation({id}:{id:string}) {
         onDeleted={deleted=>{conversations.current.delete(JSON.stringify([user?.id,user?.grade,deleted]));if (deleted === sessionId) {clearLastTutorSession();newChat()}}}
       />
       <TurnPrompt turn={turn}/>
-      {sessionId && (
+      {(sessionId || !id) && (
         <TutorComposer
-          draft={draft}
+          draft={outgoing ? '' : draft}
           draftRef={draftRef}
           onChange={updateDraft}
           onSend={() => { void send(draft) }}
-          disabled={sending || primaryBlocked || loadingSession}
+          disabled={!sessionId || sending || primaryBlocked || loadingSession}
           offline={offline}
-          image={attachment}
+          image={outgoing ? { ...attachment, pendingImage: null } : attachment}
           voice={voice}
         />
       )}

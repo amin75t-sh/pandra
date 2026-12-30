@@ -265,3 +265,5 @@
 }
 .lesson button + button { color: var(--chat-teal); background: transparent; font-weight: 650; }
 .lesson button:disabled { opacity: .7; }
+.outgoingImage { display: block; max-width: 100%; max-height: 36dvh; border-radius: 10px; }
+.outgoingImage + p { margin-top: 8px; }

@@ -14,6 +14,7 @@ from backend.app.repositories.tutor_repository import TutorRepository
 from backend.app.schemas.tutor import ChatSession
 
 _REV_SUFFIX_RE = re.compile(r"^(?P<sid>.+):r(?P<rev>\d+)$")
+UNASSIGNED_SUBJECT = "unassigned"
 
 
 def memory_scope_key(session_id: str, revision: int = 0) -> str:
@@ -74,7 +75,7 @@ def switch_subject(
 
     repo = TutorRepository(db)
     svc = TutorService(repo)
-    session, existing_scope = svc.validate_session_access(user, session_id)
+    session, existing_scope = svc.validate_session_access(user, session_id, allow_unassigned=True)
 
     if session.final_exam_question_id or session.final_exam_attempt_id:
         raise APIError(

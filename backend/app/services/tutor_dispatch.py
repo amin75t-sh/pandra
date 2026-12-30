@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """Orchestrates POST/GET /api/app/tutor/turns with idempotency, routing, grounding & billing."""
 import logging
+import re
 from typing import Callable, Optional, Tuple
 from uuid import UUID
 
@@ -34,7 +35,9 @@ from backend.app.services.teaching_generator import (
     generate_teaching_bundle,
     question_from_text,
 )
-from backend.app.services.tutor_scope import memory_scope_key, session_revision
+from backend.app.services.tutor_scope import (
+    UNASSIGNED_SUBJECT, memory_scope_key, session_revision, switch_subject,
+)
 from backend.app.services.tutor_service import TutorService
 from backend.app.services.tutor_turns import (
     claim_turn,
@@ -49,6 +52,22 @@ from backend.app.services.tutor_turns import (
 )
 
 log = logging.getLogger("tutor.dispatch")
+
+
+def _greeting_reply(text: str) -> Optional[str]:
+    # Match the entire utterance so a greeting before a question never hides it.
+    if len(text) > 100:
+        return None
+    clean = re.sub(r"[\s\u200c،,.!؟?…👋😊🙂🐼❤\ufe0f]+", " ", text.replace("ي", "ی")).strip()
+    if re.fullmatch(
+        r"(?:س+ل+ا+م+|درود|سلام علیکم|صبح بخیر|عصر بخیر|وقت بخیر)"
+        r"(?: (?:پاندا|پاندرا|پاندرابات|پاندرا بات|عزیزم+|دوست من|رفیق))?"
+        r"(?: (?:جان|جون))?(?: (?:خوبی|چطوری|حالت چطوره))?", clean
+    ):
+        if clean.endswith(("خوبی", "چطوری", "حالت چطوره")):
+            return "سلام! خوبم، ممنون که پرسیدی 😊 تو چطوری؟"
+        return "سلام! 🐼 امروز چی رو با هم یاد بگیریم؟"
+    return None
 
 
 def _default_reading_service() -> ImageReadingService:
@@ -116,7 +135,7 @@ def _validate_session_and_refs(
     correction_msg = None
     active_rev = None
     if req.session_id:
-        session, _scope = svc.validate_session_access(user, req.session_id)
+        session, _scope = svc.validate_session_access(user, req.session_id, allow_unassigned=True)
         active_rev = session_revision(session)
         if req.expected_revision != active_rev:
             raise APIError(
@@ -293,7 +312,6 @@ def dispatch_turn(
 
     turn = claim.turn
     charge: Optional[Charge] = None
-    created_session = False
     try:
         # Validate session/refs & media ownership (AFTER replay check so used media never blocks replay).
         session, correction_msg, active_rev = _validate_session_and_refs(repo, svc, user, req)
@@ -303,6 +321,25 @@ def dispatch_turn(
         is_correction = bool(req.correction_of and correction_msg is not None)
         has_image = bool(attachment is not None and not is_correction)
         input_kind = "photo" if has_image else ("voice" if voice is not None else "text")
+
+        if not (has_image or is_correction or req.focus):
+            reply = _greeting_reply(clean_text)
+            if reply:
+                if session is None:
+                    session = TutorSession(user_id=user.id, subject="انتخاب درس", subject_en=UNASSIGNED_SUBJECT)
+                    db.add(session)
+                    db.flush()
+                user_msg = repo.add_message(session_id=session.id, author="user", text=clean_text, commit=False)
+                if voice is not None and not repo.claim_voice(voice.id, user.id, user_msg.id, commit=False):
+                    raise APIError(409, "VOICE_ALREADY_USED", "این فایل صوتی قبلاً ارسال شده است.")
+                ai_msg = repo.add_message(
+                    session_id=session.id, author="ai", text=reply,
+                    grounding_status="unrelated",
+                    answer_meta={"question_type": "greeting", "grounding_status": "unrelated"},
+                    commit=False,
+                )
+                complete_turn(db, turn.id, user_msg, ai_msg)
+                return 200, _done_payload(repo, session, user_msg, ai_msg)
 
         # 1) Neutral photo read (or reuse cached reading from an earlier waiting state).
         photo_reading: Optional[PhotoReading] = None
@@ -325,7 +362,7 @@ def dispatch_turn(
             parts = [clean_text, photo_reading.reading] + [q.text for q in photo_reading.questions[:5]]
             routing_text = " ".join(p for p in parts if p).strip()
 
-        if session is not None:
+        if session is not None and session.subject_en != UNASSIGNED_SUBJECT:
             chosen_subject = session.subject
         else:
             decision = svc.choose_subject(
@@ -387,7 +424,9 @@ def dispatch_turn(
         if session is None:
             session = svc.open_session(user, chosen_subject)
             active_rev = session_revision(session)
-            created_session = True
+        elif session.subject_en == UNASSIGNED_SUBJECT:
+            switch_subject(db, user, session.id, chosen_subject, active_rev)
+            active_rev = session_revision(session)
 
         # 6) Strictly grounded TeachingV1 generation (no ungrounded direct fallback).
         scope_key = memory_scope_key(session.id, active_rev or 0)
@@ -470,21 +509,15 @@ def dispatch_turn(
         )
         return 200, _done_payload(repo, session, user_msg, ai_msg)
     except APIError as exc:
+        db.rollback()
         if charge is not None:
-            try:
-                db.rollback()
-            except Exception:  # noqa: BLE001
-                pass
             ent.release(user.id, charge)
         if exc.code != "IMAGE_UNREADABLE":
             fail_turn(db, turn.id, exc.code)
         raise
     except Exception:
+        db.rollback()
         if charge is not None:
-            try:
-                db.rollback()
-            except Exception:  # noqa: BLE001
-                pass
             ent.release(user.id, charge)
         fail_turn(db, turn.id, "TURN_FAILED")
         raise

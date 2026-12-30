@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
-export function useTutorViewport(sessionId: string | null, loading: boolean, sending: boolean) {
+export function useTutorViewport(sessionId: string | null, loading: boolean, sending: boolean, fresh?: string | null) {
   const pageRef = useRef<HTMLDivElement>(null)
   const areaRef = useRef<HTMLDivElement>(null)
   const threadRef = useRef<HTMLDivElement>(null)
@@ -41,13 +41,13 @@ export function useTutorViewport(sessionId: string | null, loading: boolean, sen
   // Start at the top of a long new answer. Expanding one of its steps
   // should leave the reader where they were in the explanation.
   useLayoutEffect(() => {
-    if (sending || loading) return
+    if (!fresh) return
     const answer = threadRef.current?.querySelector('[data-current-answer]')
     if (answer) {
       following.current = false
       answer.scrollIntoView({block:'start'})
     }
-  },[sending,loading,sessionId])
+  }, [fresh])
 
   // An attachment or a growing draft resizes the scroll area. Streaming,
   // suggestions and loaded images resize its contents. Respect manual scroll.
@@ -56,13 +56,13 @@ export function useTutorViewport(sessionId: string | null, loading: boolean, sen
     const thread = threadRef.current
     if (!area || !thread) return
     const observer = new ResizeObserver(() => {
-      if (following.current && !thread.querySelector('[data-step]')) jumpToLatest()
+      if (following.current && (sending || !thread.querySelector('[data-step]'))) jumpToLatest()
       else setShowLatest(area.scrollHeight - area.clientHeight - area.scrollTop >= 36)
     })
     observer.observe(area)
     observer.observe(thread)
     return () => observer.disconnect()
-  }, [jumpToLatest])
+  }, [jumpToLatest, sending])
 
   function onScroll() {
     const area = areaRef.current

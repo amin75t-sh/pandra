@@ -7,10 +7,12 @@
   font-size: 15px;
 }
 .home {
+  --chat-teal: var(--green);
   height: 100dvh;
   background: white;
   display: flex;
   flex-direction: column;
+  position: relative;
   margin: auto;
   padding-top: env(safe-area-inset-top, 0px);
 }

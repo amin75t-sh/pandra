@@ -395,9 +395,17 @@ class TutorService:
                            "این گفتگو مربوط به دبیرستان است؛ لطفاً گفتگوی تازه باز کن.")
         return None
 
-    def validate_session_access(self, user: User, session_id: str):
+    def validate_session_access(self, user: User, session_id: str, *, allow_unassigned=False):
         """Ownership + scope check used by routes BEFORE reserving any credit."""
+        from backend.app.services.tutor_scope import UNASSIGNED_SUBJECT
+
         s = self._owned_session(user, session_id)
+        # A greeting has no book yet. Only turn routing and subject selection
+        # can bind it to a validated scope. Legacy routes require a real book.
+        if s.subject_en == UNASSIGNED_SUBJECT:
+            if not allow_unassigned:
+                raise APIError(409, "SUBJECT_REQUIRED", "اول درس گفتگو رو انتخاب کن.")
+            return s, None
         scope = self._primary_scope_for_session(user, s)
         return s, scope
 

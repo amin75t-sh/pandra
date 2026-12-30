@@ -182,6 +182,91 @@ def _fake_bundle(*, user, session, questions, focus=None, reading_text=None, **k
     )
 
 
+def test_greeting_is_plain_chat_not_a_textbook_question(turn_api_env, monkeypatch):
+    from backend.app.services import tutor_dispatch as dispatch_mod
+
+    Session, _, (user, *_), _, client = turn_api_env
+    routed = []
+
+    def choose_math(state, questions):
+        routed.append(state["student_input"])
+        return {k: {"type": "noul", "noul": 0.99 if label == "ریاضی" else 0.01}
+                for k, label in state["subjects"].items()}
+
+    monkeypatch.setattr(dispatch_mod, "_default_teaching_fn", _fake_bundle)
+    monkeypatch.setattr(dispatch_mod, "_default_decide_fn", choose_math)
+    session = None
+
+    def send(text):
+        nonlocal session
+        payload = {"request_id": str(uuid4()), "text": text}
+        if session:
+            payload.update(session_id=session["id"], expected_revision=session["subject_revision"])
+        response = client.post("/api/app/tutor/turns", json=payload)
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["status"] == "done"
+        if session:
+            assert data["session"]["id"] == session["id"]
+        session = data["session"]
+        replay = client.post("/api/app/tutor/turns", json=payload)
+        assert replay.json()["ai"]["id"] == data["ai"]["id"]
+        return data["ai"]
+
+    def check_greeting(text):
+        reply = send(text)
+        assert reply["text"].startswith("سلام")
+        assert reply["answer_meta"]["question_type"] == "greeting"
+        assert not reply.get("teaching")
+        assert not (reply.get("evidence") or {}).get("sources")
+
+    for text in ("سلام", "سلام پاندا", "سلام عزیزم 👋"):
+        check_greeting(text)
+    assert not routed
+    with Session() as db:
+        assert db.query(CreditLedgerEntry).filter_by(user_id=user.id, kind="spend").count() == 0
+        assert db.query(TutorMessage).count() == 6
+
+    question = "سلام، معادله 2x = 10 رو حل کن"
+    assert send(question)["teaching"]["cards"]
+    assert session["subject"] == "ریاضی"
+    check_greeting("سلام پاندرا!")
+    assert session["subject"] == "ریاضی"
+    assert routed == [question]
+    with Session() as db:
+        assert db.query(CreditLedgerEntry).filter_by(user_id=user.id, kind="spend").count() == 1
+
+
+def test_greeting_with_photo_still_routes_and_resumes_in_same_chat(turn_api_env, monkeypatch):
+    from backend.app.services import tutor_dispatch as dispatch_mod
+
+    _, _, _, (att_id, _, _), client = turn_api_env
+    monkeypatch.setattr(dispatch_mod, "_default_teaching_fn", _fake_bundle)
+    monkeypatch.setattr(dispatch_mod, "_default_decide_fn", lambda *_: {})
+
+    class Reader:
+        def read_neutral(self, *args, **kwargs):
+            return _fake_mixed_reading()
+
+    monkeypatch.setattr(dispatch_mod, "_default_reading_service", Reader)
+    url = "/api/app/tutor/turns"
+    first = client.post(url, json={"request_id": str(uuid4()), "text": "سلام پاندرابات، خوبی؟"}).json()
+    session = first["session"]
+    assert session["subject_en"] == "unassigned"
+    payload = {
+        "request_id": str(uuid4()), "session_id": session["id"], "expected_revision": 0,
+        "text": "سلام", "attachment_id": att_id,
+    }
+    assert client.post(url, json=payload).json()["status"] == "needs_subject"
+    change = client.patch(f"/api/app/tutor/sessions/{session['id']}/subject",
+                          json={"subject": "ریاضی", "expected_revision": 0})
+    assert change.status_code == 200
+    payload["expected_revision"] = change.json()["subject_revision"]
+    answer = client.post(url, json=payload).json()
+    assert answer["session"]["id"] == session["id"]
+    assert len(answer["ai"]["teaching"]["cards"]) == 2
+
+
 def test_guest_resume_mixed_photo_then_followup(turn_api_env, monkeypatch):
     from backend.app.services import tutor_dispatch as dispatch_mod
 

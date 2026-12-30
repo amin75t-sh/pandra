@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { TutorUpload } from '../api/tutorApi'
+import { useTurn } from '../../pages/Tutor/turnController'
 import type { Completed } from '../api/turnApi'
 import { useAuth } from '../hooks/useAuth'
 
@@ -21,6 +22,16 @@ export function useEntryState() {
   const owner = user?.id
   const ready = Boolean(!hydrating && owner && token && user?.is_complete)
   const changed = Boolean(owner && draft.owner && draft.owner !== owner)
+
+  // The upload and first turn must survive the transition from home to chat.
+  const firstTurn = useTurn({
+    owner,
+    onDone(result) {
+      if (!owner) return
+      setDraft({ text: '', owner })
+      setHandoff({ owner, result })
+    },
+  })
 
   function request(action?: EntryIntent) {
     pending.current = action
@@ -53,6 +64,7 @@ export function useEntryState() {
 
   const visible = changed || (draft.owner && !owner) ? { text: '' } : draft
   return {
+    firstTurn,
     conversations,
     handoff,
     setHandoff,

@@ -33,6 +33,24 @@ async function run() {
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   }
   const click = (name) => p.getByRole('button', { name, exact: true }).first().click()
+  const composer = p.getByRole('textbox', { name: 'پیام', exact: true })
+  const thread = p.getByRole('log', { name: 'پیام‌های گفتگو' })
+  let releaseTurn
+  let heldTurn
+  const holdNextTurn = () => {
+    heldTurn = new Promise((resolve) => { releaseTurn = resolve })
+  }
+  const checkSending = async (text) => {
+    await thread.getByText('در حال فکر کردن…').waitFor()
+    assert.equal(new URL(p.url()).pathname, '/app/tutor')
+    assert.equal(await composer.inputValue(), '')
+    assert.equal(await p.getByText('کجای درست گیر کردی؟').count(), 0)
+    if (text) await thread.getByText(text, { exact: true }).waitFor()
+    else await thread.getByAltText('عکس ارسالی').waitFor()
+    assert(await thread.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 4))
+    releaseTurn()
+    heldTurn = undefined
+  }
   const user = { id: 'u', is_complete: false, phone: '', display_name: null, grade: null }
   const session = {
     id: 'c',
@@ -124,6 +142,7 @@ async function run() {
     if (a.endsWith('/turns')) {
       const body = r.postDataJSON()
       turns.push(body)
+      if (heldTurn) await heldTurn
       const n = turns.length
       if (wall) {
         wall = false
@@ -169,6 +188,12 @@ async function run() {
           cards: [card, { ...card, id: 'q2', number: '۲', title: 'بررسی جواب' }],
         },
         evidence: { sources: [{ chapter: 'فصل اول', book: 'ریاضی', page_start: 12, content: 'معادله' }] },
+      }
+      if (body.text === 'سلام پاندا') {
+        ai.text = 'سلام! 🐼 امروز چی رو با هم یاد بگیریم؟'
+        ai.answer_meta = { question_type: 'greeting', grounding_status: 'unrelated' }
+        delete ai.teaching
+        delete ai.evidence
       }
       messages.push(question, ai)
       session.message_count += 2
@@ -221,8 +246,10 @@ async function run() {
     await p.getByText('دهم', { exact: true }).click()
     await p.locator('select').selectOption({ label: 'علوم تجربی' })
     await shot('profile')
+    holdNextTurn()
     await click('ادامه')
-    await p.waitForURL(/tutor/)
+    await checkSending()
+    await p.waitForURL(/tutor\?session=/)
     assert.equal(uploads, 1)
     assert.equal(turns.length, 1)
     assert(!turns[0].session_id)
@@ -250,7 +277,9 @@ async function run() {
       await click('ارسال')
     }
     mismatch = true
+    holdNextTurn()
     await tell('جدول تناوبی')
+    await checkSending('جدول تناوبی')
     await p.getByText('درس رو عوض کنیم؟').waitFor()
     await shot('mismatch')
     await click('برگشت به سؤال')
@@ -271,18 +300,33 @@ async function run() {
     await p.getByText('قدم بعدی').last().waitFor()
     await p.waitForTimeout(360)
     assert.equal(seen(), previous)
+    await thread.evaluate((el) => { el.scrollTop = 0 })
+    holdNextTurn()
+    await tell('سلام پاندا')
+    await checkSending('سلام پاندا')
+    await thread.getByText(/امروز چی رو با هم یاد بگیریم/).waitFor()
+    const greeting = thread.getByRole('article', { name: 'پاندرابات' }).last()
+    assert.equal(await greeting.getByRole('button').count(), 0)
+    assert.equal(await thread.getByText('سلام پاندا', { exact: true }).count(), 1)
+    await shot('greeting')
     await click('گفتگوی جدید')
     await p.getByText('سلام سارا!').last().waitFor()
     await shot('member')
-    assert.equal(turns.length, before + 1)
+    assert.equal(turns.length, before + 2)
     await p.setViewportSize({ width: 360, height: 740 })
     await shot('member-small')
+    const mic = p.getByRole('button', { name: 'ورودی صوتی' })
+    assert.notEqual(await mic.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
     ambiguous = true
+    holdNextTurn()
     await p.getByLabel('سؤال', { exact: true }).fill('درسم')
     await click('ارسال')
+    await thread.waitFor()
+    await shot('sending')
+    await checkSending('درسم')
     await p.getByText('این سؤال برای کدوم درسه؟').waitFor()
     await click('شیمی')
-    await p.waitForURL(/tutor/)
+    await p.waitForURL(/tutor\?session=/)
     assert.equal(turns.at(-1).manual_subject, 'شیمی')
     assert.equal(turns.at(-1).request_id, turns.at(-2).request_id)
     assert(!turns.at(-1).session_id)
@@ -345,6 +389,8 @@ async function run() {
     await shot('failure')
     throw e
   } finally {
+    releaseTurn?.()
+    await p.close()
     await browser.close()
   }
 }

@@ -34,9 +34,8 @@ import { isPrimaryUser } from '../../shared/primary'
 import { listSessions, type ChatSession } from '../../shared/api/tutorApi'
 import { TutorHistorySheet } from '../Tutor/components/TutorHistorySheet'
 import { VoiceComposerBar, VoiceMicButton } from '../Tutor/components/VoiceComposerBar'
-import { useTurn } from '../Tutor/turnController'
+import { usePreview } from '../Tutor/usePreview'
 import { useTurnVoice } from '../Tutor/useTurnVoice'
-import { TurnPrompt } from '../Tutor/components/TurnPrompt'
 import { toHistoryRow } from '../Tutor/historyMappers'
 import { FreeCreditNotice } from './components/FreeCreditNotice'
 import { NotificationPermissionSheet } from './components/NotificationPermissionSheet'
@@ -51,20 +50,6 @@ const actions = [
     : { icon: Flame, label: 'چالش امروز رو شروع کنم', path: '/app/daily-challenge' },
   { icon: Timer, label: 'می‌خوام با تمرکز درس بخونم', path: '/app/focus' },
 ]
-
-function usePreview(file?: File) {
-  const [preview, setPreview] = useState<string>()
-  useEffect(() => {
-    if (!file) {
-      setPreview(undefined)
-      return
-    }
-    const url = URL.createObjectURL(file)
-    setPreview(url)
-    return () => URL.revokeObjectURL(url)
-  }, [file])
-  return file ? preview : undefined
-}
 
 function Resume({ open, reload }: { open: (id: string) => void; reload: number }) {
   const [session, setSession] = useState<ChatSession | null>(null)
@@ -101,7 +86,7 @@ export function HomePage() {
   const nativeFocus = useSupportsNativeBlocker()
   const toast = useToast()
   const { user, hydrating } = useAuth()
-  const { ready, draft, edit, intent, request, take, setHandoff } = useEntry()
+  const { ready, draft, edit, intent, request, take, firstTurn: turn, setHandoff } = useEntry()
   const member = ready ? user : null
   const primary = isPrimaryUser(member)
   const preview = usePreview(draft.file)
@@ -116,29 +101,27 @@ export function HomePage() {
   function open(id: string) {
     nav('/app/tutor?session=' + encodeURIComponent(id))
   }
-  const turn = useTurn({
-    owner: member?.id,
-    onDone(result) {
-      edit({ text: '' })
-      if (member) setHandoff({ owner: member.id, result })
-      open(result.session.id)
-    },
-  })
+  function startChat(text: string, id?: string, voice_id?: string) {
+    if (turn.busy || turn.unresolved || turn.waiting) return
+    setHandoff(undefined)
+    void turn.send({ id, text, file: draft.file, voice_id })
+    nav('/app/tutor')
+  }
   const { voice, converting } = useTurnVoice({
     scope: member?.id,
     enabled: ready && !turn.busy && !turn.unresolved,
     offline: !navigator.onLine,
     hasImage: !!draft.file,
     onDraft: (text) => edit({ ...draft, text }),
-    onSend: (text, voice_id) => void turn.send({ text, voice_id, file: draft.file }),
+    onSend: (text, voice_id) => startChat(text, undefined, voice_id),
   })
-  const busy = turn.busy || converting || !!turn.unresolved
+  const busy = turn.busy || converting || !!turn.unresolved || !!turn.waiting
   const recording = voice.phase !== 'idle'
   const hasDraft = Boolean(draft.text.trim() || draft.file)
 
   function perform(action: EntryIntent) {
     if (action.kind === 'send') {
-      if (hasDraft) void turn.send({ id: action.id, text: draft.text.trim(), file: draft.file })
+      if (hasDraft) startChat(draft.text.trim(), action.id)
     } else if (action.kind === 'navigate') {
       const path = action.path
       if (path === 'history') setHistory(true)
@@ -206,11 +189,18 @@ export function HomePage() {
       if (!vp || vp.scale !== 1) return
       const small = vp.height < window.innerHeight - 100
       setKeyboard(small)
-      if (page.current) page.current.style.height = small ? vp.height + 'px' : '100dvh'
+      if (page.current) {
+        page.current.style.height = small ? vp.height + 'px' : '100dvh'
+        page.current.style.top = small ? vp.offsetTop + 'px' : '0'
+      }
     }
     resize()
     vp.addEventListener('resize', resize)
-    return () => vp.removeEventListener('resize', resize)
+    vp.addEventListener('scroll', resize)
+    return () => {
+      vp.removeEventListener('resize', resize)
+      vp.removeEventListener('scroll', resize)
+    }
   }, [])
 
   function choose(event: ChangeEvent<HTMLInputElement>) {
@@ -325,10 +315,17 @@ export function HomePage() {
             </button>
           </div>
         )}
-        <TurnPrompt turn={turn} />
-        {(turn.busy || converting) && (
+        {(turn.busy || turn.waiting || turn.unresolved) && (
+          <button type="button" className={s.gallery} onClick={() => {
+            nav('/app/tutor')
+            if (turn.unresolved) void turn.check()
+          }}>
+            {turn.unresolved ? 'بررسی وضعیت پیام قبلی' : 'ادامهٔ گفتگو'}
+          </button>
+        )}
+        {converting && (
           <div className={s.status} role="status">
-            {converting ? 'دارم به صدات گوش می‌دم…' : 'دارم سؤالت رو بررسی می‌کنم…'}
+            دارم به صدات گوش می‌دم…
           </div>
         )}
         <VoiceComposerBar voice={voice} />
@@ -380,8 +377,8 @@ export function HomePage() {
                 }}
               />
             </div>
-            {hasDraft ? (
-              <button className={s.send} type="submit" disabled={busy || hydrating} aria-label="ارسال">
+            {hasDraft || (ready && !voice.supported) ? (
+              <button className={s.send} type="submit" disabled={!hasDraft || busy || hydrating} aria-label="ارسال">
                 <Send size={21} />
               </button>
             ) : !ready ? (
@@ -394,7 +391,7 @@ export function HomePage() {
                 <Mic size={24} />
               </button>
             ) : (
-              voice.supported && <VoiceMicButton voice={voice} disabled={busy} />
+              <VoiceMicButton voice={voice} disabled={busy} />
             )}
           </div>
         )}

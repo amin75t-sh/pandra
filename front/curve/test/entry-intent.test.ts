@@ -31,8 +31,10 @@ test('logout and account switch clear drafts, handoff, conversations, and pendin
 
 test('guest photo draft stays in memory with objectURL cleanup and no upload while guest', () => {
   assert.doesNotMatch(entryCtx, /localStorage|sessionStorage/)
-  assert.match(home, /URL\.createObjectURL\(file\)/)
-  assert.match(home, /URL\.revokeObjectURL\(url\)/)
+  const preview = read('../src/pages/Tutor/usePreview.ts')
+  assert.match(home, /usePreview\(draft\.file\)/)
+  assert.match(preview, /URL\.createObjectURL\(file\)/)
+  assert.match(preview, /URL\.revokeObjectURL\(url\)/)
   assert.doesNotMatch(home, /uploadTutorImage/)
   assert.match(home, /if \(ready\) return perform\(action\)/)
 })

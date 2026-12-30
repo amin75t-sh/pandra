@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ApiError, errorMessage } from '../../shared/api/client'
 import {
   readTurn,
@@ -37,6 +37,7 @@ function remember(key: string, id?: string) {
 export function useTurn({ owner, session, onSwitch, onDone }: Options) {
   const toast = useToast()
   const key = 'turn.' + owner + '.' + (session?.id || 'home')
+  const [outgoing, setOutgoing] = useState<Input>()
   const [busy, setBusy] = useState(false)
   const [waiting, setWaiting] = useState<Waiting>()
   const [unresolved, setUnresolved] = useState<string>()
@@ -44,7 +45,9 @@ export function useTurn({ owner, session, onSwitch, onDone }: Options) {
   const request = useRef<TurnRequest | null>(null)
   const uploads = useRef(new WeakMap<File, string>())
 
-  useEffect(() => {
+  // Reset before Home's effect can resume a send on an existing account after OTP.
+  useLayoutEffect(() => {
+    setOutgoing(undefined)
     setWaiting(undefined)
     setUnresolved(undefined)
     setBusy(false)
@@ -66,6 +69,7 @@ export function useTurn({ owner, session, onSwitch, onDone }: Options) {
 
   function cancel() {
     if (active.current) return
+    setOutgoing(undefined)
     setWaiting(undefined)
     request.current = null
     remember(key)
@@ -81,6 +85,7 @@ export function useTurn({ owner, session, onSwitch, onDone }: Options) {
     let receipt = action.receipt
     try {
       if (action.input) {
+        setOutgoing(action.input)
         const { file, id, ...input } = action.input
         const request_id = id ?? crypto.randomUUID()
         const input_kind = file || input.attachment_id ? 'photo' : input.voice_id ? 'voice' : 'text'
@@ -139,12 +144,14 @@ export function useTurn({ owner, session, onSwitch, onDone }: Options) {
       remember(key)
       setUnresolved(undefined)
       if (result.status === 'done') {
+        setOutgoing(undefined)
         request.current = null
         uploads.current = new WeakMap()
         refreshBambooBalance()
         onDone(result)
       } else if (body && result.choices?.length) setWaiting(result)
       else {
+        setOutgoing(undefined)
         request.current = null
         toast.show('سؤال رو دوباره آماده کن و درسش رو مشخص کن.')
       }
@@ -158,10 +165,11 @@ export function useTurn({ owner, session, onSwitch, onDone }: Options) {
           return await run({ receipt })
         }
       } else if (receipt) {
+        setOutgoing(undefined)
         remember(key)
         setUnresolved(undefined)
         request.current = null
-      }
+      } else if (action.input) setOutgoing(undefined)
       trackEvent('send_error', {
         session_id: session?.id,
         meta: {
@@ -185,6 +193,7 @@ export function useTurn({ owner, session, onSwitch, onDone }: Options) {
 
   return {
     busy,
+    outgoing: busy || waiting || unresolved ? outgoing : undefined,
     waiting,
     unresolved,
     cancel,
