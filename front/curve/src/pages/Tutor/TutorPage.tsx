@@ -87,15 +87,19 @@ function sampleQuestionFor(subject: string | null): string {
 
 export function TutorPage() {
   const [params] = useSearchParams()
-  const id = params.get('session') ?? ''
+  const nav = useNavigate()
+  const sessionParam = params.get('session')
   const {user} = useAuth()
-  const { firstTurn, handoff } = useEntry()
-  if (!id) {
-    if (handoff && handoff.owner === user?.id)
-      return <Navigate to={'/app/tutor?session=' + encodeURIComponent(handoff.result.session.id)} replace />
-    if (!firstTurn.busy && !firstTurn.waiting && !firstTurn.unresolved)
-      return <Navigate to="/app/home" replace />
-  }
+  const { firstTurn, handoff, setHandoff } = useEntry()
+  // A fast reply can arrive before the first chat frame. Keep the composer
+  // mounted while the URL catches up so it remains the same transition target.
+  const id = sessionParam || (handoff?.owner === user?.id && handoff?.result.session.id) || ''
+  useEffect(() => {
+    if (sessionParam) setHandoff(undefined)
+    else if (id) void nav('/app/tutor?session=' + encodeURIComponent(id), { replace: true })
+  }, [sessionParam, id, nav, setHandoff])
+  if (!id && !firstTurn.busy && !firstTurn.waiting && !firstTurn.unresolved)
+    return <Navigate to="/app/home" replace />
   return <Conversation key={JSON.stringify([id,user?.id,user?.grade])} id={id} />
 }
 
@@ -107,7 +111,7 @@ function Conversation({id}:{id:string}) {
   const [caps, setCaps] = useState<PrimaryCapabilities>(EMPTY_CAPABILITIES)
   const [capsStatus, setCapsStatus] = useState<'loading' | 'ok' | 'error'>('loading')
   const [subjects, setSubjects] = useState<SubjectInfo[]>([])
-  const { handoff, setHandoff, conversations, firstTurn } = useEntry()
+  const { handoff, conversations, firstTurn } = useEntry()
   const [initial] = useState(() => handoff?.owner === user?.id && handoff?.result.session.id === id ? handoff.result : null)
   const [session, setSession] = useState<ChatSession | null>(initial?.session ?? null)
   const selectedSubject = session?.subject ?? null
@@ -282,7 +286,6 @@ function Conversation({id}:{id:string}) {
   useEffect(() => {
     if (!id) return
     let ignore = false
-    setHandoff(undefined)
     if (initial) { saveLastTutorSession(id); return }
     async function load() {
       try {
@@ -303,7 +306,7 @@ function Conversation({id}:{id:string}) {
     }
     void load()
     return () => { ignore = true }
-  },[id,initial,toast,setHandoff])
+  },[id,initial,toast])
 
   async function reloadMessages() {
     const {messages:items} = await fetchSessionMessages(id)
@@ -329,7 +332,7 @@ function Conversation({id}:{id:string}) {
       ]
   const actionsDisabled = sending || offline || primaryBlocked || !!pendingImage
     || !!attachment.preview || voice.phase !== 'idle' || hasDraft
-  const newChat = () => nav('/app/home', {replace:true})
+  const newChat = () => nav('/app/home', { replace: true, viewTransition: true })
   const firstDate = messages[0]?.sentAt ? todayFa(new Date(messages[0].sentAt)) : null
 
   // A user message carries no `image_reading` of its own — only the AI card
@@ -342,7 +345,7 @@ function Conversation({id}:{id:string}) {
   return (
     <Box ref={pageRef} className={styles.page} sx={{ mt: '-20px', mx: `calc(-1 * ${APP_INLINE_GUTTER})` }}>
       <header className={styles.header}>
-        <button type="button" className={styles.icon} aria-label="بازگشت" onClick={() => nav('/app/home', {replace:true})}>
+        <button type="button" className={styles.icon} aria-label="بازگشت" onClick={newChat}>
           <ChevronRight size={23} strokeWidth={2.25} />
         </button>
         <div className={styles.avatar}>
@@ -760,7 +763,7 @@ function Conversation({id}:{id:string}) {
         onDeleted={deleted=>{conversations.current.delete(JSON.stringify([user?.id,user?.grade,deleted]));if (deleted === sessionId) {clearLastTutorSession();newChat()}}}
       />
       <TurnPrompt turn={turn}/>
-      {(sessionId || !id) && (
+      {(sessionId || !id || loadingSession) && (
         <TutorComposer
           draft={outgoing ? '' : draft}
           draftRef={draftRef}

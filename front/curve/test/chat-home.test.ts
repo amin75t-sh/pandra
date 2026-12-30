@@ -48,7 +48,8 @@ test('home keeps guest view private, preserves 5 tabs, and guards protected rout
   assert.match(home, /\{member && \([\s\S]*<TutorHistorySheet/)
 
   // Public home, protected tutor & exams, native focus routed through gate().
-  assert.match(router, /\{ path: '\/app\/home', element: suspended\(<HomePage \/>\)/)
+  const publicRoutes = router.split('element: <AuthGuard />')[0]
+  assert.match(publicRoutes, /path: '\/app\/home',[\s\S]*import\('\.\.\/pages\/Home\/HomePage'\)\)\.HomePage/)
   assert.match(router, /element: <AuthGuard \/>[\s\S]*\/app\/exams[\s\S]*\/app\/tutor/)
   assert.match(guard, /if \(!token \|\| !user\?\.id \|\| !user\.is_complete\)[\s\S]*to="\/app\/home"/)
   assert.match(home, /if \(path === '\/app\/focus' && nativeFocus\) window\.location\.assign\(APP_BLOCKER_URL\)/)

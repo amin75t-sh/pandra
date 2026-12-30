@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useViewTransitionState } from 'react-router-dom'
 import {
   Bell,
   BookOpen,
@@ -81,6 +81,7 @@ function Resume({ open, reload }: { open: (id: string) => void; reload: number }
 export function HomePage() {
   useDocumentTitle('پاندرابات')
   const nav = useNavigate()
+  const transitioningToChat = useViewTransitionState('/app/tutor')
   const location = useLocation()
   const hidden = useBottomNavHidden()
   const nativeFocus = useSupportsNativeBlocker()
@@ -99,13 +100,13 @@ export function HomePage() {
   const started = useRef(false)
   const entered = useRef(false)
   function open(id: string) {
-    nav('/app/tutor?session=' + encodeURIComponent(id))
+    nav('/app/tutor?session=' + encodeURIComponent(id), { viewTransition: true })
   }
   function startChat(text: string, id?: string, voice_id?: string) {
     if (turn.busy || turn.unresolved || turn.waiting) return
     setHandoff(undefined)
     void turn.send({ id, text, file: draft.file, voice_id })
-    nav('/app/tutor')
+    nav('/app/tutor', { viewTransition: true })
   }
   const { voice, converting } = useTurnVoice({
     scope: member?.id,
@@ -215,6 +216,7 @@ export function HomePage() {
   return (
     <div
       className={s.home}
+      data-chat-transition={transitioningToChat && showNav ? '' : undefined}
       ref={page}
       style={{
         maxWidth: APP_MAX_WIDTH,

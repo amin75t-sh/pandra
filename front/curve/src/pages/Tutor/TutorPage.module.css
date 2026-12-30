@@ -181,6 +181,8 @@
   .change:hover, .feedback:hover { text-decoration: underline; }
 }
 .composer {
+  view-transition-name: chat-input;
+  background: white;
   flex: none;
   display: grid;
   gap: 8px;

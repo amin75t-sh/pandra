@@ -88,7 +88,38 @@
   animation-delay: 0.3s;
 }
 
+/* The raised centre button extends above the bottom bar. */
+@keyframes chat-nav-slide {
+  to { transform: translateY(calc(100% + 20px)); }
+}
+
+::view-transition-group(chat-input),
+::view-transition-group(chat-nav) {
+  animation-duration: 480ms;
+  animation-timing-function: ease-in-out;
+}
+::view-transition-old(chat-input),
+::view-transition-new(chat-input) {
+  /* Keep the field bottom-aligned if the outgoing form has a photo preview. */
+  height: 100%;
+  object-fit: cover;
+  object-position: bottom;
+  animation-duration: 140ms;
+}
+::view-transition-old(chat-nav),
+::view-transition-new(chat-nav) {
+  animation: chat-nav-slide 480ms ease-in-out both;
+}
+::view-transition-new(chat-nav) {
+  animation-direction: reverse;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {

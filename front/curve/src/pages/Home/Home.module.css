@@ -16,6 +16,13 @@
   margin: auto;
   padding-top: env(safe-area-inset-top, 0px);
 }
+.home[data-chat-transition] > nav {
+  view-transition-name: chat-nav;
+}
+.home[data-chat-transition] .composer {
+  view-transition-name: chat-input;
+  background: white;
+}
 .home button,
 .resume {
   cursor: pointer;

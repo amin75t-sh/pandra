@@ -4,7 +4,8 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const fs = require('node:fs')
 const output = process.env.SMOKE_OUTPUT || '/tmp/chat-first'
-const origin = 'http://127.0.0.1:5191'
+const port = Number(process.env.SMOKE_PORT || 5191)
+const origin = 'http://127.0.0.1:' + port
 const filepath = path.resolve(__dirname, '../src/assets/mascot/panda-reading.webp')
 fs.mkdirSync(output, { recursive: true })
 async function run() {
@@ -13,6 +14,7 @@ async function run() {
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
+    reducedMotion: 'no-preference',
     serviceWorkers: 'block',
   })
   const errors = []
@@ -35,6 +37,15 @@ async function run() {
   const click = (name) => p.getByRole('button', { name, exact: true }).first().click()
   const composer = p.getByRole('textbox', { name: 'پیام', exact: true })
   const thread = p.getByRole('log', { name: 'پیام‌های گفتگو' })
+  const checkChatMotion = async (direction) => {
+    await p.waitForFunction((direction) => {
+      const animations = document.getAnimations()
+      const slide = animations.find((a) => a.animationName === 'chat-nav-slide')
+      return slide?.effect.getTiming().direction === direction &&
+        animations.some((a) => a.effect.pseudoElement === '::view-transition-group(chat-input)')
+    }, direction)
+    await p.waitForFunction(() => !document.getAnimations().some((a) => a.animationName === 'chat-nav-slide'))
+  }
   let releaseTurn
   let heldTurn
   const holdNextTurn = () => {
@@ -313,6 +324,12 @@ async function run() {
     await p.getByText('سلام سارا!').last().waitFor()
     await shot('member')
     assert.equal(turns.length, before + 2)
+    await p.getByRole('button', { name: session.title }).click()
+    await checkChatMotion('normal')
+    assert.equal(await p.getByRole('navigation').count(), 0)
+    await click('بازگشت')
+    await checkChatMotion('reverse')
+    await p.getByRole('navigation').waitFor()
     await p.setViewportSize({ width: 360, height: 740 })
     await shot('member-small')
     const mic = p.getByRole('button', { name: 'ورودی صوتی' })
@@ -399,7 +416,7 @@ async function main() {
   process.env.VITE_FINAL_EXAM_ENABLED = 'true'
   const { createServer } = await import('vite')
   const server = await createServer({
-    server: { host: '127.0.0.1', port: 5191, strictPort: true, open: false },
+    server: { host: '127.0.0.1', port, strictPort: true, open: false },
   })
   try {
     await server.listen()

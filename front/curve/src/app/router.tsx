@@ -10,11 +10,9 @@ import { AuthGuard } from '../shared/components/AuthGuard'
 import { useAuth } from '../shared/hooks/useAuth'
 import { isPrimaryUser } from '../shared/primary'
 const ExamsPage = lazy(() => import('../pages/Home/ExamsPage'))
-const HomePage = lazy(() => import('../pages/Home/HomePage').then((m) => ({ default: m.HomePage })))
 const RoadmapPage = lazy(() => import('../pages/Roadmap/RoadmapPage').then((m) => ({ default: m.RoadmapPage })))
 const RoadmapDetailPage = lazy(() => import('../pages/RoadmapDetail/RoadmapDetailPage').then((m) => ({ default: m.RoadmapDetailPage })))
 const LessonPage = lazy(() => import('../pages/Lesson/LessonPage').then((m) => ({ default: m.LessonPage })))
-const TutorPage = lazy(() => import('../pages/Tutor/TutorPage').then((m) => ({ default: m.TutorPage })))
 const FocusPage = lazy(() => import('../pages/Focus/FocusPage').then((m) => ({ default: m.FocusPage })))
 const CompetitionPage = lazy(() => import('../pages/Competition/CompetitionPage').then((m) => ({ default: m.CompetitionPage })))
 const ProfilePage = lazy(() => import('../pages/Profile/ProfilePage').then((m) => ({ default: m.ProfilePage })))
@@ -69,7 +67,13 @@ export const router = createBrowserRouter([
   ...['/phone', '/otp', '/complete-profile'].map(path => ({
     path, element: <Navigate to="/app/home" state={{ login:true }} replace />,
   })),
-  { path: '/app/home', element: suspended(<HomePage />), errorElement: <RouteError /> },
+  // Resolve both chat screens before taking the transition snapshots.
+  {
+    path: '/app/home',
+    lazy: async () => ({ Component: (await import('../pages/Home/HomePage')).HomePage }),
+    hydrateFallbackElement: <RouteFallback />,
+    errorElement: <RouteError />,
+  },
   // ---- authenticated app ----------------------------------------------------
   {
     element: <AuthGuard />,
@@ -101,7 +105,11 @@ export const router = createBrowserRouter([
       {
         // Tutor fits the header, scroll area and composer into the visible viewport.
         element: <AppLayout noNav pb={0} />,
-        children: [{ path: '/app/tutor', element: suspended(<TutorPage />) }],
+        children: [{
+          path: '/app/tutor',
+          lazy: async () => ({ Component: (await import('../pages/Tutor/TutorPage')).TutorPage }),
+          hydrateFallbackElement: <RouteFallback />,
+        }],
       },
       {
         element: <AppLayout nav="focus" />,
