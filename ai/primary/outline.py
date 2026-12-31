@@ -314,3 +314,60 @@ def outline_rows(outline: Dict, scope, *, chapter_no: int = None,
                              str(ls.get("title") or ""), ls,
                              _lesson_text(ls, chapters)))
     return rows
+
+
+def _entry_no(item: Dict, word: str, id_key: str) -> Optional[int]:
+    """1-based chapter/lesson number from the printed title, else the id."""
+    number = _title_number(item.get("title"), word)
+    if number is not None:
+        return number
+    number = _num_key(item.get(id_key))
+    return number or None
+
+
+def outline_rows_for_plan(outline: Dict, scope, plan: Dict) -> List[Dict]:
+    """Outline rows for a Turn Plan's structured source slots.
+
+    `source_kind` "chapter"/"lesson" with `source_number` or
+    `range_from..range_to` slices the outline; "book" (or anything else)
+    returns the whole outline. Never parses the student's raw text.
+    """
+    plan = plan or {}
+    kind = str(plan.get("source_kind") or "").strip()
+    numbers = []
+    number = plan.get("source_number")
+    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+        numbers.append(number)
+    start, end = plan.get("range_from"), plan.get("range_to")
+    if (isinstance(start, int) and isinstance(end, int)
+            and not isinstance(start, bool) and not isinstance(end, bool)):
+        lo, hi = min(start, end), max(start, end)
+        numbers.extend(range(lo, hi + 1))
+    wanted = set(numbers)
+
+    if kind == "chapter" and wanted:
+        chapters = [ch for ch in (outline.get("chapters") or [])
+                    if _entry_no(ch, "فصل", "chapter_id") in wanted]
+        if not chapters:
+            return []
+        return outline_rows({"chapters": sorted(
+            chapters, key=lambda ch: _entry_no(ch, "فصل", "chapter_id") or 0
+        ), "lessons": []}, scope)
+
+    if kind == "lesson" and wanted:
+        all_lessons: List[Dict] = list(outline.get("lessons") or [])
+        seen_ids = {ls.get("lesson_id") for ls in all_lessons}
+        for ch in outline.get("chapters") or []:
+            for ls in ch.get("lessons") or []:
+                if ls.get("lesson_id") not in seen_ids:
+                    all_lessons.append(ls)
+                    seen_ids.add(ls.get("lesson_id"))
+        lessons = [ls for ls in all_lessons
+                   if _entry_no(ls, "درس", "lesson_id") in wanted]
+        if not lessons:
+            return []
+        return outline_rows({"chapters": [], "lessons": sorted(
+            lessons, key=lambda ls: _entry_no(ls, "درس", "lesson_id") or 0
+        )}, scope)
+
+    return outline_rows(outline, scope)

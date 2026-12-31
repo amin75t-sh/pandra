@@ -626,6 +626,57 @@ class PrimaryTutor:
         return True, None
 
     # ---- non-grounded replies (routed by ai.primary.intent) ----------------
+    def _outline_source(self, scope, row: Dict) -> Dict:
+        page = row.get("printed_page")
+        return {
+            "chunk_id": row.get("unit_id"),
+            "book_id": scope.book_id,
+            "subject": SUBJECT_LABELS.get(scope.subject_id, scope.subject_id),
+            "book": scope.book_id,
+            "source_kind": "outline",
+            "source_role": "child",
+            "grade": scope.grade,
+            "chapter": None,
+            "section_title": row.get("section"),
+            "exercise_no": None, "part": None,
+            "page_start": page, "page_end": page,
+            "pdf_page": row.get("pdf_page"),
+            "content": str(row.get("raw_text") or ""),
+        }
+
+    def book_overview_reply(self, scope, plan: Dict) -> Answer:
+        """Deterministic overview of the book/chapter/lesson slice from the
+        release outline — no embedding, no LLM, no regex on student text."""
+        from ai.primary.outline import outline_for_book, outline_rows_for_plan
+        outline = outline_for_book(self.release, scope.book_id)
+        rows = outline_rows_for_plan(outline, scope, plan or {})
+        base_meta = {"question_type": "conceptual", "depth": "standard",
+                     "grounding_status": "grounded", "mode": "primary"}
+        if not rows:
+            return Answer(
+                text="فهرست فصل‌ها و درس‌های این کتاب در دسترس نیست.",
+                grounding_status="insufficient",
+                evidence={"sources": []},
+                answer_meta={**base_meta, "grounding_status": "insufficient",
+                             "depth": "brief"},
+                billable=False)
+        lines = [str(row.get("raw_text") or "").strip() for row in rows
+                 if str(row.get("raw_text") or "").strip()]
+        kind = str((plan or {}).get("source_kind") or "book")
+        whole = (kind == "book"
+                 and not (plan or {}).get("source_number")
+                 and not (plan or {}).get("range_from"))
+        parts = []
+        if whole:
+            subject_label = SUBJECT_LABELS.get(scope.subject_id, scope.subject_id)
+            grade_label = GRADE_LABELS.get(str(scope.grade), str(scope.grade))
+            parts.append(f"کتاب «{subject_label}» پایهٔ {grade_label} این فصل‌ها و درس‌ها را دارد:")
+        parts.extend(lines)
+        sources = [self._outline_source(scope, row) for row in rows]
+        return Answer(text="\n".join(parts), grounding_status="grounded",
+                      evidence={"sources": sources}, answer_meta=base_meta,
+                      billable=True)
+
     def direct_answer(self, scope, turn) -> Answer:
         """Follow-up answer built from the chat history, skipping retrieval."""
         text = _turn_text(turn)
