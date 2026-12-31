@@ -247,3 +247,94 @@ def test_dispatch_book_overview_reply_uses_primary_tutor():
     assert D._book_overview_reply(
         Svc(), SimpleNamespace(id="u1"),
         SimpleNamespace(id="s2", primary_scope=None), plan) is None
+
+
+def test_book_overview_reply_returns_none_when_outline_has_no_descriptive_titles(monkeypatch):
+    import ai.primary.outline as outline_mod
+
+    bare = {
+        "book_id": "primary_1405_305",
+        "chapters": [{"chapter_id": "ch1", "title": "فصل 1",
+                      "from_pdf": 7, "to_pdf": 24,
+                      "from_printed": 7, "to_printed": 24, "lessons": []}],
+        "lessons": [],
+    }
+    monkeypatch.setattr(outline_mod, "outline_for_book", lambda rel, bid: bare)
+    scope = SimpleNamespace(book_id="primary_1405_305", grade="3",
+                            subject_id="math", release_id="rel")
+    ans = PrimaryTutor().book_overview_reply(
+        scope, {"source_kind": "chapter", "source_number": 1})
+    assert ans is None
+
+
+def test_dispatch_primary_chat_answer_skips_teaching_card():
+    from backend.app.services import tutor_dispatch as D
+
+    scope = SimpleNamespace(grade="3", book_id="b", subject_id="math",
+                            release_id="r")
+    seen = {}
+
+    class Tutor:
+        def answer(self, scope, turn):
+            seen["turn"] = turn
+            return Answer(text="کسر یعنی چند قسمت از یک چیز مساوی [1].",
+                          grounding_status="grounded",
+                          evidence={"sources": [{"chunk_id": "c1"}]},
+                          answer_meta={"grounding_status": "grounded"},
+                          billable=True)
+
+    class Svc:
+        def _primary_scope_for_session(self, user, session):
+            return scope
+
+        def _make_primary_tutor(self, scope, learning_enabled=False):
+            return Tutor()
+
+    session = SimpleNamespace(id="s1", subject="ریاضی", subject_en="math",
+                              primary_scope={"grade": "3"})
+    plan = {"intent": "rag_question", "answer_style": "chat",
+            "standalone_query": "کسر چیست؟"}
+    reply = D._primary_chat_answer_reply(
+        Svc(), SimpleNamespace(id="u1"), session, plan, "کسر چیه",
+        [{"role": "user", "content": "x"}], ["note"])
+    assert reply["text"].startswith("کسر یعنی")
+    assert reply["grounding_status"] == "grounded"
+    assert seen["turn"]["query"] == "کسر چیست؟"
+    assert seen["turn"]["history"] == [{"role": "user", "content": "x"}]
+    assert seen["turn"]["notes"] == ["note"]
+
+
+def test_primary_roadmap_request_creates_pending_suggestion_not_guard():
+    from backend.app.services import tutor_dispatch as D
+
+    scope = SimpleNamespace(grade="3", book_id="b", subject_id="math",
+                            release_id="r")
+    session = SimpleNamespace(id="s1", subject="ریاضی", subject_en="math",
+                              primary_scope={"grade": "3"})
+    session.subject_en = "math"
+
+    class FakeRag:
+        def roadmap_reply(self, subject, topic):
+            return {"text": f"حتماً درسنامهٔ «{topic}» را می‌سازم. تأیید کن.",
+                    "grounding_status": "roadmap",
+                    "sources": [], "evidence": {"sources": []},
+                    "answer_meta": {"grounding_status": "roadmap"}}
+
+    class Svc:
+        rag = FakeRag()
+
+        def _primary_scope_for_session(self, user, session):
+            return scope
+
+        def _make_primary_tutor(self, scope, learning_enabled=False):
+            raise AssertionError("roadmap must not be a guard reply")
+
+    plan = {"intent": "roadmap_request", "topic": "کسرها", "roadmap": {}}
+    reply = D._reply_without_retrieval(
+        Svc(), SimpleNamespace(id="u1"), session, plan, "برام درسنامه بساز از کسرها")
+    assert reply["grounding_status"] == "roadmap"
+    assert "درسنامه" in reply["text"]
+    assert reply["roadmap_suggestion"]["title"] == "کسرها"
+    assert reply["roadmap_suggestion"]["subject"] == "ریاضی"
+    assert reply["roadmap_suggestion"]["reason_code"] == "user_request"
+    assert reply["roadmap_suggestion_status"] == "pending"

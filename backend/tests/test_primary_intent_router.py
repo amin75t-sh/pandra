@@ -162,3 +162,28 @@ def test_plan_fields_have_safe_defaults(monkeypatch):
     assert r["source_kind"] == ""
     assert r["source_number"] is None and r["range_from"] is None
     assert r["range_to"] is None and r["count"] is None
+
+
+def test_rag_question_answer_style_chat_steps_and_default(monkeypatch):
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "rag_question", "standalone_query": "کسر چیست؟",
+         "answer_style": "chat", "reason": "تعریف"}))
+    r = classify("کسر چیه", subject="ریاضی")
+    assert r["answer_style"] == "chat"
+
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "rag_question", "standalone_query": "تمرین را حل کن",
+         "answer_style": "steps", "reason": "حل مسئله"}))
+    assert classify("این تمرین رو حل کن", subject="ریاضی")["answer_style"] == "steps"
+
+    # Missing or garbled style defaults to the lighter plain-chat answer.
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "rag_question", "standalone_query": "کسر چیست؟",
+         "answer_style": "fancy"}))
+    assert classify("کسر چیه", subject="ریاضی")["answer_style"] == "chat"
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "rag_question", "standalone_query": "کسر چیست؟"}))
+    assert classify("کسر چیه", subject="ریاضی")["answer_style"] == "chat"
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "followup", "standalone_query": "بیشتر توضیح بده"}))
+    assert classify("بیشتر توضیح بده", history=[{"role": "user", "content": "x"}])["answer_style"] == ""

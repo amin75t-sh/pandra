@@ -59,7 +59,8 @@ _DEFAULT_PROMPT = {
         '{"intent":"rag_question|followup|quiz_request|book_overview|roadmap_request|off_subject|unrelated",'
         '"standalone_query":"","topic":"","source_kind":"book|chapter|lesson|topic|",'
         '"source_number":null,"range_from":null,"range_to":null,"count":null,'
-        '"detected_subject":"","difficulty":"","reason":""}\n'
+        '"detected_subject":"","difficulty":"","answer_style":"",'
+        '"reason":""}\n'
     ),
 }
 
@@ -151,7 +152,7 @@ def _plan_defaults(intent, standalone, reason="") -> Dict:
         "intent": intent, "standalone_query": standalone, "reason": reason,
         "topic": "", "source_kind": "", "source_number": None,
         "range_from": None, "range_to": None, "count": None,
-        "difficulty": "",
+        "difficulty": "", "answer_style": "",
     }
 
 
@@ -192,6 +193,11 @@ def _ground(data: dict, message: str) -> Dict:
         count = _int_value(data.get("count"))
         if count is not None:
             out["count"] = max(1, min(5, count))
+    if intent == RAG_QUESTION:
+        style = str(data.get("answer_style") or "").strip().lower()
+        # A missing/garbled style defaults to plain chat: a simple answer beats
+        # a step-by-step card unless the router explicitly asked for steps.
+        out["answer_style"] = style if style in ("chat", "steps") else "chat"
     if intent == BOOK_OVERVIEW:
         if out["source_kind"] not in ("book", "chapter", "lesson"):
             out["source_kind"] = "book"

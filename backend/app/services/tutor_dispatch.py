@@ -151,6 +151,10 @@ def _reply_without_retrieval(svc, user, session, plan, text):
     bound = session is not None and session.subject_en != UNASSIGNED_SUBJECT
     is_primary = bool(session is not None and getattr(session, "primary_scope", None))
     if is_primary and bound:
+        if intent == "roadmap_request":
+            # Same pending-suggestion lifecycle the primary roadmap builder
+            # supports (RoadmapSuggestionService attaches the primary scope).
+            return _roadmap_ack_reply(svc, session.subject, plan, text)
         scope = svc._primary_scope_for_session(user, session)
         return _primary_guard_reply(svc, scope, intent, text)
     if not bound:
@@ -188,6 +192,18 @@ def _followup_reply(svc, user, session, plan, text, history, notes):
     if not (res.get("evidence") or {}).get("sources"):
         res["evidence"] = svc._latest_evidence(session.id)
     return res
+
+
+def _primary_chat_answer_reply(svc, user, session, plan, text, history, notes):
+    """Plain grounded chat answer (no TeachingCard) for a simple conceptual ask."""
+    scope = svc._primary_scope_for_session(user, session)
+    tutor = svc._make_primary_tutor(scope, learning_enabled=False)
+    query = (str((plan or {}).get("standalone_query") or "").strip() or text)
+    turn = {"text": query, "query": query, "history": history, "notes": notes}
+    ans = tutor.answer(scope, turn)
+    return {"text": ans.text, "grounding_status": ans.grounding_status,
+            "answer_meta": ans.answer_meta, "evidence": ans.evidence,
+            "next_actions": ans.next_actions}
 
 
 def _quiz_answer_reply(svc, pending, index):
@@ -259,6 +275,8 @@ def _book_overview_reply(svc, user, session, plan):
     scope = svc._primary_scope_for_session(user, session)
     tutor = svc._make_primary_tutor(scope, learning_enabled=False)
     ans = tutor.book_overview_reply(scope, plan or {})
+    if ans is None:
+        return None
     return {"text": ans.text, "grounding_status": ans.grounding_status,
             "answer_meta": ans.answer_meta, "evidence": ans.evidence,
             "next_actions": ans.next_actions}
@@ -673,9 +691,12 @@ def dispatch_turn(
         else:
             reading_text = None
             question_text = clean_text
-            if intent_plan is not None and intent_plan.get("intent") == "rag_question":
+            if (intent_plan is not None
+                    and intent_plan.get("intent") in ("rag_question", "book_overview")):
                 # the router's standalone rewrite resolves «ساده‌ترش کن» /
-                # «یک مثال دیگه» into a self-contained textbook query
+                # «یک مثال دیگه» into a self-contained textbook query; a
+                # book_overview whose outline has no descriptive titles falls
+                # through to this grounded path with the same rewrite
                 question_text = (str(intent_plan.get("standalone_query") or "").strip()
                                  or clean_text)
             questions = [question_from_text(question_text, chosen_subject)]
@@ -705,6 +726,11 @@ def dispatch_turn(
         plain = quiz_answer
         if plain is None and intent == "book_overview":
             plain = _book_overview_reply(svc, user, session, intent_plan)
+        if (plain is None and intent == "rag_question"
+                and getattr(session, "primary_scope", None)
+                and (intent_plan or {}).get("answer_style") == "chat"):
+            plain = _primary_chat_answer_reply(
+                svc, user, session, intent_plan, clean_text, history, notes)
         if plain is None and intent == "followup":
             plain = _followup_reply(svc, user, session, intent_plan, clean_text,
                                     history, notes)

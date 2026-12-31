@@ -644,9 +644,24 @@ class PrimaryTutor:
             "content": str(row.get("raw_text") or ""),
         }
 
-    def book_overview_reply(self, scope, plan: Dict) -> Answer:
+    @staticmethod
+    def _outline_row_informative(row: Dict) -> bool:
+        text = str(row.get("raw_text") or "").strip()
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        if len(lines) > 1:
+            return True
+        title = re.sub(r"\(.*?\)", "", lines[0] if lines else "").strip()
+        title = re.sub(r"^(?:فصل|درس)\s*[0-9۰-۹٠-٩]+\s*[:،,\-–—]?\s*", "", title).strip()
+        return bool(re.search(r"[\u0600-\u06FFA-Za-z]", title))
+
+    def book_overview_reply(self, scope, plan: Dict) -> Optional[Answer]:
         """Deterministic overview of the book/chapter/lesson slice from the
-        release outline — no embedding, no LLM, no regex on student text."""
+        release outline — no embedding, no LLM, no regex on student text.
+
+        Returns None when the outline slice carries no descriptive titles or
+        lessons (e.g. a book whose page map only knows «فصل 1 (صفحه‌های 7 تا
+        24)»): the caller then answers the same query from the book content
+        instead of printing a bare page range."""
         from ai.primary.outline import outline_for_book, outline_rows_for_plan
         outline = outline_for_book(self.release, scope.book_id)
         rows = outline_rows_for_plan(outline, scope, plan or {})
@@ -660,6 +675,8 @@ class PrimaryTutor:
                 answer_meta={**base_meta, "grounding_status": "insufficient",
                              "depth": "brief"},
                 billable=False)
+        if not any(self._outline_row_informative(row) for row in rows):
+            return None
         lines = [str(row.get("raw_text") or "").strip() for row in rows
                  if str(row.get("raw_text") or "").strip()]
         kind = str((plan or {}).get("source_kind") or "book")
