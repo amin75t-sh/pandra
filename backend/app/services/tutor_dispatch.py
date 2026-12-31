@@ -70,6 +70,196 @@ def _greeting_reply(text: str) -> Optional[str]:
     return None
 
 
+def _default_classify_fn(svc, user, session, text, history, notes):
+    """Model-classified turn routing for the chat-first text path.
+
+    Mirrors the legacy TutorService routers (`_primary_decision` for primary
+    learners, `ai.rag.intent_router.classify` for high school): a greeting,
+    chit-chat, follow-up, off-subject question or quiz/roadmap request must be
+    handled WITHOUT searching the textbook. With history, a router outage is
+    reported as busy (``service_busy``) instead of silently searching a
+    follow-up's literal words.
+    """
+    from backend.app.errors import service_busy
+    from backend.app.services.tutor_scope import UNASSIGNED_SUBJECT
+    from ai.rag.intent_router import (
+        PlannerUnavailable, classify as classify_intent,
+    )
+
+    if session is not None and getattr(session, "primary_scope", None):
+        scope = svc._primary_scope_for_session(user, session)
+        return svc._primary_decision(text, history, notes, scope)
+
+    subject = None
+    if session is not None and session.subject_en != UNASSIGNED_SUBJECT:
+        subject = session.subject
+
+    if subject is None:
+        # New chat: no book chosen yet. A primary learner's own router still
+        # knows their grade, so use the class 3-6 prompt for a child.
+        from backend.app.services.primary.access import GRADE_LABELS, primary_grade_of
+        grade = primary_grade_of(user)
+        if grade is not None:
+            from ai.primary.intent import (
+                PlannerUnavailable as PrimaryUnavailable,
+                classify as classify_primary_intent,
+            )
+            try:
+                return classify_primary_intent(
+                    text, history=history,
+                    grade=GRADE_LABELS.get(str(grade), str(grade)),
+                    book="", notes=notes)
+            except PrimaryUnavailable as exc:
+                raise service_busy(exc.user_message) from exc
+
+    try:
+        return classify_intent(text, history=history, subject=subject, notes=notes)
+    except PlannerUnavailable as exc:
+        raise service_busy(exc.user_message) from exc
+
+
+def _classify_text_turn(svc, user, session, text, active_rev, classify_fn=None):
+    history, notes = [], []
+    if session is not None and session.subject_en != UNASSIGNED_SUBJECT:
+        scope_key = memory_scope_key(session.id, active_rev or 0)
+        history = svc.memory.recent(scope_key, 8)
+        notes = svc.memory.recall(scope_key, text, 8) if text else []
+    return (classify_fn or _default_classify_fn)(svc, user, session, text,
+                                                 history, notes)
+
+
+def _primary_guard_reply(svc, scope, kind, text):
+    tutor = svc._make_primary_tutor(scope, learning_enabled=False)
+    ans = tutor.guard_answer(scope, kind, question=text)
+    return {
+        "text": ans.text, "grounding_status": ans.grounding_status,
+        "answer_meta": ans.answer_meta, "evidence": ans.evidence,
+        "next_actions": ans.next_actions,
+    }
+
+
+def _roadmap_ack_reply(svc, subject, plan, text):
+    """V1 roadmap acknowledgement plus the pending suggestion the learner
+    confirms (and pays for) through the accept route."""
+    topic = (str((plan or {}).get("topic") or "").strip() or text).strip()
+    res = dict(svc.rag.roadmap_reply(subject, topic))
+    reason = str(((plan or {}).get("roadmap") or {}).get("reason") or "").strip()
+    res["roadmap_suggestion"] = {
+        "title": topic, "subject": subject, "closing_line": "",
+        "reason_code": "user_request", "reason": reason,
+    }
+    res["roadmap_suggestion_status"] = "pending"
+    return res
+
+
+def _reply_without_retrieval(svc, user, session, plan, text):
+    """Reply for an intent that must NOT search the textbook, or None when
+    this turn still belongs on the grounded path.
+
+    Same contract as legacy `TutorService.post_message`: unrelated and
+    off-subject messages get a warm guard reply, an explicit roadmap request
+    an acknowledgement + pending suggestion. On a new chat (no subject yet) an
+    off-subject verdict is not a redirect — the subject router is about to pick
+    the right book for it — and a roadmap request waits for that subject.
+    """
+    intent = (plan or {}).get("intent")
+    if intent not in ("unrelated", "off_subject", "roadmap_request"):
+        return None
+    bound = session is not None and session.subject_en != UNASSIGNED_SUBJECT
+    is_primary = bool(session is not None and getattr(session, "primary_scope", None))
+    if is_primary and bound:
+        scope = svc._primary_scope_for_session(user, session)
+        return _primary_guard_reply(svc, scope, intent, text)
+    if not bound:
+        if intent != "unrelated":
+            return None
+        from backend.app.services.primary.access import primary_grade_of
+        grade = primary_grade_of(user)
+        if grade is not None:
+            from ai.primary.scope import Scope
+            scope = Scope(grade=str(grade), book_id="", subject_id="", release_id="")
+            return _primary_guard_reply(svc, scope, "unrelated", text)
+        return svc.rag.unrelated_reply("", question=text)
+    subject = session.subject
+    if intent == "unrelated":
+        return svc.rag.unrelated_reply(subject, question=text)
+    if intent == "off_subject":
+        return svc.rag.off_subject_reply(subject, plan.get("detected_subject"))
+    return _roadmap_ack_reply(svc, subject, plan, text)
+
+
+def _followup_reply(svc, user, session, plan, text, history, notes):
+    """Answer a follow-up / chit-chat from the chat history — no textbook lookup."""
+    if getattr(session, "primary_scope", None):
+        scope = svc._primary_scope_for_session(user, session)
+        tutor = svc._make_primary_tutor(scope, learning_enabled=False)
+        ans = tutor.direct_answer(scope, {"text": text, "history": history,
+                                          "notes": notes})
+        return {"text": ans.text, "grounding_status": ans.grounding_status,
+                "answer_meta": ans.answer_meta, "evidence": ans.evidence,
+                "next_actions": ans.next_actions}
+    res = svc.rag.direct_reply(session.subject, text, history=history,
+                               plan=plan, notes=notes)
+    res = svc._decorate_result(res, plan)
+    res["next_actions"] = res.get("next_actions") or []
+    if not (res.get("evidence") or {}).get("sources"):
+        res["evidence"] = svc._latest_evidence(session.id)
+    return res
+
+
+def _quiz_reply(svc, user, session, plan):
+    """One MCQ from the last grounded answer's sources (or a fresh book search
+    for the router's topic) — never stale evidence."""
+    if getattr(session, "primary_scope", None):
+        scope = svc._primary_scope_for_session(user, session)
+        sources, fallback_topic = svc._quiz_context(session.id)
+        topic = str((plan or {}).get("topic") or "").strip() or fallback_topic
+        tutor = svc._make_primary_tutor(scope, learning_enabled=False)
+        ans = tutor.quiz_reply(scope, sources,
+                               difficulty=plan.get("difficulty") or "medium",
+                               topic=topic)
+        return {"text": ans.text, "grounding_status": ans.grounding_status,
+                "answer_meta": ans.answer_meta, "evidence": ans.evidence,
+                "next_actions": ans.next_actions, "quiz": ans.quiz}
+    res = dict(svc._quiz_reply(user, session, plan, session.id))
+    return svc._decorate_result(res, plan)
+
+
+# Grounding statuses that delivered no real educational answer: the turn is
+# not billable (see routes/tutor.py `_NON_BILLABLE_GROUNDING_STATUSES`).
+_NON_BILLABLE_STATUSES = frozenset({
+    "insufficient", "quiz_unavailable", "off_subject", "unrelated", "clarify",
+})
+
+
+def _persist_plain_turn(db, repo, user, session, turn, user_text, reply, voice):
+    """Persist a reply that is not a TeachingV1 card (guard / direct / quiz)."""
+    if session is None:
+        session = TutorSession(user_id=user.id, subject="انتخاب درس",
+                               subject_en=UNASSIGNED_SUBJECT)
+        db.add(session)
+        db.flush()
+    user_msg = repo.add_message(session_id=session.id, author="user",
+                                text=user_text, commit=False)
+    if voice is not None and not repo.claim_voice(voice.id, user.id, user_msg.id,
+                                                  commit=False):
+        raise APIError(409, "VOICE_ALREADY_USED", "این فایل صوتی قبلاً ارسال شده است.")
+    quiz = reply.get("quiz")
+    ai_msg = repo.add_message(
+        session_id=session.id, author="ai", text=reply["text"],
+        grounding_status=reply.get("grounding_status"),
+        answer_meta=reply.get("answer_meta"),
+        evidence=reply.get("evidence") or {"sources": []},
+        next_actions=reply.get("next_actions") or [],
+        roadmap_suggestion=reply.get("roadmap_suggestion"),
+        roadmap_suggestion_status=reply.get("roadmap_suggestion_status"),
+        quiz=quiz, quiz_status="asked" if quiz else None,
+        commit=False,
+    )
+    complete_turn(db, turn.id, user_msg, ai_msg)
+    return 200, _done_payload(repo, session, user_msg, ai_msg)
+
+
 def _default_reading_service() -> ImageReadingService:
     return ImageReadingService()
 
@@ -274,6 +464,7 @@ def dispatch_turn(
     decide_fn: Optional[Callable] = None,
     reading_service=None,
     teaching_fn: Optional[Callable] = None,
+    classify_fn: Optional[Callable] = None,
 ) -> Tuple[int, dict]:
     """Execute or replay one idempotent tutor turn and return ``(http_status, body)``."""
     _validate_request_basics(user, req)
@@ -341,6 +532,19 @@ def dispatch_turn(
                 complete_turn(db, turn.id, user_msg, ai_msg)
                 return 200, _done_payload(repo, session, user_msg, ai_msg)
 
+        # Model-classified turn routing for plain text. Runs BEFORE subject
+        # routing and retrieval so chit-chat / follow-ups / off-subject asks
+        # are handled by the LLM without touching the textbook corpus.
+        intent_plan = None
+        if not (has_image or is_correction or req.focus):
+            intent_plan = _classify_text_turn(
+                svc, user, session, clean_text, active_rev, classify_fn)
+            reply = _reply_without_retrieval(svc, user, session, intent_plan,
+                                             clean_text)
+            if reply is not None:
+                return _persist_plain_turn(db, repo, user, session, turn,
+                                           clean_text, reply, voice)
+
         # 1) Neutral photo read (or reuse cached reading from an earlier waiting state).
         photo_reading: Optional[PhotoReading] = None
         if has_image:
@@ -386,6 +590,25 @@ def dispatch_turn(
                 return 200, wait_payload
             chosen_subject = decision.subject
 
+        # A roadmap request on a new chat waited for the subject router to pick
+        # the book it belongs to; acknowledge it now (no retrieval, no charge).
+        if (intent_plan is not None
+                and intent_plan.get("intent") == "roadmap_request"
+                and (session is None or session.subject_en == UNASSIGNED_SUBJECT)):
+            if session is None:
+                session = svc.open_session(user, chosen_subject)
+                active_rev = session_revision(session)
+            else:
+                switch_subject(db, user, session.id, chosen_subject, active_rev)
+                active_rev = session_revision(session)
+            if getattr(session, "primary_scope", None):
+                scope = svc._primary_scope_for_session(user, session)
+                reply = _primary_guard_reply(svc, scope, "roadmap_request", clean_text)
+            else:
+                reply = _roadmap_ack_reply(svc, chosen_subject, intent_plan, clean_text)
+            return _persist_plain_turn(db, repo, user, session, turn,
+                                       clean_text, reply, voice)
+
         # 3) For photos, strictly filter same-subject questions & respect explicit numbers.
         if has_image and photo_reading is not None:
             selected_questions = select_questions(photo_reading, clean_text, chosen_subject)
@@ -412,7 +635,13 @@ def dispatch_turn(
             questions = [question_from_text(clean_text, chosen_subject)]
         else:
             reading_text = None
-            questions = [question_from_text(clean_text, chosen_subject)]
+            question_text = clean_text
+            if intent_plan is not None and intent_plan.get("intent") == "rag_question":
+                # the router's standalone rewrite resolves «ساده‌ترش کن» /
+                # «یک مثال دیگه» into a self-contained textbook query
+                question_text = (str(intent_plan.get("standalone_query") or "").strip()
+                                 or clean_text)
+            questions = [question_from_text(question_text, chosen_subject)]
 
         # 4) Upfront credit reservation BEFORE session creation or LLM generation.
         feature_key = billing_features.TUTOR_IMAGE_READ if has_image else billing_features.TUTOR_MESSAGE
@@ -428,25 +657,54 @@ def dispatch_turn(
             switch_subject(db, user, session.id, chosen_subject, active_rev)
             active_rev = session_revision(session)
 
-        # 6) Strictly grounded TeachingV1 generation (no ungrounded direct fallback).
         scope_key = memory_scope_key(session.id, active_rev or 0)
         history = svc.memory.recent(scope_key, 8)
         notes = svc.memory.recall(scope_key, clean_text, 8) if clean_text else []
-        gen_fn = teaching_fn or _default_teaching_fn
-        mode = "correction" if is_correction else ("photo_teaching" if has_image else "teaching_v1")
-        bundle = gen_fn(
-            user=user,
-            session=session,
-            questions=questions,
-            focus=req.focus,
-            reading_text=reading_text,
-            history=history,
-            notes=notes,
-            rag=svc.rag,
-            mode=mode,
-        )
-        solved_real = has_solved_teaching_card(bundle.teaching)
-        ai_text = fallback_text(bundle.teaching) or "پاسخی در کتاب درسی یافت نشد."
+
+        # 6) Direction by the router's intent: follow-ups answer from history
+        # (no retrieval), quiz requests build one MCQ; only a real textbook
+        # question reaches the strictly grounded TeachingV1 generator.
+        intent = (intent_plan or {}).get("intent")
+        plain = None
+        if intent == "followup":
+            plain = _followup_reply(svc, user, session, intent_plan, clean_text,
+                                    history, notes)
+        elif intent == "quiz_request":
+            plain = _quiz_reply(svc, user, session, intent_plan)
+
+        if plain is not None:
+            ai_text = plain.get("text") or "پاسخی در کتاب درسی یافت نشد."
+            grounding_status = plain.get("grounding_status")
+            answer_meta = plain.get("answer_meta")
+            evidence = plain.get("evidence") or {"sources": []}
+            next_actions = plain.get("next_actions") or []
+            teaching_payload = None
+            quiz_payload = plain.get("quiz")
+            solved_real = (grounding_status not in _NON_BILLABLE_STATUSES
+                           and bool(str(ai_text).strip()))
+        else:
+            # Strictly grounded TeachingV1 generation (no ungrounded direct fallback).
+            gen_fn = teaching_fn or _default_teaching_fn
+            mode = "correction" if is_correction else ("photo_teaching" if has_image else "teaching_v1")
+            bundle = gen_fn(
+                user=user,
+                session=session,
+                questions=questions,
+                focus=req.focus,
+                reading_text=reading_text,
+                history=history,
+                notes=notes,
+                rag=svc.rag,
+                mode=mode,
+            )
+            solved_real = has_solved_teaching_card(bundle.teaching)
+            ai_text = fallback_text(bundle.teaching) or "پاسخی در کتاب درسی یافت نشد."
+            grounding_status = bundle.grounding_status
+            answer_meta = bundle.answer_meta
+            evidence = bundle.evidence
+            next_actions = bundle.next_actions
+            teaching_payload = encode_teaching(bundle.teaching)
+            quiz_payload = None
 
         # 7) Atomic commit: user_msg + ai_msg + media claim + turn receipt done.
         user_msg = repo.add_message(
@@ -469,11 +727,13 @@ def dispatch_turn(
             session_id=session.id,
             author="ai",
             text=ai_text,
-            grounding_status=bundle.grounding_status,
-            answer_meta=bundle.answer_meta,
-            evidence=bundle.evidence,
-            next_actions=bundle.next_actions,
-            teaching=encode_teaching(bundle.teaching),
+            grounding_status=grounding_status,
+            answer_meta=answer_meta,
+            evidence=evidence,
+            next_actions=next_actions,
+            teaching=teaching_payload,
+            quiz=quiz_payload,
+            quiz_status="asked" if quiz_payload else None,
             subject_at_send=session.subject,
             subject_revision=active_rev,
             commit=False,

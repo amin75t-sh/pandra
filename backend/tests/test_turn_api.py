@@ -40,6 +40,16 @@ def turn_api_env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(CFG, "get_available_subjects", lambda: ["ریاضی", "فیزیک", "شیمی"])
     monkeypatch.setattr(settings, "PRIMARY_V2_ENABLED", False)
+    # The intent router is an LLM call; tests that don't exercise it stub it to
+    # the normal textbook-question path, and the routing tests override it.
+    from backend.app.services import tutor_dispatch as _dispatch_mod
+    monkeypatch.setattr(
+        _dispatch_mod, "_default_classify_fn",
+        lambda svc, user, session, text, history, notes: {
+            "intent": "rag_question", "standalone_query": text, "reason": "test",
+            "question_type": "conceptual", "answer_depth": "standard",
+            "learning_signals": [], "next_action_types": [], "roadmap": {},
+        })
 
     db_path = tmp_path / "turn_api.sqlite3"
     engine = create_engine(
@@ -483,3 +493,189 @@ def test_turn_api_guards_refunds_402_422_and_sse(turn_api_env, monkeypatch):
     assert "text/event-stream" in r_sse.headers["content-type"]
     assert "event: done" in r_sse.text
     assert '"status": "done"' in r_sse.text
+
+
+def _router_plan(intent, **extra):
+    base = {
+        "intent": intent, "standalone_query": "", "reason": "",
+        "question_type": "conceptual", "answer_depth": "standard",
+        "learning_signals": [], "next_action_types": [], "roadmap": {},
+    }
+    base.update(extra)
+    return base
+
+
+def test_llm_router_handles_unrelated_off_subject_and_followup_without_retrieval(
+    turn_api_env, monkeypatch
+):
+    import backend.app.services.tutor_rag_service as rag_mod
+    from backend.app.services import tutor_dispatch as dispatch_mod
+
+    Session, _, (user, *_), _, client = turn_api_env
+    teaching_calls = []
+
+    def fake_bundle(**kwargs):
+        teaching_calls.append(kwargs)
+        return _fake_bundle(**kwargs)
+
+    plans = {
+        "تو کی هستی؟": _router_plan("unrelated"),
+        "قانون نیوتن چیه؟": _router_plan("off_subject", detected_subject="فیزیک"),
+        "بیشتر توضیح بده": _router_plan("followup"),
+    }
+
+    def fake_classify(svc, user, session, text, history, notes):
+        return dict(plans.get(text, _router_plan("rag_question", standalone_query=text)))
+
+    def choose_math(state, questions):
+        return {k: {"type": "noul", "noul": 0.99 if label == "ریاضی" else 0.01}
+                for k, label in state["subjects"].items()}
+
+    monkeypatch.setattr(dispatch_mod, "_default_classify_fn", fake_classify)
+    monkeypatch.setattr(dispatch_mod, "_default_teaching_fn", fake_bundle)
+    monkeypatch.setattr(dispatch_mod, "_default_decide_fn", choose_math)
+    monkeypatch.setattr(rag_mod, "answer_direct", lambda text, **kwargs: "توضیح بیشتر از گفتگو")
+    monkeypatch.setattr(
+        rag_mod.TutorRagService, "_guard_text",
+        lambda self, kind, subject, detected_subject=None, question=None: f"guard:{kind}",
+    )
+
+    def send(text, session=None):
+        payload = {"request_id": str(uuid4()), "text": text}
+        if session:
+            payload.update(session_id=session["id"],
+                           expected_revision=session["subject_revision"])
+        r = client.post("/api/app/tutor/turns", json=payload)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    first = send("معادله خطی")
+    session = first["session"]
+    assert session["subject"] == "ریاضی"
+    assert len(teaching_calls) == 1
+    with Session() as db:
+        spend_before = db.query(CreditLedgerEntry).filter_by(
+            user_id=user.id, kind="spend").count()
+
+    # Unrelated message: warm guard reply, no textbook lookup, no charge.
+    ai = send("تو کی هستی؟", session)["ai"]
+    assert ai["text"] == "guard:unrelated"
+    assert ai["answer_meta"]["grounding_status"] == "unrelated"
+    assert not ai.get("teaching")
+    assert len(teaching_calls) == 1
+
+    # Off-subject question: redirect for the bound subject, no lookup, no charge.
+    ai = send("قانون نیوتن چیه؟", session)["ai"]
+    assert ai["text"] == "guard:off_subject"
+    assert ai["answer_meta"]["grounding_status"] == "off_subject"
+    assert not ai.get("teaching")
+    assert len(teaching_calls) == 1
+
+    with Session() as db:
+        assert db.query(CreditLedgerEntry).filter_by(
+            user_id=user.id, kind="spend").count() == spend_before
+
+    # Follow-up: answered directly from the conversation, no retrieval; billed.
+    ai = send("بیشتر توضیح بده", session)["ai"]
+    assert ai["text"] == "توضیح بیشتر از گفتگو"
+    assert ai["answer_meta"]["grounding_status"] == "direct"
+    assert not ai.get("teaching")
+    assert len(teaching_calls) == 1
+    with Session() as db:
+        assert db.query(CreditLedgerEntry).filter_by(
+            user_id=user.id, kind="spend").count() == spend_before + 1
+
+
+def test_router_outage_with_history_reports_service_busy(turn_api_env, monkeypatch):
+    from backend.app.errors import service_busy
+    from backend.app.services import tutor_dispatch as dispatch_mod
+
+    Session, _, (user, *_), _, client = turn_api_env
+    monkeypatch.setattr(dispatch_mod, "_default_teaching_fn", _fake_bundle)
+
+    def choose_math(state, questions):
+        return {k: {"type": "noul", "noul": 0.99 if label == "ریاضی" else 0.01}
+                for k, label in state["subjects"].items()}
+
+    monkeypatch.setattr(dispatch_mod, "_default_decide_fn", choose_math)
+
+    def send(text, session=None):
+        payload = {"request_id": str(uuid4()), "text": text}
+        if session:
+            payload.update(session_id=session["id"],
+                           expected_revision=session["subject_revision"])
+        return client.post("/api/app/tutor/turns", json=payload)
+
+    first = send("معادله خطی")
+    assert first.status_code == 200, first.text
+    session = first.json()["session"]
+    with Session() as db:
+        spend_before = db.query(CreditLedgerEntry).filter_by(
+            user_id=user.id, kind="spend").count()
+
+    def broken(svc, user, session, text, history, notes):
+        raise service_busy("سیستم شلوغ است، لطفاً دوباره تلاش کنید.")
+
+    monkeypatch.setattr(dispatch_mod, "_default_classify_fn", broken)
+    failed = send("بیشتر توضیح بده", session)
+    assert failed.status_code == 503
+    assert failed.json()["error"]["code"] == "SERVICE_BUSY"
+    with Session() as db:
+        assert db.query(CreditLedgerEntry).filter_by(
+            user_id=user.id, kind="spend").count() == spend_before
+
+
+def test_primary_router_and_guard_use_primary_path_without_retrieval():
+    from types import SimpleNamespace
+    from backend.app.services import tutor_dispatch as dispatch_mod
+
+    calls = {}
+    guard_calls = []
+
+    class FakeTutor:
+        def guard_answer(self, scope, kind, question=None):
+            guard_calls.append((kind, question))
+            return SimpleNamespace(
+                text=f"primary-guard:{kind}", grounding_status="unrelated",
+                evidence={"sources": []}, next_actions=[],
+                answer_meta={"grounding_status": "unrelated"},
+            )
+
+    class FakeSvc:
+        memory = SimpleNamespace(
+            recent=lambda key, n: [{"role": "user", "content": "قبلی"}],
+            recall=lambda key, q, n: [],
+        )
+
+        def _primary_scope_for_session(self, user, s):
+            calls["scope_requested"] = True
+            return SimpleNamespace(grade="5", book_id="b", subject_id="math",
+                                   release_id="r")
+
+        def _primary_decision(self, text, history, notes, scope):
+            calls["decision"] = (text, history, notes)
+            return {"intent": "unrelated", "standalone_query": text}
+
+        def _make_primary_tutor(self, scope, learning_enabled=False):
+            calls["learning_enabled"] = learning_enabled
+            return FakeTutor()
+
+    session = SimpleNamespace(
+        id="s-primary", subject="ریاضی", subject_en="math", subject_revision=0,
+        primary_scope={"grade": "5", "book_id": "b", "subject_id": "math",
+                       "release_id": "r"},
+    )
+    svc = FakeSvc()
+    user = SimpleNamespace(id="u-primary", grade="پنجم")
+
+    plan = dispatch_mod._classify_text_turn(
+        svc, user, session, "سلام وقت بخیر", 0, None)
+    assert plan["intent"] == "unrelated"
+    assert calls["decision"] == ("سلام وقت بخیر",
+                                 [{"role": "user", "content": "قبلی"}], [])
+
+    reply = dispatch_mod._reply_without_retrieval(
+        svc, user, session, plan, "سلام وقت بخیر")
+    assert reply["text"] == "primary-guard:unrelated"
+    assert guard_calls == [("unrelated", "سلام وقت بخیر")]
+    assert calls["learning_enabled"] is False

@@ -165,6 +165,15 @@ def test_upgrade_retry_and_legacy_history(tmp_path, monkeypatch):
     monkeypatch.setattr(dispatch_mod, "_default_teaching_fn", _fake_bundle)
     monkeypatch.setattr(
         dispatch_mod,
+        "_default_classify_fn",
+        lambda svc, user, session, text, history, notes: {
+            "intent": "rag_question", "standalone_query": text, "reason": "test",
+            "question_type": "conceptual", "answer_depth": "standard",
+            "learning_signals": [], "next_action_types": [], "roadmap": {},
+        },
+    )
+    monkeypatch.setattr(
+        dispatch_mod,
         "_default_decide_fn",
         lambda state, questions: {k: {"type": "noul", "noul": 0.50} for k in questions},
     )
