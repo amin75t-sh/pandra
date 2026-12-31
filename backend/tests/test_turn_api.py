@@ -192,26 +192,45 @@ def _fake_bundle(*, user, session, questions, focus=None, reading_text=None, **k
     )
 
 
-def test_greeting_is_plain_chat_not_a_textbook_question(turn_api_env, monkeypatch):
+def test_greeting_goes_through_llm_router_guard_not_a_keyword_rule(turn_api_env, monkeypatch):
+    import backend.app.services.tutor_rag_service as rag_mod
     from backend.app.services import tutor_dispatch as dispatch_mod
 
     Session, _, (user, *_), _, client = turn_api_env
     routed = []
+    classified = []
+    greetings = {"سلام", "سلام پاندا", "سلام عزیزم 👋", "سلام پاندرا!"}
 
     def choose_math(state, questions):
         routed.append(state["student_input"])
         return {k: {"type": "noul", "noul": 0.99 if label == "ریاضی" else 0.01}
                 for k, label in state["subjects"].items()}
 
+    def fake_classify(svc, user, session, text, history, notes):
+        classified.append(text)
+        if text in greetings:
+            return {"intent": "unrelated", "standalone_query": text,
+                    "reason": "greeting"}
+        return {"intent": "rag_question", "standalone_query": text,
+                "reason": "q", "question_type": "conceptual",
+                "answer_depth": "standard", "learning_signals": [],
+                "next_action_types": [], "roadmap": {}}
+
+    monkeypatch.setattr(dispatch_mod, "_default_classify_fn", fake_classify)
     monkeypatch.setattr(dispatch_mod, "_default_teaching_fn", _fake_bundle)
     monkeypatch.setattr(dispatch_mod, "_default_decide_fn", choose_math)
+    monkeypatch.setattr(
+        rag_mod.TutorRagService, "_guard_text",
+        lambda self, kind, subject, detected_subject=None, question=None:
+            "سلام! خوش آمدی، من اینجام؛ هر سؤالی داشتی بپرس.")
     session = None
 
     def send(text):
         nonlocal session
         payload = {"request_id": str(uuid4()), "text": text}
         if session:
-            payload.update(session_id=session["id"], expected_revision=session["subject_revision"])
+            payload.update(session_id=session["id"],
+                           expected_revision=session["subject_revision"])
         response = client.post("/api/app/tutor/turns", json=payload)
         assert response.status_code == 200, response.text
         data = response.json()
@@ -223,15 +242,18 @@ def test_greeting_is_plain_chat_not_a_textbook_question(turn_api_env, monkeypatc
         assert replay.json()["ai"]["id"] == data["ai"]["id"]
         return data["ai"]
 
-    def check_greeting(text):
+    def check_greeting(text, unassigned=True):
         reply = send(text)
         assert reply["text"].startswith("سلام")
-        assert reply["answer_meta"]["question_type"] == "greeting"
+        assert reply["answer_meta"]["grounding_status"] == "unrelated"
         assert not reply.get("teaching")
         assert not (reply.get("evidence") or {}).get("sources")
+        if unassigned:
+            assert session["subject_en"] == "unassigned"
 
     for text in ("سلام", "سلام پاندا", "سلام عزیزم 👋"):
         check_greeting(text)
+    assert classified == ["سلام", "سلام پاندا", "سلام عزیزم 👋"]
     assert not routed
     with Session() as db:
         assert db.query(CreditLedgerEntry).filter_by(user_id=user.id, kind="spend").count() == 0
@@ -240,7 +262,7 @@ def test_greeting_is_plain_chat_not_a_textbook_question(turn_api_env, monkeypatc
     question = "سلام، معادله 2x = 10 رو حل کن"
     assert send(question)["teaching"]["cards"]
     assert session["subject"] == "ریاضی"
-    check_greeting("سلام پاندرا!")
+    check_greeting("سلام پاندرا!", unassigned=False)
     assert session["subject"] == "ریاضی"
     assert routed == [question]
     with Session() as db:
@@ -253,6 +275,19 @@ def test_greeting_with_photo_still_routes_and_resumes_in_same_chat(turn_api_env,
     _, _, _, (att_id, _, _), client = turn_api_env
     monkeypatch.setattr(dispatch_mod, "_default_teaching_fn", _fake_bundle)
     monkeypatch.setattr(dispatch_mod, "_default_decide_fn", lambda *_: {})
+    monkeypatch.setattr(
+        dispatch_mod, "_default_classify_fn",
+        lambda svc, user, session, text, history, notes: {
+            "intent": "unrelated" if "سلام" in text and "حل" not in text
+            else "rag_question",
+            "standalone_query": text, "reason": "t",
+            "question_type": "conceptual", "answer_depth": "standard",
+            "learning_signals": [], "next_action_types": [], "roadmap": {}})
+    import backend.app.services.tutor_rag_service as rag_mod
+    monkeypatch.setattr(
+        rag_mod.TutorRagService, "_guard_text",
+        lambda self, kind, subject, detected_subject=None, question=None:
+            "سلام! خوش آمدی، هر سؤالی داشتی بپرس.")
 
     class Reader:
         def read_neutral(self, *args, **kwargs):
@@ -679,3 +714,118 @@ def test_primary_router_and_guard_use_primary_path_without_retrieval():
     assert reply["text"] == "primary-guard:unrelated"
     assert guard_calls == [("unrelated", "سلام وقت بخیر")]
     assert calls["learning_enabled"] is False
+
+
+def test_quiz_turn_and_pending_quiz_answer_grading(turn_api_env, monkeypatch):
+    import backend.app.services.tutor_rag_service as rag_mod
+    from backend.app.services import tutor_dispatch as dispatch_mod
+
+    Session, _, (user, *_), _, client = turn_api_env
+    from backend.app.services.llm_client import llm_client as llm_client_obj
+    monkeypatch.setattr(llm_client_obj, "complete", lambda *a, **k: "")
+    monkeypatch.setattr(dispatch_mod, "_default_teaching_fn", _fake_bundle)
+
+    def choose_math(state, questions):
+        return {k: {"type": "noul", "noul": 0.99 if label == "ریاضی" else 0.01}
+                for k, label in state["subjects"].items()}
+
+    monkeypatch.setattr(dispatch_mod, "_default_decide_fn", choose_math)
+    quiz_payload = {
+        "question": "حاصل ۲+۳ چند است؟",
+        "options": ["۴", "۵", "۶", "۷"],
+        "correct_index": 1,
+        "explanation": "۲+۳=۵",
+        "difficulty": "medium",
+        "source_chunk_ids": [],
+        "status": "asked",
+        "selected_index": None,
+    }
+
+    def fake_quiz_reply(self, subject, sources, difficulty="medium", topic="",
+                        *, grade=None, field=None):
+        return {
+            "text": quiz_payload["question"],
+            "grounding_status": "quiz",
+            "sources": sources,
+            "evidence": {"sources": sources},
+            "quiz": dict(quiz_payload),
+            "answer_meta": {"question_type": "quick_check", "depth": "brief",
+                            "grounding_status": "quiz"},
+        }
+
+    monkeypatch.setattr(rag_mod.TutorRagService, "quiz_reply", fake_quiz_reply)
+
+    def base(intent, **extra):
+        plan = {
+            "intent": intent, "standalone_query": extra.pop("standalone_query", ""),
+            "reason": "t", "question_type": "quick_check", "answer_depth": "brief",
+            "learning_signals": [], "next_action_types": [], "roadmap": {},
+        }
+        plan.update(extra)
+        return plan
+
+    monkeypatch.setattr(
+        dispatch_mod, "_default_classify_fn",
+        lambda svc, user, session, text, history, notes: (
+            base("quiz_request", standalone_query=text) if text == "سؤال بده"
+            else base("rag_question", standalone_query=text, question_type="conceptual",
+                      answer_depth="standard")))
+
+    def send(text, session=None):
+        payload = {"request_id": str(uuid4()), "text": text}
+        if session:
+            payload.update(session_id=session["id"],
+                           expected_revision=session["subject_revision"])
+        r = client.post("/api/app/tutor/turns", json=payload)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    first = send("معادله خطی")
+    session = first["session"]
+    with Session() as db:
+        spend_before = db.query(CreditLedgerEntry).filter_by(
+            user_id=user.id, kind="spend").count()
+
+    asked = send("سؤال بده", session)
+    ai = asked["ai"]
+    assert ai["quiz"]["options"] == quiz_payload["options"]
+    assert ai["answer_meta"]["grounding_status"] == "quiz"
+    assert not ai.get("teaching")
+    quiz_msg_id = ai["id"]
+    with Session() as db:
+        assert db.get(TutorMessage, quiz_msg_id).quiz_status == "asked"
+
+    # Answering the open quiz is graded deterministically, BEFORE the router.
+    monkeypatch.setattr(
+        dispatch_mod, "_default_classify_fn",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("router ran on quiz answer")))
+    answered = send("۵", session)
+    ai2 = answered["ai"]
+    assert ai2["answer_meta"]["grounding_status"] == "quiz_result"
+    assert ai2["quiz"]["status"] == "answered"
+    assert ai2["quiz"]["selected_index"] == 1
+    assert "درست" in ai2["text"]
+    assert not ai2.get("teaching")
+    with Session() as db:
+        assert db.get(TutorMessage, quiz_msg_id).quiz_status == "answered"
+        assert db.query(CreditLedgerEntry).filter_by(
+            user_id=user.id, kind="spend").count() == spend_before + 2
+
+    # A non-answer instead closes the quiz as skipped and routes normally.
+    monkeypatch.setattr(
+        dispatch_mod, "_default_classify_fn",
+        lambda svc, user, session, text, history, notes: (
+            base("quiz_request", standalone_query=text) if text == "سؤال بده"
+            else base("rag_question", standalone_query=text,
+                      question_type="conceptual", answer_depth="standard")))
+    asked2 = send("سؤال بده", session)
+    assert asked2["ai"]["quiz"]["status"] == "asked"
+    monkeypatch.setattr(
+        dispatch_mod, "_default_classify_fn",
+        lambda svc, user, session, text, history, notes: base(
+            "rag_question", standalone_query=text, question_type="conceptual",
+            answer_depth="standard"))
+    other = send("معادله درجه دوم چیه؟", session)
+    assert len(other["ai"]["teaching"]["cards"]) == 1
+    with Session() as db:
+        assert db.get(TutorMessage, asked2["ai"]["id"]).quiz_status == "skipped"

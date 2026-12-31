@@ -214,3 +214,36 @@ def test_dispatch_quiz_reply_uses_plan_slots():
     assert calls == [
         ("sources", "lesson"), ("quiz", 1, "hard", "درس اول"),
         ("sources", "lesson"), ("comp", 1, 3, "درس اول")]
+
+
+def test_dispatch_book_overview_reply_uses_primary_tutor():
+    from backend.app.services import tutor_dispatch as D
+
+    scope = SimpleNamespace(grade="3", book_id="b", subject_id="farsi",
+                            release_id="r")
+    seen = {}
+
+    class Tutor:
+        def book_overview_reply(self, scope, plan):
+            seen["plan"] = plan
+            return Answer(text="فصل ۱: محله‌ی ما", grounding_status="grounded",
+                          evidence={"sources": [{"chunk_id": "o1"}]},
+                          answer_meta={"grounding_status": "grounded"})
+
+    class Svc:
+        def _primary_scope_for_session(self, user, session):
+            return scope
+
+        def _make_primary_tutor(self, scope, learning_enabled=False):
+            return Tutor()
+
+    session = SimpleNamespace(id="s1", subject="فارسی", subject_en="farsi",
+                              primary_scope={"grade": "3"})
+    plan = {"intent": "book_overview", "source_kind": "book"}
+    reply = D._book_overview_reply(Svc(), SimpleNamespace(id="u1"), session, plan)
+    assert reply["text"] == "فصل ۱: محله‌ی ما"
+    assert reply["grounding_status"] == "grounded"
+    assert seen["plan"] == plan
+    assert D._book_overview_reply(
+        Svc(), SimpleNamespace(id="u1"),
+        SimpleNamespace(id="s2", primary_scope=None), plan) is None

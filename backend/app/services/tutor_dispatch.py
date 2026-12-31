@@ -2,7 +2,6 @@
 # -*- coding: utf-8 -*-
 """Orchestrates POST/GET /api/app/tutor/turns with idempotency, routing, grounding & billing."""
 import logging
-import re
 from typing import Callable, Optional, Tuple
 from uuid import UUID
 
@@ -52,22 +51,6 @@ from backend.app.services.tutor_turns import (
 )
 
 log = logging.getLogger("tutor.dispatch")
-
-
-def _greeting_reply(text: str) -> Optional[str]:
-    # Match the entire utterance so a greeting before a question never hides it.
-    if len(text) > 100:
-        return None
-    clean = re.sub(r"[\s\u200c،,.!؟?…👋😊🙂🐼❤\ufe0f]+", " ", text.replace("ي", "ی")).strip()
-    if re.fullmatch(
-        r"(?:س+ل+ا+م+|درود|سلام علیکم|صبح بخیر|عصر بخیر|وقت بخیر)"
-        r"(?: (?:پاندا|پاندرا|پاندرابات|پاندرا بات|عزیزم+|دوست من|رفیق))?"
-        r"(?: (?:جان|جون))?(?: (?:خوبی|چطوری|حالت چطوره))?", clean
-    ):
-        if clean.endswith(("خوبی", "چطوری", "حالت چطوره")):
-            return "سلام! خوبم، ممنون که پرسیدی 😊 تو چطوری؟"
-        return "سلام! 🐼 امروز چی رو با هم یاد بگیریم؟"
-    return None
 
 
 def _default_classify_fn(svc, user, session, text, history, notes):
@@ -267,6 +250,18 @@ def _quiz_reply(svc, user, session, plan):
                 "next_actions": ans.next_actions, "quiz": ans.quiz}
     res = dict(svc._quiz_reply(user, session, plan, session.id))
     return svc._decorate_result(res, plan)
+
+
+def _book_overview_reply(svc, user, session, plan):
+    """Outline-based overview text for a primary `book_overview` plan."""
+    if not getattr(session, "primary_scope", None):
+        return None
+    scope = svc._primary_scope_for_session(user, session)
+    tutor = svc._make_primary_tutor(scope, learning_enabled=False)
+    ans = tutor.book_overview_reply(scope, plan or {})
+    return {"text": ans.text, "grounding_status": ans.grounding_status,
+            "answer_meta": ans.answer_meta, "evidence": ans.evidence,
+            "next_actions": ans.next_actions}
 
 
 # Grounding statuses that delivered no real educational answer: the turn is
@@ -574,25 +569,6 @@ def dispatch_turn(
                     else:
                         quiz_answer = _quiz_answer_reply(svc, pending_quiz, index)
 
-        if quiz_answer is None and not (has_image or is_correction or req.focus):
-            reply = _greeting_reply(clean_text)
-            if reply:
-                if session is None:
-                    session = TutorSession(user_id=user.id, subject="انتخاب درس", subject_en=UNASSIGNED_SUBJECT)
-                    db.add(session)
-                    db.flush()
-                user_msg = repo.add_message(session_id=session.id, author="user", text=clean_text, commit=False)
-                if voice is not None and not repo.claim_voice(voice.id, user.id, user_msg.id, commit=False):
-                    raise APIError(409, "VOICE_ALREADY_USED", "این فایل صوتی قبلاً ارسال شده است.")
-                ai_msg = repo.add_message(
-                    session_id=session.id, author="ai", text=reply,
-                    grounding_status="unrelated",
-                    answer_meta={"question_type": "greeting", "grounding_status": "unrelated"},
-                    commit=False,
-                )
-                complete_turn(db, turn.id, user_msg, ai_msg)
-                return 200, _done_payload(repo, session, user_msg, ai_msg)
-
         # Model-classified turn routing for plain text. Runs BEFORE subject
         # routing and retrieval so chit-chat / follow-ups / off-subject asks
         # are handled by the LLM without touching the textbook corpus.
@@ -727,6 +703,8 @@ def dispatch_turn(
         # question reaches the strictly grounded TeachingV1 generator.
         intent = (intent_plan or {}).get("intent")
         plain = quiz_answer
+        if plain is None and intent == "book_overview":
+            plain = _book_overview_reply(svc, user, session, intent_plan)
         if plain is None and intent == "followup":
             plain = _followup_reply(svc, user, session, intent_plan, clean_text,
                                     history, notes)
