@@ -658,24 +658,18 @@ class PrimaryTutor:
         """Deterministic overview of the book/chapter/lesson slice from the
         release outline — no embedding, no LLM, no regex on student text.
 
-        Returns None when the outline slice carries no descriptive titles or
-        lessons (e.g. a book whose page map only knows «فصل 1 (صفحه‌های 7 تا
-        24)»): the caller then answers the same query from the book content
-        instead of printing a bare page range."""
+        Returns None when the outline has no rows or only bare titles
+        (e.g. «فصل 1 (صفحه‌های 7 تا 24)»): the caller then answers the same
+        query from the book content instead of printing a page range."""
         from ai.primary.outline import outline_for_book, outline_rows_for_plan
         outline = outline_for_book(self.release, scope.book_id)
         rows = outline_rows_for_plan(outline, scope, plan or {})
         base_meta = {"question_type": "conceptual", "depth": "standard",
                      "grounding_status": "grounded", "mode": "primary"}
-        if not rows:
-            return Answer(
-                text="فهرست فصل‌ها و درس‌های این کتاب در دسترس نیست.",
-                grounding_status="insufficient",
-                evidence={"sources": []},
-                answer_meta={**base_meta, "grounding_status": "insufficient",
-                             "depth": "brief"},
-                billable=False)
-        if not any(self._outline_row_informative(row) for row in rows):
+        if not rows or not any(self._outline_row_informative(row) for row in rows):
+            # No usable outline slice (missing or bare «فصل 1» titles): the
+            # caller answers the same standalone query from the book content
+            # instead of printing a bare page range or a «not available» note.
             return None
         lines = [str(row.get("raw_text") or "").strip() for row in rows
                  if str(row.get("raw_text") or "").strip()]

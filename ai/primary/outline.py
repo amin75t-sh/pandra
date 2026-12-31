@@ -330,7 +330,10 @@ def outline_rows_for_plan(outline: Dict, scope, plan: Dict) -> List[Dict]:
 
     `source_kind` "chapter"/"lesson" with `source_number` or
     `range_from..range_to` slices the outline; "book" (or anything else)
-    returns the whole outline. Never parses the student's raw text.
+    returns the whole outline. When a book has only one kind of entry (some
+    grades ship lessons without chapters and vice versa), the same number is
+    resolved against the available kind instead of returning nothing.
+    Never parses the student's raw text.
     """
     plan = plan or {}
     kind = str(plan.get("source_kind") or "").strip()
@@ -345,7 +348,7 @@ def outline_rows_for_plan(outline: Dict, scope, plan: Dict) -> List[Dict]:
         numbers.extend(range(lo, hi + 1))
     wanted = set(numbers)
 
-    if kind == "chapter" and wanted:
+    def _chapter_rows() -> List[Dict]:
         chapters = [ch for ch in (outline.get("chapters") or [])
                     if _entry_no(ch, "فصل", "chapter_id") in wanted]
         if not chapters:
@@ -354,7 +357,7 @@ def outline_rows_for_plan(outline: Dict, scope, plan: Dict) -> List[Dict]:
             chapters, key=lambda ch: _entry_no(ch, "فصل", "chapter_id") or 0
         ), "lessons": []}, scope)
 
-    if kind == "lesson" and wanted:
+    def _lesson_rows() -> List[Dict]:
         all_lessons: List[Dict] = list(outline.get("lessons") or [])
         seen_ids = {ls.get("lesson_id") for ls in all_lessons}
         for ch in outline.get("chapters") or []:
@@ -370,4 +373,8 @@ def outline_rows_for_plan(outline: Dict, scope, plan: Dict) -> List[Dict]:
             lessons, key=lambda ls: _entry_no(ls, "درس", "lesson_id") or 0
         )}, scope)
 
+    if kind == "chapter" and wanted:
+        return _chapter_rows() or _lesson_rows()
+    if kind == "lesson" and wanted:
+        return _lesson_rows() or _chapter_rows()
     return outline_rows(outline, scope)

@@ -86,13 +86,38 @@ def test_book_overview_reply_returns_grounded_outline_text(monkeypatch):
     assert "درس ۳" not in single.text
 
 
-def test_book_overview_reply_missing_outline_is_insufficient(monkeypatch):
+def test_book_overview_reply_missing_outline_falls_back_to_content(monkeypatch):
     import ai.primary.outline as outline_mod
 
     monkeypatch.setattr(outline_mod, "outline_for_book", lambda rel, bid: {})
     ans = PrimaryTutor().book_overview_reply(_scope(), {"source_kind": "book"})
-    assert ans.grounding_status == "insufficient"
-    assert "در دسترس نیست" in ans.text
+    assert ans is None
+
+
+def test_outline_rows_for_plan_falls_back_across_chapter_and_lesson_kinds():
+    lessons_only = {
+        "book_id": "primary_1405_306",
+        "chapters": [],
+        "lessons": [{"lesson_id": "ls1", "title": "درس ۱: زنگ علوم",
+                     "from_pdf": 5, "to_pdf": 10,
+                     "from_printed": 5, "to_printed": 9}],
+    }
+    scope = SimpleNamespace(book_id="primary_1405_306", grade="3",
+                            subject_id="science", release_id="rel")
+    rows = outline_rows_for_plan(
+        lessons_only, scope, {"source_kind": "chapter", "source_number": 1})
+    assert len(rows) == 1 and "زنگ علوم" in rows[0]["raw_text"]
+
+    chapters_only = {
+        "book_id": "primary_1405_305",
+        "chapters": [{"chapter_id": "ch1", "title": "فصل ۱: الگوها",
+                      "from_pdf": 7, "to_pdf": 24,
+                      "from_printed": 7, "to_printed": 24, "lessons": []}],
+        "lessons": [],
+    }
+    rows2 = outline_rows_for_plan(
+        chapters_only, scope, {"source_kind": "lesson", "source_number": 1})
+    assert len(rows2) == 1 and "الگوها" in rows2[0]["raw_text"]
 
 
 # ---- Task 3: quiz sources & comprehension questions ------------------------
