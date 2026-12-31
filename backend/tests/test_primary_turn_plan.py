@@ -93,3 +93,124 @@ def test_book_overview_reply_missing_outline_is_insufficient(monkeypatch):
     ans = PrimaryTutor().book_overview_reply(_scope(), {"source_kind": "book"})
     assert ans.grounding_status == "insufficient"
     assert "در دسترس نیست" in ans.text
+
+
+# ---- Task 3: quiz sources & comprehension questions ------------------------
+
+def test_quiz_sources_uses_canonical_queries_from_plan_slots():
+    calls = []
+
+    def fake_search(scope, text):
+        calls.append(text)
+        return SimpleNamespace(action="answer", hits=[object()], context=[])
+
+    tutor = PrimaryTutor()
+    tutor._search = fake_search
+    tutor._sources_from_result = (
+        lambda result, scope, release=None: [{"chunk_id": f"c:{calls[-1]}"}])
+    scope = _scope()
+
+    sources = tutor.quiz_sources(
+        scope, {"source_kind": "lesson", "range_from": 1, "range_to": 2})
+    assert calls == ["درس 1", "درس 2"]
+    assert [s["chunk_id"] for s in sources] == ["c:درس 1", "c:درس 2"]
+
+    calls.clear()
+    assert tutor.quiz_sources(scope, {"source_kind": "topic", "topic": "کسر"}) == []
+    assert calls == []
+
+    assert tutor.quiz_sources(
+        scope, {"source_kind": "chapter", "source_number": 2}
+    ) == [{"chunk_id": "c:فصل 2"}]
+
+
+class _Provider:
+    def __init__(self, reply="", exc=None):
+        self.reply, self.exc, self.messages = reply, exc, None
+
+    def generate(self, messages):
+        self.messages = messages
+        if self.exc:
+            raise self.exc
+        return self.reply
+
+
+def test_comprehension_questions_reply_is_grounded_and_counted():
+    sources = [{"chunk_id": "c1", "page_start": 5, "section_title": "درس ۱",
+                "content": "محله‌ی ما متن درس است."}]
+    provider = _Provider("۱) امید در کجا زندگی می‌کند؟\n۲) مشکل امید چیست؟")
+    ans = PrimaryTutor(provider=provider).comprehension_questions_reply(
+        _scope(), sources, 2, topic="درس اول")
+    assert isinstance(ans, Answer)
+    assert ans.grounding_status == "grounded" and ans.billable
+    assert "امید" in ans.text
+    assert "دقیقاً 2" in provider.messages[1]["content"]
+    assert "درس اول" in provider.messages[0]["content"]
+    assert ans.evidence["sources"][0]["chunk_id"] == "c1"
+
+    empty = PrimaryTutor(provider=provider).comprehension_questions_reply(
+        _scope(), [], 3)
+    assert empty.grounding_status == "quiz_unavailable"
+    assert "منبع کافی" in empty.text and not empty.billable
+
+    failing = PrimaryTutor(provider=_Provider(exc=RuntimeError("boom"))
+                           ).comprehension_questions_reply(_scope(), sources, 2)
+    assert failing.grounding_status == "quiz_unavailable"
+
+
+def test_dispatch_quiz_reply_uses_plan_slots():
+    from backend.app.services import tutor_dispatch as D
+
+    scope = SimpleNamespace(grade="3", book_id="b", subject_id="farsi",
+                            release_id="r")
+    session = SimpleNamespace(id="s1", subject="فارسی", subject_en="farsi",
+                              primary_scope={"grade": "3"})
+    user = SimpleNamespace(id="u1", grade="سوم")
+    calls = []
+
+    class Tutor:
+        def quiz_sources(self, scope, plan):
+            calls.append(("sources", plan.get("source_kind")))
+            return [{"chunk_id": "c1", "page_start": 5, "content": "x"}]
+
+        def quiz_reply(self, scope, sources, difficulty="medium", topic=""):
+            calls.append(("quiz", len(sources), difficulty, topic))
+            return Answer(
+                text="حاصل ۲+۲ چند است؟", grounding_status="quiz",
+                evidence={"sources": sources},
+                answer_meta={"grounding_status": "quiz"},
+                quiz={"question": "q", "options": ["۱", "۲", "۳", "۴"],
+                      "correct_index": 1, "status": "asked",
+                      "selected_index": None})
+
+        def comprehension_questions_reply(self, scope, sources, count, topic=""):
+            calls.append(("comp", len(sources), count, topic))
+            return Answer(text="۱) الف\n۲) ب", grounding_status="grounded",
+                          evidence={"sources": sources},
+                          answer_meta={"grounding_status": "grounded"})
+
+    tutor = Tutor()
+
+    class Svc:
+        def _primary_scope_for_session(self, user, session):
+            return scope
+
+        def _make_primary_tutor(self, scope, learning_enabled=False):
+            return tutor
+
+        def _quiz_context(self, session_id):
+            raise AssertionError("structured sources must not read old context")
+
+    svc = Svc()
+    mcq = D._quiz_reply(svc, user, session, {
+        "intent": "quiz_request", "source_kind": "lesson",
+        "source_number": 1, "topic": "درس اول", "difficulty": "hard"})
+    assert mcq["grounding_status"] == "quiz" and mcq["quiz"]["options"]
+
+    comp = D._quiz_reply(svc, user, session, {
+        "intent": "quiz_request", "source_kind": "lesson",
+        "range_from": 1, "range_to": 3, "count": 3, "topic": "درس اول"})
+    assert comp["text"].startswith("۱)") and "quiz" not in comp
+    assert calls == [
+        ("sources", "lesson"), ("quiz", 1, "hard", "درس اول"),
+        ("sources", "lesson"), ("comp", 1, 3, "درس اول")]

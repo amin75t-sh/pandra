@@ -207,14 +207,58 @@ def _followup_reply(svc, user, session, plan, text, history, notes):
     return res
 
 
+def _quiz_answer_reply(svc, pending, index):
+    """Grade one student answer against the open quiz (pure compute, no LLM)."""
+    quiz = dict(pending.quiz or {})
+    reply_text = svc.rag.grade_quiz(quiz, index)
+    quiz["selected_index"] = index
+    quiz["status"] = "answered"
+    svc.repo.set_quiz_status(pending.id, "answered")
+    return {
+        "text": reply_text,
+        "grounding_status": "quiz_result",
+        "answer_meta": {"question_type": "quick_check", "depth": "brief",
+                        "grounding_status": "quiz_result"},
+        "evidence": {"sources": []},
+        "next_actions": [
+            {"type": "quick_check", "label": "یک سؤال دیگر",
+             "prompt": "یک سؤال کوتاه از همین موضوع از من بپرس"},
+            {"type": "harder_question", "label": "سؤال سخت‌تر",
+             "prompt": "یک سؤال کمی سخت‌تر از همین موضوع مطرح کن"},
+        ],
+        "quiz": quiz,
+        "quiz_status": "answered",
+    }
+
+
 def _quiz_reply(svc, user, session, plan):
     """One MCQ from the last grounded answer's sources (or a fresh book search
     for the router's topic) — never stale evidence."""
     if getattr(session, "primary_scope", None):
+        plan = plan or {}
         scope = svc._primary_scope_for_session(user, session)
-        sources, fallback_topic = svc._quiz_context(session.id)
-        topic = str((plan or {}).get("topic") or "").strip() or fallback_topic
         tutor = svc._make_primary_tutor(scope, learning_enabled=False)
+        count = max(1, int(plan.get("count") or 1))
+        topic = str(plan.get("topic") or "").strip()
+        sources = tutor.quiz_sources(scope, plan)
+        if not sources:
+            # No structured lesson/chapter slot: the last grounded answer or
+            # a fresh topic search feeds the quiz (legacy behaviour).
+            sources, fallback_topic = svc._quiz_context(session.id)
+            topic = topic or fallback_topic
+        if count > 1:
+            if not sources and topic:
+                result = tutor._search(scope, topic)
+                if (result is not None
+                        and getattr(result, "action", None) == "answer"
+                        and getattr(result, "hits", None)):
+                    sources = tutor._sources_from_result(
+                        result, scope, release=tutor.release)
+            ans = tutor.comprehension_questions_reply(
+                scope, sources, count, topic=topic)
+            return {"text": ans.text, "grounding_status": ans.grounding_status,
+                    "answer_meta": ans.answer_meta, "evidence": ans.evidence,
+                    "next_actions": ans.next_actions}
         ans = tutor.quiz_reply(scope, sources,
                                difficulty=plan.get("difficulty") or "medium",
                                topic=topic)
@@ -253,7 +297,8 @@ def _persist_plain_turn(db, repo, user, session, turn, user_text, reply, voice):
         next_actions=reply.get("next_actions") or [],
         roadmap_suggestion=reply.get("roadmap_suggestion"),
         roadmap_suggestion_status=reply.get("roadmap_suggestion_status"),
-        quiz=quiz, quiz_status="asked" if quiz else None,
+        quiz=quiz,
+        quiz_status=reply.get("quiz_status") or ("asked" if quiz else None),
         commit=False,
     )
     complete_turn(db, turn.id, user_msg, ai_msg)
@@ -513,7 +558,23 @@ def dispatch_turn(
         has_image = bool(attachment is not None and not is_correction)
         input_kind = "photo" if has_image else ("voice" if voice is not None else "text")
 
-        if not (has_image or is_correction or req.focus):
+        # An open quiz claims the next text turn BEFORE greeting/router: the
+        # student is answering, and routing the option through intent
+        # classification or retrieval is exactly what must not happen. A
+        # non-answer closes the quiz as skipped and continues as a normal turn
+        # (same contract as the legacy message route).
+        quiz_answer: Optional[dict] = None
+        if not (has_image or is_correction or req.focus) and clean_text:
+            if session is not None and session.subject_en != UNASSIGNED_SUBJECT:
+                pending_quiz = svc._pending_quiz(session.id, revision=active_rev)
+                if pending_quiz is not None:
+                    index = svc._resolve_quiz_answer(pending_quiz, clean_text)
+                    if index is None:
+                        repo.set_quiz_status(pending_quiz.id, "skipped")
+                    else:
+                        quiz_answer = _quiz_answer_reply(svc, pending_quiz, index)
+
+        if quiz_answer is None and not (has_image or is_correction or req.focus):
             reply = _greeting_reply(clean_text)
             if reply:
                 if session is None:
@@ -536,7 +597,7 @@ def dispatch_turn(
         # routing and retrieval so chit-chat / follow-ups / off-subject asks
         # are handled by the LLM without touching the textbook corpus.
         intent_plan = None
-        if not (has_image or is_correction or req.focus):
+        if quiz_answer is None and not (has_image or is_correction or req.focus):
             intent_plan = _classify_text_turn(
                 svc, user, session, clean_text, active_rev, classify_fn)
             reply = _reply_without_retrieval(svc, user, session, intent_plan,
@@ -665,11 +726,11 @@ def dispatch_turn(
         # (no retrieval), quiz requests build one MCQ; only a real textbook
         # question reaches the strictly grounded TeachingV1 generator.
         intent = (intent_plan or {}).get("intent")
-        plain = None
-        if intent == "followup":
+        plain = quiz_answer
+        if plain is None and intent == "followup":
             plain = _followup_reply(svc, user, session, intent_plan, clean_text,
                                     history, notes)
-        elif intent == "quiz_request":
+        elif plain is None and intent == "quiz_request":
             plain = _quiz_reply(svc, user, session, intent_plan)
 
         if plain is not None:
@@ -733,7 +794,10 @@ def dispatch_turn(
             next_actions=next_actions,
             teaching=teaching_payload,
             quiz=quiz_payload,
-            quiz_status="asked" if quiz_payload else None,
+            quiz_status=(
+                (plain.get("quiz_status") if plain is not None else None)
+                or ("asked" if quiz_payload else None)
+            ),
             subject_at_send=session.subject,
             subject_revision=active_rev,
             commit=False,

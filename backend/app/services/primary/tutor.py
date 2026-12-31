@@ -677,6 +677,110 @@ class PrimaryTutor:
                       evidence={"sources": sources}, answer_meta=base_meta,
                       billable=True)
 
+    _COMPREHENSION_FALLBACK = (
+        "تو معلم مهربان دانش‌آموز دبستان هستی. فقط از متن‌های کتاب که در منابع "
+        "آمده سؤال درک مطلب بساز و از دانش خودت موضوعی اضافه نکن. دقیقاً همان "
+        "تعداد سؤالی که خواسته شده، کوتاه و روشن، هر سؤال در یک خط با شماره بنویس؛ "
+        "جواب سؤال‌ها را ننویس و مقدمه یا توضیح اضافه نده."
+    )
+
+    @staticmethod
+    def _plan_source_numbers(plan) -> List[int]:
+        plan = plan or {}
+        start, end = plan.get("range_from"), plan.get("range_to")
+        if (isinstance(start, int) and isinstance(end, int)
+                and not isinstance(start, bool) and not isinstance(end, bool)):
+            lo, hi = min(start, end), max(start, end)
+            return list(range(lo, hi + 1))
+        number = plan.get("source_number")
+        if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+            return [number]
+        return []
+
+    def quiz_sources(self, scope, plan) -> List[Dict]:
+        """Chunks for a plan's structured lesson/chapter source slots.
+
+        Canonical internal queries (`درس N` / `فصل N`) are derived from the
+        plan's numbers — the student's raw phrasing is never parsed here.
+        """
+        kind = str((plan or {}).get("source_kind") or "").strip()
+        word = {"lesson": "درس", "chapter": "فصل"}.get(kind)
+        if word is None:
+            return []
+        numbers = self._plan_source_numbers(plan)
+        if not numbers:
+            return []
+        sources: List[Dict] = []
+        seen = set()
+        for number in numbers:
+            result = self._search(scope, f"{word} {number}")
+            if (result is None or getattr(result, "action", None) != "answer"
+                    or not getattr(result, "hits", None)):
+                continue
+            for src in self._sources_from_result(result, scope, release=self.release):
+                chunk_id = src.get("chunk_id")
+                if chunk_id in seen:
+                    continue
+                seen.add(chunk_id)
+                sources.append(src)
+        return sources
+
+    def comprehension_questions_reply(self, scope, sources: List[Dict],
+                                      count: int, topic: str = "") -> Answer:
+        """`count` short reading-comprehension questions from the given chunks."""
+        count = max(1, int(count or 1))
+        public_sources = [{k: v for k, v in s.items() if not str(k).startswith("_")}
+                          for s in (sources or [])]
+        base_meta = {"question_type": "quick_check", "depth": "brief",
+                     "grounding_status": "grounded", "mode": "primary"}
+        if not sources:
+            return Answer(
+                text="برای ساختن سؤال از این درس یا موضوع منبع کافی پیدا نکردم؛ "
+                     "نام درس یا موضوع را دقیق‌تر بگو.",
+                grounding_status="quiz_unavailable",
+                evidence={"sources": []},
+                answer_meta={**base_meta, "grounding_status": "quiz_unavailable"},
+                billable=False)
+        band_cfg = self._band_cfg(self.prompt_cfg, scope)
+        system = (self.prompt_cfg.get("comprehension_system")
+                  or self._COMPREHENSION_FALLBACK).strip()
+        system = (f"{system}\n\n"
+                  f"پایه: {GRADE_LABELS.get(str(scope.grade), str(scope.grade))}\n"
+                  f"درس: {SUBJECT_LABELS.get(scope.subject_id, scope.subject_id)}\n"
+                  f"کتاب: {scope.book_id}\n"
+                  f"راهنمای پایه: {band_cfg.get('guidance', '')}\n"
+                  + (f"موضوع/درس خواسته‌شده: {topic.strip()}\n" if topic else ""))
+        lines: List[str] = []
+        used = 0
+        for idx, src in enumerate(sources, start=1):
+            content = str(src.get("content") or "")
+            if used + len(content) > PROMPT_SOURCE_BUDGET and lines:
+                break
+            used += len(content)
+            lines.append(f"[{idx}] صفحه {src.get('page_start')} | "
+                         f"{src.get('section_title') or '-'} | {content}")
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": "منابع:\n" + "\n".join(lines)
+             + f"\n\nدقیقاً {count} سؤال درک مطلب از همین منابع بنویس."},
+        ]
+        try:
+            text = self._call_provider(messages).strip()
+        except Exception as e:  # noqa: BLE001 -- a broken quiz must not break chat
+            log.warning("primary comprehension questions failed: %s: %s",
+                        type(e).__name__, e)
+            text = ""
+        if not text:
+            return Answer(
+                text=_quiz_generation_failed_text(),
+                grounding_status="quiz_unavailable",
+                evidence={"sources": public_sources},
+                answer_meta={**base_meta, "grounding_status": "quiz_unavailable"},
+                billable=False)
+        return Answer(text=text, grounding_status="grounded",
+                      evidence={"sources": public_sources},
+                      answer_meta=base_meta, billable=True)
+
     def direct_answer(self, scope, turn) -> Answer:
         """Follow-up answer built from the chat history, skipping retrieval."""
         text = _turn_text(turn)
