@@ -112,3 +112,53 @@ def test_router_failure_with_history_raises_planner_unavailable(monkeypatch):
     monkeypatch.setattr(PI, "chat", _boom)
     with pytest.raises(PlannerUnavailable):
         classify("ساده‌تر بگو", history=[{"role": "assistant", "content": "x"}])
+
+
+def test_quiz_plan_slots_are_grounded(monkeypatch):
+    monkeypatch.setattr(PI, "chat", _fake_chat({
+        "intent": "quiz_request", "standalone_query": "چند سؤال از درس اول بپرس",
+        "topic": "درس اول", "source_kind": "lesson", "source_number": "۱",
+        "count": 3, "reason": "سؤال‌سازی"}))
+    r = classify("از درس اول چند سؤال درک مطلب بپرس", subject="فارسی",
+                 grade="سوم", book="primary_1405_303")
+    assert r["intent"] == QUIZ_REQUEST
+    assert r["source_kind"] == "lesson"
+    assert r["source_number"] == 1
+    assert r["range_from"] is None and r["range_to"] is None
+    assert r["count"] == 3
+    assert r["topic"] == "درس اول"
+
+
+def test_book_overview_plan_with_reversed_range_is_normalized(monkeypatch):
+    monkeypatch.setattr(PI, "chat", _fake_chat({
+        "intent": "book_overview", "standalone_query": "",
+        "source_kind": "lesson", "range_from": 9, "range_to": 1,
+        "reason": "فهرست درس‌ها"}))
+    r = classify("از درس اول تا نهم", subject="فارسی", grade="سوم")
+    assert r["intent"] == PI.BOOK_OVERVIEW
+    assert r["source_kind"] == "lesson"
+    assert r["range_from"] == 1 and r["range_to"] == 9
+    assert r["standalone_query"]  # never empty
+
+
+def test_plan_slots_drop_bad_values_and_clamp_count(monkeypatch):
+    monkeypatch.setattr(PI, "chat", _fake_chat({
+        "intent": "quiz_request", "standalone_query": "سؤال بده",
+        "source_kind": "page", "source_number": True, "count": 99}))
+    r = classify("سؤال بده", subject="ریاضی")
+    assert r["source_kind"] == ""
+    assert r["source_number"] is None
+    assert r["count"] == 5
+
+    monkeypatch.setattr(PI, "chat", _fake_chat({
+        "intent": "quiz_request", "standalone_query": "سؤال بده", "count": 0}))
+    assert classify("سؤال بده", subject="ریاضی")["count"] == 1
+
+
+def test_plan_fields_have_safe_defaults(monkeypatch):
+    monkeypatch.setattr(PI, "chat", _fake_chat(
+        {"intent": "rag_question", "standalone_query": "کسر چیست؟", "reason": "x"}))
+    r = classify("کسر چیست؟", subject="ریاضی")
+    assert r["source_kind"] == ""
+    assert r["source_number"] is None and r["range_from"] is None
+    assert r["range_to"] is None and r["count"] is None

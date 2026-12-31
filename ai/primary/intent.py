@@ -39,21 +39,27 @@ QUIZ_REQUEST = "quiz_request"
 UNRELATED = "unrelated"
 OFF_SUBJECT = "off_subject"
 ROADMAP_REQUEST = "roadmap_request"
+BOOK_OVERVIEW = "book_overview"
 
 INTENTS = (RAG_QUESTION, FOLLOWUP, QUIZ_REQUEST, UNRELATED, OFF_SUBJECT,
-           ROADMAP_REQUEST)
+           ROADMAP_REQUEST, BOOK_OVERVIEW)
+_SOURCE_KINDS = ("book", "chapter", "lesson", "topic")
+_FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 _DEFAULT_PROMPT = {
     "version": "primary_intent_router_v1",
     "system": (
-        "تو برنامه‌ریز نوبت یک دستیار آموزشی دبستان هستی. پیام دانش‌آموز را به یکی از "
-        "intentهای rag_question، followup، unrelated، off_subject یا roadmap_request "
-        "دسته‌بندی کن و فقط JSON بده.\n"
+        "تو برنامه‌ریز نوبت یک دستیار آموزشی دبستان هستی. برای پیام دانش‌آموز یک "
+        "برنامهٔ ساختاریافته با intent و اسلات‌ها بساز و فقط JSON بده. intentها: "
+        "rag_question، followup، quiz_request، book_overview، roadmap_request، "
+        "off_subject، unrelated.\n"
     ),
     "schema_hint": (
         "خروجی دقیقاً این ساختار را داشته باشد:\n"
-        '{"intent":"rag_question|followup|unrelated|off_subject|roadmap_request",'
-        '"standalone_query":"","topic":"","detected_subject":"","reason":""}\n'
+        '{"intent":"rag_question|followup|quiz_request|book_overview|roadmap_request|off_subject|unrelated",'
+        '"standalone_query":"","topic":"","source_kind":"book|chapter|lesson|topic|",'
+        '"source_number":null,"range_from":null,"range_to":null,"count":null,'
+        '"detected_subject":"","difficulty":"","reason":""}\n'
     ),
 }
 
@@ -122,33 +128,79 @@ def _classify_llm(message, history, subject=None, grade=None, book=None, notes=N
         max_tokens=500, temperature=0.0))
 
 
+def _int_value(value):
+    """Any integer the model sent, incl. Persian digits; booleans are not ints."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    text = str(value).translate(_FA_DIGITS).strip()
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _positive(value):
+    number = _int_value(value)
+    return number if number is not None and number > 0 else None
+
+
+def _plan_defaults(intent, standalone, reason="") -> Dict:
+    return {
+        "intent": intent, "standalone_query": standalone, "reason": reason,
+        "topic": "", "source_kind": "", "source_number": None,
+        "range_from": None, "range_to": None, "count": None,
+        "difficulty": "",
+    }
+
+
 def _fallback(message, reason="router_fallback") -> Dict:
-    return {"intent": RAG_QUESTION, "standalone_query": message,
-            "reason": reason}
+    return _plan_defaults(RAG_QUESTION, message, reason)
 
 
 def _ground(data: dict, message: str) -> Dict:
-    """Re-ground the model's decision against a known-good shape. An unknown
+    """Re-ground the model's Turn Plan against a known-good shape. An unknown
     or missing intent falls back to rag_question with the original message."""
     intent = str(data.get("intent") or "").strip()
     if intent not in INTENTS:
         return _fallback(message, "router_unknown_intent_fallback")
     standalone = str(data.get("standalone_query") or "").strip() or message
-    out = {
-        "intent": intent,
-        "standalone_query": standalone,
-        "reason": str(data.get("reason") or "").strip(),
-    }
+    out = _plan_defaults(intent, standalone,
+                         str(data.get("reason") or "").strip())
+    out["topic"] = str(data.get("topic") or "").strip()
+    kind = str(data.get("source_kind") or "").strip().lower()
+    out["source_kind"] = kind if kind in _SOURCE_KINDS else ""
+    out["source_number"] = _positive(data.get("source_number"))
+    out["range_from"] = _positive(data.get("range_from"))
+    out["range_to"] = _positive(data.get("range_to"))
+    if out["range_from"] and not out["range_to"]:
+        out["range_to"] = out["range_from"]
+    if out["range_to"] and not out["range_from"]:
+        out["range_from"] = out["range_to"]
+    if (out["range_from"] and out["range_to"]
+            and out["range_from"] > out["range_to"]):
+        out["range_from"], out["range_to"] = out["range_to"], out["range_from"]
     if intent == OFF_SUBJECT:
         out["detected_subject"] = str(data.get("detected_subject") or "").strip()
     if intent == ROADMAP_REQUEST:
-        out["topic"] = (str(data.get("topic") or "").strip()
-                        or standalone or message)
+        out["topic"] = out["topic"] or standalone or message
     if intent == QUIZ_REQUEST:
         out["difficulty"] = ("hard"
                              if str(data.get("difficulty") or "").strip() == "hard"
                              else "medium")
-        out["topic"] = str(data.get("topic") or "").strip()
+        count = _int_value(data.get("count"))
+        if count is not None:
+            out["count"] = max(1, min(5, count))
+    if intent == BOOK_OVERVIEW:
+        if out["source_kind"] not in ("book", "chapter", "lesson"):
+            out["source_kind"] = "book"
+        if out["source_kind"] == "book":
+            out["source_number"] = None
+            out["range_from"] = None
+            out["range_to"] = None
+        if not out["topic"]:
+            out["topic"] = standalone
     return out
 
 
